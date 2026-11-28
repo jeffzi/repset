@@ -1,225 +1,39 @@
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
   baselineName,
-  benchName,
 } from "../../scripts/check-timing-accuracy/bodies.js";
 import { runDiagnosis } from "../../scripts/diagnose-bun-gap.js";
-import type {
-  ChildRun,
-  Dependencies,
-  Environment,
-  RepsetSample,
-} from "../../scripts/diagnose-bun-gap.js";
+import type { ChildRun } from "../../scripts/diagnose-bun-gap.js";
 import { childRuntimeFlags } from "../../src/children.js";
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../../src/measure/measure.js";
 import { errorOf } from "../helpers/error-of.js";
-import { ROOT } from "../helpers/fixture-path.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
-
-const OUT = "out.jsonl";
-const BENCH_FILE = join(ROOT, "scripts", "check-timing-accuracy", "timing-accuracy.bench.ts");
-
-/** The cases the bench file lists: one per body, plus one no body matches. */
-const LISTED_CASES = [
-  { id: "first", name: benchName("each"), contender: null, setupPerCall: false },
-  { id: "decoy", name: "banana", contender: null, setupPerCall: false },
-  { id: "second", name: benchName("inlined"), contender: null, setupPerCall: false },
-];
-
-/** How a spawn sets up the child: its descriptors and environment. */
-type SpawnOptions = Parameters<Dependencies["spawn"]>[2];
-
-/** A run of a baseline case through repset's child: an ok result on descriptor 3 and its median on stdout. */
-const ONCE_RUN: ChildRun = {
-  status: 0,
-  stdout: `${JSON.stringify({ median: 1100 })}\n`,
-  result: `${JSON.stringify({ status: "ok" })}\n`,
-};
-
-/** A run of repset's child that wrote `result` on descriptor 3. */
-function directRun(result: unknown): ChildRun {
-  return { status: 0, stdout: "", result: `${JSON.stringify(result)}\n` };
-}
-
-/** A measuring child's result whose timing has `median` and `sampleCount`. */
-function measuredResult(median: number | null, sampleCount: number): unknown {
-  return {
-    status: "ok",
-    time: {
-      stats: { min: 1, p25: 2, median, p75: 4, p99: 5, max: 6, mean: 3, sampleCount },
-      sampling: {
-        timerResolutionNs: 1,
-        callsPerSample: 1,
-        callsPerSampleFixed: true,
-        warmupSampleCount: 0,
-        timingAttemptCount: 1,
-        timingMs: 1000,
-      },
-      checks: { ratioToEmptyBody: 3 },
-      gc: null,
-      rawSamples: null,
-    },
-    memory: null,
-  };
-}
-
-/** The result a child writes when the case's `fn` throws. */
-const FAILED_RESULT = {
-  status: "failed",
-  error: { phase: "fn", message: "plum", stack: null, teardownError: null },
-};
-
-/** The request a spawn hands repset's child, or `undefined` for any other spawn. */
-function directRequest(args: readonly string[]): Record<string, unknown> | undefined {
-  if (!args.some((arg) => /dist[/\\]child\.js$/u.test(arg))) return undefined;
-  const request: unknown = JSON.parse(args.at(-1) ?? "");
-  if (typeof request !== "object" || request === null) throw new TypeError("not a request");
-  return { ...request };
-}
-
-const COMMIT = "0123456789abcdef";
-const TIME = new Date("2026-01-02T03:04:05.000Z");
-
-/** What the variant child prints for every run. */
-const VARIANT_PRINT = {
-  median: 900,
-  firstHalfMedian: 880,
-  secondHalfMedian: 920,
-  p75: 950,
-  p99: 1200,
-  sampleCount: 37,
-  cpuStart: 2,
-  cpuEnd: 3,
-};
-
-/** The reading fields a side that reports only its median and sample count leaves null. */
-const UNREPORTED = {
-  firstHalfMedian: null,
-  secondHalfMedian: null,
-  p75: null,
-  p99: null,
-  cpuStart: null,
-  cpuEnd: null,
-};
-
-/** An environment on a Linux runner with every file and variable present. */
-const ENVIRONMENT: Environment = {
-  bun: { executable: "/opt/bun/bin/bun", version: "1.3.0" },
-  variables: { GITHUB_RUN_ID: "555", GITHUB_RUN_ATTEMPT: "2" },
-  pid: 4242,
-  cpuCount: 4,
-  kernel: "6.8.0-azure",
-  nodeVersion: "24.1.0",
-  now: () => TIME,
-};
-
-const FILES: Readonly<Record<string, string>> = {
-  "/proc/cpuinfo": "processor\t: 0\nmodel name\t: Fake CPU 9000\nflags\t: sse\n",
-  "/sys/class/dmi/id/sys_vendor": "Microsoft Corporation\n",
-  "/sys/class/dmi/id/product_name": "Virtual Machine\n",
-};
-
-interface Spawn {
-  command: string;
-  args: readonly string[];
-}
-
-interface Harness {
-  readonly dependencies: Dependencies;
-  /** Every spawn, in order. */
-  readonly spawned: Spawn[];
-  /** Every line appended to `OUT`, parsed. */
-  readonly records: () => Record<string, unknown>[];
-}
-
-interface HarnessOptions {
-  readonly environment?: Partial<Environment>;
-  readonly files?: Readonly<Record<string, string>>;
-  readonly repset?: (body: string, call: number) => RepsetSample;
-  readonly spawn?: (
-    command: string,
-    args: readonly string[],
-    options?: SpawnOptions,
-  ) => ChildRun | undefined;
-}
-
-/** How a healthy repset child answers `request`, by its mode. */
-function directAnswer(request: Record<string, unknown>): ChildRun {
-  if (request["mode"] === "list") return directRun({ status: "ok", cases: LISTED_CASES });
-  if (request["mode"] === "once") return ONCE_RUN;
-  return directRun(measuredResult(950, 70));
-}
-
-/** Builds fake dependencies that answer every child as a healthy one does, unless `spawn` overrides it. */
-function harness(options: HarnessOptions = {}): Harness {
-  const spawned: Spawn[] = [];
-  const appended: string[] = [];
-  const repsetCalls = new Map<string, number>();
-  const files = options.files ?? FILES;
-  const dependencies: Dependencies = {
-    readers: {
-      repset: (body) => {
-        const call = repsetCalls.get(body) ?? 0;
-        repsetCalls.set(body, call + 1);
-        return options.repset?.(body, call) ?? { median: 1000, sampleCount: 37 };
-      },
-      file: (path) => files[path],
-    },
-    spawn: (command, args, spawnOptions) => {
-      spawned.push({ command, args });
-      const override = options.spawn?.(command, args, spawnOptions);
-      if (override !== undefined) return override;
-      if (command === "git") return { status: 0, stdout: `${COMMIT}\n` };
-      if (command === "taskset") return { status: 0, stdout: "" };
-      const request = directRequest(args);
-      if (request !== undefined) return directAnswer(request);
-      if (isBaselineChild(args)) {
-        return { status: 0, stdout: `${JSON.stringify({ median: 1000 })}\n` };
-      }
-      return { status: 0, stdout: `${JSON.stringify(VARIANT_PRINT)}\n` };
-    },
-    append: (path, text) => {
-      if (path === OUT) appended.push(text);
-    },
-    environment: { ...ENVIRONMENT, ...options.environment },
-  };
-  return {
-    dependencies,
-    spawned,
-    records: () =>
-      appended
-        .join("")
-        .split("\n")
-        .filter((line) => line !== "")
-        .map((line) => JSON.parse(line)),
-  };
-}
-
-/** Whether a spawn's arguments start the baseline child script. */
-function isBaselineChild(args: readonly string[]): boolean {
-  return args.some((arg) => arg.endsWith("baseline-child.ts"));
-}
-
-/** Repset readings whose first, unrecorded one per body fixes the sample count: 37 or 41. */
-function firstReadings(body: string, call: number): RepsetSample {
-  if (call > 0) return { median: 1000, sampleCount: 99 };
-  return { median: 1000, sampleCount: body === "each" ? 37 : 41 };
-}
-
-/** The records of kind `reading`, in file order. */
-function readings(records: readonly Record<string, unknown>[]): Record<string, unknown>[] {
-  return records.filter((record) => record["kind"] === "reading");
-}
-
-/** The first record of kind `header`, or `undefined` when none was written. */
-function header(records: readonly Record<string, unknown>[]): Record<string, unknown> | undefined {
-  return records.find((record) => record["kind"] === "header");
-}
+import {
+  BASELINE_PRINT,
+  BENCH_FILE,
+  CASE_CPUS,
+  COMMIT,
+  ENVIRONMENT,
+  FAILED_RESULT,
+  LISTED_CASES,
+  ONCE_RUN,
+  OUT,
+  type Spawn,
+  TIME,
+  UNREPORTED,
+  VARIANT_PRINT,
+  directRequest,
+  directRun,
+  firstReadings,
+  harness,
+  header,
+  isBaselineChild,
+  measuredResult,
+  readings,
+} from "./diagnose-bun-gap/driver-harness.js";
 
 describe("runDiagnosis", () => {
   describe("options", () => {
@@ -729,8 +543,14 @@ describe("runDiagnosis", () => {
     });
 
     it.each([
-      { side: "repset", expected: { median: 1000, sampleCount: 37, ...UNREPORTED } },
-      { side: "baseline", expected: { median: 1000, sampleCount: 64, ...UNREPORTED } },
+      {
+        side: "repset",
+        expected: { median: 1000, sampleCount: 37, ...UNREPORTED, ...CASE_CPUS },
+      },
+      ...["baseline", "baseline-again"].map((side) => ({
+        side,
+        expected: { sampleCount: 64, ...UNREPORTED, ...BASELINE_PRINT },
+      })),
       { side: "none", expected: VARIANT_PRINT },
       {
         side: "baseline-args",
@@ -748,16 +568,16 @@ describe("runDiagnosis", () => {
       },
       {
         side: "baseline-under-parent",
-        expected: { median: 1000, sampleCount: 64, ...UNREPORTED },
+        expected: { sampleCount: 64, ...UNREPORTED, ...BASELINE_PRINT },
       },
       {
         side: "repset-child-direct",
-        expected: { median: 950, sampleCount: 70, ...UNREPORTED },
+        expected: { median: 950, sampleCount: 70, ...UNREPORTED, ...CASE_CPUS },
       },
-      {
-        side: "child-baseline",
-        expected: { median: 1100, sampleCount: 64, ...UNREPORTED },
-      },
+      ...["child-baseline", "child-baseline-again"].map((side) => ({
+        side,
+        expected: { median: 1100, sampleCount: 64, ...UNREPORTED, ...CASE_CPUS },
+      })),
     ])("records a $side reading from what its process reports", ({ side, expected }) => {
       const { dependencies, records } = harness({
         repset: (_body, call) => ({ median: 1000, sampleCount: call === 0 ? 64 : 37 }),

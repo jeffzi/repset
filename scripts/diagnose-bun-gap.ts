@@ -4,10 +4,15 @@
  * `diagnose-bun-gap/variant-child.ts`, with the check's baseline case run through repset's child
  * entry, with the baseline children of `diagnose-bun-gap/` that each add one piece of repset's
  * child, with the baseline child under a Node parent, and with repset's child started directly, and
- * appends one JSON line per process to the `--out` file.
+ * appends one JSON line per process to the `--out` file. Each line holds the CPUs the process that
+ * timed the body ran on: the children print them, and the bench file's cases append them to the
+ * file `DIAGNOSE_CPU_FILE` names, a fresh one per reading.
  *
  *   node --import tsx scripts/diagnose-bun-gap.ts --out <file> [--cycles <n>] [--sides <list>]
- *     [--pin] [--job <n>]
+ *     [--pin | --interleave [--seed <n>]] [--job <n>]
+ *
+ * `--interleave` runs half the cycles pinned and half unpinned, in an order drawn from `--seed`, or
+ * from a seed the driver draws and records in the header.
  *
  * `--job` is the index of the CI matrix job the run belongs to, which the header records.
  *
@@ -19,7 +24,6 @@
  */
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
 import { isFailed, readResult, type ResultByMode } from "../src/child-result.js";
@@ -28,9 +32,16 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import { property, thrownMessage, valueAt } from "../src/utils.js";
 import { baselineMedian, baselineSpawn } from "./check-timing-accuracy.js";
 import { BODY_NAMES, type BodyName, benchName } from "./check-timing-accuracy/bodies.js";
+import { CPU_FILE_VAR } from "./diagnose-bun-gap/cpu-record.js";
+import { applyAffinity, cycleSetups } from "./diagnose-bun-gap/cycle-setup.js";
 import { headerRecord } from "./diagnose-bun-gap/header.js";
 import { liveDependencies } from "./diagnose-bun-gap/live-dependencies.js";
-import { VARIANTS } from "./diagnose-bun-gap/variants.js";
+import {
+  BASELINE_PIECES,
+  type BaselinePiece,
+  parseOptions,
+  type Side,
+} from "./diagnose-bun-gap/options.js";
 
 /** How one child process ended and what it printed on stdout. */
 export interface ChildRun {
@@ -72,8 +83,11 @@ export interface RepsetSample {
 
 /** What the diagnosis reads outside its child processes. */
 export interface Readers {
-  /** Runs repset once on Bun, at one call per sample, on `body`. */
-  readonly repset: (body: BodyName) => RepsetSample;
+  /**
+   * Runs repset once on Bun, at one call per sample, on `body`; given a `cpuFile`, the bench file's
+   * case appends its CPU record there.
+   */
+  readonly repset: (body: BodyName, cpuFile?: string) => RepsetSample;
   /** Returns the text of the file at a path, or `undefined` when it cannot be read. */
   readonly file: (path: string) => string | undefined;
 }
@@ -89,6 +103,8 @@ export interface Environment {
   readonly kernel: string;
   readonly nodeVersion: string;
   readonly now: () => Date;
+  /** Draws the seed of an interleaved run that `--seed` does not give: a non-negative safe integer. */
+  readonly drawSeed: () => number;
 }
 
 /** Everything {@link runDiagnosis} reads, starts and writes through. */
@@ -97,61 +113,32 @@ export interface Dependencies {
   readonly spawn: Spawner;
   /** Appends without truncating, once per record, so a stopped run keeps every finished record. */
   readonly append: (path: string, text: string) => void;
+  /** Creates an empty directory of its own under the system's temporary directory and returns its path. */
+  readonly temporaryDirectory: () => string;
+  /** Removes a path and everything under it, and nothing when it does not exist. */
+  readonly remove: (path: string) => void;
   readonly environment: Environment;
 }
 
+/** The CPUs the process that timed the body ran on, `null` where it reports none. */
+interface Cpus {
+  readonly cpuStart: number | null;
+  readonly cpuEnd: number | null;
+  /** The CPU each of the process's threads last ran on, at its end. */
+  readonly threadCpus: readonly number[] | null;
+}
+
 /** What one process reports, as a reading record carries it. */
-interface Measured {
+interface Measured extends Cpus {
   readonly median: number;
   readonly sampleCount: number;
   readonly firstHalfMedian: number | null;
   readonly secondHalfMedian: number | null;
   readonly p75: number | null;
   readonly p99: number | null;
-  readonly cpuStart: number | null;
-  readonly cpuEnd: number | null;
 }
 
-/** The diagnosis's options, from its flags. */
-export interface Options {
-  readonly cyclesPerBody: number;
-  readonly sides: readonly Side[];
-  readonly out: string;
-  readonly pin: boolean;
-  /** The index of the CI matrix job the run belongs to; `null` outside a matrix. */
-  readonly job: number | null;
-}
-
-/** The baseline children of `diagnose-bun-gap/`, each the baseline child plus one piece. */
-const BASELINE_PIECES = [
-  "baseline-args",
-  "baseline-async",
-  "baseline-table",
-  "baseline-proc",
-  "baseline-with-variants",
-  "baseline-child-modules",
-] as const;
-
-type BaselinePiece = (typeof BASELINE_PIECES)[number];
-
-const SIDES = [
-  "repset",
-  "baseline",
-  ...VARIANTS,
-  "baseline-again",
-  "child-baseline",
-  "child-baseline-again",
-  ...BASELINE_PIECES,
-  "baseline-under-parent",
-  "repset-child-direct",
-] as const;
-
-type Side = (typeof SIDES)[number];
-
-const SIDE_NAMES: ReadonlySet<string> = new Set(SIDES);
 const PIECE_NAMES: ReadonlySet<string> = new Set(BASELINE_PIECES);
-
-const DEFAULT_CYCLES = 170;
 
 const DIAGNOSE_DIR = join("scripts", "diagnose-bun-gap");
 const BASELINE_CHILD = join(DIAGNOSE_DIR, "baseline-child.ts");
@@ -164,8 +151,9 @@ const ABSOLUTE_BENCH_FILE = fileURLToPath(
 );
 
 /**
- * The reading fields a side leaves null unless its child reports them: the variant children report
- * all six, `baseline-proc` only `cpuStart` and `cpuEnd`.
+ * The reading fields a side leaves null unless its process reports them: the variant children
+ * report all seven, the baseline child and the bench file's cases the three CPU fields,
+ * `baseline-proc` only `cpuStart` and `cpuEnd`.
  */
 const NOT_REPORTED = {
   firstHalfMedian: null,
@@ -174,88 +162,11 @@ const NOT_REPORTED = {
   p99: null,
   cpuStart: null,
   cpuEnd: null,
+  threadCpus: null,
 } as const;
-
-function isSide(name: string): name is Side {
-  return SIDE_NAMES.has(name);
-}
 
 function isBaselinePiece(side: Side): side is BaselinePiece {
   return PIECE_NAMES.has(side);
-}
-
-/**
- * Picks the sides a `--sides` list names, in the default side order.
- *
- * @param list - The comma-separated side names.
- * @returns The named sides.
- * @throws Error naming the first name that is not a side, or when the list names none.
- */
-function pickSides(list: string): Side[] {
-  const names = list
-    .split(",")
-    .map((name) => name.trim())
-    .filter((name) => name !== "");
-  const unknown = names.find((name) => !isSide(name));
-  if (unknown !== undefined) {
-    throw new Error(`unknown side '${unknown}': expected ${SIDES.join(", ")}`);
-  }
-  const picked = SIDES.filter((side) => names.includes(side));
-  if (picked.length === 0) throw new Error("--sides names no side");
-  return picked;
-}
-
-/**
- * Reads the `--job` matrix index.
- *
- * @param value - The flag's value, or `undefined` when it is absent.
- * @returns The index, or `null` when the flag is absent.
- * @throws Error naming the value when it is not a non-negative integer.
- */
-function jobOption(value: string | undefined): number | null {
-  if (value === undefined) return null;
-  if (!/^\d+$/u.test(value)) {
-    throw new Error(`bad --job '${value}': expected a non-negative integer`);
-  }
-  return Number(value);
-}
-
-/**
- * Validates the flags and rounds the cycle count so that every side holds every position equally
- * often.
- *
- * @param argv - The arguments after the script path.
- * @returns The options, with the cycles per body rounded up to a multiple of the number of sides,
- *   so each side holds each position equally often.
- * @throws Error when `--out` is missing, `--cycles` is not a positive integer, `--job` is not a
- *   non-negative integer, `--sides` names an unknown side or none, or an argument is not an option
- *   this script takes.
- */
-function parseOptions(argv: readonly string[]): Options {
-  const { values } = parseArgs({
-    args: [...argv],
-    options: {
-      cycles: { type: "string" },
-      sides: { type: "string" },
-      out: { type: "string" },
-      pin: { type: "boolean" },
-      job: { type: "string" },
-    },
-    strict: true,
-  });
-  if (values.out === undefined) throw new Error("--out <file> is required");
-  const sides = values.sides === undefined ? SIDES : pickSides(values.sides);
-  const cycles = values.cycles === undefined ? DEFAULT_CYCLES : Number(values.cycles);
-  if (!Number.isSafeInteger(cycles) || cycles < 1) {
-    throw new Error(`bad --cycles '${String(values.cycles)}': expected a positive integer`);
-  }
-  return {
-    cyclesPerBody: Math.ceil(cycles / sides.length) * sides.length,
-    sides,
-    out: values.out,
-    pin: values.pin ?? false,
-    job: jobOption(values.job),
-  };
 }
 
 /**
@@ -322,6 +233,75 @@ function nullableField(printed: unknown, key: string): number | null {
   return property(printed, key) === null ? null : numberField(printed, key);
 }
 
+function nullableNumbersField(printed: unknown, key: string): readonly number[] | null {
+  const value = property(printed, key);
+  if (value === null) return null;
+  if (!Array.isArray(value) || !value.every((item): item is number => typeof item === "number")) {
+    throw new Error(`the child printed no list of numbers as ${key}`);
+  }
+  return value;
+}
+
+/** The three CPU fields of what a child printed or appended. */
+function cpusOf(printed: unknown): Cpus {
+  return {
+    cpuStart: nullableField(printed, "cpuStart"),
+    cpuEnd: nullableField(printed, "cpuEnd"),
+    threadCpus: nullableNumbersField(printed, "threadCpus"),
+  };
+}
+
+/**
+ * Reads the one CPU record a process appended to its CPU file.
+ *
+ * @param text - The file's text; empty when the file does not exist.
+ * @returns The record's CPUs.
+ * @throws Error when the text holds no record or more than one, or its record does not parse or
+ *   holds a CPU field of the wrong type.
+ */
+function cpuRecord(text: string): Cpus {
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const [line] = lines;
+  if (line === undefined || lines.length > 1) {
+    throw new Error(`the child appended ${lines.length} CPU records, not one`);
+  }
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch (error) {
+    throw new Error(`the child's CPU record does not parse: ${thrownMessage(error)}`, {
+      cause: error,
+    });
+  }
+  return cpusOf(record);
+}
+
+/**
+ * Runs `read` with a fresh CPU file for the bench file's case to append its record to, then reads
+ * that record and removes the file's directory.
+ *
+ * @param dependencies - The temporary directory maker, the file reader and the remover.
+ * @param read - Times the body in a process told to record its CPUs in the file it is given.
+ * @returns What `read` measured, with the recorded CPUs and `null` for what such a process does
+ *   not report.
+ * @throws Whatever `read` throws, or an Error as {@link cpuRecord} says.
+ * @throws Whatever creating or removing the directory throws.
+ */
+function readRecorded(
+  dependencies: Dependencies,
+  read: (cpuFile: string) => RepsetSample,
+): Measured {
+  const directory = dependencies.temporaryDirectory();
+  try {
+    const cpuFile = join(directory, "cpu.jsonl");
+    const { median, sampleCount } = read(cpuFile);
+    const cpus = cpuRecord(dependencies.readers.file(cpuFile) ?? "");
+    return { median, sampleCount, ...NOT_REPORTED, ...cpus };
+  } finally {
+    dependencies.remove(directory);
+  }
+}
+
 /** Starts the bun executable on `args`, after the flags repset's own children start with. */
 function spawnOnBun(
   dependencies: Dependencies,
@@ -377,6 +357,7 @@ function runBunChild(dependencies: Dependencies, script: string, args: readonly 
  *
  * @param dependencies - The spawner and the bun executable.
  * @param request - What the child is asked to do.
+ * @param env - The child's environment; the driver's own when absent.
  * @returns The result the child wrote.
  * @throws Error when the child could not start, wrote no result or one that does not answer
  *   `request`, or wrote a failed result.
@@ -384,8 +365,9 @@ function runBunChild(dependencies: Dependencies, script: string, args: readonly 
 function runRepsetChild<R extends ChildRequest>(
   dependencies: Dependencies,
   request: R,
+  env?: NodeJS.ProcessEnv,
 ): ResultByMode[R["mode"]] {
-  const run = spawnChildEntry(dependencies, request);
+  const run = spawnChildEntry(dependencies, request, env);
   const read = readResult(run.result ?? "", request);
   if (typeof read === "string") throw new Error(`${exitOf("the child", run)}: ${read}`);
   if (isFailed(read)) {
@@ -419,11 +401,12 @@ function listedCaseId(dependencies: Dependencies, body: BodyName): string {
  *
  * @param dependencies - The spawner and the bun executable.
  * @param id - The case's id, as the list request gave it.
+ * @param cpuFile - The file the case appends its CPU record to.
  * @returns The median and sample count the child measured.
  * @throws Error when the child fails as {@link runRepsetChild} says, or its timing holds no finite
  *   median.
  */
-function readRepsetChild(dependencies: Dependencies, id: string): Measured {
+function readRepsetChild(dependencies: Dependencies, id: string, cpuFile: string): RepsetSample {
   const request: MeasureRequest = {
     mode: "measure",
     file: ABSOLUTE_BENCH_FILE,
@@ -434,11 +417,12 @@ function readRepsetChild(dependencies: Dependencies, id: string): Measured {
     time: true,
     memory: false,
   };
-  const stats = runRepsetChild(dependencies, request).time?.stats;
+  const env = { ...process.env, [CPU_FILE_VAR]: cpuFile };
+  const stats = runRepsetChild(dependencies, request, env).time?.stats;
   if (stats === undefined || !Number.isFinite(stats.median)) {
     throw new Error("the child wrote no finite median");
   }
-  return { median: stats.median, sampleCount: stats.sampleCount, ...NOT_REPORTED };
+  return { median: stats.median, sampleCount: stats.sampleCount };
 }
 
 /**
@@ -448,6 +432,7 @@ function readRepsetChild(dependencies: Dependencies, id: string): Measured {
  * @param dependencies - The spawner and the bun executable.
  * @param body - The body whose baseline case to run.
  * @param sampleCount - The sample count to run the case at.
+ * @param cpuFile - The file the case appends its CPU record to.
  * @returns The median the case printed, in nanoseconds per call.
  * @throws Error when the child could not start, or as {@link baselineMedian} says.
  */
@@ -455,9 +440,10 @@ function readChildBaseline(
   dependencies: Dependencies,
   body: BodyName,
   sampleCount: number,
+  cpuFile: string,
 ): number {
   const { request, env } = baselineSpawn(body, { callsPerSample: 1, sampleCount });
-  const run = spawnChildEntry(dependencies, request, env);
+  const run = spawnChildEntry(dependencies, request, { ...env, [CPU_FILE_VAR]: cpuFile });
   return baselineMedian("repset's child entry", {
     status: run.status,
     signal: run.signal ?? null,
@@ -484,8 +470,9 @@ interface BodySetup {
  * @param body - The body to time.
  * @param setup - The body's fixed sample count and listed case id.
  * @returns What the process reported, with `null` for what its side does not report.
- * @throws Whatever the repset reader throws, or an Error when a child fails or repset-child-direct
- *   runs without a listed case id.
+ * @throws Whatever the repset reader throws, or an Error when a child fails, a process that timed
+ *   through the bench file left no single CPU record (see {@link readRecorded}), or
+ *   repset-child-direct runs without a listed case id.
  */
 function readSide(
   dependencies: Dependencies,
@@ -493,26 +480,27 @@ function readSide(
   body: BodyName,
   setup: BodySetup,
 ): Measured {
-  const { sampleCount } = setup;
+  const { sampleCount, caseId } = setup;
   if (side === "repset") {
-    const reading = dependencies.readers.repset(body);
-    return { median: reading.median, sampleCount: reading.sampleCount, ...NOT_REPORTED };
+    return readRecorded(dependencies, (cpuFile) => dependencies.readers.repset(body, cpuFile));
   }
   if (side === "repset-child-direct") {
-    if (setup.caseId === undefined) throw new Error("no case id was listed for the body");
-    return readRepsetChild(dependencies, setup.caseId);
+    if (caseId === undefined) throw new Error("no case id was listed for the body");
+    return readRecorded(dependencies, (cpuFile) => readRepsetChild(dependencies, caseId, cpuFile));
   }
   if (side === "child-baseline" || side === "child-baseline-again") {
-    const median = readChildBaseline(dependencies, body, sampleCount);
-    return { median, sampleCount, ...NOT_REPORTED };
+    return readRecorded(dependencies, (cpuFile) => ({
+      median: readChildBaseline(dependencies, body, sampleCount, cpuFile),
+      sampleCount,
+    }));
   }
   return readScriptSide(dependencies, side, [body, "1", String(sampleCount)], sampleCount);
 }
 
 /**
- * Starts the side's own script on Bun — the baseline child (`baseline-child.ts`), a baseline piece or the variant
- * child — or the baseline child under a Node parent, and turns what it prints into one reading's
- * fields.
+ * Starts the side's own script on Bun — the baseline child (`baseline-child.ts`), a baseline piece
+ * or the variant child — or the baseline child under a Node parent, and turns what it prints into
+ * one reading's fields.
  *
  * @param dependencies - The spawner and the bun executable.
  * @param side - The side to read: one that starts a script of its own.
@@ -528,13 +516,17 @@ function readScriptSide(
   args: readonly string[],
   sampleCount: number,
 ): Measured {
-  if (side === "baseline" || side === "baseline-again") {
-    const printed = runBunChild(dependencies, BASELINE_CHILD, args);
-    return { median: numberField(printed, "median"), sampleCount, ...NOT_REPORTED };
-  }
-  if (side === "baseline-under-parent") {
-    const run = dependencies.spawn(process.execPath, [NODE_PARENT, BASELINE_CHILD, ...args]);
-    return { median: numberField(childOutput(run), "median"), sampleCount, ...NOT_REPORTED };
+  if (side === "baseline" || side === "baseline-again" || side === "baseline-under-parent") {
+    const printed =
+      side === "baseline-under-parent"
+        ? childOutput(dependencies.spawn(process.execPath, [NODE_PARENT, BASELINE_CHILD, ...args]))
+        : runBunChild(dependencies, BASELINE_CHILD, args);
+    return {
+      median: numberField(printed, "median"),
+      sampleCount,
+      ...NOT_REPORTED,
+      ...cpusOf(printed),
+    };
   }
   if (isBaselinePiece(side)) {
     const printed = runBunChild(dependencies, join(DIAGNOSE_DIR, `${side}.ts`), args);
@@ -552,34 +544,8 @@ function readScriptSide(
     secondHalfMedian: nullableField(printed, "secondHalfMedian"),
     p75: nullableField(printed, "p75"),
     p99: nullableField(printed, "p99"),
-    cpuStart: nullableField(printed, "cpuStart"),
-    cpuEnd: nullableField(printed, "cpuEnd"),
+    ...cpusOf(printed),
   };
-}
-
-/**
- * Pins the driver to `cpu`, so every child it starts afterwards inherits that affinity.
- *
- * @param dependencies - The spawner and the driver's process id.
- * @param cpu - The CPU to pin to.
- * @returns `cpu`.
- * @throws Error naming the CPU when `taskset` cannot start or fails.
- */
-function pinTo(dependencies: Dependencies, cpu: number): number {
-  const run = dependencies.spawn("taskset", [
-    "-cp",
-    String(cpu),
-    String(dependencies.environment.pid),
-  ]);
-  if (run.error !== undefined) {
-    throw new Error(`cannot pin the driver to CPU ${cpu}: ${run.error.message}`, {
-      cause: run.error,
-    });
-  }
-  if (run.status !== 0) {
-    throw new Error(`cannot pin the driver to CPU ${cpu}: ${exitOf("taskset", run)}`);
-  }
-  return cpu;
 }
 
 /**
@@ -587,21 +553,32 @@ function pinTo(dependencies: Dependencies, cpu: number): number {
  *
  * Before the first cycle, one unrecorded repset reading per body fixes the sample count that
  * body's baseline and variant children run at, and when repset-child-direct runs, one list request
- * per body picks the case it measures. Cycle `k` of each body runs the sides rotated left
- * by `k`, so each side holds each position equally often, and the bodies alternate cycle by cycle.
- * With `--pin`, the driver pins itself to CPU `k mod cpuCount` before cycle `k` of each body.
+ * per body picks the case it measures. Without `--interleave`, cycle `k` of each body runs the
+ * sides rotated left by `k`, so each side holds each position equally often. With `--interleave`,
+ * each cycle rotates by its index within its pinned or unpinned half. The bodies alternate cycle by
+ * cycle. With `--pin`, the driver pins itself to CPU `k mod cpuCount` before cycle `k` of each body. With
+ * `--interleave`, it reads its starting affinity once, then runs the cycles in the order
+ * {@link cycleSetups} plans, pinning before each body of a pinned cycle and setting the
+ * starting affinity back before each body of an unpinned one.
  *
  * @param argv - The arguments after the script path.
  * @param dependencies - What the diagnosis reads, starts and writes through.
  * @throws Error when the arguments are bad (see {@link parseOptions}).
- * @throws Error naming the side, body and cycle when a process fails, or the side, body and `list`
- *   when a list request fails; the records appended before it stay in the file.
- * @throws Error naming the CPU when pinning fails, or when the commit cannot be read.
+ * @throws Error naming the side, body and cycle when a process fails or a process that timed through
+ *   the bench file appended no single CPU record, or the side, body and `list` when a list request
+ *   fails; the records appended before it stay in the file.
+ * @throws Error naming the body when its unrecorded repset reading fails.
+ * @throws Error naming the CPU when pinning fails.
+ * @throws Error when the commit cannot be read.
+ * @throws Error naming the driver's process id when an interleaved run cannot read its starting
+ *   affinity, or the CPU list when it cannot set it back.
  * @throws Whatever `append` throws.
  */
 export function runDiagnosis(argv: readonly string[], dependencies: Dependencies): void {
-  const options = parseOptions(argv);
   const { environment } = dependencies;
+  const parsed = parseOptions(argv);
+  const seed = parsed.interleave ? (parsed.seed ?? environment.drawSeed()) : null;
+  const options = { ...parsed, seed };
   const write = (record: Record<string, unknown>): void => {
     dependencies.append(options.out, `${JSON.stringify(record)}\n`);
   };
@@ -616,11 +593,12 @@ export function runDiagnosis(argv: readonly string[], dependencies: Dependencies
   const caseIds = { each: caseId("each"), inlined: caseId("inlined") };
   write(headerRecord(dependencies, options, sampleCounts));
   const sideCount = options.sides.length;
-  for (let cycle = 0; cycle < options.cyclesPerBody; cycle += 1) {
+  const setups = cycleSetups(dependencies, options);
+  for (const [cycle, { rotation, affinity }] of setups.entries()) {
     for (const body of BODY_NAMES) {
-      const pinnedCpu = options.pin ? pinTo(dependencies, cycle % environment.cpuCount) : null;
+      const pinnedCpu = applyAffinity(dependencies, affinity);
       for (let position = 0; position < sideCount; position += 1) {
-        const side = valueAt(options.sides, (cycle + position) % sideCount);
+        const side = valueAt(options.sides, (rotation + position) % sideCount);
         const measured = labeled(`${side} ${body} cycle ${cycle}`, () =>
           readSide(dependencies, side, body, {
             sampleCount: sampleCounts[body],

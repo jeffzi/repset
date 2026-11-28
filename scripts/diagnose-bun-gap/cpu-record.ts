@@ -5,7 +5,7 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 
 /** The environment variable naming the file a recording case appends its CPU record to. */
-const CPU_FILE_VAR = "DIAGNOSE_CPU_FILE";
+export const CPU_FILE_VAR = "DIAGNOSE_CPU_FILE";
 
 /** Index of `processor` (field 39 of a `stat` file) among the fields after the command name. */
 const PROCESSOR_INDEX_AFTER_NAME = 36;

@@ -12,6 +12,9 @@ interface FieldTypes {
   boolean: boolean;
   "string?": string | null;
   "number?": number | null;
+  "optional numbers?": number[] | null;
+  "optional boolean": boolean;
+  "optional number": number;
   strings: string[];
   counts: { each: number; inlined: number };
   body: BodyName;
@@ -19,12 +22,24 @@ interface FieldTypes {
 
 type FieldKind = keyof FieldTypes;
 
+/**
+ * The kinds whose field a line may leave out, as run files written before the field existed do, and
+ * as a header of a run that does not interleave does with `interleaved` and `seed`.
+ */
+type OptionalKind = "optional numbers?" | "optional boolean" | "optional number";
+
 const CHECKS: { readonly [Kind in FieldKind]: (value: unknown) => boolean } = {
   string: (value) => typeof value === "string",
   number: (value) => typeof value === "number",
   boolean: (value) => typeof value === "boolean",
   "string?": (value) => value === null || typeof value === "string",
   "number?": (value) => value === null || typeof value === "number",
+  "optional numbers?": (value) =>
+    value === undefined ||
+    value === null ||
+    (Array.isArray(value) && value.every((item) => typeof item === "number")),
+  "optional boolean": (value) => value === undefined || typeof value === "boolean",
+  "optional number": (value) => value === undefined || typeof value === "number",
   strings: (value) => Array.isArray(value) && value.every((item) => typeof item === "string"),
   counts: (value) =>
     isRecord(value) && typeof value["each"] === "number" && typeof value["inlined"] === "number",
@@ -44,6 +59,8 @@ export const HEADER_FIELDS = {
   runId: "string?",
   runAttempt: "string?",
   pinned: "boolean",
+  interleaved: "optional boolean",
+  seed: "optional number",
   cyclesPerBody: "number",
   sides: "strings",
   sampleCounts: "counts",
@@ -64,16 +81,24 @@ export const READING_FIELDS = {
   p99: "number?",
   cpuStart: "number?",
   cpuEnd: "number?",
+  threadCpus: "optional numbers?",
   pinnedCpu: "number?",
   time: "string",
 } as const satisfies Record<string, FieldKind>;
 
 /**
  * A parsed readings-file line: its `kind` plus one property per entry of `Fields`, typed by the
- * field's kind. `Header` and `Reading` in `parse-input.ts` are built from it.
+ * field's kind and optional when the kind is. `Header` and `Reading` in `parse-input.ts` are built
+ * from it.
  */
 export type Line<Kind extends string, Fields extends Record<string, FieldKind>> = { kind: Kind } & {
-  -readonly [Name in keyof Fields]: FieldTypes[Fields[Name]];
+  -readonly [
+    Name in keyof Fields as Fields[Name] extends OptionalKind ? never : Name
+  ]: FieldTypes[Fields[Name]];
+} & {
+  -readonly [
+    Name in keyof Fields as Fields[Name] extends OptionalKind ? Name : never
+  ]?: FieldTypes[Fields[Name]];
 };
 
 /** Whether every field of `value` named in `fields` holds the type its kind admits. */

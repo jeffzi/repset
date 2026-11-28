@@ -2,7 +2,8 @@
  * The diagnosis's header record: the machine and run it times on, and the options it times with.
  */
 import type { BodyName } from "../check-timing-accuracy/bodies.js";
-import type { Dependencies, Options, Spawner } from "../diagnose-bun-gap.js";
+import type { Dependencies, Spawner } from "../diagnose-bun-gap.js";
+import type { Options } from "./options.js";
 
 function trimmedOrNull(text: string | undefined): string | null {
   return text?.trim() ?? null;
@@ -29,7 +30,8 @@ function headCommit(spawn: Spawner): string {
  * Builds the header record: the machine, the run and the diagnosis's options.
  *
  * @param dependencies - The readers, the spawner and the environment.
- * @param options - The diagnosis's options.
+ * @param options - The diagnosis's options; an interleaved run's `seed` is the one it orders its
+ *   cycles by, drawn or given.
  * @param sampleCounts - The sample count each body's baseline and variant children run at.
  * @returns The header record.
  * @throws Error when the commit cannot be read.
@@ -54,6 +56,7 @@ export function headerRecord(
     runId: environment.variables["GITHUB_RUN_ID"] ?? null,
     runAttempt: environment.variables["GITHUB_RUN_ATTEMPT"] ?? null,
     pinned: options.pin,
+    ...(options.interleave ? { interleaved: true, seed: options.seed } : {}),
     cyclesPerBody: options.cyclesPerBody,
     sides: options.sides,
     sampleCounts,

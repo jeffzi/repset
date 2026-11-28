@@ -1,10 +1,12 @@
 name: Bun gap diagnosis
 
 # Measurement only, never merged: times repset, the timing accuracy check's baseline loop and the
-# baseline variants on Bun, one process at a time, to find why repset reads above the baseline on
-# one-call scenarios. `runs-on` cannot choose the machine, so one run starts six jobs at once, each on
-# its own runner, and the CPU models they land on are recorded with no rerun; the "Machine" step
-# names the CPU, and the job log's "Set up job" header the cloud.
+# baseline variants on Bun, one process at a time, to find what sets the speed level a Bun process
+# lands on. Each job runs one pass whose cycles mix pinned and unpinned in a seeded random
+# order, and every reading records the CPUs its process ran on. `runs-on` cannot choose the machine,
+# so one run starts six jobs at once, each on its own runner, and the CPU models they land on are
+# recorded with no rerun; the "Machine" step names the CPU, and the job log's "Set up job" header
+# the cloud.
 on:
   push:
     branches: [fix-ci/bun-timing-gap]
@@ -12,6 +14,7 @@ on:
       - .github/workflows/diagnose-bun-gap.yml
       - scripts/diagnose-bun-gap.ts
       - scripts/diagnose-bun-gap/**
+      - scripts/check-timing-accuracy/**
       - Taskfile.yml
   workflow_dispatch:
 
@@ -30,7 +33,7 @@ env:
 
 jobs:
   diagnose:
-    name: Bun gap diagnosis, job ${{ matrix.job }}, unpinned then pinned
+    name: Bun gap diagnosis, job ${{ matrix.job }}, pinned and unpinned interleaved
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -70,16 +73,25 @@ jobs:
           printf '%s\n' "$status" >out/check-timing-accuracy.status
           printf 'check-timing-accuracy exited %s\n' "$status"
 
-      - name: Unpinned pass
-        id: unpinned
+      # 348 cycles: 174 pinned and 174 unpinned, 29 per side per position in each condition.
+      - name: Interleaved pass
         run: |
           mkdir -p out
-          task diagnose-bun-gap -- --job "$JOB" --sides "$SIDES" --out out/unpinned.jsonl
+          task diagnose-bun-gap -- --interleave --cycles 348 --job "$JOB" --sides "$SIDES" \
+            --out out/interleaved.jsonl
 
-      # Runs after a failed unpinned pass too; a skipped one means setup failed.
-      - name: Pinned pass
-        if: ${{ !cancelled() && steps.unpinned.outcome != 'skipped' }}
-        run: task diagnose-bun-gap -- --pin --job "$JOB" --sides "$SIDES" --out out/pinned.jsonl
+      # Whether the runner lets `perf` count instructions and cycles, for the steps that would
+      # time the span with it. Runs after a failed pass too; a missing or denied `perf` is a
+      # reading, so the step records its status and never fails the job.
+      - name: Perf probe
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p out
+          status=0
+          perf stat -e instructions,cycles -- bun --version >out/perf-probe.txt 2>&1 || status=$?
+          printf '%s\n' "$status" >out/perf-probe.status
+          printf 'perf probe exited %s\n' "$status"
 
       # Always, so a failed pass or a job stopped at its timeout keeps every finished reading.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

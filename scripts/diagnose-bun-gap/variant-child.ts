@@ -4,15 +4,14 @@
 // The Bun gap diagnosis's variant child: one body timed by one variant of the timing accuracy check's
 // baseline loop, at the calls per sample and sample count the driver gives. It prints one JSON line:
 // the median, the medians of the first and second half of the samples, p75 and p99, all in ns per
-// call, the sample count, and the CPU the process ran on before and after timing.
+// call, the sample count, the CPU the process ran on before and after timing, and the CPU each of
+// its threads ran on after timing.
 //
 //   <node --import tsx | bun> --expose-gc variant-child.ts <variant> <body> <calls> <samples>
 //
 // Importing it runs nothing. Each variant is written out in full: `none` is a copy of
-// `baseline-child.ts`'s loop, and every other variant differs from `none` by
-// the one change its name says, so a shared helper would itself be a difference.
-import { readFileSync } from "node:fs";
-
+// `baseline-child.ts`'s loop, and every other variant differs from `none` by the one change its
+// name says, so a shared helper would itself be a difference.
 import {
   collectGarbage as repsetCollectGarbage,
   DEFAULT_MIN_SAMPLES,
@@ -30,46 +29,12 @@ import {
   positionSum,
   type State,
 } from "../check-timing-accuracy/bodies.js";
+import { lastCpu, listNames, readUtf8, threadCpus } from "./cpu-record.js";
 import { isVariant, VARIANTS, type Variant } from "./variants.js";
 
 declare global {
   /** Holds what the timed loops leave behind, so no engine treats the body's work as dead. */
   var benchSink: number | undefined;
-}
-
-/** Index of `processor` (field 39 of `/proc/<pid>/stat`) among the fields after the command name. */
-const PROCESSOR_INDEX_AFTER_NAME = 36;
-
-/**
- * Reads the CPU a process last ran on from Linux's `/proc/<pid>/stat`.
- *
- * The command name sits between the first `(` and the last `)` of the line and may hold spaces and
- * parentheses itself, so the fields are counted from the last `)`.
- *
- * @param pid - The process to look up.
- * @param readText - Returns the text of the file at a path; throws an `ENOENT` error when the file
- *   does not exist.
- * @returns The `processor` field, or `null` when the stat file does not exist (no `/proc`, or the
- *   process is gone).
- * @throws Error naming the line read, when it holds too few fields after the command name or its
- *   `processor` field is not a non-negative integer.
- * @throws Whatever `readText` throws other than an `ENOENT` error, unwrapped.
- */
-export function lastCpu(pid: number, readText: (path: string) => string): number | null {
-  let line: string;
-  try {
-    line = readText(`/proc/${pid}/stat`).trim();
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
-  }
-  const nameEnd = line.lastIndexOf(")");
-  const afterName = nameEnd === -1 ? "" : line.slice(nameEnd + 1);
-  const processor = afterName.trim().split(/\s+/)[PROCESSOR_INDEX_AFTER_NAME];
-  if (processor === undefined || !/^\d+$/.test(processor)) {
-    throw new Error(`no processor field in /proc/${pid}/stat line '${line}'`);
-  }
-  return Number(processor);
 }
 
 // ---------------------------------------------------------------------------
@@ -90,10 +55,6 @@ function isBodyName(value: string): value is BodyName {
 
 function isPositiveInteger(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 1;
-}
-
-function readUtf8(path: string): string {
-  return readFileSync(path, "utf8");
 }
 
 /**
@@ -165,6 +126,7 @@ function oneSample(state: State): number {
 }
 
 /** `none`, taking each timed sample through {@link oneSample}. */
+// fallow-ignore-next-line complexity -- a copy of the baseline child's loops; see the file header
 function sampleFunction(state: State, gc: NodeJS.GCFunction): Float64Array {
   const warmEnd = performance.now() + WARMUP_MIN_MS;
   let warmed = 0;
@@ -298,6 +260,7 @@ function allSixSample(timed: TimedWithClock, count: number): number {
 }
 
 /** Every one of the six differences at once: repset's shared-state loop shape at a fixed count. */
+// fallow-ignore-next-line complexity -- a copy of the baseline child's loops; see the file header
 function allSix(timed: TimedWithClock, count: number, gc: NodeJS.GCFunction): Float64Array {
   const { now } = timed;
   let warmed = 0;
@@ -353,8 +316,9 @@ function repsetBuffer(state: State, gc: NodeJS.GCFunction): Float64Array {
 
 /**
  * Times the body through repset's own built shared-state sampler at the fixed count, with the
- * clock, resolution, collection, `minTime` and `minSamples` repset's child gives it
- * (the `sampleSharedState` call in `measure`, `src/measure/measure.ts`). Its sample count is the sampler's own, not `samples`.
+ * clock, resolution, collection, `minTime` and `minSamples` repset's child gives it (the
+ * `sampleSharedState` call in `measure`, `src/measure/measure.ts`). Its sample count is the
+ * sampler's own, not `samples`.
  */
 async function repsetSampler(state: State, gc: NodeJS.GCFunction): Promise<Float64Array> {
   const { sampleSharedState } = await import("../../dist/measure/sampler.js");
@@ -412,6 +376,7 @@ const TIMERS: Readonly<Record<Variant, TimeVariant>> = {
  * @throws Error naming the bad argument when the variant, body, calls or samples are not valid.
  * @throws Whatever timing or reading the CPU throws.
  */
+// fallow-ignore-next-line complexity -- runs only in a spawned process under `import.meta.main`; coverage covers `src/` alone, so no test run can reach it
 async function main(): Promise<void> {
   if (!isVariant(variantArg)) {
     throw new Error(`unknown variant '${variantArg}': expected ${VARIANTS.join(", ")}`);
@@ -434,6 +399,7 @@ async function main(): Promise<void> {
   const cpuStart = lastCpu(process.pid, readUtf8);
   const spans = await TIMERS[variantArg](state, gc);
   const cpuEnd = lastCpu(process.pid, readUtf8);
+  const cpus = threadCpus(readUtf8, listNames);
   globalThis.benchSink = positionSum(state);
   const half = Math.floor(spans.length / 2);
   const all = summarize(spans, spans.length, calls);
@@ -446,6 +412,7 @@ async function main(): Promise<void> {
     sampleCount: spans.length,
     cpuStart,
     cpuEnd,
+    threadCpus: cpus,
   };
   process.stdout.write(`${JSON.stringify(line)}\n`);
 }

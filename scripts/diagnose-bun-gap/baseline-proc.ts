@@ -8,7 +8,7 @@
 //
 //   bun --expose-gc baseline-proc.ts <body> <calls per sample> <samples>
 //
-// The `/proc` reader is the variant child's `lastCpu`, copied: importing it would load a module the
+// The `/proc` reader is `cpu-record.ts`'s `lastCpu`, copied: importing it would load a module the
 // baseline child never loads, a second difference.
 import { readFileSync } from "node:fs";
 
@@ -46,7 +46,7 @@ const PROCESSOR_INDEX_AFTER_NAME = 36;
  *   `processor` field is not a non-negative integer.
  * @throws Whatever `readText` throws other than an `ENOENT` error, unwrapped.
  */
-// fallow-ignore-next-line complexity -- a copy of the variant child's `lastCpu`, whose own tests cover it; see the file header
+// fallow-ignore-next-line complexity -- a copy of `cpu-record.ts`'s `lastCpu`, whose own tests cover it; see the file header
 function lastCpu(pid: number, readText: (path: string) => string): number | null {
   let line: string;
   try {

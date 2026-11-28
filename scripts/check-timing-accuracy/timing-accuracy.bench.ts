@@ -5,9 +5,13 @@
 //
 // `bench` and the loop's helpers come from the built entry, so a child loads one copy of repset, the
 // built one, as a user's child does.
+//
+// Every case takes its `setup` and `teardown` from `cpuRecordHooks`, which records the CPUs the
+// process ran on when `DIAGNOSE_CPU_FILE` is set and is the case's bare `setup` otherwise.
 import { bench } from "../../dist/index.js";
 import { exposedGc, summarize } from "../../dist/measure/measure.js";
 import { WARMUP_MIN_MS, WARMUP_MIN_SAMPLES } from "../../dist/measure/sampler.js";
+import { cpuRecordHooks } from "../diagnose-bun-gap/cpu-record.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
@@ -114,9 +118,9 @@ function timeBare(body: (state: State) => void, state: State): void {
 
 for (const name of BODY_NAMES) {
   const body = BODIES[name];
-  bench(benchName(name), { setup: buildState, fn: body });
+  bench(benchName(name), { ...cpuRecordHooks(buildState), fn: body });
   bench(baselineName(name), {
-    setup: buildState,
+    ...cpuRecordHooks(buildState),
     fn: (state) => {
       timeBare(body, state);
     },

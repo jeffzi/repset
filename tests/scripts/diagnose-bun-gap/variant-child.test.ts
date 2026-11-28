@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lastCpu } from "../../../scripts/diagnose-bun-gap/variant-child.js";
+import { lastCpu, threadCpus } from "../../../scripts/diagnose-bun-gap/cpu-record.js";
 
 const PID = 1234;
 
@@ -73,6 +73,82 @@ describe("lastCpu", () => {
       };
 
       const act = (): number | null => lastCpu(PID, read);
+
+      expect(act).toThrow(denied);
+    });
+  });
+});
+
+const TASK_DIR = "/proc/self/task";
+
+/** A reader over `/proc/self/task/<threadId>/stat` for each thread in `cpus`, failing with ENOENT elsewhere. */
+function tasksWith(cpus: Readonly<Record<string, string>>): (path: string) => string {
+  return (path) => {
+    const threadId = Object.keys(cpus).find((key) => path === `${TASK_DIR}/${key}/stat`);
+    if (threadId === undefined) {
+      throw readError("ENOENT");
+    }
+    return statLine("node", cpus[threadId] ?? "");
+  };
+}
+
+/** A lister that holds only `/proc/self/task` with `threadIds`, and fails with ENOENT for any other path. */
+function taskDirWith(threadIds: readonly string[]): (path: string) => readonly string[] {
+  return (path) => {
+    if (path !== TASK_DIR) {
+      throw readError("ENOENT");
+    }
+    return threadIds;
+  };
+}
+
+describe("threadCpus", () => {
+  describe("when every listed thread has a stat file", () => {
+    it("returns each thread's processor field in listing order", () => {
+      const read = tasksWith({ "1234": "3", "1240": "0", "1251": "6" });
+      const list = taskDirWith(["1234", "1240", "1251"]);
+
+      const cpus = threadCpus(read, list);
+
+      expect(cpus).toStrictEqual([3, 0, 6]);
+    });
+  });
+
+  describe("when a thread ends between the listing and its stat read", () => {
+    it("skips that thread", () => {
+      const read = tasksWith({ "1234": "3", "1251": "6" });
+      const list = taskDirWith(["1234", "1240", "1251"]);
+
+      const cpus = threadCpus(read, list);
+
+      expect(cpus).toStrictEqual([3, 6]);
+    });
+  });
+
+  describe("when /proc/self/task does not exist", () => {
+    it("returns null", () => {
+      const read = tasksWith({});
+      const noProc = (): readonly string[] => {
+        throw readError("ENOENT");
+      };
+
+      const cpus = threadCpus(read, noProc);
+
+      expect(cpus).toBeNull();
+    });
+  });
+
+  describe("when a read fails for a reason other than a missing file", () => {
+    const denied = readError("EACCES");
+    const deny = (): never => {
+      throw denied;
+    };
+
+    it.each([
+      { case: "listing the threads", read: tasksWith({ "1234": "3" }), list: deny },
+      { case: "reading a thread's stat file", read: deny, list: taskDirWith(["1234"]) },
+    ])("propagates the error from $case", ({ read, list }) => {
+      const act = (): readonly number[] | null => threadCpus(read, list);
 
       expect(act).toThrow(denied);
     });

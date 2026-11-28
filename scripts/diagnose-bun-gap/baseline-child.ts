@@ -1,11 +1,19 @@
 // fallow-ignore-file code-duplication -- the pre-fix baseline, kept as it ran so the `baseline`
 // sides read the reference the earlier rounds read; the check's own copy now lives in its bench file
+
 // The timing accuracy check's baseline before it moved into repset's child, kept for the
 // diagnosis's `baseline` sides: one body timed in a bare loop, nothing around the body call but the
 // loop and the clock reads. It runs at the calls per sample and sample count repset's child
-// reported, and prints `{"median": <ns per call>}` on stdout.
+// reported, and prints `{"median": <ns per call>, "cpuStart", "cpuEnd", "threadCpus"}` on stdout:
+// the CPU the process ran on before and after timing and the CPU each of its threads ran on after,
+// each `null` where `/proc` does not exist.
 //
 //   <node --import tsx | bun> --expose-gc baseline-child.ts <body> <calls per sample> <samples>
+//
+// The `/proc` readers are `cpu-record.ts`'s, copied: importing them would load a module the
+// baseline never loads, a second difference.
+import { readdirSync, readFileSync } from "node:fs";
+
 import { exposedGc, summarize } from "../../src/measure/measure.js";
 import { WARMUP_MIN_MS, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import {
@@ -20,6 +28,66 @@ import {
 declare global {
   /** Holds the moved positions after timing, so no engine treats the body's work as dead. */
   var benchSink: number | undefined;
+}
+
+/** Index of `processor` (field 39 of a `stat` file) among the fields after the command name. */
+const PROCESSOR_INDEX_AFTER_NAME = 36;
+
+/** Whether `error` is the error a read of a missing file throws. */
+function isMissing(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+/**
+ * Reads the CPU a process or thread last ran on from its `/proc` `stat` file: `cpu-record.ts`'s
+ * `statCpu`, copied.
+ *
+ * @param path - The `stat` file to read.
+ * @returns The `processor` field, or `null` when the stat file does not exist.
+ * @throws Error naming the line read, when it holds no valid `processor` field.
+ * @throws Whatever reading the file throws other than an `ENOENT` error, unwrapped.
+ */
+// fallow-ignore-next-line complexity -- a copy of `cpu-record.ts`'s `statCpu` (see the file header); it runs only in the spawned child, and coverage covers `src/` alone
+function statCpu(path: string): number | null {
+  let line: string;
+  try {
+    line = readFileSync(path, "utf8").trim();
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  const nameEnd = line.lastIndexOf(")");
+  const afterName = nameEnd === -1 ? "" : line.slice(nameEnd + 1);
+  const processor = afterName.trim().split(/\s+/)[PROCESSOR_INDEX_AFTER_NAME];
+  if (processor === undefined || !/^\d+$/.test(processor)) {
+    throw new Error(`no processor field in ${path} line '${line}'`);
+  }
+  return Number(processor);
+}
+
+/**
+ * Reads the CPU each thread of this process last ran on: `cpu-record.ts`'s `threadCpus`, copied.
+ *
+ * @returns Each thread's `processor` field in listing order, without the threads that ended between
+ *   the listing and their stat read; `null` when `/proc/self/task` does not exist.
+ * @throws Error naming the line read, when a stat line holds no valid `processor` field.
+ * @throws Whatever listing or reading throws other than an `ENOENT` error, unwrapped.
+ */
+// fallow-ignore-next-line complexity -- a copy of `cpu-record.ts`'s `threadCpus` (see the file header); it runs only in the spawned child, and coverage covers `src/` alone
+function threadCpus(): number[] | null {
+  let threadIds: string[];
+  try {
+    threadIds = readdirSync("/proc/self/task");
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  const cpus: number[] = [];
+  for (const threadId of threadIds) {
+    const cpu = statCpu(`/proc/self/task/${threadId}/stat`);
+    if (cpu !== null) cpus.push(cpu);
+  }
+  return cpus;
 }
 
 const [name = "", callsArg = "", samplesArg = ""] = process.argv.slice(2);
@@ -93,7 +161,10 @@ function run(state: State, gc: NodeJS.GCFunction): Float64Array {
 }
 
 const state = buildState();
+const cpuStart = statCpu(`/proc/${process.pid}/stat`);
 const spans = run(state, collect);
+const cpuEnd = statCpu(`/proc/${process.pid}/stat`);
+const cpus = threadCpus();
 globalThis.benchSink = positionSum(state);
 const { median } = summarize(spans, samples, calls);
-process.stdout.write(`${JSON.stringify({ median })}\n`);
+process.stdout.write(`${JSON.stringify({ median, cpuStart, cpuEnd, threadCpus: cpus })}\n`);

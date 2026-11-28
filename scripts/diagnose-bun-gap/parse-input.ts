@@ -54,10 +54,10 @@ function parseLine(file: string, number: number, line: string): Header | Reading
   } catch (error) {
     throw new Error(`${file} line ${number}: not valid JSON`, { cause: error });
   }
-  // Files written before the header carried the matrix job have no `job`; they ran outside a
-  // matrix, which `job: null` says.
-  if (isRecord(value) && value["kind"] === "header" && !("job" in value)) {
-    value = { ...value, job: null };
+  // A header without `job` ran outside a matrix, which `job: null` says. The driver writes
+  // `interleaved` only when it interleaves, so a header without it did not.
+  if (isRecord(value) && value["kind"] === "header") {
+    value = { job: null, interleaved: false, ...value };
   }
   if (isHeader(value) || isReading(value)) {
     return value;
@@ -104,7 +104,9 @@ export function parseArguments(argv: readonly string[]): Arguments {
 
 /**
  * Parses one run file. Text after the last newline that is not valid JSON is the unfinished line a
- * stopped run leaves, and is dropped. A header without `job` reads as `job: null`.
+ * stopped run leaves, and is dropped. Text with no newline is the file's first line and is never
+ * dropped, so a file that is not a run file fails on its line 1. A header without `job` reads as
+ * `job: null`, and one without `interleaved` as `interleaved: false`.
  *
  * @param file - The file's path, named in errors.
  * @param cloud - The cloud label given for the file.
@@ -112,13 +114,12 @@ export function parseArguments(argv: readonly string[]): Arguments {
  * @returns The run, with the header and every finished reading.
  * @throws Error naming the file and line of a line that is not valid JSON, not a header or
  *   reading of the expected shape, or a header after the first line.
- * @throws Error naming the file when its first line is not a header.
+ * @throws Error naming the file when its first line is a reading.
  */
 export function parseRun(file: string, cloud: string, text: string): Run {
   const lines = text.split("\n");
-  const last = lines.pop() ?? "";
-  if (isJson(last)) {
-    lines.push(last);
+  if (lines.length > 1 && !isJson(lines.at(-1) ?? "")) {
+    lines.pop();
   }
   const [first, ...rest] = lines.map((line, index) => parseLine(file, index + 1, line));
   if (!isHeader(first)) {

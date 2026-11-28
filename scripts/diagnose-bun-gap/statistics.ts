@@ -1,6 +1,6 @@
 /**
- * The statistics the Bun gap diagnosis's analysis reports: paired intervals, speed levels and the
- * two-proportion test.
+ * The statistics the Bun gap diagnosis's analysis reports: paired intervals, speed levels, the
+ * two-proportion test and exact bounds on a binomial share.
  */
 import { valueAt } from "../../src/utils.js";
 
@@ -82,4 +82,63 @@ export function twoProportionP(offA: number, totalA: number, offB: number, total
   const standardError = Math.sqrt(pooled * (1 - pooled) * (1 / totalA + 1 / totalB));
   const z = (offA / totalA - offB / totalB) / standardError;
   return complementaryError(Math.abs(z) / Math.SQRT2);
+}
+
+/** The one-sided 99 % exact bounds on a binomial share. */
+export interface ShareBounds {
+  low: number;
+  high: number;
+}
+
+const ALPHA_99 = 0.01;
+const BISECTION_STEPS = 100;
+
+/** The natural logarithm of `n!` for every `n` from 0 to `top`. */
+function logFactorials(top: number): number[] {
+  const logs = [0];
+  for (let n = 1; n <= top; n++) {
+    logs.push(valueAt(logs, n - 1) + Math.log(n));
+  }
+  return logs;
+}
+
+/** The chance of at most `hits` hits in `n` draws each hit with chance `p`, for 0 < p < 1. */
+function binomialAtMost(hits: number, n: number, p: number, logs: readonly number[]): number {
+  let total = 0;
+  for (let i = 0; i <= hits; i++) {
+    const logChoose = valueAt(logs, n) - valueAt(logs, i) - valueAt(logs, n - i);
+    total += Math.exp(logChoose + i * Math.log(p) + (n - i) * Math.log(1 - p));
+  }
+  return total;
+}
+
+/** The `p` in (0, 1) where `rising`, which grows with `p`, reaches `target`. */
+function bisect(rising: (p: number) => number, target: number): number {
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < BISECTION_STEPS; step++) {
+    const middle = (low + high) / 2;
+    if (rising(middle) < target) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * Bounds a binomial share with the exact one-sided 99 % bounds: the lower bound is the share at
+ * which `hits` or more hits have chance 1 %, the upper bound the share at which `hits` or fewer
+ * have chance 1 %.
+ *
+ * @param hits - The count of hits, from 0 to `n`.
+ * @param n - The count of draws.
+ * @returns The lower bound, 0 when `hits` is 0, and the upper bound, 1 when `hits` is `n`.
+ */
+export function binomialBounds(hits: number, n: number): ShareBounds {
+  const logs = logFactorials(n);
+  const low = hits === 0 ? 0 : bisect((p) => 1 - binomialAtMost(hits - 1, n, p, logs), ALPHA_99);
+  const high = hits === n ? 1 : bisect((p) => 1 - binomialAtMost(hits, n, p, logs), 1 - ALPHA_99);
+  return { low, high };
 }

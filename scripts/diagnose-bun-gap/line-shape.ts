@@ -13,7 +13,6 @@ interface FieldTypes {
   "string?": string | null;
   "number?": number | null;
   "optional numbers?": number[] | null;
-  "optional boolean": boolean;
   "optional number": number;
   strings: string[];
   counts: { each: number; inlined: number };
@@ -24,9 +23,9 @@ type FieldKind = keyof FieldTypes;
 
 /**
  * The kinds whose field a line may leave out, as run files written before the field existed do, and
- * as a header of a run that does not interleave does with `interleaved` and `seed`.
+ * as a header of a run that does not interleave does with `seed`.
  */
-type OptionalKind = "optional numbers?" | "optional boolean" | "optional number";
+type OptionalKind = "optional numbers?" | "optional number";
 
 const CHECKS: { readonly [Kind in FieldKind]: (value: unknown) => boolean } = {
   string: (value) => typeof value === "string",
@@ -38,7 +37,6 @@ const CHECKS: { readonly [Kind in FieldKind]: (value: unknown) => boolean } = {
     value === undefined ||
     value === null ||
     (Array.isArray(value) && value.every((item) => typeof item === "number")),
-  "optional boolean": (value) => value === undefined || typeof value === "boolean",
   "optional number": (value) => value === undefined || typeof value === "number",
   strings: (value) => Array.isArray(value) && value.every((item) => typeof item === "string"),
   counts: (value) =>
@@ -59,7 +57,7 @@ export const HEADER_FIELDS = {
   runId: "string?",
   runAttempt: "string?",
   pinned: "boolean",
-  interleaved: "optional boolean",
+  interleaved: "boolean",
   seed: "optional number",
   cyclesPerBody: "number",
   sides: "strings",

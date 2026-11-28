@@ -29,6 +29,7 @@ function header(overrides: Partial<Header> = {}): Header {
     runId: "7",
     runAttempt: "1",
     pinned: true,
+    interleaved: false,
     cyclesPerBody: 4,
     sides: ["repset", "baseline", "none"],
     sampleCounts: { each: 64, inlined: 64 },
@@ -201,6 +202,27 @@ describe("parseRun", () => {
       expect(parsed.header.job).toBeNull();
     });
 
+    it("exposes the interleaving, the seed and each reading's thread CPUs", () => {
+      const driven = reading({ threadCpus: [1, 3], pinnedCpu: 2 });
+      const text = jsonLines(header({ interleaved: true, seed: 42 }), driven, reading());
+
+      const parsed = parseRun(FILE, "azure", text);
+
+      expect(parsed).toStrictEqual(
+        run([driven, reading()], { header: { interleaved: true, seed: 42 } }),
+      );
+    });
+
+    it("reads a header without interleaved as not interleaved", () => {
+      const older = Object.fromEntries(
+        Object.entries(header()).filter(([key]) => key !== "interleaved"),
+      );
+
+      const parsed = parseRun(FILE, "azure", jsonLines(older, reading()));
+
+      expect(parsed.header.interleaved).toBe(false);
+    });
+
     it("keeps a complete last line that lacks its newline", () => {
       const text = jsonLines(header()) + JSON.stringify(reading());
 
@@ -264,6 +286,14 @@ describe("parseRun", () => {
       const error = errorOf(() => parseRun(FILE, "azure", text));
 
       expect(error.message).toContain(FILE);
+    });
+  });
+
+  describe("when the file is one line of text without its newline", () => {
+    it("throws naming the file and line 1", () => {
+      const error = errorOf(() => parseRun(FILE, "azure", "bun each: repset 958 ns"));
+
+      expect(error.message).toMatch(wordsInOrder(FILE, 1));
     });
   });
 });

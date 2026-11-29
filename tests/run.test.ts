@@ -3,10 +3,13 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConfigError } from "../src/options.js";
+import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js";
+import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
 import { runOnce } from "../src/run.js";
+import { expectConfigError } from "./helpers/config-error.js";
 import {
+  answered,
   APPLE,
   BANANA,
   contender,
@@ -18,13 +21,21 @@ import {
   MELON,
   measured,
   measuredOutcome,
+  memoryOf,
   ranOnce,
   type StartChild,
   startsNoChild,
   stopped,
-} from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
-import { cpu, DISCOVERY, measuresAll, runHere, starter } from "./run-here.js";
+} from "./helpers/fake-children.js";
+import { fixturePath } from "./helpers/fixture-path.js";
+import {
+  cpu,
+  DISCOVERY,
+  measuresAll,
+  type RunInput,
+  runHere,
+  starter,
+} from "./helpers/run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");
@@ -32,6 +43,15 @@ const NESTED_CONFIGS = fixturePath("config", "nested");
 /** A config file that sets `nodeImport` to `./loader.mjs`, beside which `loader.mjs` resolves. */
 const DOT_IMPORT_CONFIG = join(NESTED_CONFIGS, "dot-import.ts");
 
+/** A child starter that measures every case as each request asks, reading 4656 ns and 40 B per call. */
+const answersAsked = starter((request) => answered(request));
+
+/** A child starter that lists, then fails the run with a plain error if a measuring child starts. */
+const startsNoMeasuringChild = starter(() => {
+  throw new Error("a measuring child started");
+});
+
+/** The time `Date` is frozen at while a run starts. */
 const STARTED_AT = new Date("2026-11-01T12:00:00.000Z");
 
 type OnceInput = Parameters<typeof runOnce>[0];
@@ -75,64 +95,56 @@ afterEach(() => {
 describe("run", () => {
   describe("when the run completes", () => {
     it("returns a report holding the inputs, the host and each measured case's result", async () => {
+      freezeClock();
+      const { time } = measured(4656);
+
       const report = await runHere({
         cwd: join(DISCOVERY, "nested"),
         files: ["../a.bench.ts"],
         filter: "bench",
         runtimes: ["node"],
-        minTime: 5,
-        minSampleCount: 8,
         debug: true,
-        timeout: 1234,
         nodeImport: "tsx",
         cpus: () => [cpu("Apple M2 Max"), cpu("Apple M2 Max"), cpu("Apple M2 Max")],
       });
-      const { time } = measured(4656);
 
-      expect(report).toMatchObject({
+      expect(report).toStrictEqual({
+        schema: 1,
         repset: "1.2.3",
+        startedAt: STARTED_AT.toISOString(),
         interrupted: false,
         options: {
           runtimes: ["node"],
+          measure: ["time"],
           files: ["../a.bench.ts"],
           filter: "bench",
-          minTime: 5,
-          minSampleCount: 8,
+          minTime: DEFAULT_MIN_TIME,
+          minSampleCount: DEFAULT_MIN_SAMPLES,
+          contestRepetitionCount: null,
           debug: true,
-          timeout: 1234,
+          seed: null,
+          timeout: DEFAULT_TIMEOUT,
           nodeImport: "tsx",
+          rawSamples: false,
         },
         host: { os: process.platform, arch: process.arch, cpu: "Apple M2 Max", coreCount: 3 },
         results: [
           {
             id: "a.bench.ts",
             name: "a.bench.ts",
+            contender: null,
+            params: {},
             file: "../a.bench.ts",
             runtime: { name: "node", version: found("node").version },
             setupPerCall: true,
             status: "ok",
             error: null,
             time: { unit: "ns/call", median: 4656 },
-            measurements: [{ repetition: null, orderInRepetition: null, time }],
+            memory: null,
+            measurements: [{ repetition: null, orderInRepetition: null, time, memory: null }],
           },
         ],
-      });
-    });
-
-    it("writes every measurement's gc as null when debug is off", async () => {
-      const report = await runHere({
-        debug: false,
-        startChild: listingStarter([APPLE, contender("join"), contender("loop")], () =>
-          measuredOutcome(4656),
-        ),
-      });
-
-      const gcs = report.results.flatMap((result) =>
-        result.measurements.map((measurement) => measurement.time?.gc),
-      );
-      expect({ measured: gcs.length > 1, gcs: new Set(gcs) }).toStrictEqual({
-        measured: true,
-        gcs: new Set([null]),
+        contests: [],
       });
     });
 
@@ -252,19 +264,115 @@ describe("run", () => {
 
       const report = await runHere({ startChild: failsFn });
 
-      expect(report.results).toMatchObject([
+      expect(report.results).toStrictEqual([
         {
           id: "zeta.bench.ts",
           name: "zeta.bench.ts",
+          contender: null,
+          params: {},
           file: "zeta.bench.ts",
           runtime: { name: "node", version: found("node").version },
           setupPerCall: false,
           status: "failed",
           error: { ...error, output: "plum\n" },
           time: null,
-          measurements: [{ repetition: null, orderInRepetition: null, time: null }],
+          memory: null,
+          measurements: [{ repetition: null, orderInRepetition: null, time: null, memory: null }],
         },
       ]);
+    });
+  });
+
+  describe("when measure holds memory", () => {
+    it.each<{
+      measure: NonNullable<RunInput["measure"]>;
+      time: unknown;
+      memory: unknown;
+      measurement: object;
+    }>([
+      {
+        measure: ["time"],
+        time: { unit: "ns/call", median: 4656 },
+        memory: null,
+        measurement: { time: { ...measured(4656).time, gc: null }, memory: null },
+      },
+      {
+        measure: ["memory"],
+        time: null,
+        memory: { unit: "B/call", median: 40 },
+        measurement: { time: null, memory: memoryOf(40) },
+      },
+    ])(
+      "gives a measured result under the measure option $measure its time $time and memory $memory",
+      async ({ measure, time, memory, measurement }) => {
+        const report = await runHere({ measure, startChild: answersAsked });
+
+        expect(
+          report.results.map((result) => ({
+            status: result.status,
+            time: result.time,
+            memory: result.memory,
+            measurements: result.measurements,
+          })),
+        ).toStrictEqual([
+          {
+            status: "ok",
+            time,
+            memory,
+            measurements: [{ repetition: null, orderInRepetition: null, ...measurement }],
+          },
+        ]);
+      },
+    );
+
+    it("gives a null memory median when the child kept no clean pair", async () => {
+      const noCleanPair = starter((request) => answered(request, { memory: null }));
+
+      const report = await runHere({ measure: ["memory"], startChild: noCleanPair });
+
+      expect(report.results.map((result) => result.memory)).toStrictEqual([
+        { unit: "B/call", median: null },
+      ]);
+    });
+
+    it("runs memory alone when one of the runtimes has a heap reading", async () => {
+      const noHeapOnBun = starter((request, runtime) =>
+        runtime.runtime === "bun"
+          ? { status: "ok", result: { status: "ok", time: null, memory: null }, output: "" }
+          : answered(request),
+      );
+
+      const report = await runHere({
+        runtimes: ["bun", "node"],
+        measure: ["memory"],
+        startChild: noHeapOnBun,
+      });
+
+      expect(report.results.map((result) => result.status)).toStrictEqual(["ok", "ok"]);
+    });
+
+    it("times a case on runtimes with no heap reading when measure holds time and memory", async () => {
+      const report = await runHere({
+        runtimes: ["bun"],
+        measure: ["time", "memory"],
+        startChild: starter((request) =>
+          request.mode === "measure" ? answered({ ...request, memory: false }) : answered(request),
+        ),
+      });
+
+      expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
+    });
+
+    describe("when no runtime has a heap reading and measure holds only memory", () => {
+      it("throws a ConfigError naming the runtimes given before any measuring child starts", async () => {
+        const result = runHere({
+          runtimes: ["bun"],
+          measure: ["memory"],
+          startChild: startsNoMeasuringChild,
+        });
+
+        await expectConfigError(result, ["bun"]);
+      });
     });
   });
 
@@ -481,6 +589,14 @@ describe("runOnce", () => {
       "concat/join",
       "banana",
       "concat/loop",
+    ]);
+  });
+
+  it("runs each case once on runtimes with no heap reading when measure holds only memory", async () => {
+    const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
+
+    expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
+      ["bun", "ok"],
     ]);
   });
 

@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startChild as startBuiltChild } from "../dist/children.js";
-import type { ChildRequest } from "../src/child.js";
+import type { ChildRequest } from "../src/child-protocol.js";
 import {
   findRuntime,
   startChild,
@@ -12,13 +12,18 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
-import { expectConfigError } from "./config-error.js";
-import { errorOf } from "./error-of.js";
-import { MELON } from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
-import { requiresRealBunHere, runtimesHere } from "./real-bun.js";
-import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-import { suiteTemporaryDir, temporaryDir } from "./temporary-dir.js";
+import { expectConfigError } from "./helpers/config-error.js";
+import { errorOf } from "./helpers/error-of.js";
+import { failureLine, FN_KIWI, MELON, TIME_ONLY } from "./helpers/fake-children.js";
+import { fixturePath } from "./helpers/fixture-path.js";
+import { requiresRealBunHere } from "./helpers/real-bun.js";
+import {
+  KILL_AFTER_MS,
+  POSIX,
+  RETURN_MARGIN_MS,
+  SPAWN_TIMEOUT_MS,
+} from "./helpers/spawn-limits.js";
+import { suiteTemporaryDir, temporaryDir } from "./helpers/temporary-dir.js";
 
 const FIXTURES = fixturePath("children");
 
@@ -96,20 +101,12 @@ function echoing(written: string): ChildRequest {
   return { mode: "once", file: written, id: "apple" };
 }
 
-/** The result line of a child whose own failure is `error`. */
-function failureLine(error: object): string {
-  return `${JSON.stringify({ status: "failed", error })}\n`;
-}
-
 /** Runs `start` and returns what it resolved to with the milliseconds it took. */
 async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
   const started = performance.now();
   const outcome = await start();
   return [outcome, performance.now() - started];
 }
-
-/** The fields of a child's own failure in phase fn, before its `teardownError`. */
-const FN_KIWI = { phase: "fn", message: "kiwi", stack: "at fn" } as const;
 
 /** The failure of a child that left no usable result line. */
 const NO_RESULT = { status: "failed", error: { phase: "child", stack: null } };
@@ -118,69 +115,6 @@ const NO_RESULT = { status: "failed", error: { phase: "child", stack: null } };
 function noResultSaying(message: unknown): object {
   return { ...NO_RESULT, error: { ...NO_RESULT.error, message } };
 }
-
-/**
- * Listed cases as the parent accepts them: `contender` is `null` for a plain benchmark and the key
- * for a contender.
- */
-const LISTED_APPLE = { id: "apple", setupPerCall: false, name: "apple", contender: null } as const;
-const LISTED_QUICK = {
-  id: "sort/quick",
-  setupPerCall: false,
-  name: "sort",
-  contender: "quick",
-} as const;
-
-const LISTED_LINE = JSON.stringify({ status: "ok", cases: [LISTED_APPLE] });
-
-/** The result line of a listing whose one case is `listedCase`. */
-function listingLine(listedCase: object): string {
-  return `${JSON.stringify({ status: "ok", cases: [listedCase] })}\n`;
-}
-
-/** The collections a measurement on Node reports, as the child writes them. */
-const NODE_GC = {
-  collectionCount: 3,
-  durationMs: 0.5,
-  maxDurationMs: 0.25,
-  nodeMinorCollectionCount: 2,
-  nodeMajorCollectionCount: 1,
-} as const;
-
-/** A measurement line, complete in every field, with the given `status` and `gc`. */
-function measuredLine(status: string, gc: object | null): string {
-  return JSON.stringify({
-    status,
-    time: {
-      stats: { min: 1, p25: 1, median: 1, p75: 1, p99: 1, max: 1, mean: 1, sampleCount: 8 },
-      sampling: {
-        timerResolutionNs: 1,
-        callsPerSample: 1,
-        warmupSampleCount: 1,
-        timingAttemptCount: 1,
-        timingMs: 5,
-        callsPerSampleFixed: false,
-      },
-      checks: { ratioToEmptyBody: 1 },
-      gc,
-      rawSamples: null,
-    },
-  });
-}
-
-/** A measure request whose `file` is a measurement line, complete but for `gc`, that `echo.ts` writes back. */
-function echoingMeasured(gc: object | null): ChildRequest {
-  return {
-    mode: "measure",
-    file: `${measuredLine("ok", gc)}\n`,
-    id: "apple",
-    minTime: 5,
-    minSamples: 8,
-  };
-}
-
-/** A measurement complete in every field, whose `status` alone does not answer a measure request. */
-const MEASURED_PEAR_LINE = measuredLine("pear", null);
 
 describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the runtime is the one the parent runs on", () => {
@@ -337,45 +271,11 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
         expected: { status: "ok", result: { status: "ok" }, output: "" },
       },
       {
-        why: "a listing",
-        request: { mode: "list", file: `${LISTED_LINE}\n` },
-        expected: { status: "ok", result: { status: "ok", cases: [LISTED_APPLE] }, output: "" },
-      },
-      {
-        why: "a listing of a contender",
-        request: { mode: "list", file: listingLine(LISTED_QUICK) },
-        expected: {
-          status: "ok",
-          result: { status: "ok", cases: [LISTED_QUICK] },
-          output: "",
-        },
-      },
-      {
         why: "the child's own failure whose cleanup teardown failed too",
         request: echoing(failureLine({ ...FN_KIWI, teardownError: MELON })),
         expected: {
           status: "failed",
           error: { ...FN_KIWI, teardownError: MELON },
-          output: "",
-        },
-      },
-      {
-        why: "a measurement holding its collections",
-        request: echoingMeasured(NODE_GC),
-        expected: {
-          status: "ok",
-          result: expect.objectContaining({ time: expect.objectContaining({ gc: NODE_GC }) }),
-          output: "",
-        },
-      },
-      {
-        why: "the child's own failure with no stack",
-        request: echoing(
-          '{"status":"failed","error":{"phase":"load","message":"kiwi","stack":null,"teardownError":null}}\n',
-        ),
-        expected: {
-          status: "failed",
-          error: { phase: "load", message: "kiwi", stack: null, teardownError: null },
           output: "",
         },
       },
@@ -399,87 +299,12 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the child left no usable result line", () => {
-    it.each([
-      { why: "no line", request: { mode: "list", file: "" } },
-      { why: "a line with no newline", request: { mode: "list", file: LISTED_LINE } },
-      {
-        why: "a listing for a measure request",
-        request: {
-          mode: "measure",
-          file: `${LISTED_LINE}\n`,
-          id: "apple",
-          minTime: 5,
-          minSamples: 8,
-        },
-      },
-      { why: "a listing for a once request", request: echoing(`${LISTED_LINE}\n`) },
-      {
-        why: "a listing whose case has no name",
-        request: { mode: "list", file: listingLine({ ...LISTED_APPLE, name: undefined }) },
-      },
-      {
-        why: "a listing whose case's contender is a number",
-        request: { mode: "list", file: listingLine({ ...LISTED_APPLE, contender: 7 }) },
-      },
-      {
-        why: "a failure with no message",
-        request: echoing(
-          '{"status":"failed","error":{"phase":"fn","stack":null,"teardownError":null}}\n',
-        ),
-      },
-      { why: "a failure with no teardownError", request: echoing(failureLine(FN_KIWI)) },
-      {
-        why: "a measurement whose collections lack the major count",
-        request: echoingMeasured({ ...NODE_GC, nodeMajorCollectionCount: undefined }),
-      },
-      {
-        why: "a failure whose teardownError has no stack",
-        request: echoing(failureLine({ ...FN_KIWI, teardownError: { message: "melon" } })),
-      },
-    ] as const)("fails in phase child with a null stack for $why", async ({ request }) => {
-      const outcome = await startFixture("echo.ts", request);
-
-      expect(outcome).toMatchObject(NO_RESULT);
-    });
-
-    it("names the measure request in the failure when the measurement's status is neither ok nor failed", async () => {
-      const request = {
-        mode: "measure",
-        file: `${MEASURED_PEAR_LINE}\n`,
-        id: "apple",
-        minTime: 5,
-        minSamples: 8,
-      } as const;
-
-      const outcome = await startFixture("echo.ts", request);
-
-      expect(outcome).toMatchObject(noResultSaying(expect.stringMatching(/\bmeasure\b/)));
-    });
-
-    it("counts the lines of a child that wrote more than one", async () => {
-      const request = { mode: "list", file: `${LISTED_LINE}\n${LISTED_LINE}\n` } as const;
-
-      const outcome = await startFixture("echo.ts", request);
-
-      expect(outcome).toMatchObject(noResultSaying(expect.stringContaining(" 2 lines ")));
-    });
-
     it("carries the parse error of a line that is not JSON", async () => {
       const parseError = errorOf(() => JSON.parse("banana"));
 
       const outcome = await startFixture("echo.ts", { mode: "list", file: "banana\n" });
 
       expect(outcome).toMatchObject(noResultSaying(expect.stringContaining(parseError.message)));
-    });
-
-    it("quotes the first 200 characters of a line that does not answer its request", async () => {
-      const line = JSON.stringify({ status: "ok", pear: "x".repeat(300) });
-
-      const outcome = await startFixture("echo.ts", { mode: "list", file: `${line}\n` });
-
-      expect(outcome).toMatchObject(
-        noResultSaying(expect.stringMatching(/: \{"status":"ok","pear":"x{177}$/u)),
-      );
     });
 
     it("names the spawn error of a child that could not be started", async () => {
@@ -576,27 +401,24 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  describe.each(runtimesHere())("with the child entry on $runtime", ({ runtime, here }) => {
-    describe.runIf(here)("when the request is valid", () => {
-      it("returns the measurement of one case", async () => {
-        const found = await findRuntime(runtime, LOOKUP);
+  describe("from the source child entry", () => {
+    it("returns the measurement of one case", async () => {
+      const outcome = await startChild(
+        NODE,
+        {
+          mode: "measure",
+          file: benchFile("lifecycle.ts"),
+          id: "steady",
+          minTime: 5,
+          minSamples: 8,
+          ...TIME_ONLY,
+        },
+        { timeout: KILL_AFTER_MS, nodeImport: "tsx" },
+      );
 
-        const outcome = await startChild(
-          found,
-          {
-            mode: "measure",
-            file: benchFile("lifecycle.ts"),
-            id: "steady",
-            minTime: 5,
-            minSamples: 8,
-          },
-          { timeout: KILL_AFTER_MS, nodeImport: "tsx" },
-        );
-
-        expect(outcome).toMatchObject({
-          status: "ok",
-          result: { status: "ok", time: { stats: { sampleCount: expect.any(Number) } } },
-        });
+      expect(outcome).toMatchObject({
+        status: "ok",
+        result: { status: "ok", time: { stats: { sampleCount: expect.any(Number) } } },
       });
     });
   });

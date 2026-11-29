@@ -58,10 +58,10 @@ export interface Case<State> {
   readonly setup: () => State;
   readonly fn: (state: State) => unknown;
   /** Releases a state; absent means nothing to release. What it returns is read for a thenable. */
-  readonly teardown?: (state: State) => unknown;
+  readonly teardown?: ((state: State) => unknown) | undefined;
 }
 
-export interface MeasureOptions {
+interface MeasureOptions {
   /** Calls per sample to run instead of calibrating one, for the empty body and the body alike. */
   readonly callsPerSample?: number | undefined;
   /** The clock, in milliseconds; defaults to `performance.now()`. */
@@ -333,7 +333,7 @@ export function collectGarbage(gc: NonNullable<typeof globalThis.gc>): void {
  *   a `CalibrationError`; otherwise a `MeasureError` in `phase`. The wrapped ones have `error` as
  *   cause and carry `teardownError`.
  */
-function failedIn(
+export function failedIn(
   phase: Phase,
   error: unknown,
   teardownError: MeasureError | null = null,
@@ -374,7 +374,7 @@ export function exposedGc(): NonNullable<typeof globalThis.gc> {
  * @throws MeasureError in phase `child` when Bun is running but `bun:jsc` cannot be loaded,
  *   with whatever the loader rejected with as cause.
  */
-export async function runtimeNoInline(): Promise<NoInline | undefined> {
+async function runtimeNoInline(): Promise<NoInline | undefined> {
   if (runningRuntime() !== "bun") return undefined;
   try {
     const { noInline } = await import("bun:jsc");
@@ -389,7 +389,7 @@ export async function runtimeNoInline(): Promise<NoInline | undefined> {
 // ---------------------------------------------------------------------------
 
 /** The teardown of a benchmark that gives none. */
-function keep(): void {
+export function keep(): void {
   // A state without a teardown is left to the garbage collector.
 }
 
@@ -526,7 +526,13 @@ function measurePerCall<State>(
     timing.endMs = performance.now();
     return run;
   } catch (error) {
-    const phase = perCallPhase(inFlight.held, tearingDown);
+    // The phase from the sampler's state when the error reached here, for `failedIn` to fall back
+    // to (it maps the sampler's `CalibrationError` itself): `setup` with no state in flight,
+    // `teardown` while one was being torn down, and `fn` for the rest.
+    let phase: Phase = "fn";
+    if (!inFlight.held) phase = "setup";
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- `trackedTeardown`'s closure sets the flag, which TypeScript does not track, and a throwing teardown leaves it set.
+    else if (tearingDown) phase = "teardown";
     // A state whose teardown threw is left alone rather than torn down a second time.
     const teardownError =
       holds(inFlight) && phase !== "teardown" ? tearDownCatching(teardown, inFlight.state) : null;
@@ -545,20 +551,6 @@ function holds<State>(inFlight: InFlight<State>): inFlight is { held: true; stat
   return inFlight.held;
 }
 
-/**
- * Names the phase a per-call case failed in from the sampler's state when the error reached
- * `measure`, for {@link failedIn} to fall back to: it maps the sampler's `CalibrationError` itself.
- *
- * @param held - Whether a state was built and not torn down.
- * @param tearingDown - Whether the case's teardown had started and not returned.
- * @returns `setup` with no state in flight, `teardown` while one was being torn down, and `fn` for
- *   the rest.
- */
-function perCallPhase(held: boolean, tearingDown: boolean): Phase {
-  if (!held) return "setup";
-  return tearingDown ? "teardown" : "fn";
-}
-
 /** A case callback whose first call `measure` checks for a thenable. */
 type Callback = "setup" | "fn" | "teardown";
 
@@ -571,7 +563,7 @@ type Callback = "setup" | "fn" | "teardown";
  * @throws MeasureError in phase `callback` when `returned` has a callable `then`, or when reading
  *   its `then` throws, with the read's error as cause.
  */
-function requireSynchronous(returned: unknown, callback: Callback): void {
+export function requireSynchronous(returned: unknown, callback: Callback): void {
   const failure = thenableFailure(returned, callback);
   if (failure !== null) throw failure;
 }
@@ -623,7 +615,7 @@ function thenableFailure(returned: unknown, callback: Callback): MeasureError | 
  *   that value, `null` included, or for a teardown that returned a thenable or a value whose `then`
  *   read throws; `null` when the teardown returned anything else.
  */
-function tearDownCatching<State>(
+export function tearDownCatching<State>(
   teardown: (state: State) => unknown,
   state: State,
 ): MeasureError | null {
@@ -665,8 +657,10 @@ interface EmptyOptions extends Sampling {
   readonly kind: Lifecycle;
 }
 
-// The empty body is reached through `fn`, as the samplers reach theirs, so these loops compile
-// as theirs do.
+/**
+ * The empty body is reached through `fn`, as the samplers reach theirs, so these loops compile as
+ * theirs do.
+ */
 interface Timed {
   readonly now: () => number;
   readonly fn: () => unknown;
@@ -726,7 +720,7 @@ function summed(timed: Timed, count: number): number {
  *   fixed count if one was given.
  * @returns The {@link TIMED_SAMPLES} timed spans and the calls per sample they ran.
  * @throws Whatever `collect` throws, and CalibrationError when warmup's count would pass
- *   `ceil(200 × resolution / 0.1 ns)`, naming the count asked for and the cap.
+ *   the sampler's cap on a calibrated count, naming the count asked for and the cap.
  */
 function sampleEmpty(options: EmptyOptions): EmptyResult {
   const { kind, now, resolutionMs, collect, callsPerSample } = options;
@@ -767,11 +761,23 @@ export function summarize(
   stored: number,
   callsPerSample: number,
 ): Statistics {
-  const sorted = spansMs
-    .subarray(0, stored)
-    .toSorted()
-    .map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS);
-  const total = sorted.reduce((sum, time) => sum + time, 0);
+  return statisticsOfSorted(
+    spansMs
+      .subarray(0, stored)
+      .toSorted()
+      .map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS),
+  );
+}
+
+/**
+ * Summarizes values already in ascending order.
+ *
+ * @param sorted - The values, ascending, at least one.
+ * @returns Their statistics, the quartiles and the median interpolated.
+ * @throws RangeError when `sorted` is empty.
+ */
+export function statisticsOfSorted(sorted: Float64Array): Statistics {
+  const total = sorted.reduce((sum, value) => sum + value, 0);
   return {
     min: quantile(sorted, 0),
     p25: quantile(sorted, 0.25),

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { FoundRuntime, LookupOptions } from "../src/children.js";
 import { ConfigError, type ResolvedOptions } from "../src/options.js";
 import { selectCases, type SelectedCase, type Selection } from "../src/select.js";
-import { expectConfigError } from "./config-error.js";
+import { expectConfigError } from "./helpers/config-error.js";
 import {
   failedOutcome,
   findAny,
@@ -16,11 +16,13 @@ import {
   type Runtime,
   type StartChild,
   stopped,
-} from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
+} from "./helpers/fake-children.js";
+import { fixturePath } from "./helpers/fixture-path.js";
 
+/** The discovery fixtures the selection tests list. */
 const FIXTURES = fixturePath("discovery");
 
+/** The working directory the include-base tests run from, outside the discovery fixtures. */
 const TESTS = fileURLToPath(new URL(".", import.meta.url));
 
 /** The absolute path of the discovery fixture `name`. */
@@ -40,6 +42,7 @@ function optionsWith(overrides: Partial<ResolvedOptions> = {}): ResolvedOptions 
     timeout: 600_000,
     nodeImport: undefined,
     filter: undefined,
+    measure: ["time"],
     ...overrides,
   };
 }
@@ -67,7 +70,7 @@ async function stoppedOnBun(runtime: Runtime): Promise<FoundRuntime | undefined>
   return runtime === "bun" ? undefined : found(runtime);
 }
 
-/** Selects from the discovery fixtures, passing the stop signal on only when one is given. */
+/** Selects from the discovery fixtures, passing the stop signal and the plan callback as given. */
 async function select(
   input: {
     options?: Partial<ResolvedOptions>;
@@ -85,8 +88,8 @@ async function select(
     cwd: input.cwd ?? FIXTURES,
     findRuntime: input.findRuntime ?? findAny,
     startChild: input.startChild ?? onePerFile,
-    ...(input.signal === undefined ? {} : { signal: input.signal }),
-    ...(input.onPlanned === undefined ? {} : { onPlanned: input.onPlanned }),
+    signal: input.signal,
+    onPlanned: input.onPlanned,
   });
 }
 
@@ -128,13 +131,12 @@ describe("selectCases", () => {
 
   describe("when no positional file is given", () => {
     it("matches the include globs against includeBase, not cwd", async () => {
-      const selection = await select({ cwd: TESTS });
+      const selection = await select({ options: { includeBase: fixture("nested") } });
 
-      const paths = pathsOf(selection);
-      expect({
-        found: paths.length > 0,
-        outsideBase: paths.filter((path) => !path.startsWith(FIXTURES + sep)),
-      }).toStrictEqual({ found: true, outsideBase: [] });
+      expect(pathsOf(selection)).toStrictEqual([
+        fixture(join("nested", "deep", "inner.bench.ts")),
+        fixture(join("nested", "mid.bench.ts")),
+      ]);
     });
 
     it("skips every file under a node_modules directory", async () => {

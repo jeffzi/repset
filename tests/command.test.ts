@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Outcome } from "../src/children.js";
 import { formatTable } from "../src/table.js";
 import {
   blockWrites,
@@ -13,10 +14,10 @@ import {
   closedHeld,
   command,
   failsParse,
+  FILES,
   linesOf,
   measuresAll,
   naming,
-  runToStdout,
   runWithReport,
   starter,
   startsNoCase,
@@ -25,7 +26,7 @@ import {
   terminal,
   unblockWrites,
   workspace,
-} from "./command-harness.js";
+} from "./helpers/command-harness.js";
 import {
   APPLE,
   contender,
@@ -38,9 +39,35 @@ import {
   type StartChild,
   startsNoChild,
   stopped,
-} from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
-import { reportAt } from "./report-file.js";
+} from "./helpers/fake-children.js";
+import { fixturePath } from "./helpers/fixture-path.js";
+import { reportAt } from "./helpers/report-file.js";
+
+/** The stack of the Error `sort/fast` throws. */
+const STACK = "Error: kiwi\n    at plum (sort.bench.ts:3:9)";
+
+/** What `sort/fast`'s child printed before it failed. */
+const OUTPUT = "pear\nfig\n";
+
+const SORT_FAILED: Outcome = {
+  status: "failed",
+  error: { phase: "fn", message: "kiwi", stack: STACK, teardownError: null },
+  output: OUTPUT,
+};
+
+/** A child starter that fails `sort/fast` with {@link STACK} and {@link OUTPUT}, keeping in `seen` what stderr held as `parse/fast` started. */
+function failsSort(stderr: { readonly text: string }, seen: string[]): StartChild {
+  return starter((request, runtime, options) => {
+    if (request.id === "sort/fast") return SORT_FAILED;
+    seen.push(stderr.text);
+    return measuresAll(runtime, request, options);
+  });
+}
+
+/** Whether `text` holds the failed case's stack and its child's output. */
+function holdsFailure(text: string): { stack: boolean; output: boolean } {
+  return { stack: text.includes(STACK), output: text.includes(OUTPUT) };
+}
 
 /** A child starter that ends as stopped once the run is aborted, and measures every case before. */
 const measuresUnlessAborted: StartChild = async (runtime, request, options) =>
@@ -117,22 +144,33 @@ describe("main", () => {
     });
   });
 
-  describe("when the config file sets debug", () => {
-    it.each([
-      {
-        config: "debug-on.ts",
-        args: [],
-        why: "keeps the config file's true when no flag is given",
-      },
-      {
-        config: "debug-off.ts",
-        args: ["--debug"],
-        why: "takes --debug over the config file's false",
-      },
-    ])("$why", async ({ config, args }) => {
-      const { report } = await runWithReport(["--config", fixturePath("config", config), ...args]);
+  describe("when debug is on", () => {
+    it("keeps the config file's true when no flag is given", async () => {
+      const { report } = await runWithReport(["--config", fixturePath("config", "debug-on.ts")]);
 
       expect(report.options.debug).toBe(true);
+    });
+
+    it("writes a failed case's stack and its child's output to stderr when the case fails", async () => {
+      const stderr = captured();
+      const seen: string[] = [];
+
+      await command(workspace(), ["--debug", ...FILES], {
+        stderr,
+        startChild: failsSort(stderr, seen),
+      });
+
+      expect(seen.map(holdsFailure)).toStrictEqual([{ stack: true, output: true }]);
+    });
+  });
+
+  describe("when debug is off", () => {
+    it("writes neither a failed case's stack nor its child's output to stderr", async () => {
+      const stderr = captured();
+
+      await command(workspace(), FILES, { stderr, startChild: failsSort(stderr, []) });
+
+      expect(holdsFailure(stderr.text)).toStrictEqual({ stack: false, output: false });
     });
   });
 
@@ -194,11 +232,23 @@ describe("main", () => {
         code: 2,
         stdout: "",
         stderrLines: expect.arrayContaining([
+          naming("sort.bench.ts", "load", "kiwi"),
           "at plum",
           "pear",
-          naming("sort.bench.ts", "load", "kiwi"),
         ]),
       });
+    });
+  });
+
+  describe("when --measure holds a good list", () => {
+    it("accepts it, exiting 0 with --list, running no case", async () => {
+      const dir = workspace();
+
+      const { code } = await command(dir, ["--list", ...FILES, "--measure", "memory,time"], {
+        startChild: startsNoCase,
+      });
+
+      expect(code).toBe(0);
     });
   });
 
@@ -222,7 +272,7 @@ describe("main", () => {
     it("prints each selected case id, in selection order, running no case", async () => {
       const dir = workspace();
 
-      const ended = await command(dir, ["--list", "sort.bench.ts", "parse.bench.ts"], {
+      const ended = await command(dir, ["--list", ...FILES], {
         startChild: startsNoCase,
       });
 
@@ -233,44 +283,23 @@ describe("main", () => {
     });
   });
 
-  describe("when a run measures", () => {
-    it("prints the table on stdout once, when the run ends", async () => {
-      const stdout = captured();
-      const printedDuringRun: string[] = [];
-      const watchesStdout = starter((request, runtime, options) => {
-        printedDuringRun.push(stdout.text);
-        return measuresAll(runtime, request, options);
-      });
-
-      const { report } = await runWithReport([], { stdout, startChild: watchesStdout });
-
-      expect({ printedDuringRun, stdout: stdout.text }).toStrictEqual({
-        printedDuringRun: ["", ""],
-        stdout: formatTable(report.results, report.contests, { color: false }),
-      });
-    });
-  });
-
-  describe("when REPSET_CALLS_PER_SAMPLE is set or unset", () => {
+  describe("when REPSET_CALLS_PER_SAMPLE is set", () => {
     const NAME = "REPSET_CALLS_PER_SAMPLE";
     const MAX = Number.MAX_SAFE_INTEGER;
 
-    it.each([
-      { why: "unset", value: undefined, asked: [undefined, undefined] },
-      { why: "set to the largest safe integer", value: String(MAX), asked: [MAX, MAX] },
-    ])("asks each measuring child of a run for its count when $why", async ({ value, asked }) => {
-      vi.stubEnv(NAME, value);
+    it("asks each measuring child of a run for its count when set to the largest safe integer", async () => {
+      vi.stubEnv(NAME, String(MAX));
       const counts: (number | undefined)[] = [];
       const keepsCount = starter((request, runtime, options) => {
         if (request.mode === "measure") counts.push(request.callsPerSample);
         return measuresAll(runtime, request, options);
       });
 
-      const { code } = await command(workspace(), ["sort.bench.ts", "parse.bench.ts"], {
+      const { code } = await command(workspace(), FILES, {
         startChild: keepsCount,
       });
 
-      expect({ code, counts }).toStrictEqual({ code: 0, counts: asked });
+      expect({ code, counts }).toStrictEqual({ code: 0, counts: [MAX, MAX] });
     });
 
     it.each([
@@ -290,18 +319,6 @@ describe("main", () => {
         stderr: naming(NAME, value),
       });
     });
-
-    it("prints the version, exiting 0, when the variable holds a bad value", async () => {
-      vi.stubEnv(NAME, "abc");
-
-      const ended = await command(workspace(), ["--version"], { startChild: startsNoChild });
-
-      expect(ended).toStrictEqual({
-        code: 0,
-        stdout: expect.stringMatching(/^\d+\.\d+\.\d+\S*\n$/u),
-        stderr: "",
-      });
-    });
   });
 
   describe("when --output names a file", () => {
@@ -314,11 +331,9 @@ describe("main", () => {
         return measuresAll(runtime, request, options);
       });
 
-      await command(
-        dir,
-        ["--runtime", "node,bun", "sort.bench.ts", "parse.bench.ts", "--output", "report.json"],
-        { startChild: readsReport },
-      );
+      await command(dir, ["--runtime", "node,bun", ...FILES, "--output", "report.json"], {
+        startChild: readsReport,
+      });
 
       expect({ writtenAtStart, atEnd: reportAt(report).results.length }).toStrictEqual({
         writtenAtStart: [0, 1, 2, 3],
@@ -379,7 +394,7 @@ describe("main", () => {
 
       const { code, stderr } = await command(
         dir,
-        ["--runtime", "node,bun", "sort.bench.ts", "parse.bench.ts", "--output", "out/report.json"],
+        ["--runtime", "node,bun", ...FILES, "--output", "out/report.json"],
         { startChild: failsOneWrite },
       );
 
@@ -404,11 +419,9 @@ describe("main", () => {
         return measuresAll(runtime, request, options);
       });
 
-      const { code, stderr } = await command(
-        dir,
-        ["sort.bench.ts", "parse.bench.ts", "--output", "out/report.json"],
-        { startChild: blocksLastWrites },
-      );
+      const { code, stderr } = await command(dir, [...FILES, "--output", "out/report.json"], {
+        startChild: blocksLastWrites,
+      });
 
       expect({ code, mentioned: stderr.includes("report.json") }).toStrictEqual({
         code: 1,
@@ -417,11 +430,13 @@ describe("main", () => {
     });
   });
 
-  describe("when --output is -", () => {
-    it("prints the report on stdout, exiting 0", async () => {
-      const { code, results } = await runToStdout();
+  describe("when a measured case fails", () => {
+    it("exits 1", async () => {
+      const dir = workspace();
 
-      expect({ code, results: results.length }).toStrictEqual({ code: 0, results: 2 });
+      const { code } = await command(dir, FILES, { startChild: failsParse });
+
+      expect(code).toBe(1);
     });
   });
 
@@ -429,7 +444,7 @@ describe("main", () => {
     it("prints one line per case, naming a failure's phase and message, exiting 1", async () => {
       const dir = workspace();
 
-      const { code, stdout } = await command(dir, ["--once", "sort.bench.ts", "parse.bench.ts"], {
+      const { code, stdout } = await command(dir, ["--once", ...FILES], {
         startChild: failsParse,
       });
 
@@ -442,7 +457,7 @@ describe("main", () => {
     it("exits 0 when every case passes", async () => {
       const dir = workspace();
 
-      const { code } = await command(dir, ["--once", "sort.bench.ts", "parse.bench.ts"]);
+      const { code } = await command(dir, ["--once", ...FILES]);
 
       expect(code).toBe(0);
     });
@@ -521,7 +536,7 @@ describe("main", () => {
         const stderr = terminalOf(80);
         const seen: string[][] = [];
 
-        await command(workspace(), [...args, "sort.bench.ts", "parse.bench.ts"], {
+        await command(workspace(), [...args, ...FILES], {
           stderr,
           startChild: watching(stderr, seen, failsParse),
         });
@@ -603,10 +618,9 @@ describe("main", () => {
     });
 
     it("prints the lines a stderr that is not a terminal gets when TERM is dumb", async () => {
-      const args = ["sort.bench.ts", "parse.bench.ts"];
       vi.stubEnv("TERM", "dumb");
 
-      const { stderr } = await command(workspace(), args, {
+      const { stderr } = await command(workspace(), FILES, {
         startChild: failsParse,
         stderr: terminalOf(80),
       });
@@ -617,14 +631,6 @@ describe("main", () => {
         "measuring sort/fast on node",
         "measuring parse/fast on node",
       ]);
-    });
-
-    it("clears the live line before printing the table under --output -", async () => {
-      const stderr = terminalOf(80);
-
-      const { results } = await runToStdout({ startChild: failsParse, stderr });
-
-      expect(screen(stderr.text)).toStrictEqual(screen(formatTable(results, [], { color: false })));
     });
 
     it("clears the live line before printing a failed listing's error", async () => {
@@ -677,8 +683,7 @@ describe("main", () => {
       expect({ code: ended.code, stdout: ended.stdout }).toStrictEqual({ code: 130, stdout: "" });
     });
 
-    it("prints a contender that failed before SIGINT in its contest's block, with no plain-case footer", async () => {
-      const plainRun = linesOf((await command(workspace(), ["sort.bench.ts"])).stdout).at(-1);
+    it("prints a contender that failed before SIGINT in its contest's block", async () => {
       const signals = new EventEmitter();
       let loopFailed = false;
       const loopFailsThenStops = listingStarter(
@@ -700,17 +705,14 @@ describe("main", () => {
       });
 
       const lines = linesOf(ended.stdout);
-      expect(plainRun).toMatch(/\S/u);
       expect({
         code: ended.code,
         heading: lines.some((line) => /^concat(?:\s|$)/u.test(line)),
         loop: lines.filter((line) => line.includes("kiwi")),
-        plainFooter: lines.includes(plainRun ?? ""),
       }).toStrictEqual({
         code: 130,
         heading: true,
         loop: [expect.stringMatching(/^loop +│ \S.* kiwi$/u)],
-        plainFooter: false,
       });
     });
   });
@@ -735,11 +737,10 @@ describe("main", () => {
     });
     const failingStream = stream === "stdout" ? { stdout: failing } : { stderr: failing };
 
-    const ended = await command(
-      dir,
-      ["sort.bench.ts", "parse.bench.ts", "pear.bench.ts", "--output", "report.json"],
-      { ...failingStream, startChild: failsStreamInParse },
-    );
+    const ended = await command(dir, [...FILES, "pear.bench.ts", "--output", "report.json"], {
+      ...failingStream,
+      startChild: failsStreamInParse,
+    });
 
     return { ended, started, report: reportAt(join(dir, "report.json")) };
   }
@@ -794,7 +795,7 @@ describe("main", () => {
         return stopped;
       });
 
-      const { code } = await command(workspace(), ["sort.bench.ts", "parse.bench.ts"], {
+      const { code } = await command(workspace(), FILES, {
         signals,
         stdout,
         startChild: stopsTwice,
@@ -836,28 +837,23 @@ describe("main", () => {
   });
 
   describe("when a write to stderr fails", () => {
-    it.each([{ code: "EIO", exit: 1 }])(
-      "on $code stops the run like an interrupt, exiting $exit",
-      async ({ code, exit }) => {
-        const { ended, started, report } = await failsInParse("stderr", code);
+    it("on EIO stops the run like an interrupt, exiting 1", async () => {
+      const { ended, started, report } = await failsInParse("stderr", "EIO");
 
-        expect({
-          code: ended.code,
-          started,
-          ran: report.results.map((result) => result.id),
-          interrupted: report.interrupted,
-          stdout: ended.stdout,
-          said: linesOf(ended.stderr).filter((line) => line.includes(code)),
-        }).toStrictEqual({
-          code: exit,
-          started: ["sort/fast", "parse/fast"],
-          ran: ["sort/fast"],
-          interrupted: true,
-          stdout: formatTable(report.results, report.contests, { color: false }),
-          said: [],
-        });
-      },
-    );
+      expect({
+        code: ended.code,
+        started,
+        ran: report.results.map((result) => result.id),
+        interrupted: report.interrupted,
+        stdout: ended.stdout,
+      }).toStrictEqual({
+        code: 1,
+        started: ["sort/fast", "parse/fast"],
+        ran: ["sort/fast"],
+        interrupted: true,
+        stdout: formatTable(report.results, report.contests, { color: false }),
+      });
+    });
 
     it("keeps listening for stderr's error after a crash, so the crash report's failed write does not crash", async () => {
       const stderr = captured();

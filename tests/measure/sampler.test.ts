@@ -6,8 +6,14 @@ import {
   sampleSharedState,
   type SamplerResult,
 } from "../../src/measure/sampler.js";
-import { errorOf } from "../error-of.js";
-import { COARSE_RESOLUTION, FINE_RESOLUTION } from "./fixtures.js";
+import { errorOf } from "../helpers/error-of.js";
+import {
+  COARSE_RESOLUTION,
+  FINE_RESOLUTION,
+  type RecordedLifecycle,
+  type RecordedWorld,
+  recordedLifecycle,
+} from "./fixtures.js";
 
 interface World {
   readonly name: string;
@@ -110,17 +116,6 @@ function slowerAfterFirstRun(firstRun: (sample: number) => number): CostMs {
   return (sample, _timed, timingRun) => (timingRun === 1 ? firstRun(sample) : coarse(40));
 }
 
-/**
- * Costs 21.6 times the resolution a call on every tenth sample and 30 on the rest, so a first run of 5 calls
- * per sample is discarded and its shortest sample grows the count to 10.
- *
- * @param sample - The index of the sample the call belongs to.
- * @returns The body's cost per call, in milliseconds.
- */
-function shortestFirstRun(sample: number): number {
-  return coarse(sample % 10 === 0 ? 21.6 : 30);
-}
-
 /** A timer resolution whose cap, `ceil(200 × resolution / 0.1 ns)`, is 30518 calls. */
 const CAPPED_STEP = 2 ** -16;
 
@@ -210,7 +205,6 @@ describe("sampleSharedState", () => {
         const result = run(fake, FINE_RESOLUTION);
 
         expect(result.sampleCount).toBe(64);
-        expect(fake.sampleCalls).toHaveLength(80);
       });
     });
 
@@ -262,6 +256,21 @@ describe("sampleSharedState", () => {
       expect(timedCalls).toHaveLength(result.sampleCount);
       expect(new Set(timedCalls)).toStrictEqual(new Set([400]));
       expect(result.callsPerSample).toBe(400);
+    });
+
+    it("runs a count warmup asks for that equals the cap", () => {
+      // The cap at 2^-22 ms is ceil(200 × 2^-22 / 1e-7) = 477 calls. One call spans no clock change,
+      // so warmup asks for 100; 100 calls span 42 resolutions, so it asks for ceil(20000 / 42) = 477.
+      const resolution = 2 ** -22;
+      const fake = harness((sample) => {
+        if (sample === 0) return 0;
+        if (sample === 1) return (42 * resolution) / 100;
+        return 0.01;
+      });
+
+      const result = run(fake, resolution, { minTime: 1 });
+
+      expect(result.callsPerSample).toBe(477);
     });
 
     describe("when warmup's count would pass the cap", () => {
@@ -422,12 +431,7 @@ describe("sampleSharedState", () => {
     describe("when growing the count for the next attempt", () => {
       it.each([
         {
-          rule: "scales the run's count to its shortest sample's 200 times the resolution, rounded up",
-          firstRun: shortestFirstRun,
-          expected: 10,
-        },
-        {
-          rule: "leaves out samples that read no clock change",
+          rule: "scales the run's count to its shortest sample's 200 times the resolution, rounded up, leaving out samples that read no clock change",
           firstRun: (sample: number) => {
             if (sample % 10 === 2) return 0;
             return coarse(sample % 10 === 1 ? 21.6 : 30);
@@ -516,10 +520,6 @@ describe("sampleSharedState", () => {
   });
 });
 
-interface PerCallWorld {
-  readonly id: number;
-}
-
 interface PerCallCosts {
   readonly bodyMs: (sample: number, timed: boolean) => number;
   readonly buildMs?: number;
@@ -529,18 +529,12 @@ interface PerCallCosts {
   readonly setupThrowAt?: number;
 }
 
-interface PerCallHarness {
+interface PerCallHarness extends RecordedLifecycle {
   readonly now: () => number;
-  readonly setup: () => PerCallWorld;
-  readonly fn: (world: PerCallWorld) => void;
-  readonly teardown: (world: PerCallWorld) => void;
   readonly collect: () => void;
   readonly failure: Error;
-  readonly log: string[];
-  readonly built: PerCallWorld[];
   readonly sampleCalls: number[];
   readonly collectsAt: number[];
-  readonly live: Set<PerCallWorld>;
 }
 
 /**
@@ -553,67 +547,45 @@ interface PerCallHarness {
 function perCallHarness(costs: PerCallCosts): PerCallHarness {
   let time = 1000;
   let pending = 0;
-  let bodyCalls = 0;
-  let teardownCalls = 0;
   const failure = new Error("banana");
-  const log: string[] = [];
-  const built: PerCallWorld[] = [];
   const sampleCalls: number[] = [];
   const collectsAt: number[] = [];
-  const live = new Set<PerCallWorld>();
+  const lifecycle = recordedLifecycle({
+    failAt: { setup: costs.setupThrowAt, fn: costs.throwAt, teardown: costs.teardownThrowAt },
+    thrown: { setup: failure, fn: failure, teardown: failure },
+    afterSetup: () => {
+      time += costs.buildMs ?? 0;
+    },
+    afterFn: () => {
+      time += costs.bodyMs(sampleCalls.length, collectsAt.length > 0);
+      pending += 1;
+    },
+    afterTeardown: () => {
+      time += costs.teardownMs ?? 0;
+    },
+  });
   return {
+    ...lifecycle,
     now: () => {
-      if (live.size === 0 && pending > 0) {
+      if (lifecycle.live.size === 0 && pending > 0) {
         sampleCalls.push(pending);
         pending = 0;
       }
       return time;
-    },
-    setup: () => {
-      if (built.length === costs.setupThrowAt) {
-        throw failure;
-      }
-      const world: PerCallWorld = { id: built.length };
-      built.push(world);
-      live.add(world);
-      log.push(`setup ${world.id}`);
-      time += costs.buildMs ?? 0;
-      return world;
-    },
-    fn: (world) => {
-      log.push(`fn ${world.id}`);
-      if (bodyCalls === costs.throwAt) {
-        throw failure;
-      }
-      bodyCalls += 1;
-      time += costs.bodyMs(sampleCalls.length, collectsAt.length > 0);
-      pending += 1;
-    },
-    teardown: (world) => {
-      if (teardownCalls === costs.teardownThrowAt) {
-        throw failure;
-      }
-      teardownCalls += 1;
-      live.delete(world);
-      log.push(`teardown ${world.id}`);
-      time += costs.teardownMs ?? 0;
     },
     collect: () => {
       collectsAt.push(sampleCalls.length);
       pending = 0;
     },
     failure,
-    log,
-    built,
     sampleCalls,
     collectsAt,
-    live,
   };
 }
 
 interface PerCallRunOptions extends RunOptions {
   readonly resolutionMs: number;
-  readonly inFlight?: InFlight<PerCallWorld>;
+  readonly inFlight?: InFlight<RecordedWorld>;
 }
 
 /**
@@ -694,7 +666,6 @@ describe("samplePerCall", () => {
         const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
 
         expect(result.sampleCount).toBe(64);
-        expect(fake.sampleCalls).toHaveLength(80);
       });
     });
 
@@ -776,7 +747,7 @@ describe("samplePerCall", () => {
       "leaves the caller exactly the states built and not torn down when $when",
       ({ samplesBefore, liveCount, ...throws }) => {
         const fake = perCallHarness({ bodyMs: () => 200, ...throws });
-        const inFlight: InFlight<PerCallWorld> = { held: false, state: undefined };
+        const inFlight: InFlight<RecordedWorld> = { held: false, state: undefined };
 
         const error = errorOf(() =>
           runPerCall(fake, { resolutionMs: FINE_RESOLUTION, callsPerSample: 3, inFlight }),

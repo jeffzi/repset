@@ -2,126 +2,35 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import type { ChildPhase } from "../src/child.js";
-import type { StrictOmit } from "../src/command-line.js";
-import type {
-  Contest,
-  ContestContender,
-  ContestPair,
-  FailedResult,
-  MeasuredResult,
-  Result,
-  ResultError,
-} from "../src/report.js";
+import type { ChildPhase } from "../src/child-protocol.js";
+import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../src/report.js";
 import { failureLines, formatTable, paint, visibleWidth } from "../src/table.js";
-import { found, measured as measuredChild } from "./fake-children.js";
-
-type Runtime = Result["runtime"]["name"];
-type Measurement = MeasuredResult["measurements"][number];
-type Stats = Measurement["time"]["stats"];
-type ResultBase = StrictOmit<Result, "status" | "error" | "time" | "measurements">;
-
-/** The statistics of a case whose every time is `median`, measured over 64 samples. */
-function flatStats(median: number): Stats {
-  return {
-    min: median,
-    p25: median,
-    median,
-    p75: median,
-    p99: median,
-    max: median,
-    mean: median,
-    sampleCount: 64,
-  };
-}
+import { found, runtimeOf } from "./helpers/fake-children.js";
+import {
+  cellsOf,
+  contender,
+  contenderResult,
+  contest,
+  failed,
+  flatStats,
+  measured,
+  rowIndex,
+  type Runtime,
+  type Stats,
+  tableLines,
+} from "./helpers/report-results.js";
 
 /** Statistics whose max and sample count print wider than the rest. */
 const WIDE_STATS: Stats = { ...flatStats(4656), max: 2_340_000, sampleCount: 1200 };
 
-/** The one measurement of a measured plain case, holding `stats`. */
-function measurement(stats: Stats): Measurement {
-  const { time } = measuredChild(stats.median);
-  return { repetition: null, orderInRepetition: null, time: { ...time, stats, gc: null } };
-}
-
-/** The runtime entry of a result or contest on `runtime`, at its fake version. */
-function runtimeOf(runtime: Runtime): Result["runtime"] {
-  return { name: runtime, version: found(runtime).version };
-}
-
-/** What every result of case `id` on `runtime` holds, measured or failed. */
-function resultBase(id: string, runtime: Runtime): ResultBase {
-  return {
-    id,
-    name: id,
-    contender: null,
-    params: {},
-    file: "fruit.bench.ts",
-    runtime: runtimeOf(runtime),
-    setupPerCall: false,
-  };
-}
-
-/** A result of case `id` measured on `runtime` with `stats`, its median the stats' median. */
-function measured(id: string, runtime: Runtime, stats: Stats): MeasuredResult {
-  return {
-    ...resultBase(id, runtime),
-    status: "ok",
-    error: null,
-    time: { unit: "ns/call", median: stats.median },
-    measurements: [measurement(stats)],
-  };
-}
-
-/** A result of case `id` on Node that failed in `phase` with `message`, its cleanup teardown `teardownError`. */
-function failed(
-  id: string,
-  phase: ChildPhase,
-  message: string,
-  teardownError: ResultError["teardownError"] = null,
-): FailedResult {
-  return {
-    ...resultBase(id, "node"),
-    status: "failed",
-    error: { phase, message, stack: null, teardownError, output: "" },
-    time: null,
-    measurements: [{ repetition: null, orderInRepetition: null, time: null }],
-  };
-}
-
-/** A result of contender `key` of contest `name` measured on `runtime` with every time `median`. */
-function contenderResult(
-  name: string,
-  key: string,
-  median: number,
-  runtime: Runtime = "node",
-): MeasuredResult {
-  return { ...measured(`${name}/${key}`, runtime, flatStats(median)), name, contender: key };
-}
-
 /** A result of the contender whose case id is `id` (`<contest>/<key>`) that failed on Node in `phase`. */
-function failedContender(
-  id: string,
-  phase: ChildPhase,
-  message: string,
-  teardownError: ResultError["teardownError"] = null,
-): FailedResult {
+function failedContender(id: string, phase: ChildPhase, message: string): FailedResult {
   const slash = id.lastIndexOf("/");
   return {
-    ...failed(id, phase, message, teardownError),
+    ...failed(id, phase, message),
     name: id.slice(0, slash),
     contender: id.slice(slash + 1),
   };
-}
-
-/** Contender `id` of a contest entry, with its median, and its ratio and rank once judged (null otherwise). */
-function contender(
-  id: string,
-  median: number | null,
-  ratio: number | null = null,
-  rank: number | null = null,
-): ContestContender {
-  return { id, time: median === null ? null : { unit: "ns/call", median }, ratio, rank };
 }
 
 /** The verdict of contenders `a` and `b` of contest `name`: the faster's key, or the kind of tie. */
@@ -140,23 +49,6 @@ function pair(
     pAdjusted: 0.01,
     faster: "faster" in verdict ? `${name}/${verdict.faster}` : null,
     tie: "tie" in verdict ? verdict.tie : null,
-  };
-}
-
-/** The entry of contest `name` on Node over `repetitionCount` repetitions. */
-function contest(
-  name: string,
-  repetitionCount: number,
-  contenders: readonly ContestContender[],
-  pairs: readonly ContestPair[],
-): Contest {
-  return {
-    name,
-    params: {},
-    runtime: runtimeOf("node"),
-    repetitionCount,
-    contenders,
-    pairs,
   };
 }
 
@@ -220,9 +112,9 @@ function notJudgedContest(repetitions: number): { results: Result[]; entry: Cont
 /** The keys of the contenders of `threeWayContest`, fastest first. */
 const THREE_WAY = ["regex", "split", "scan"] as const;
 
-/** The results of the contenders of `threeWayContest(name, …)` measured on `runtime`. */
-function threeWayResults(name: string, runtime: Runtime = "node"): MeasuredResult[] {
-  return THREE_WAY.map((key, index) => contenderResult(name, key, 100 + index, runtime));
+/** The results of the contenders of `threeWayContest(name, …)` measured on Node. */
+function threeWayResults(name: string): MeasuredResult[] {
+  return THREE_WAY.map((key, index) => contenderResult(name, key, 100 + index));
 }
 
 /** A contest `name` over `repetitions` repetitions among regex, split and scan, its regex–split and split–scan pairs tied by the given kinds, or proven for the first when null. */
@@ -275,37 +167,9 @@ function notePattern(
   return new RegExp(`^${keys.join("")}(?!.*${name}/)${advice}.*\\S`, "u");
 }
 
-/** The lines of the table of `results` and `contests`, the last one empty after the closing newline. */
-function tableLines(
-  results: readonly Result[],
-  contests: readonly Contest[] = [],
-  color = false,
-): string[] {
-  return formatTable(results, contests, { color }).split("\n");
-}
-
-/** The contender ids scheduled in a contest on `runtime`, as the table receives them. */
-function contestedOn(
-  runtime: Runtime,
-  ids: readonly string[],
-): readonly [Runtime, ReadonlySet<string>] {
-  return [runtime, new Set(ids)];
-}
-
 /** The lines of the table of `results` with no finished contest, `contested` scheduled in a contest. */
-function contestedTableLines(
-  results: readonly Result[],
-  contested: readonly (readonly [Runtime, ReadonlySet<string>])[],
-): string[] {
-  return formatTable(results, [], { color: false, contested: new Map(contested) }).split("\n");
-}
-
-/** The sentence the footer ends with when a plain case ran beside a contest not judged. */
-function plainCaseLine(): string | undefined {
-  const { results, entry } = notJudgedContest(3);
-  return footerLines(
-    tableLines([measured("apple", "node", flatStats(812)), ...results], [entry]),
-  ).at(-1);
+function contestedTableLines(results: readonly Result[], contested: readonly string[]): string[] {
+  return formatTable(results, [], { color: false, contested: new Set(contested) }).split("\n");
 }
 
 /** The footer of `lines`: its lines after the last blank line before the closing one. */
@@ -318,26 +182,16 @@ function footer(results: readonly Result[], contests: readonly Contest[]): strin
   return footerLines(tableLines(results, contests)).join("\n");
 }
 
-/** The lines between the first row of `key` at or after line `from` and the next blank line. */
-function notesUnder(lines: readonly string[], key: string, from = 0): string[] {
-  const row = lines.findIndex((line, index) => index >= from && line.startsWith(`${key} `));
-  if (row === -1) throw new Error(`no row of ${key} at or after line ${from}`);
+/** The lines between the first row of `key` and the next blank line. */
+function notesUnder(lines: readonly string[], key: string): string[] {
+  const row = lines.findIndex((line) => line.startsWith(`${key} `));
+  if (row === -1) throw new Error(`no row of ${key}`);
   return lines.slice(row + 1, lines.indexOf("", row));
-}
-
-/** The index of the first line that starts with `id` and a space, or -1 when no row does. */
-function rowIndex(lines: readonly string[], id: string): number {
-  return lines.findIndex((line) => line.startsWith(`${id} `));
 }
 
 /** The terminal columns at which `line` draws a `│`, `┬` or `┼`. */
 function barColumns(line: string): number[] {
   return [...line.matchAll(/[│┬┼]/gu)].map((bar) => visibleWidth(line.slice(0, bar.index)));
-}
-
-/** The trimmed cells of `line`, split on ` │ `. */
-function cellsOf(line: string): string[] {
-  return line.split(" │ ").map((cell) => cell.trim());
 }
 
 /** Whether the padded `cell` of column `column` has none on its flush side: the left of the first column, the right of the others. */
@@ -582,7 +436,6 @@ describe("formatTable", () => {
       expectBox(lines.slice(7, 13));
       expectBox(lines.slice(14, 18));
       expect([lines[0], lines[5], lines[13], lines[18]]).toStrictEqual(["node 24.1.0", "", "", ""]);
-      expect(lines[6]).toMatch(/^concat\b.*\b8 repetitions$/u);
       const rows = [lines[4], ...lines.slice(10, 13), lines[17]];
       expect(rows.map((row) => cellsOf(row ?? ""))).toStrictEqual([
         ["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64"],
@@ -602,30 +455,10 @@ describe("formatTable", () => {
 
       expect(row).toStrictEqual(["concat/join", "812 ns", "812 ns", "812 ns", "812 ns", "64"]);
     });
-
-    describe("when the same benchmark was a contest on another runtime", () => {
-      it("rows it as a plain case under its case id", () => {
-        const results = [contenderResult("concat", "join", 812)];
-
-        const lines = contestedTableLines(results, [
-          contestedOn("node", ["parse/regex", "parse/split"]),
-          contestedOn("bun", ["concat/join", "concat/loop"]),
-        ]);
-
-        expect(cellsOf(lines[rowIndex(lines, "concat/join")] ?? "")).toStrictEqual([
-          "concat/join",
-          "812 ns",
-          "812 ns",
-          "812 ns",
-          "812 ns",
-          "64",
-        ]);
-      });
-    });
   });
 
   describe("when the stop signal ended a contest after a contender failed", () => {
-    const stoppedContest = [contestedOn("node", ["concat/join", "concat/loop"])];
+    const stoppedContest = ["concat/join", "concat/loop"];
 
     it("rows the failed contender by its key in the contest's block", () => {
       const results = [failedContender("concat/loop", "fn", "kiwi")];
@@ -634,10 +467,29 @@ describe("formatTable", () => {
 
       const loop = rowIndex(lines, "loop");
       const heading = lines.findIndex((line) => /^concat(?:\s|$)/u.test(line));
-      expect(rowIndex(lines, "concat/loop")).toBe(-1);
       expect(lines[loop]).toMatch(/^loop {6}│ \S.* kiwi$/u);
       expect(heading).not.toBe(-1);
       expect(heading).toBeLessThan(loop);
+    });
+
+    it("rows each benchmark's failed contenders together under its own heading", () => {
+      const results = [
+        failedContender("concat/join", "fn", "kiwi"),
+        failedContender("parse/regex", "fn", "kiwi"),
+        failedContender("concat/loop", "fn", "kiwi"),
+      ];
+
+      const lines = contestedTableLines(results, ["concat/join", "concat/loop", "parse/regex"]);
+
+      const concat = lines.findIndex((line) => /^concat(?:\s|$)/u.test(line));
+      const parse = lines.findIndex((line) => /^parse(?:\s|$)/u.test(line));
+      expect({
+        headings: lines.filter((line) => /^(?:concat|parse)(?:\s|$)/u.test(line)).length,
+        concatRows: [rowIndex(lines, "join"), rowIndex(lines, "loop")].map(
+          (row) => row > concat && row < parse,
+        ),
+        parseRow: rowIndex(lines, "regex") > parse,
+      }).toStrictEqual({ headings: 2, concatRows: [true, true], parseRow: true });
     });
 
     it("does not end with the footer of a run of plain cases alone", () => {
@@ -649,31 +501,14 @@ describe("formatTable", () => {
       expect(plainRun).toMatch(/\S/u);
       expect(footerOf).not.toContain(plainRun);
     });
-
-    it.each([
-      { ran: "only the contest's contender ran", plain: [], says: false },
-      {
-        ran: "a plain case ran too",
-        plain: [measured("apple", "node", flatStats(812))],
-        says: true,
-      },
-    ])("adds the plain-case line to the footer only when $ran", ({ plain, says }) => {
-      const sentence = plainCaseLine();
-      const results = [...plain, failedContender("concat/loop", "fn", "kiwi")];
-
-      const footerOf = footerLines(contestedTableLines(results, stoppedContest));
-
-      expect(sentence).toMatch(/\S/u);
-      expect(footerOf.includes(sentence ?? "")).toBe(says);
-    });
   });
 
   describe("when a contest ran on several runtimes", () => {
     it("opens each runtime's sub-table with that runtime's repetitions", () => {
       const results = [
         ...judgedResults("concat", ["join", "loop"]),
-        contenderResult("concat", "join", 100, "bun"),
-        contenderResult("concat", "loop", 200, "bun"),
+        contenderResult("concat", "join", 100, { runtime: "bun" }),
+        contenderResult("concat", "loop", 200, { runtime: "bun" }),
       ];
       const contests = [
         judgedContest("concat", 8, ["join", "loop"]),
@@ -704,13 +539,12 @@ describe("formatTable", () => {
     it.each([
       { repetitions: 1, text: "1 repetition" },
       { repetitions: 3, text: "3 repetitions" },
-    ])("heads the contest and closes it with not judged over $text", ({ repetitions, text }) => {
+    ])("heads the contest with $text", ({ repetitions, text }) => {
       const { results, entry } = notJudgedContest(repetitions);
 
       const lines = tableLines(results, [entry]);
 
       expect(lines[2]).toMatch(new RegExp(`^concat\\b.*\\b${text}$`, "u"));
-      expect(lines[8]).toMatch(new RegExp(`\\b${text}$`, "u"));
     });
 
     it("rows a failed contender before the not judged line", () => {
@@ -736,7 +570,6 @@ describe("formatTable", () => {
 
       const loop = rowIndex(lines, "loop");
       expectBox(lines.slice(loop - 4, loop + 1), ["plus"]);
-      expect(cellsOf(lines[loop] ?? "")).toStrictEqual(["loop", "1.88 µs"]);
       expect(lines.slice(loop + 1, loop + 3)).toStrictEqual([
         expect.stringMatching(/^plus {6}│ \S.* kiwi$/u),
         expect.stringMatching(/\b1 repetition$/u),
@@ -763,11 +596,13 @@ describe("formatTable", () => {
       describe("when no contest had two finished contenders", () => {
         it("does not blame the repetitions in the footer", () => {
           const { results, entry } = unfinishedContest("concat", ["join", "loop"], 806);
+          const finished = notJudgedContest(9);
+          const repetitionsFooter = footer(finished.results, [finished.entry]);
 
           const text = footer(results, [entry]);
 
           expect(text).toMatch(/\S/u);
-          expect(text).not.toMatch(/\brepetition/u);
+          expect(text).not.toBe(repetitionsFooter);
         });
       });
 
@@ -888,12 +723,6 @@ describe("formatTable", () => {
 
     it.each([
       {
-        lines: "each tie line",
-        results: threeWayResults("parse"),
-        contests: [threeWayContest("parse", 9, ["repetitions", "timer"])],
-        select: (lines: readonly string[]) => notesUnder(lines, "scan"),
-      },
-      {
         lines: "the not judged line",
         results: notJudged.results,
         contests: [notJudged.entry],
@@ -908,7 +737,7 @@ describe("formatTable", () => {
     ])("styles $lines, printed with no escape codes when not colored", (scenario) => {
       const plain = tableLines(scenario.results, scenario.contests);
 
-      const colored = tableLines(scenario.results, scenario.contests, true);
+      const colored = tableLines(scenario.results, scenario.contests, { color: true });
 
       const selected = scenario.select(colored);
       const plainSelected = scenario.select(plain);

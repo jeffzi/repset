@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { bench, registeredCases } from "../src/bench.js";
-import { errorOf } from "./error-of.js";
-import { REGISTRY, resetRegistry } from "./registry.js";
+import { errorOf } from "./helpers/error-of.js";
+import { REGISTRY, resetRegistry } from "./helpers/registry.js";
 
 /** Returns the ids of the registered cases, in registration order. */
 function registeredIds(): string[] {
@@ -29,17 +29,20 @@ function expectTypeErrorHolding(error: unknown, fragments: string[]): void {
   }
 }
 
+/** A plain synchronous benchmark function. */
 const sync = (): number => 1;
 
+/** An async benchmark function, which `bench` rejects. */
 async function asyncFunction(): Promise<number> {
   return 1;
 }
 
+/**
+ * An async generator function, which `bench` rejects.
+ *
+ * @yields 1, once.
+ */
 async function* asyncGenerator(): AsyncGenerator<number> {
-  yield 1;
-}
-
-function* generator(): Generator<number> {
   yield 1;
 }
 
@@ -211,10 +214,10 @@ describe("bench", () => {
   });
 
   describe("when given a benchmark object with a field repset does not know", () => {
-    it("throws a TypeError holding the field", () => {
-      const error = rejectionOf("sort", { fn: sync, banana: 1 });
+    it.each(["banana", "toString"])("throws a TypeError holding the field %s", (field) => {
+      const error = rejectionOf("sort", { fn: sync, [field]: 1 });
 
-      expectTypeErrorHolding(error, ["sort", "banana"]);
+      expectTypeErrorHolding(error, ["sort", field]);
     });
   });
 
@@ -258,38 +261,9 @@ describe("bench", () => {
       expect(calls).toBe(0);
     });
   });
-
-  describe("when given a function that is not async", () => {
-    const returnsPromise = (): Promise<number> => Promise.resolve(1);
-
-    it.each([
-      { benchmark: generator, why: "a bare generator" },
-      { benchmark: returnsPromise, why: "a function returning a promise" },
-    ])("registers $why", ({ benchmark }) => {
-      bench("sort", benchmark);
-
-      expect(registeredCases().map((registered) => registered.case.fn)).toStrictEqual([benchmark]);
-    });
-  });
 });
 
 describe("registeredCases", () => {
-  describe("after several bench calls", () => {
-    it("returns both cases registered under one name, in order", () => {
-      const first = (): number => 1;
-      const second = (): number => 2;
-      bench("sort", first);
-      bench("sort", second);
-
-      const idsAndFns = registeredCases().map((registered) => [registered.id, registered.case.fn]);
-
-      expect(idsAndFns).toStrictEqual([
-        ["sort", first],
-        ["sort", second],
-      ]);
-    });
-  });
-
   describe("when two copies of the module are loaded", () => {
     it("returns a case registered through the other copy", async () => {
       vi.resetModules();

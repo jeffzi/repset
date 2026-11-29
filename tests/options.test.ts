@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -7,18 +7,18 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import {
   ConfigError,
   DEFAULT_INCLUDE,
+  DEFAULT_MEASURE,
   DEFAULT_RUNTIMES,
   DEFAULT_TIMEOUT,
+  isMeasure,
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
-import { expectConfigError } from "./config-error.js";
-import { fixturePath } from "./fixture-path.js";
-import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+import { expectConfigError } from "./helpers/config-error.js";
+import { fixturePath, ROOT } from "./helpers/fixture-path.js";
+import { SPAWN_TIMEOUT_MS } from "./helpers/spawn-limits.js";
 
 const FIXTURES = fixturePath("config");
-
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 const OPTIONS_MODULE = new URL("../src/options.ts", import.meta.url).href;
 
@@ -58,7 +58,16 @@ const DEFAULTS = {
   timeout: DEFAULT_TIMEOUT,
   nodeImport: undefined,
   filter: undefined,
+  measure: DEFAULT_MEASURE,
 };
+
+describe("isMeasure", () => {
+  it("rejects a name that is neither time nor memory", () => {
+    const accepted = isMeasure("banana");
+
+    expect(accepted).toBe(false);
+  });
+});
 
 describe("resolveOptions", () => {
   describe("when no config is named", () => {
@@ -150,6 +159,7 @@ describe("resolveOptions", () => {
       { name: "runtime-unknown.ts", option: "runtimes", shown: "deno" },
       { name: "node-import-number.ts", option: "nodeImport", shown: "5" },
       { name: "debug-string.ts", option: "debug", shown: "yes" },
+      { name: "measure-string.ts", option: "measure", shown: "time" },
     ])("rejects $name, naming $option and the value", async ({ name, option, shown }) => {
       const result = resolveHere({ config: name });
 
@@ -158,10 +168,10 @@ describe("resolveOptions", () => {
   });
 
   describe("when the caller gives a bad value", () => {
-    it("rejects an empty runtimes list", async () => {
-      const result = resolveHere({ runtimes: [] });
+    it("rejects an empty measure list, naming the option", async () => {
+      const result = resolveHere({ measure: [] });
 
-      await expectConfigError(result, []);
+      await expectConfigError(result, ["measure"]);
     });
 
     it.each<{ options: Partial<OptionsInput>; option: string; shown: string }>([
@@ -211,6 +221,7 @@ describe("resolveOptions", () => {
         timeout: 2_147_483_647,
         nodeImport: { written: "tsx", resolved: "tsx" },
         filter: undefined,
+        measure: ["memory", "time"],
       });
     });
 
@@ -226,6 +237,7 @@ describe("resolveOptions", () => {
         timeout: 200,
         nodeImport: "jiti",
         filter: "^a",
+        measure: ["time", "memory"],
       });
 
       expect(resolved).toStrictEqual({
@@ -239,6 +251,7 @@ describe("resolveOptions", () => {
         timeout: 200,
         nodeImport: { written: "jiti", resolved: "jiti" },
         filter: /^a/u,
+        measure: ["time", "memory"],
       });
     });
   });

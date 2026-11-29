@@ -10,7 +10,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Add `-d, --debug` (`debug` in the config), which prints each failed case's stack and its process's
-  output to stderr and keeps each measurement's `gc` in the report.
+  output to stderr.
+- Add `--measure` (`measure` in the config), which reads the heap bytes one call allocates on Node
+  and shows them in a `memory` column, beside time with `--measure time,memory` or alone with
+  `--measure memory`.
+- Add a `memory` block beside `time` on each result, contender and measurement of the JSON report,
+  record `measure` and `debug` under `options`, and write `time` as `null` when `measure` leaves
+  time out.
 
 ### Changed
 
@@ -19,16 +25,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `contestRepetitionCount`; update your config files and scripts.
 - **Breaking:** Rename and move keys of the JSON report. Move each result's and each contender's
   `median` to `time.median`, and each result's `processes[]` to `measurements[]`, whose entries hold
-  a `time` block. Rename a measurement's `round` and `orderInRound` to `repetition` and
-  `orderInRepetition`, and each contest's `rounds` to `repetitionCount`. Rename `machine` to `host`,
-  `cores` to `coreCount`, and `warmupSamples` and `timingAttempts` to `warmupSampleCount` and
-  `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. Update any script that
-  reads the report.
-- **Breaking:** Count only garbage collections in `gc`, under `collectionCount`, `durationMs`,
-  `maxDurationMs`, `nodeMinorCollectionCount` and `nodeMajorCollectionCount`, and write it only with
-  `--debug`.
-- **Breaking:** Write `null` as a plain case's `repetition` and `orderInRepetition`, which have no
-  meaning outside a contest.
+  their `stats`, `sampling`, `checks`, `gc` and `rawSamples` under `time`. Rename a measurement's
+  `round` and `orderInRound` to `repetition` and `orderInRepetition`, which a plain case writes as
+  `null`, and each contest's `rounds` to `repetitionCount`. Rename `machine` to `host`, `cores` to
+  `coreCount`, `options.minSamples` and `options.rounds` to `options.minSampleCount` and
+  `options.contestRepetitionCount`, and `warmupSamples` and `timingAttempts` to `warmupSampleCount`
+  and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. Update any script
+  that reads the report.
+- **Breaking:** Count only minor and major garbage collections in `time.gc`, no longer
+  incremental-marking steps or weak-callback processing, and write it only with `--debug`. Read its
+  counts from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
+  `nodeMajorCollectionCount`.
 
 ## [0.3.0] - 2026-11-21
 
@@ -48,7 +55,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Stop the run and exit 141 instead of crashing when stderr's reader closes early, as for stdout.
-- Stop Node from reading a benchmark that walks its state up to twice as slow in some processes.
+- Fix Node timings of a benchmark that iterates over its `setup` state, which some processes
+  measured much slower than others.
 
 ## [0.2.0] - 2026-11-19
 
@@ -64,8 +72,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Rename `--out` to `--output`.
-- Read repeated flags, values that start with `-`, and `--version` beside `--help` as most
-  command-line tools do.
+- Read the last of a repeated flag, accept a value that starts with `-`, and print the version when
+  `--version` comes with `--help`.
 
 ### Removed
 

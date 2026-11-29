@@ -14,6 +14,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Add `--measure` (`measure` in the config) to read the heap bytes one call allocates on Node, in
   the table and the JSON report, which also records the `measure` and `debug` options and writes
   `time` as `null` when time is not measured.
+- Add `time.resolution` to each result and contender in the JSON report: the timer step of one call,
+  in nanoseconds, the largest over the case's measurements.
 
 ### Changed
 

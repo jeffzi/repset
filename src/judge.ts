@@ -235,12 +235,9 @@ function ratioOf(differences: readonly number[]): number {
   return Math.exp(hodgesLehmann(differences));
 }
 
-/** The largest timer resolution per call among both contenders' measurements, over the smaller median. */
+/** The larger of both contenders' timer resolutions per call, over the smaller median. */
 function resolutionPerCall(a: TimedResult, b: TimedResult): number {
-  const perCall = [...a.measurements, ...b.measurements].map(
-    ({ time: { sampling } }) => sampling.timerResolutionNs / sampling.callsPerSample,
-  );
-  return Math.max(...perCall) / Math.min(a.time.median, b.time.median);
+  return Math.max(a.time.resolution, b.time.resolution) / Math.min(a.time.median, b.time.median);
 }
 
 /** Why a pair has no verdict, or `null` when it is proven; see `ContestPair.tie`. */

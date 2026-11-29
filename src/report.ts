@@ -71,10 +71,16 @@ interface FailedMeasurement extends MeasurementPlace {
   readonly memory: null;
 }
 
-/** A case's headline time: the median of its measurements' medians, in nanoseconds per call. */
+/** A case's headline time, in nanoseconds per call, over the measurements that timed it. */
 export interface HeadlineTime {
   readonly unit: "ns/call";
+  /** The median of the measurements' medians. */
   readonly median: number;
+  /**
+   * The coarsest timer step per call among the measurements: the largest `timerResolutionNs /
+   * callsPerSample`, from the measurement that took the fewest calls per sample.
+   */
+  readonly resolution: number;
 }
 
 /**
@@ -155,7 +161,8 @@ export interface ContestPair {
    * - `"repetitions"`: `pAdjusted` is above 0.05, so the repetitions did not tell the contenders
    *   apart.
    * - `"timer"`: `pAdjusted` is at most 0.05, but `ratio` is within 1.25 timer resolutions per
-   *   call of 1, a gap too small for the timer to measure.
+   *   call of 1, a gap too small for the timer to measure: 1.25 times the larger of the two
+   *   contenders' `time.resolution`, as a share of the smaller `time.median`.
    * - `null`: the pair is proven, and `faster` names the faster contender.
    */
   readonly tie: "repetitions" | "timer" | null;

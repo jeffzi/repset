@@ -45,6 +45,11 @@ function timedIn(repetition: number, timing: Timing): CaseMeasurement {
   };
 }
 
+/** The timer's step per call of a measurement taken at `callsPerSample` calls per sample. */
+function stepAt(callsPerSample: number): number {
+  return measured(0).time.sampling.timerResolutionNs / callsPerSample;
+}
+
 /** The median of `values`, as a run takes a contender's headline time from its repetitions. */
 function medianOf(values: readonly number[]): number {
   const sorted = values.toSorted((left, right) => left - right);
@@ -63,11 +68,14 @@ function timed(
   const [first, ...rest] = timings.map((timing, index) => timedIn(index + 1, timing));
   if (first === undefined) throw new RangeError("a timed contender needs one repetition");
   const medians = timings.map((timing) => (typeof timing === "number" ? timing : timing.median));
+  const steps = [first, ...rest].flatMap(({ time }) =>
+    time === null ? [] : [time.sampling.timerResolutionNs / time.sampling.callsPerSample],
+  );
   return {
     ...base(key),
     status: "ok",
     error: null,
-    time: { unit: "ns/call", median: medianOf(medians) },
+    time: nsPerCall(medianOf(medians), Math.max(...steps)),
     memory,
     measurements: [first, ...rest],
   };
@@ -260,8 +268,8 @@ describe("contestOf", () => {
     });
 
     expect(contest.contenders.map(({ id, time, rank }) => ({ id, time, rank }))).toStrictEqual([
-      { id: "concat/y", time: nsPerCall(55), rank: 1 },
-      { id: "concat/x", time: nsPerCall(53), rank: 2 },
+      { id: "concat/y", time: nsPerCall(55, stepAt(callsPerSample)), rank: 1 },
+      { id: "concat/x", time: nsPerCall(53, stepAt(callsPerSample)), rank: 2 },
     ]);
   });
 
@@ -332,8 +340,15 @@ describe("contestOf", () => {
       faster: null,
       tie: "timer",
     },
-  ])("names $faster faster and $tie as the tie for a ratio $why", ({ loop, faster, tie }) => {
-    const contest = judgedOf({ join: repeated(1000, 7), loop });
+    {
+      why: "proven within the resolution per call of the pair's coarsest process, in its first contender",
+      join: [1000, 1000, { median: 1000, callsPerSample: 1 }, 1000, 1000, 1000, 1000],
+      loop: repeated<Timing>(1030, 7),
+      faster: null,
+      tie: "timer",
+    },
+  ])("names $faster faster and $tie as the tie for a ratio $why", ({ join, loop, faster, tie }) => {
+    const contest = judgedOf({ join: join ?? repeated(1000, 7), loop });
 
     expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
       { faster, tie },

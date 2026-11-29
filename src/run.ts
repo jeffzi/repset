@@ -138,7 +138,8 @@ export function medianOf(values: readonly number[]): number {
 
 /**
  * The result of a case whose every measuring child measured: its `time.median` the median of their
- * `time.stats.median`s, and its `memory.median` that of the one measurement that read memory.
+ * `time.stats.median`s, its `time.resolution` the largest timer step per call among them, and its
+ * `memory.median` that of the one measurement that read memory.
  *
  * @param selected - The case.
  * @param runtime - The runtime its children ran on.
@@ -151,9 +152,17 @@ function measuredResult(
   runtime: FoundRuntime,
   measurements: readonly [CaseMeasurement, ...CaseMeasurement[]],
 ): MeasuredResult {
-  const medians = measurements.flatMap(({ time }) => (time === null ? [] : [time.stats.median]));
+  const timed = measurements.flatMap(({ time }) => (time === null ? [] : [time]));
   const time: HeadlineTime | null =
-    medians.length === 0 ? null : { unit: "ns/call", median: medianOf(medians) };
+    timed.length === 0
+      ? null
+      : {
+          unit: "ns/call",
+          median: medianOf(timed.map(({ stats }) => stats.median)),
+          resolution: Math.max(
+            ...timed.map(({ sampling }) => sampling.timerResolutionNs / sampling.callsPerSample),
+          ),
+        };
   const read = measurements.find(({ memory }) => memory !== null)?.memory ?? null;
   const memory: HeadlineMemory | null =
     read === null ? null : { unit: "B/call", median: read.stats?.median ?? null };

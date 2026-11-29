@@ -18,9 +18,17 @@ type Measurement = MeasuredResult["measurements"][number];
 export type Stats = NonNullable<Measurement["time"]>["stats"];
 type ResultBase = StrictOmit<Result, "status" | "error" | "time" | "memory" | "measurements">;
 
-/** The headline time of `median` nanoseconds per call. */
-export function nsPerCall(median: number): HeadlineTime {
-  return { unit: "ns/call", median };
+const FAKE_CHILD_SAMPLING = measuredChild(0).time.sampling;
+
+/**
+ * `nsPerCall`'s default resolution: it must equal the fake child's step, so a headline built here
+ * matches one the run builds from fake measurements.
+ */
+const FAKE_CHILD_STEP = FAKE_CHILD_SAMPLING.timerResolutionNs / FAKE_CHILD_SAMPLING.callsPerSample;
+
+/** The headline time of `median` ns per call and `resolution`, a fake child's step unless given. */
+export function nsPerCall(median: number, resolution = FAKE_CHILD_STEP): HeadlineTime {
+  return { unit: "ns/call", median, resolution };
 }
 
 /** The headline memory of `median` bytes per call, `null` when no clean pair was kept. */
@@ -76,7 +84,7 @@ export function measured(
     ...resultBase(id, runtime),
     status: "ok",
     error: null,
-    time: stats === null ? null : { unit: "ns/call", median: stats.median },
+    time: stats === null ? null : nsPerCall(stats.median),
     memory,
     measurements: [measurement(stats, memory)],
   };
@@ -119,7 +127,7 @@ export function contender(
 ): ContestContender {
   return {
     id,
-    time: median === null ? null : { unit: "ns/call", median },
+    time: median === null ? null : nsPerCall(median),
     memory: null,
     ratio,
     rank,

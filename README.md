@@ -6,6 +6,7 @@ repset times synchronous JavaScript and TypeScript functions on Node and Bun.
 - [Install](#install)
 - [Write a benchmark in three steps](#write-a-benchmark-in-three-steps)
 - [Run the benchmarks](#run-the-benchmarks)
+- [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
 - [Configure a project](#configure-a-project)
 - [Learn more](#learn-more)
@@ -39,7 +40,7 @@ npm install --save-dev repset
 ## Write a benchmark in three steps
 
 By default, a benchmark file is any file named `*.bench.ts`, `.mts`, `.js` or `.mjs`. Its top-level
-code calls `bench()` once per case.
+code calls `bench()` once per benchmark: a plain case, or a contest of several.
 
 ### 1. Time a function
 
@@ -152,9 +153,9 @@ node 26.13.1
 ──────────────┬─────────┬─────────┬─────────┬─────────┬────────
 case          │  median │    mean │     min │     max │ samples
 ──────────────┼─────────┼─────────┼─────────┼─────────┼────────
-sort/copy     │ 75.6 µs │ 76.9 µs │ 72.8 µs │  162 µs │   12985
 search/binary │ 10.5 ns │ 10.8 ns │ 10.3 ns │ 73.2 ns │  114940
 sort/in-place │ 77.7 µs │ 79.6 µs │ 74.5 µs │  171 µs │    9304
+sort/copy     │ 75.6 µs │ 76.9 µs │ 72.8 µs │  162 µs │   12985
 
 Each case was measured once, in its own process. A verdict between revisions takes a comparison tool.
 ```
@@ -190,9 +191,11 @@ node 26.13.1
 ──────────────┬─────────┬─────────┬─────────┬────────┬─────────┬────────
 case          │  median │    mean │     min │    max │ samples │  memory
 ──────────────┼─────────┼─────────┼─────────┼────────┼─────────┼────────
-sort/copy     │ 75.1 µs │ 76.4 µs │ 72.7 µs │ 151 µs │   13071 │ 26.2 kB
-sort/in-place │ 77.3 µs │ 78.3 µs │ 75.0 µs │ 204 µs │    9451 │ 17.5 kB
 search/binary │ 10.8 ns │ 11.0 ns │ 10.4 ns │ 250 ns │  113348 │  0.00 B
+sort/in-place │ 77.3 µs │ 78.3 µs │ 75.0 µs │ 204 µs │    9451 │ 17.5 kB
+sort/copy     │ 75.1 µs │ 76.4 µs │ 72.7 µs │ 151 µs │   13071 │ 26.2 kB
+
+Each case was measured once, in its own process. A verdict between revisions takes a comparison tool.
 ```
 
 - **What it counts.** On Node, the JavaScript heap (`heapUsed`). An `ArrayBuffer`'s backing store
@@ -202,12 +205,12 @@ search/binary │ 10.8 ns │ 11.0 ns │ 10.4 ns │ 250 ns │  113348 │  0.
   body that allocates nothing reads 0. A reading is held to the larger of 8 bytes per call and 0.2 %
   of what the body allocates. repset reports the bytes and never judges them against a budget.
 - **When a collection interferes.** A garbage collection inside a sample frees part of what it
-  measures, so repset discards that sample and takes it again with fewer calls. A row reads
-  `no clean pair` when every sample was disturbed.
+  measures, so repset halves the calls per sample and starts its count of clean samples again. A row
+  reads `no clean pair` when every sample was disturbed.
 - **With `setupPerCall`.** To read memory, repset sets up every call of a sample before it runs the
   first, so one sample's per-call states are alive together. To read an empty call, it also sets up
   and tears down states it never passes to `fn`. State shared across calls, such as a pool or a
-  cache, must not assume one call at a time, or that `fn` runs on every state.
+  cache, must handle many calls' states alive at once, and states that `fn` never receives.
 - **In a contest.** repset reads each contender's memory once, in its first repetition: bytes per
   call agree across processes where times do not. Ranks and ratios still come from time. A contest
   measured for memory alone shows each contender's bytes and ranks nothing.
@@ -273,17 +276,18 @@ loop      │ 2.73 µs │ 1.00× │    1
 join      │ 8.46 µs │ 3.10× │    2
 ```
 
-- **Ratio** is each contender's time over the first row's. The JSON report holds each pair's 95 %
-  confidence interval. With more than two contenders the level rises to cover every pair, so each
-  interval widens.
+- **Ratio** is how many times longer each contender takes than the first row, estimated from the
+  paired repetitions, so it can differ from the ratio of the two medians. The JSON report holds each
+  pair's 95 % confidence interval. With more than two contenders the level rises to cover every
+  pair, so each interval widens.
 - **Rank** is 1 plus the number of contenders proven faster. Two contenders share a rank when the
   repetitions did not tell them apart. A pair is also tied when its gap is within 1.25 times the
   timer's resolution per call. When the repetitions leave pairs tied, a line under the contest's
   table names those pairs and suggests twice as many repetitions:
   `npx repset --contest-repetition-count 14`. Pairs whose gap is too small for the timer get no such
   suggestion, since more repetitions do not help.
-- **Repetitions** default to the fewest at which one repetition may disagree and the pair can still
-  be judged: 7 for two contenders, 8 for three, 12 for eight. `--contest-repetition-count` sets
+- **Repetitions** default to the fewest at which one repetition may disagree and repset can still
+  judge the pair: 7 for two contenders, 8 for three, 12 for eight. `--contest-repetition-count` sets
   another count.
 
 Each repetition starts one process per contender, and each process takes as long as one plain case.
@@ -293,7 +297,7 @@ at 200 repetitions, about 2 seconds at 800.
 Each process runs `setup` on its own, so `setup` must build the same state every time: random data
 needs a fixed seed.
 
-Only a contest is judged. Two plain benchmarks under one prefix, such as `sort/copy` and
+repset judges only contests. Two plain cases under one prefix, such as `sort/copy` and
 `sort/in-place`, each run once with no verdict between them.
 
 ## Configure a project
@@ -312,17 +316,17 @@ export default defineConfig({
 });
 ```
 
-| Option                   | Flag                         | What it sets                                                                                            | Default                      |
-| ------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `include`                | file arguments               | Globs for benchmark files, relative to the config file                                                  | `**/*.bench.{ts,mts,js,mjs}` |
-| `runtimes`               | `--runtime`                  | Runtimes to run on, in this order                                                                       | `["node"]`                   |
-| `minTime`                | `--min-time`                 | Milliseconds to time each case for, at least                                                            | `1000`                       |
-| `minSampleCount`         | `--min-sample-count`         | Samples to take of each case, at least                                                                  | `64`                         |
-| `contestRepetitionCount` | `--contest-repetition-count` | Repetitions each contest runs                                                                           | by contest size              |
-| `timeout`                | `--timeout`                  | Milliseconds one process may run before its case fails                                                  | `600000`                     |
-| `nodeImport`             | `--node-import`              | Module Node loads first; a `./` or `../` path is relative to the config file. Bun ignores it            | none                         |
-| `measure`                | `--measure`                  | What to measure of each case: `time`, `memory` or both                                                  | `["time"]`                   |
-| `debug`                  | `-d`, `--debug`              | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report | `false`                      |
+| Option                   | Flag                         | What it sets                                                                                            | Default                          |
+| ------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `include`                | file arguments               | Globs for benchmark files, relative to the config file                                                  | `["**/*.bench.{ts,mts,js,mjs}"]` |
+| `runtimes`               | `--runtime`                  | Runtimes to run on, in this order                                                                       | `["node"]`                       |
+| `minTime`                | `--min-time`                 | Milliseconds to time each case for, at least                                                            | `1000`                           |
+| `minSampleCount`         | `--min-sample-count`         | Samples to take of each case, at least                                                                  | `64`                             |
+| `contestRepetitionCount` | `--contest-repetition-count` | Repetitions each contest runs                                                                           | by contest size                  |
+| `timeout`                | `--timeout`                  | Milliseconds one process may run before its case fails                                                  | `600000`                         |
+| `nodeImport`             | `--node-import`              | Module Node loads first; a `./` or `../` path is relative to the config file. Bun ignores it            | none                             |
+| `measure`                | `--measure`                  | What to measure of each case: `time`, `memory` or both                                                  | `["time"]`                       |
+| `debug`                  | `-d`, `--debug`              | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report | `false`                          |
 
 A flag on the command line overrides the file: `npx repset --runtime node` runs Node alone.
 

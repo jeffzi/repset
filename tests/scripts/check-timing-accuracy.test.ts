@@ -19,6 +19,7 @@ import type { Pairs } from "../../scripts/check-timing-accuracy/verdict.js";
 import { errorOf } from "../helpers/error-of.js";
 import { failureLine, FN_KIWI } from "../helpers/fake-children.js";
 import { READING } from "../helpers/repset-reading.js";
+import { cpu } from "../helpers/run-here.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
 /** Readers for every scenario: baseline medians of 1000, and repset readings whose timing lasted their `minTime`. */
@@ -411,4 +412,77 @@ describe("runCheck summary lines", () => {
       );
     },
   );
+});
+
+/** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
+function outcomesOn(
+  readers: Readers,
+  cpus: () => readonly { readonly model: string }[],
+): { names: string[]; lastLines: (string | undefined)[] } {
+  const names: string[] = [];
+  const naming: Readers = {
+    repset: (scenario) => {
+      const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+      if (!names.includes(name)) names.push(name);
+      return readers.repset(scenario);
+    },
+    baseline: readers.baseline,
+  };
+  const printed: string[] = [];
+  runCheck(
+    naming,
+    (text) => {
+      printed.push(text);
+    },
+    readArguments([]),
+    cpus,
+  );
+  return { names, lastLines: printed.slice(1).map((text) => text.split("\n").at(-1)) };
+}
+
+describe("runCheck outcome lines", () => {
+  it.each([
+    { outcome: "pass", median: 1000 },
+    { outcome: "FAIL", median: 1100 },
+  ])(
+    "end each scenario with its name, the first listed CPU's model and $outcome",
+    ({ outcome, median }) => {
+      const readers: Readers = { repset: () => ({ ...READING, median }), baseline: () => 1000 };
+
+      const { names, lastLines } = outcomesOn(readers, () => [cpu("Apple M4"), cpu("Banana")]);
+
+      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4  ${outcome}`));
+    },
+  );
+
+  it.each([
+    { host: "lists no CPU", cpus: [] },
+    { host: "lists a CPU whose model is whitespace only", cpus: [cpu(" \t ")] },
+  ])("name the CPU unknown when the OS $host", ({ cpus }) => {
+    const { names, lastLines } = outcomesOn(READERS, () => cpus);
+
+    expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
+  });
+
+  it("print the CPU's model trimmed with each run of inner whitespace collapsed to one space", () => {
+    const { names, lastLines } = outcomesOn(READERS, () => [cpu("  Apple   M4\t Pro  ")]);
+
+    expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4 Pro  pass`));
+  });
+
+  it("leave every other line and the exit code the same whatever the CPU", () => {
+    const failing: Readers = {
+      repset: () => ({ ...READING, median: 1100, timingMs: READING.minTime - 1 }),
+      baseline: () => 1000,
+    };
+
+    const [onM4, onNone] = [() => [cpu("Apple M4")], () => []].map((cpus) => {
+      const printed: string[] = [];
+      const exit = runCheck(failing, (text) => printed.push(text), readArguments([]), cpus);
+      const lines = printed.flatMap((text) => text.split("\n"));
+      return { exit, others: lines.filter((line) => !/ {2}(pass|FAIL)$/u.test(line)) };
+    });
+
+    expect(onM4).toStrictEqual(onNone);
+  });
 });

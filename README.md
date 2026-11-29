@@ -4,11 +4,12 @@ repset times synchronous JavaScript and TypeScript functions on Node and Bun.
 
 - [What repset is](#what-repset-is)
 - [Install](#install)
-- [Write a benchmark in three steps](#write-a-benchmark-in-three-steps)
+- [Write a benchmark](#write-a-benchmark)
 - [Run the benchmarks](#run-the-benchmarks)
 - [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
 - [Configure a project](#configure-a-project)
+- [Read the JSON report](#read-the-json-report)
 - [Learn more](#learn-more)
 - [License](#license)
 
@@ -37,12 +38,12 @@ run on the Node that runs repset, and Bun cases on the first `bun` on your `PATH
 npm install --save-dev repset
 ```
 
-## Write a benchmark in three steps
+## Write a benchmark
 
 By default, a benchmark file is any file named `*.bench.ts`, `.mts`, `.js` or `.mjs`. Its top-level
 code calls `bench()` once per benchmark: a plain case, or a contest of several.
 
-### 1. Time a function
+### Time a function
 
 Pass a name and the function to time. Return the result of the work: repset consumes what the
 function returns, which keeps the engine from deleting work whose result nothing uses. The name is
@@ -67,10 +68,11 @@ bench("sort/copy", () => shuffled.toSorted((a, b) => a - b));
 
 <!-- /docs -->
 
-### 2. Build the state once with `setup`
+### Share one state across calls with `setup`
 
 When the function needs data built first, pass an object: `setup` builds the state off the clock,
-and `fn` receives it. `setup` runs once, and every call of `fn` reuses its state.
+and `fn` receives it. `setup` runs once, and every call of `fn` reuses its state. Pass `teardown` to
+release the state off the clock once timing ends.
 
 Shared state fits a function that leaves its state as it found it, such as a search or a read. It
 also fits one that changes its state while its cost stays the same from call to call, such as a
@@ -106,12 +108,12 @@ bench("search/binary", {
 
 <!-- /docs -->
 
-### 3. Give every call a fresh state with `setupPerCall`
+### Give every call a fresh state with `setupPerCall`
 
 A function that changes its state, such as an in-place sort, would measure something else on its
 second call. Set `setupPerCall: true` and every call gets a state of its own: repset runs `setup`,
-times `fn` alone, then runs `teardown` if you give one. `teardown` receives the state and runs off
-the clock, such as to return an object to a pool.
+times `fn` alone, then runs `teardown`, if you give one, after every call. `teardown` receives the
+state and runs off the clock, such as to return an object to a pool.
 
 <!-- docs CODE
   src="./docs/snippets/sort-in-place.bench.ts"
@@ -157,7 +159,9 @@ search/binary │ 10.5 ns │ 10.8 ns │ 10.3 ns │ 73.2 ns │  114940
 sort/in-place │ 77.7 µs │ 79.6 µs │ 74.5 µs │  171 µs │    9304
 sort/copy     │ 75.6 µs │ 76.9 µs │ 72.8 µs │  162 µs │   12985
 
-Each case was measured once, in its own process. A verdict between revisions takes a comparison tool.
+Each case was measured once, in its own process. Another process of the same code can read
+several percent apart; a contest repeats each case in fresh processes. A verdict between
+revisions takes a comparison tool.
 ```
 
 Common options:
@@ -172,15 +176,19 @@ Common options:
 | `npx repset --once`                   | Run every case once, without timing, to check it works  |
 | `npx repset -d`                       | Print each failed case's stack and its process's output |
 
+Under Bun, repset keeps the engine from inlining `fn`, so every call is a real call that costs about
+1 to 2 ns. Node has no such cost, so comparing a short body across the two runtimes is skewed
+against Bun by that much.
+
 Node runs TypeScript files by stripping their types, but it does not map an import of `./foo.js` to
 `foo.ts`. If your benchmarks import TypeScript files that way, give Node a loader such as
 [tsx](https://github.com/privatenumber/tsx): `npx repset --node-import tsx`. Bun needs none.
 
 ## Measure memory
 
-`--measure time,memory` adds the heap bytes one call of `fn` allocates to each case, in a `memory`
-column at the end of the table. `--measure memory` reads bytes alone and skips timing, so it runs
-faster. The default is `--measure time`.
+`--measure time,memory` adds a `memory` column at the end of the table: the heap bytes one call of
+`fn` allocates. `--measure memory` reads bytes alone and skips timing, so it runs faster. The
+default is `--measure time`.
 
 ```sh
 npx repset --measure time,memory
@@ -195,7 +203,9 @@ search/binary │ 10.8 ns │ 11.0 ns │ 10.4 ns │ 250 ns │  113348 │  0.
 sort/in-place │ 77.3 µs │ 78.3 µs │ 75.0 µs │ 204 µs │    9451 │ 17.5 kB
 sort/copy     │ 75.1 µs │ 76.4 µs │ 72.7 µs │ 151 µs │   13071 │ 26.2 kB
 
-Each case was measured once, in its own process. A verdict between revisions takes a comparison tool.
+Each case was measured once, in its own process. Another process of the same code can read
+several percent apart; a contest repeats each case in fresh processes. A verdict between
+revisions takes a comparison tool.
 ```
 
 - **What it counts.** On Node, the JavaScript heap (`heapUsed`). An `ArrayBuffer`'s backing store
@@ -223,9 +233,9 @@ then depend on how many calls ran before. Keep such a sink small, for example
 ## Compare functions in a contest
 
 To find which of several functions is faster, pass `fn` a record instead of a function. Each entry
-is a contender, and its case id is the benchmark's name and its key: `concat/loop` and
-`concat/join`. The contenders share `setup`, `teardown` and `setupPerCall`, so they time the same
-work on the same state.
+is a contender, whose case id is the benchmark's name, a `/` and the contender's key: `concat/loop`
+and `concat/join`. The contenders share `setup`, `teardown` and `setupPerCall`, so they time the
+same work on the same state.
 
 <!-- docs CODE
   src="./docs/snippets/concat.bench.ts"
@@ -316,19 +326,48 @@ export default defineConfig({
 });
 ```
 
-| Option                   | Flag                         | What it sets                                                                                            | Default                          |
-| ------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `include`                | file arguments               | Globs for benchmark files, relative to the config file                                                  | `["**/*.bench.{ts,mts,js,mjs}"]` |
-| `runtimes`               | `--runtime`                  | Runtimes to run on, in this order                                                                       | `["node"]`                       |
-| `minTime`                | `--min-time`                 | Milliseconds to time each case for, at least                                                            | `1000`                           |
-| `minSampleCount`         | `--min-sample-count`         | Samples to take of each case, at least                                                                  | `64`                             |
-| `contestRepetitionCount` | `--contest-repetition-count` | Repetitions each contest runs                                                                           | by contest size                  |
-| `timeout`                | `--timeout`                  | Milliseconds one process may run before its case fails                                                  | `600000`                         |
-| `nodeImport`             | `--node-import`              | Module Node loads first; a `./` or `../` path is relative to the config file. Bun ignores it            | none                             |
-| `measure`                | `--measure`                  | What to measure of each case: `time`, `memory` or both                                                  | `["time"]`                       |
-| `debug`                  | `-d`, `--debug`              | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report | `false`                          |
+| Option                   | Flag                         | Type                     | What it sets                                                                                            | Default                          |
+| ------------------------ | ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `include`                | file arguments               | `string[]`               | Globs for benchmark files, relative to the config file                                                  | `["**/*.bench.{ts,mts,js,mjs}"]` |
+| `runtimes`               | `--runtime`                  | `("node" \| "bun")[]`    | Runtimes to run on, in this order                                                                       | `["node"]`                       |
+| `minTime`                | `--min-time`                 | number, 0 or more        | The fewest milliseconds to time each case for                                                           | `1000`                           |
+| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more       | The fewest samples to take of each case                                                                 | `64`                             |
+| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more       | Repetitions each contest runs                                                                           | by contest size                  |
+| `timeout`                | `--timeout`                  | integer, 1 to 2147483647 | Milliseconds one process may run before its case fails                                                  | `600000`                         |
+| `nodeImport`             | `--node-import`              | `string`                 | Module Node loads first; a `./` or `../` path is relative to the config file. Bun ignores it            | none                             |
+| `measure`                | `--measure`                  | `("time" \| "memory")[]` | What to measure of each case: `time`, `memory` or both                                                  | `["time"]`                       |
+| `debug`                  | `-d`, `--debug`              | `boolean`                | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report | `false`                          |
 
 A flag on the command line overrides the file: `npx repset --runtime node` runs Node alone.
+
+## Read the JSON report
+
+`-o report.json` writes the JSON report to `report.json`. `-o -` writes it to stdout and the table
+to stderr. Every key is always present, with `null` where a value does not apply, so a script checks
+`schema` rather than each key.
+
+| Key           | What it holds                                                                   |
+| ------------- | ------------------------------------------------------------------------------- |
+| `schema`      | The report format's version, `1`                                                |
+| `repset`      | The version of repset that wrote the report                                     |
+| `startedAt`   | When the run started, as an ISO 8601 time                                       |
+| `interrupted` | Whether a stop signal ended the run before every case ran                       |
+| `options`     | Every option that shaped the run, and `seed`, the seed of the repetition orders |
+| `host`        | The host's `os`, `arch`, `cpu` and `coreCount`                                  |
+| `results`     | One entry per case and runtime, in run order                                    |
+| `contests`    | One entry per contest and runtime, in run order                                 |
+
+Each entry of `results` holds:
+
+- `id`, `name`, `contender`, `file` and `runtime`, which name the case and where it ran.
+- `status`, `"ok"` or `"failed"`, and `error`, which says why a failed case failed.
+- `time.median`, in nanoseconds per call, and `memory.median`, in bytes per call.
+- `measurements[]`, one entry per process, each with its own `time` and `memory`.
+
+Each entry of `contests` holds `repetitionCount`, `contenders[]` with each contender's `ratio` and
+`rank`, and `pairs[]`. Each pair names its contenders `a` and `b` and gives their `ratio`, its
+confidence `interval`, `p`, `pAdjusted` after Holm's correction, the `faster` contender's case id,
+and `tie`: `"repetitions"`, `"timer"` or `null`.
 
 ## Learn more
 

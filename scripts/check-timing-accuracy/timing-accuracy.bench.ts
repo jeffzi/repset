@@ -1,7 +1,7 @@
 // The timing accuracy check's bench file. Each body registers twice: its repset case, which repset's
 // side measures, and its baseline case, which the check runs as a `once` request on repset's own
-// child entry, `dist/child.js`. Both sides' processes load this one file, so they differ only in
-// the code around the timed body call.
+// child entry, `dist/child.js`. Both sides' processes load this one file; the check's header,
+// `scripts/check-timing-accuracy.ts`, lists how they differ.
 //
 // `bench` and the loop's helpers come from the built entry, so a child loads one copy of repset, the
 // built one, as a user's child does.

@@ -11,12 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Add `-d, --debug` (`debug` in the config), which prints each failed case's stack and its process's
   output to stderr.
-- Add `--measure` (`measure` in the config), which reads the heap bytes one call allocates on Node
-  and shows them in a `memory` column, beside time with `--measure time,memory` or alone with
-  `--measure memory`.
-- Add a `memory` block beside `time` on each result, contender and measurement of the JSON report,
-  record `measure` and `debug` under `options`, and write `time` as `null` when `measure` leaves
-  time out.
+- Add `--measure` (`measure` in the config) to read the heap bytes one call allocates on Node, in
+  the table and the JSON report, which also records the `measure` and `debug` options and writes
+  `time` as `null` when time is not measured.
 
 ### Changed
 
@@ -41,14 +38,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Add contests: pass `bench()` a record of functions as `fn`, and repset runs them in a random order
-  over rounds of fresh processes (`--rounds` or the `rounds` option), then ranks them and tells
-  which it can prove faster.
+- Add contests: pass `bench()` a record of functions as `fn` to rank them against each other, over
+  the number of rounds `--rounds` or the `rounds` option sets.
 
 ### Changed
 
-- Fill the report's `contests[]`, each result's `contender`, `options.rounds`, `options.seed` and
-  each process's `round` and `orderInRound`, which 0.2.0 left empty, `null` or always 1.
+- Fill the report's contest fields, which 0.2.0 left empty or as placeholders.
 - Refuse to run a benchmark file that loads repset 0.2 beside this version, instead of misreading
   its cases.
 
@@ -82,7 +77,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Write the final report and exit 129 on `SIGHUP`, as on `SIGINT` and `SIGTERM`.
-- Name a bigint with its `n` suffix in error messages, so it no longer reads as a number.
 - Stop the run and exit 141 instead of crashing when stdout's reader closes early.
 - Report a benchmark that throws an unusual value, such as an error whose stack cannot be read, as
   failing with that value's message.

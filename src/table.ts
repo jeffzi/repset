@@ -39,9 +39,12 @@ const NO_CLEAN_PAIR = "no clean pair";
 
 const COMPARISON_TOOL = "A verdict between revisions takes a comparison tool.";
 
-const FOOTER = `Each case was measured once, in its own process. ${COMPARISON_TOOL}`;
+const PROCESS_SPREAD =
+  "Another process of the same code can read several percent apart; a contest repeats each case in fresh processes.";
 
-const PLAIN_FOOTER = `Each plain case was measured once, in its own process. ${COMPARISON_TOOL}`;
+const FOOTER = `Each case was measured once, in its own process. ${PROCESS_SPREAD} ${COMPARISON_TOOL}`;
+
+const PLAIN_FOOTER = `Each plain case was measured once, in its own process. ${PROCESS_SPREAD} ${COMPARISON_TOOL}`;
 
 const NONE_JUDGED_FOOTER =
   "No contest was judged: a verdict needs more repetitions than these contests ran. Without a verdict, these medians do not order the contenders.";

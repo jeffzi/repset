@@ -3,8 +3,28 @@
  * run of the built repset command with one run of the baseline loop, back to back, and judges the
  * pairs with `check-timing-accuracy/verdict.ts`. The baseline is the body's bare loop, registered
  * as its own case in `check-timing-accuracy/timing-accuracy.bench.ts` and run inside repset's own
- * child entry, `dist/child.js`, started as repset's parent starts its child: both sides load the
- * same code and differ only in the code around the timed body call.
+ * child entry, `dist/child.js`, started with repset's runtime flags.
+ *
+ * Both sides load the same file, but their processes differ in more than the code around the timed
+ * body call:
+ *
+ * - Request: repset's child gets a `measure` request; the baseline gets a `once` request.
+ * - Before the loop: repset probes the timer resolution and, where the runtime reports collections
+ *   as on Node, starts a collection observer; under Bun it also awaits an import of `bun:jsc`. The
+ *   baseline probes nothing, starts no observer, and under Bun reads `bun:jsc` through
+ *   `process.getBuiltinModule`.
+ * - Sample buffer: repset allocates it before the timing attempt, sized to capacity. The baseline
+ *   allocates it after the collection, sized to the sample count.
+ * - Warmup count: in calibrated scenarios, repset's grows from 1 call. The baseline warms up at the
+ *   final count from the start.
+ * - Timed function: repset calls `sharedStateSample` once per sample and keeps `fn`'s return value.
+ *   The baseline calls `timeBare` once, with both loops inline.
+ * - Who starts the process: repset's parent starts repset's child, after a separate listing child.
+ *   This check starts the baseline with `spawnSync`.
+ *
+ * The code both sides share cancels out of the comparison: the helpers the baseline imports from
+ * `dist/`, repset's calls per sample and sample count, the runtime flags, and the child entry's
+ * startup. A regression there moves both sides alike, so the check cannot see it.
  *
  *   node --import tsx scripts/check-timing-accuracy.ts [--ci]
  *
@@ -17,7 +37,7 @@
  */
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -143,14 +163,25 @@ export interface CheckRule {
 /**
  * The margin `--ci` judges Bun scenarios at.
  *
- * It is the smallest whole percent at or above 2.78%, plus one point. A scenario that fails the
- * strict rule passes once the margin reaches the smaller of its two rounds' relative means (mean
- * paired difference over baseline median), and 2.78% is the largest such value among the Bun
- * scenarios that fail the strict rule on unchanged code in the saved logs of GitHub-hosted Linux
- * runners; single rounds read more, up to 3.88%. Those runners' CPUs are Intel
- * Xeon 6975P-C, Intel Xeon Platinum 8370C, and AMD EPYC 7763, 9V74 and 9V45, plus two runs whose
- * CPU was not printed; every such Bun failure is on the three AMD EPYC models. A runner type that
- * fails Bun scenarios beyond this margin on unchanged code needs the margin sized again.
+ * A scenario that fails the strict rule passes once the margin reaches the smaller of its two
+ * rounds' relative means (mean paired difference over baseline median). Call that value the
+ * scenario's need.
+ *
+ * The margin was sized on the eight saved logs of GitHub-hosted Linux runners taken before the
+ * runner matrix. In them, the largest need among Bun scenarios that fail the strict rule on
+ * unchanged code is 2.78%. The margin is the smallest whole percent at or above it, plus one point.
+ *
+ * The 24-runner matrix ran after the margin was frozen. In its logs the largest need is 3.01%
+ * (`unchanged-07`, on an AMD EPYC 7763), which leaves the margin 0.99 point of headroom. Single
+ * rounds there reach 4.15%. Every such Bun failure whose log names its CPU ran on an AMD EPYC 7763,
+ * 9V74 or 9V45. A runner type that fails Bun scenarios beyond this margin on unchanged code needs
+ * the margin sized again.
+ *
+ * What the margin costs: under `--ci`, the smallest Bun slowdown that makes a first round both
+ * significant and beyond the margin ranges from 0 to about 7.7%, depending on the runner's CPU and
+ * the body. A scenario fails only when its confirmation round agrees too, so a slowdown above 7.7%
+ * can still pass. On an AMD EPYC 9V45, a 7% slowdown of the `inlined` body passes; on an EPYC 7763,
+ * unchanged code can fail.
  *
  * Node has no CI margin: no saved Node scenario fails the strict rule on unchanged code.
  */
@@ -632,6 +663,7 @@ function floorBreaks(name: string, rounds: readonly Round[]): string[] {
  * @param scenario - The scenario.
  * @param verdict - The scenario's verdict.
  * @param rounds - The scenario's rounds: the first, then the confirmation one when it was taken.
+ * @param cpu - The CPU the scenario ran on, as its outcome line names it.
  * @returns The lines to print, and the lines of calibrated readings whose timing lasted under
  *   `minTime`.
  * @throws Error when a confirmation round was taken but the verdict holds no confirmation summary,
@@ -641,6 +673,7 @@ function scenarioReport(
   scenario: Scenario,
   verdict: ScenarioVerdict,
   rounds: readonly Round[],
+  cpu: string,
 ): { readonly lines: readonly string[]; readonly floorBreaks: readonly string[] } {
   const name = scenarioName(scenario);
   const lines = roundLines(
@@ -649,7 +682,7 @@ function scenarioReport(
     rounds.map((round) => round.pairs),
     CHECK_SIDES,
   );
-  const outcome = scenarioLine(name, verdict.passed ? "pass" : "FAIL");
+  const outcome = scenarioLine(name, `cpu ${cpu}  ${verdict.passed ? "pass" : "FAIL"}`);
   if (scenario.countMode === "one-call") {
     lines.push(outcome);
     return { lines, floorBreaks: [] };
@@ -666,6 +699,22 @@ function scenarioReport(
 // Running the check
 // ---------------------------------------------------------------------------
 
+/** Lists the host's logical CPUs, as `os.cpus` does. */
+type CpuLister = () => readonly { readonly model: string }[];
+
+/**
+ * Names the host's CPU for the outcome lines.
+ *
+ * @param cpus - Lists the host's logical CPUs.
+ * @returns The first CPU's model, trimmed with each run of whitespace collapsed to one space;
+ *   `unknown` when `cpus` lists none or that model is blank.
+ * @throws Whatever `cpus` throws.
+ */
+function cpuName(cpus: CpuLister): string {
+  const model = cpus()[0]?.model.trim().replaceAll(/\s+/gu, " ") ?? "";
+  return model === "" ? "unknown" : model;
+}
+
 /**
  * Runs the timing accuracy check over every scenario, one reading at a time, printing each once
  * judged.
@@ -674,17 +723,25 @@ function scenarioReport(
  *   `dist/child.js`.
  * @param print - Where the rule's line, then each scenario's lines go.
  * @param rule - The margin each runtime's scenarios are judged at, and the line that names it.
+ * @param cpus - Lists the host's logical CPUs; each outcome line names the first one's model.
  * @returns 1 when any scenario failed or any calibrated reading's timing lasted under `minTime`, 0
  *   otherwise.
  * @throws Error naming the scenario when a reading cannot be trusted; the real repset reader's
  *   filesystem errors from creating or removing its temporary directory, which name no scenario;
- *   whatever a caller-supplied reader throws; and whatever `print` throws.
+ *   whatever a caller-supplied reader throws; whatever a caller-supplied `cpus` throws; and
+ *   whatever `print` throws.
  * @throws RangeError when a round's arrays are empty or differ in length, or a round holds fewer
  *   repset medians than baseline ones.
  * @throws Error when a confirmation round was taken but the verdict holds no confirmation summary.
  */
-export function runCheck(readers: Readers, print: (text: string) => void, rule: CheckRule): 0 | 1 {
+export function runCheck(
+  readers: Readers,
+  print: (text: string) => void,
+  rule: CheckRule,
+  cpus: CpuLister = realCpus,
+): 0 | 1 {
   print(`rule: ${rule.label}`);
+  const cpu = cpuName(cpus);
   let failed = false;
   for (const scenario of SCENARIOS) {
     const first = takeRound(scenario, readers);
@@ -698,7 +755,7 @@ export function runCheck(readers: Readers, print: (text: string) => void, rule: 
       },
       rule.margins[scenario.runtime],
     );
-    const printed = scenarioReport(scenario, verdict, rounds);
+    const printed = scenarioReport(scenario, verdict, rounds, cpu);
     failed ||= !verdict.passed || printed.floorBreaks.length > 0;
     print(printed.lines.join("\n"));
   }

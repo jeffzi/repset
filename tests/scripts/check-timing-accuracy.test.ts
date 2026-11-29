@@ -19,6 +19,7 @@ import type { Pairs } from "../../scripts/check-timing-accuracy/verdict.js";
 import { errorOf } from "../helpers/error-of.js";
 import { failureLine, FN_KIWI } from "../helpers/fake-children.js";
 import { READING } from "../helpers/repset-reading.js";
+import { cpu } from "../helpers/run-here.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
 /** Readers for every scenario: baseline medians of 1000, and repset readings whose timing lasted their `minTime`. */
@@ -411,4 +412,126 @@ describe("runCheck summary lines", () => {
       );
     },
   );
+});
+
+describe("runCheck timing lines", () => {
+  it("name each calibrated scenario with the shortest timing among both rounds' readings, to one decimal", () => {
+    const calibrated: string[] = [];
+    const calls = new Map<string, number>();
+    const readers: Readers = {
+      repset: (scenario) => {
+        const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+        if (scenario.countMode === "calibrated" && !calibrated.includes(name))
+          calibrated.push(name);
+        const call = calls.get(name) ?? 0;
+        calls.set(name, call + 1);
+        // The confirmation round's sixth reading is the shortest, 1001.26 ms plus the scenario's place.
+        const timingMs = call === 17 ? 1001.26 + calibrated.indexOf(name) : 1050 - call;
+        return { ...READING, median: 1100, timingMs };
+      },
+      baseline: () => 1000,
+    };
+
+    const { printed } = checkWith(readers, []);
+
+    const lines = printed.flatMap((text) => text.split("\n"));
+    expect(lines.filter((line) => /\bshortest\b/u.test(line))).toStrictEqual(
+      calibrated.map((name, index) =>
+        expect.stringMatching(wordsInOrder(name, `${1001 + index}.3`)),
+      ),
+    );
+  });
+
+  it("name the round, the pair's place in it, the timing to one decimal and the minTime of a calibrated reading under its minTime", () => {
+    let calls = 0;
+    const readers: Readers = {
+      repset: (scenario) => {
+        const calibrated = scenario.countMode === "calibrated";
+        // The first calibrated scenario's confirmation round reads its fifth pair under the minTime.
+        const timingMs = calibrated && calls++ === 16 ? 987.64 : READING.timingMs;
+        return { ...READING, median: 1100, timingMs };
+      },
+      baseline: () => 1000,
+    };
+
+    const { printed } = checkWith(readers, []);
+
+    const lines = printed.flatMap((text) => text.split("\n"));
+    expect(lines.filter((line) => /\bminTime\b/u.test(line))).toStrictEqual([
+      expect.stringMatching(wordsInOrder("confirmation", 5, "987.6", READING.minTime)),
+    ]);
+  });
+});
+
+/** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
+function outcomesOn(
+  readers: Readers,
+  cpus: () => readonly { readonly model: string }[],
+): { names: string[]; lastLines: (string | undefined)[] } {
+  const names: string[] = [];
+  const naming: Readers = {
+    repset: (scenario) => {
+      const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+      if (!names.includes(name)) names.push(name);
+      return readers.repset(scenario);
+    },
+    baseline: readers.baseline,
+  };
+  const printed: string[] = [];
+  runCheck(
+    naming,
+    (text) => {
+      printed.push(text);
+    },
+    readArguments([]),
+    cpus,
+  );
+  return { names, lastLines: printed.slice(1).map((text) => text.split("\n").at(-1)) };
+}
+
+describe("runCheck outcome lines", () => {
+  it.each([
+    { outcome: "pass", median: 1000 },
+    { outcome: "FAIL", median: 1100 },
+  ])(
+    "end each scenario with its name, the first listed CPU's model and $outcome",
+    ({ outcome, median }) => {
+      const readers: Readers = { repset: () => ({ ...READING, median }), baseline: () => 1000 };
+
+      const { names, lastLines } = outcomesOn(readers, () => [cpu("Apple M4"), cpu("Banana")]);
+
+      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4  ${outcome}`));
+    },
+  );
+
+  it.each([
+    { host: "lists no CPU", cpus: [] },
+    { host: "lists a CPU whose model is whitespace only", cpus: [cpu(" \t ")] },
+  ])("name the CPU unknown when the OS $host", ({ cpus }) => {
+    const { names, lastLines } = outcomesOn(READERS, () => cpus);
+
+    expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
+  });
+
+  it("print the CPU's model trimmed with each run of inner whitespace collapsed to one space", () => {
+    const { names, lastLines } = outcomesOn(READERS, () => [cpu("  Apple   M4\t Pro  ")]);
+
+    expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4 Pro  pass`));
+  });
+
+  it("leave every other line and the exit code the same whatever the CPU", () => {
+    const failing: Readers = {
+      repset: () => ({ ...READING, median: 1100, timingMs: READING.minTime - 1 }),
+      baseline: () => 1000,
+    };
+
+    const [onM4, onNone] = [() => [cpu("Apple M4")], () => []].map((cpus) => {
+      const printed: string[] = [];
+      const exit = runCheck(failing, (text) => printed.push(text), readArguments([]), cpus);
+      const lines = printed.flatMap((text) => text.split("\n"));
+      return { exit, others: lines.filter((line) => !/ {2}(pass|FAIL)$/u.test(line)) };
+    });
+
+    expect(onM4).toStrictEqual(onNone);
+  });
 });

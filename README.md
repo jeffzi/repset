@@ -31,7 +31,10 @@ the harness around it. That choice sets its limits:
 ## Install
 
 repset needs Node 26. Bun 1 is optional, as a second runtime to time the same cases on. Node cases
-run on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
+run on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`. Under Bun, repset
+keeps the engine from inlining `fn`, so every call is a real call that costs about 1 to 2 ns. Node
+has no such cost, so comparing a short body across the two runtimes is skewed against Bun by that
+much.
 
 ```sh
 npm install --save-dev repset
@@ -157,7 +160,9 @@ search/binary │ 10.5 ns │ 10.8 ns │ 10.3 ns │ 73.2 ns │  114940
 sort/in-place │ 77.7 µs │ 79.6 µs │ 74.5 µs │  171 µs │    9304
 sort/copy     │ 75.6 µs │ 76.9 µs │ 72.8 µs │  162 µs │   12985
 
-Each case was measured once, in its own process. A verdict between revisions takes a comparison tool.
+Each case was measured once, in its own process. Another process of the same code can read
+several percent apart; a contest repeats each case in fresh processes. A verdict between
+revisions takes a comparison tool.
 ```
 
 Common options:
@@ -195,7 +200,9 @@ search/binary │ 10.8 ns │ 11.0 ns │ 10.4 ns │ 250 ns │  113348 │  0.
 sort/in-place │ 77.3 µs │ 78.3 µs │ 75.0 µs │ 204 µs │    9451 │ 17.5 kB
 sort/copy     │ 75.1 µs │ 76.4 µs │ 72.7 µs │ 151 µs │   13071 │ 26.2 kB
 
-Each case was measured once, in its own process. A verdict between revisions takes a comparison tool.
+Each case was measured once, in its own process. Another process of the same code can read
+several percent apart; a contest repeats each case in fresh processes. A verdict between
+revisions takes a comparison tool.
 ```
 
 - **What it counts.** On Node, the JavaScript heap (`heapUsed`). An `ArrayBuffer`'s backing store

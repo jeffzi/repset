@@ -414,6 +414,55 @@ describe("runCheck summary lines", () => {
   );
 });
 
+describe("runCheck timing lines", () => {
+  it("name each calibrated scenario with the shortest timing among both rounds' readings, to one decimal", () => {
+    const calibrated: string[] = [];
+    const calls = new Map<string, number>();
+    const readers: Readers = {
+      repset: (scenario) => {
+        const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+        if (scenario.countMode === "calibrated" && !calibrated.includes(name))
+          calibrated.push(name);
+        const call = calls.get(name) ?? 0;
+        calls.set(name, call + 1);
+        // The confirmation round's sixth reading is the shortest, 1001.26 ms plus the scenario's place.
+        const timingMs = call === 17 ? 1001.26 + calibrated.indexOf(name) : 1050 - call;
+        return { ...READING, median: 1100, timingMs };
+      },
+      baseline: () => 1000,
+    };
+
+    const { printed } = checkWith(readers, []);
+
+    const lines = printed.flatMap((text) => text.split("\n"));
+    expect(lines.filter((line) => /\bshortest\b/u.test(line))).toStrictEqual(
+      calibrated.map((name, index) =>
+        expect.stringMatching(wordsInOrder(name, `${1001 + index}.3`)),
+      ),
+    );
+  });
+
+  it("name the round, the pair's place in it, the timing to one decimal and the minTime of a calibrated reading under its minTime", () => {
+    let calls = 0;
+    const readers: Readers = {
+      repset: (scenario) => {
+        const calibrated = scenario.countMode === "calibrated";
+        // The first calibrated scenario's confirmation round reads its fifth pair under the minTime.
+        const timingMs = calibrated && calls++ === 16 ? 987.64 : READING.timingMs;
+        return { ...READING, median: 1100, timingMs };
+      },
+      baseline: () => 1000,
+    };
+
+    const { printed } = checkWith(readers, []);
+
+    const lines = printed.flatMap((text) => text.split("\n"));
+    expect(lines.filter((line) => /\bminTime\b/u.test(line))).toStrictEqual([
+      expect.stringMatching(wordsInOrder("confirmation", 5, "987.6", READING.minTime)),
+    ]);
+  });
+});
+
 /** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
 function outcomesOn(
   readers: Readers,

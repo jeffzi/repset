@@ -50,7 +50,7 @@ function stepAt(callsPerSample: number): number {
   return measured(0).time.sampling.timerResolutionNs / callsPerSample;
 }
 
-/** The median of `values`, as a run takes a contender's headline time from its repetitions. */
+/** The median of `values`, the mean of the two middle values when their count is even. */
 function medianOf(values: readonly number[]): number {
   const sorted = values.toSorted((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);

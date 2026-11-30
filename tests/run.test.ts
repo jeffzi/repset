@@ -139,7 +139,7 @@ describe("run", () => {
             setupPerCall: true,
             status: "ok",
             error: null,
-            time: { unit: "ns/call", median: 4656 },
+            time: { unit: "ns/call", median: 4656, resolution: 20.85 },
             memory: null,
             measurements: [{ repetition: null, orderInRepetition: null, time, memory: null }],
           },
@@ -292,7 +292,7 @@ describe("run", () => {
     }>([
       {
         measure: ["time"],
-        time: { unit: "ns/call", median: 4656 },
+        time: { unit: "ns/call", median: 4656, resolution: 20.85 },
         memory: null,
         measurement: { time: { ...measured(4656).time, gc: null }, memory: null },
       },

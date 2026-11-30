@@ -235,12 +235,9 @@ function ratioOf(differences: readonly number[]): number {
   return Math.exp(hodgesLehmann(differences));
 }
 
-/** The largest timer resolution per call among both contenders' measurements, over the smaller median. */
+/** The larger of both contenders' timer resolutions per call, over the smaller median. */
 function resolutionPerCall(a: TimedResult, b: TimedResult): number {
-  const perCall = [...a.measurements, ...b.measurements].map(
-    ({ time: { sampling } }) => sampling.timerResolutionNs / sampling.callsPerSample,
-  );
-  return Math.max(...perCall) / Math.min(a.time.median, b.time.median);
+  return Math.max(a.time.resolution, b.time.resolution) / Math.min(a.time.median, b.time.median);
 }
 
 /** Why a pair has no verdict, or `null` when it is proven; see `ContestPair.tie`. */
@@ -259,8 +256,8 @@ function tieOf(
  * Tests every pair of `measured`, adjusting the p values by Holm's over all of them.
  *
  * @param measured - The contenders that never failed.
- * @returns A verdict per pair; a pair is proven when its adjusted p is at most `ALPHA` and its
- *   ratio clears 1 by more than `RESOLUTIONS` timer resolutions per call.
+ * @returns A verdict per pair; a pair is proven when its adjusted p is at most `ALPHA` and
+ *   `max(ratio, 1 / ratio) − 1` exceeds `RESOLUTIONS` timer resolutions per call.
  * @throws RangeError When two contenders ran different repetitions, or Holm's correction returns
  *   fewer p values than it was given.
  */

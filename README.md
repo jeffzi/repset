@@ -362,6 +362,8 @@ Each entry of `results` holds:
 - `id`, `name`, `contender`, `file` and `runtime`, which name the case and where it ran.
 - `status`, `"ok"` or `"failed"`, and `error`, which says why a failed case failed.
 - `time.median`, in nanoseconds per call, and `memory.median`, in bytes per call.
+- `time.resolution`, the timer's resolution per call, in nanoseconds: the largest across the case's
+  measurements.
 - `measurements[]`, one entry per process, each with its own `time` and `memory`.
 
 Each entry of `contests` holds `repetitionCount`, `contenders[]` with each contender's `ratio` and

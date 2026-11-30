@@ -32,7 +32,6 @@ import {
   measure,
   MeasureError,
   type Phase,
-  requireSynchronous,
   statisticsOfSorted,
   tearDownCatching,
   withCaseState,
@@ -413,11 +412,7 @@ function passPerCall<State>(benchmark: Case<State>, window: PassWindow): Measure
   const teardown = benchmark.teardown ?? keep;
   const run: PerCallRun<State> = { slots: [], built: 0, phase: "setup" };
   try {
-    buildStates(benchmark.setup, run, 1);
-    requireSynchronous(stateAt(run, 0), "setup");
-    run.phase = "fn";
-    requireSynchronous(benchmark.fn(stateAt(run, 0)), "fn");
-    tearDownStates(teardown, run);
+    withCaseState(benchmark, keep);
     return takePairs(perCallSampler(benchmark, teardown, run, window), window);
   } catch (error) {
     const phase = run.phase;
@@ -488,7 +483,9 @@ function buildStates<State>(setup: () => State, run: PerCallRun<State>, calls: n
  * Tears down every state `run` holds, each once, whatever an earlier teardown did.
  *
  * @param teardown - The case's teardown.
- * @param run - The states built and not torn down; none are left afterwards.
+ * @param run - The states built and not torn down; none are left afterwards, and its slots are
+ *   emptied, those past the built count included, so no torn-down state stays reachable into a
+ *   later sample, where its collection would land between that sample's readings.
  * @param throwing - Whether to throw the first teardown's failure, or hand it back.
  * @returns The first teardown's failure, or `null` when none failed.
  * @throws MeasureError in phase `teardown` when `throwing` and a teardown threw or returned a
@@ -507,6 +504,7 @@ function tearDownStates<State>(
     const failed = tearDownCatching(teardown, stateAt(run, call));
     failure ??= failed;
   }
+  run.slots.length = 0;
   if (throwing && failure !== null) throw failure;
   return failure;
 }

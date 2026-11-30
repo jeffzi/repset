@@ -1,13 +1,12 @@
 name: Timing gate calibration
 
 # Runs the timing gate on unchanged code, the same commit on both sides, so every regression it
-# reads is a false one. The runs size the gate's sample count and record its false-red rate per
-# runner CPU. Push a `calibrate/**` branch to start them.
+# reads is a false one. The runs record the gate's false-red rate per runner CPU and how small a
+# change each metric can show. Start it from the Actions tab; AGENTS.md says when.
 on:
-  push:
-    branches: [calibrate/**]
+  workflow_dispatch:
 
-# A later push to the same branch starts a fresh set of runs, so the earlier set stops.
+# A later start on the same branch replaces the earlier set of runs.
 concurrency:
   group: timing-gate-calibration-${{ github.ref }}
   cancel-in-progress: true
@@ -37,11 +36,10 @@ jobs:
         with:
           install_args: --locked node bun python aqua:go-task/task aqua:astral-sh/uv
 
-      # The repset adapter is not on gymrat's main branch yet: this commit is on its repset-adapter
-      # branch.
+      # The same gymrat commit as the timing gate in ci.yml: change both together.
       - name: Install gymrat
         run: |
-          uv tool install git+https://github.com/jeffzi/gymrat@5b5b39ff95aa7e6962c4320cb1326ccc2bfb57aa
+          uv tool install git+https://github.com/jeffzi/gymrat@9dfa00fac448bf9d6387d21c7f943c5adfbbbe36
           uv tool dir --bin >>"$GITHUB_PATH"
 
       # The runner type decides how noisy the timings are, and `runs-on` does not choose it.

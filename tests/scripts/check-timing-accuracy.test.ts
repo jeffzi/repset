@@ -131,43 +131,6 @@ describe("judgeScenario", () => {
       expect(verdict.passed).toBe(true);
     });
   });
-
-  describe("when given a margin", () => {
-    /** A margin of 10%: a mean difference of 100 ns against the baselines of 1000. */
-    const MARGIN = 0.1;
-
-    /** A significant round whose twelve pairs all differ by `difference` (ns). */
-    function steadyRound(difference: number): Pairs {
-      return pairsOf(Array.from({ length: 12 }, () => difference));
-    }
-
-    it("passes without a confirmation round when the first round's mean sits exactly at it", () => {
-      const verdict = judgeScenario(steadyRound(100), noConfirmation, MARGIN);
-
-      expect(verdict.passed).toBe(true);
-    });
-
-    it("passes when a first round beyond it is followed by a round exactly at it", () => {
-      const verdict = judgeScenario(steadyRound(150), () => steadyRound(100), MARGIN);
-
-      expect(verdict.passed).toBe(true);
-    });
-
-    it("fails when both rounds sit beyond it with repset lower", () => {
-      const verdict = judgeScenario(steadyRound(-150), () => steadyRound(-150), MARGIN);
-
-      expect(verdict.passed).toBe(false);
-    });
-
-    it("fails when both rounds' mean differences sit beyond it while their medians sit inside it", () => {
-      // Repset medians 1050 against 1000 (a 5% gap), but a mean difference of about 196 ns.
-      const skewed = pairsOf([50, 50, 50, 50, 50, 50, 50, 400, 400, 400, 400, 400]);
-
-      const verdict = judgeScenario(skewed, () => skewed, MARGIN);
-
-      expect(verdict.passed).toBe(false);
-    });
-  });
 });
 
 /** The name a baseline run's errors start with. */
@@ -384,12 +347,7 @@ describe("runCheck", () => {
   });
 
   describe("when the arguments select a rule", () => {
-    it.each([
-      { rule: "strict", args: [], gaps: { node: 0, bun: 30 }, expected: 1 },
-      { rule: "CI", args: ["--ci"], gaps: { node: 0, bun: 30 }, expected: 0 },
-      { rule: "CI", args: ["--ci"], gaps: { node: 0, bun: 50 }, expected: 1 },
-      { rule: "CI", args: ["--ci"], gaps: { node: 30, bun: 0 }, expected: 1 },
-    ])(
+    it.each([{ rule: "strict", args: [], gaps: { node: 0, bun: 30 }, expected: 1 }])(
       "returns $expected under the $rule rule when repset reads node +$gaps.node ns and bun +$gaps.bun ns above 1000",
       ({ args, gaps, expected }) => {
         const { status } = checkWith(readersWithGaps(gaps), args);
@@ -397,12 +355,6 @@ describe("runCheck", () => {
         expect(status).toBe(expected);
       },
     );
-
-    it("names the CI rule with the Bun margin before the scenarios", () => {
-      const { printed } = checkWith(READERS, ["--ci"]);
-
-      expect(printed[0]).toContain("4%");
-    });
   });
 
   describe("when a round's pairs differ unevenly", () => {

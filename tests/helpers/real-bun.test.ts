@@ -15,8 +15,8 @@ function spawnError(code: string): NodeJS.ErrnoException {
 }
 
 describe("requiresRealBun", () => {
-  describe("when Bun is installed", () => {
-    it("returns true without CI", () => {
+  describe("when Bun is installed and CI is unset", () => {
+    it("returns true", () => {
       const required = requiresRealBun(true, undefined);
 
       expect(required).toBe(true);
@@ -43,8 +43,8 @@ describe("bunExecutableFound", () => {
     });
   });
 
-  describe("when a bun executable ran", () => {
-    it("returns true when the spawn reported no error", () => {
+  describe("when the spawn reported no error", () => {
+    it("returns true", () => {
       const executable = bunExecutableFound({ error: undefined });
 
       expect(executable).toBe(true);

@@ -195,16 +195,16 @@ describe("baselineMedian", () => {
   });
 
   describe("when the run did not end cleanly", () => {
-    it.each<{ ending: string; run: BaselineRun; inserted?: string }>([
+    it.each<{ ending: string; run: BaselineRun; inserted?: readonly string[] }>([
       {
         ending: "a non-zero exit",
         run: { ...CLEAN_RUN, status: 1, written: "", stderr: "banana exploded" },
-        inserted: "banana exploded",
+        inserted: ["banana exploded"],
       },
       {
         ending: "a failed result line",
         run: { ...CLEAN_RUN, written: failureLine({ ...FN_KIWI, teardownError: null }) },
-        inserted: FN_KIWI.message,
+        inserted: [FN_KIWI.phase, FN_KIWI.message],
       },
       {
         ending: "an exit 0 with no result line",
@@ -214,12 +214,12 @@ describe("baselineMedian", () => {
         ending: "stdout holding no median",
         run: { ...CLEAN_RUN, stdout: `${JSON.stringify({ mean: 1234.5 })}\n` },
       },
-    ])("throws naming the scenario on $ending", ({ run, inserted }) => {
+    ])("throws naming the scenario on $ending", ({ run, inserted = [] }) => {
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
       expect(error.message.slice(0, SCENARIO_NAME.length)).toBe(SCENARIO_NAME);
-      // The empty string, which every message contains, stands in where the row inserts nothing.
-      expect(error.message).toContain(inserted ?? "");
+      // With nothing inserted the pattern is a bare word boundary, which every message matches.
+      expect(error.message).toMatch(wordsInOrder(...inserted));
     });
   });
 });

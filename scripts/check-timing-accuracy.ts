@@ -48,9 +48,9 @@ import { CALLS_PER_SAMPLE } from "../src/command-line.js";
 import type { SamplingReport } from "../src/measure/measure.js";
 import { RUNTIMES, type Runtime } from "../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../src/options.js";
-import type { FailedResult, MeasuredResult, Report } from "../src/report.js";
+import { type FailedResult, isReport, type MeasuredResult, type Report } from "../src/report.js";
 import { RESULT_FD } from "../src/result-fd.js";
-import { isRecord, property, thrownMessage } from "../src/utils.js";
+import { property, thrownMessage } from "../src/utils.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
@@ -135,8 +135,6 @@ const CHILD_ENTRY = join("dist", "child.js");
 
 /** The pairs one round of a timing check takes. */
 export const PAIRS = 12;
-
-const REPORT_SCHEMA: Report["schema"] = 1;
 
 const COUNT_MODES: readonly Scenario["countMode"][] = ["calibrated", "one-call"];
 
@@ -266,18 +264,6 @@ function readReport(name: string, reportPath: string): Report {
 
 function caseFailure(name: string, failed: FailedResult): string {
   return `${name}: the case failed in phase ${failed.error.phase}: ${failed.error.message}`;
-}
-
-/**
- * Checks that `value` is a report, trusting the rest of its shape once `schema` names the format
- * repset writes.
- *
- * @param value - The parsed report file.
- * @returns Whether `value` has repset's `schema` and a `results` array, which narrows it to
- *   `Report`.
- */
-function isReport(value: unknown): value is Report {
-  return isRecord(value) && value["schema"] === REPORT_SCHEMA && Array.isArray(value["results"]);
 }
 
 /**

@@ -30,11 +30,6 @@ export interface ChildFunctions {
   readonly startChild: typeof startChild;
 }
 
-/** {@link ChildFunctions} a caller may replace; each one it leaves out is the real function. */
-export type ChildFunctionOverrides = {
-  readonly [Name in keyof ChildFunctions]?: ChildFunctions[Name] | undefined;
-};
-
 interface SelectInput extends ChildFunctions {
   readonly options: ResolvedOptions;
   /** The positional files, relative to `cwd`; when there are some, they replace `include`. */

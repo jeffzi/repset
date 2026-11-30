@@ -24,13 +24,7 @@ import { progressOn, type Progress } from "./progress.js";
 import type { Report } from "./report.js";
 import { packageVersion, run, type RunInput, runOnce } from "./run.js";
 import type { OnceInput } from "./schedule.js";
-import {
-  type ChildFunctionOverrides,
-  type ChildFunctions,
-  ListingError,
-  selectCases,
-  shownPath,
-} from "./select.js";
+import { type ChildFunctions, ListingError, selectCases, shownPath } from "./select.js";
 import { failureLines, formatTable, paint } from "./table.js";
 import { errorStack, isInstance, thrownMessage } from "./utils.js";
 
@@ -116,8 +110,13 @@ interface WatchedOutput extends Output {
   off(event: "error", listener: (error: Error) => void): unknown;
 }
 
-/** What the command reads from and prints to, and the functions it starts children with. */
-export interface CommandIo extends ChildFunctionOverrides {
+/**
+ * What the command reads from and prints to, and the functions it starts children with; each child
+ * function it leaves out is the real one.
+ */
+export interface CommandIo {
+  readonly findRuntime?: ChildFunctions["findRuntime"] | undefined;
+  readonly startChild?: ChildFunctions["startChild"] | undefined;
   /** The directory positional files, `--output` and `--config` are relative to; `process.cwd()` by default. */
   readonly cwd?: string | undefined;
   readonly stdout?: WatchedOutput | undefined;

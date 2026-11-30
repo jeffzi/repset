@@ -78,8 +78,8 @@ describe("main", () => {
     clearShellEnv();
   });
 
-  describe("when files with runtimes, a filter, run limits, debug, a loader and an output are given", () => {
-    it("hands the positional files, --runtime, --filter, --min-time, --min-sample-count, --contest-repetition-count, -d, --timeout, --node-import and --output to the run", async () => {
+  describe("when files with runtimes, a filter, run limits, debug, a loader, measures and an output are given", () => {
+    it("hands the positional files, --runtime, --filter, --min-time, --min-sample-count, --contest-repetition-count, -d, --timeout, --node-import, --measure and --output to the run", async () => {
       const dir = workspace();
 
       const { code } = await command(dir, [
@@ -99,6 +99,8 @@ describe("main", () => {
         "1234",
         "--node-import",
         "tsx",
+        "--measure",
+        "memory,time",
         "--output",
         "report.json",
       ]);
@@ -113,6 +115,7 @@ describe("main", () => {
         debug,
         timeout,
         nodeImport,
+        measure,
       } = reportAt(join(dir, "report.json")).options;
       expect({
         code,
@@ -126,6 +129,7 @@ describe("main", () => {
           debug,
           timeout,
           nodeImport,
+          measure,
         },
       }).toStrictEqual({
         code: 0,
@@ -139,6 +143,7 @@ describe("main", () => {
           debug: true,
           timeout: 1234,
           nodeImport: "tsx",
+          measure: ["memory", "time"],
         },
       });
     });
@@ -216,7 +221,7 @@ describe("main", () => {
   });
 
   describe("when a file's listing fails", () => {
-    it("prints a failed listing's stack and output along with the file, phase and message", async () => {
+    it("prints a failed listing's stack and output between the progress line and one error line", async () => {
       const dir = workspace();
       const failsListing: StartChild = async () => ({
         status: "failed",
@@ -231,24 +236,13 @@ describe("main", () => {
       expect({ code, stdout, stderrLines: linesOf(stderr) }).toStrictEqual({
         code: 2,
         stdout: "",
-        stderrLines: expect.arrayContaining([
-          naming("sort.bench.ts", "load", "kiwi"),
+        stderrLines: [
+          naming("sort.bench.ts"),
           "at plum",
           "pear",
-        ]),
+          expect.stringMatching(/^repset: /u),
+        ],
       });
-    });
-  });
-
-  describe("when --measure holds a good list", () => {
-    it("accepts it, exiting 0 with --list, running no case", async () => {
-      const dir = workspace();
-
-      const { code } = await command(dir, ["--list", ...FILES, "--measure", "memory,time"], {
-        startChild: startsNoCase,
-      });
-
-      expect(code).toBe(0);
     });
   });
 
@@ -851,7 +845,11 @@ describe("main", () => {
         started: ["sort/fast", "parse/fast"],
         ran: ["sort/fast"],
         interrupted: true,
-        stdout: formatTable(report.results, report.contests, { color: false }),
+        stdout: formatTable(report.results, report.contests, {
+          color: false,
+          contested: new Set<string>(),
+          measure: ["time"],
+        }),
       });
     });
 

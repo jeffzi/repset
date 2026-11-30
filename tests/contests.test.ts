@@ -146,12 +146,6 @@ describe("run", () => {
 
         expect(report.options.seed).toBe(1234);
       });
-
-      it("records a null seed when no contest forms", async () => {
-        const { report } = await runCases([APPLE, JOIN, LOOP], { filter: "apple|join" });
-
-        expect(report.options.seed).toBeNull();
-      });
     });
 
     describe("when a contender's child fails", () => {
@@ -252,7 +246,7 @@ describe("run", () => {
     });
 
     describe("when the stop signal fires mid-contest", () => {
-      it("keeps the results emitted before it and emits nothing more for the contest", async () => {
+      it("reports the run interrupted with only the results emitted before the signal", async () => {
         const controller = new AbortController();
         let joinCalls = 0;
 

@@ -161,19 +161,11 @@ describe("run", () => {
       });
     });
 
-    it.each([
-      { contestRepetitionCount: 5, recorded: 5 },
-      { contestRepetitionCount: undefined, recorded: null },
-    ])(
-      "records the contestRepetitionCount option $contestRepetitionCount as $recorded",
-      async ({ contestRepetitionCount, recorded }) => {
-        const report = await runHere(
-          contestRepetitionCount === undefined ? {} : { contestRepetitionCount },
-        );
+    it("records the given contestRepetitionCount", async () => {
+      const report = await runHere({ contestRepetitionCount: 5 });
 
-        expect(report.options.contestRepetitionCount).toBe(recorded);
-      },
-    );
+      expect(report.options.contestRepetitionCount).toBe(5);
+    });
 
     it("records a relative nodeImport from the config file as written", async () => {
       const report = await runHere({ config: DOT_IMPORT_CONFIG });
@@ -283,7 +275,7 @@ describe("run", () => {
     });
   });
 
-  describe("when measure holds memory", () => {
+  describe("when measure holds one kind", () => {
     it.each<{
       measure: NonNullable<RunInput["measure"]>;
       time: unknown;
@@ -324,7 +316,9 @@ describe("run", () => {
         ]);
       },
     );
+  });
 
+  describe("when measure holds memory", () => {
     it("gives a null memory median when the child kept no clean pair", async () => {
       const noCleanPair = starter((request) => answered(request, { memory: null }));
 

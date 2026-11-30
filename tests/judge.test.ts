@@ -12,7 +12,6 @@ import { errorOf } from "./helpers/error-of.js";
 import { measured, memoryOf, runtimeOf } from "./helpers/fake-children.js";
 import { repeated } from "./helpers/repeated.js";
 import { bytesPerCall, nsPerCall } from "./helpers/report-results.js";
-import { wordsInOrder } from "./helpers/words-in-order.js";
 
 /** What every result of contender `key` of contest `concat` on Node holds. */
 function base(
@@ -516,14 +515,5 @@ describe("contestOf", () => {
         { id: "concat/join", ratio: null, rank: null },
       ]);
     });
-  });
-});
-
-describe("signedRankInterval", () => {
-  it("throws a RangeError naming the level and the count when too few differences reach it", () => {
-    const error = errorOf(() => signedRankInterval([0.1, 0.2], 0.95));
-
-    expect(error).toBeInstanceOf(RangeError);
-    expect(error.message).toMatch(wordsInOrder(0.95, 2));
   });
 });

@@ -219,3 +219,14 @@ export function listingStarter(
     return answer(request, runtime);
   };
 }
+
+/** A child starter that lists `cases` in every file, answers each measuring child with `answer`, and throws on a once child. */
+export function measuringStarter(
+  cases: CaseToList[],
+  answer: (request: MeasureRequest) => Outcome,
+): StartChild {
+  return listingStarter(cases, (request) => {
+    if (request.mode !== "measure") throw new Error(`a ${request.mode} child started`);
+    return answer(request);
+  });
+}

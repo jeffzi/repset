@@ -9,8 +9,8 @@ import {
   type CaseToList,
   contender,
   findAny,
-  listingStarter,
   measuredOutcome,
+  measuringStarter,
   starter as fakeStarter,
   type StartChild,
 } from "./fake-children.js";
@@ -43,12 +43,13 @@ export function cpu(model: string): { model: string } {
   return { model };
 }
 
+/** Where every run in these tests starts: the discovery fixtures, one file and the fake lookup. */
+export const HERE = { cwd: DISCOVERY, files: ["zeta.bench.ts"], findRuntime: findAny };
+
 /** Runs from the discovery fixtures with no config file, the fake lookup and the 1.2.3 version. */
 export async function runHere(input: Partial<RunInput> = {}): ReturnType<typeof run> {
   return run({
-    cwd: DISCOVERY,
-    files: ["zeta.bench.ts"],
-    findRuntime: findAny,
+    ...HERE,
     startChild: measuresAll,
     packageJson: VERSIONED,
     cpus: () => [cpu("Apple M2 Max")],
@@ -80,8 +81,7 @@ export async function runCases(
   const asked: MeasureRequest[] = [];
   const report = await runHere({
     drawSeed: () => SEED,
-    startChild: listingStarter([...cases], (request) => {
-      if (request.mode !== "measure") throw new Error(`a ${request.mode} child started`);
+    startChild: measuringStarter([...cases], (request) => {
       const call = asked.filter((earlier) => earlier.id === request.id).length;
       asked.push(request);
       return answer(request, call);

@@ -9,11 +9,10 @@ import {
   type CaseToList,
   contender,
   failsLoopInRepetitionTwo,
-  findAny,
-  listingStarter,
   measuredOutcome,
+  measuringStarter,
 } from "./helpers/fake-children.js";
-import { DISCOVERY, JOIN, LOOP, PLUS, SEED } from "./helpers/run-here.js";
+import { HERE, JOIN, LOOP, PLUS, SEED } from "./helpers/run-here.js";
 
 /** One child `startEach` started: its runtime, case id, repetition and order in it. */
 interface Started {
@@ -51,13 +50,8 @@ async function schedule(
   const dropped: number[] = [];
   await startEach<MeasureRequest>(
     {
-      cwd: DISCOVERY,
-      files: ["zeta.bench.ts"],
-      findRuntime: findAny,
-      startChild: listingStarter([...cases], (request) => {
-        if (request.mode !== "measure") throw new Error(`a ${request.mode} child started`);
-        return answer(request);
-      }),
+      ...HERE,
+      startChild: measuringStarter([...cases], answer),
       ...input,
     },
     (_options, selected) => ({

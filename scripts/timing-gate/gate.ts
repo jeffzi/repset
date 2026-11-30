@@ -52,7 +52,7 @@ export interface GateInput {
 /** Which of the gate's two compares. */
 type CompareName = "first" | "second";
 
-/** The environment variable naming the directory the gate writes each compare's document to. */
+/** The environment variable naming the directory the gate writes its documents and verdict to. */
 export const OUTPUT_DIR_VAR = "TIMING_GATE_OUTPUT_DIR";
 
 /**
@@ -163,12 +163,12 @@ function percent(change: number | null): string {
  * printing each gating metric that regressed in both.
  *
  * @param input - The revisions, the head checkout, the gymrat runner, where to print and where to
- *   save each compare's document.
+ *   save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did.
  * @throws GymratFailure naming the compare and how it ended when gymrat cannot start, ends
  *   otherwise than with status 0 or a tripped gate, or trips it without printing a compare JSON
  *   document.
- * @throws The error `save` throws.
+ * @throws The error `save` or `print` throws.
  */
 function confirmRegressions({
   base,
@@ -222,7 +222,7 @@ function confirmRegressions({
  * compare's gate trips.
  *
  * @param input - The revisions, the head checkout, the gymrat runner, where to print and where to
- *   save each compare's document.
+ *   save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
  *   no verdict: gymrat failed, or a document could not be saved. Before returning 2 it prints which
  *   compare failed and how it ended, or the error.
@@ -246,7 +246,7 @@ export function runGate(input: GateInput): 0 | 1 | 2 {
  *
  * @param args - The arguments after the script's path: the base revision, then the head.
  * @param input - The head checkout, the gymrat runner, where to print and where to save each
- *   compare's document.
+ *   compare's document and the verdict.
  * @returns What {@link runGate} returns, or 2 after printing the usage when `args` does not hold
  *   exactly two revisions.
  * @throws The error `print` throws.

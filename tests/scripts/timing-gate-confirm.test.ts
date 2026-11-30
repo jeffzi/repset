@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { documentSaver, runGate } from "../../scripts/timing-gate/gate.js";
+import { documentSaver, gateCommand, runGate } from "../../scripts/timing-gate/gate.js";
 import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
 import { HEAD_CHECKOUT_VAR } from "../../scripts/timing-gate/run.js";
 import type { ChildRun } from "../../scripts/timing-gate/run.js";
@@ -75,8 +75,8 @@ function gateWith(...runs: readonly ChildRun[]): {
     print: (text) => {
       printed.push(text);
     },
-    save: (compare, document) => {
-      saved.push([compare, document]);
+    save: (file, content) => {
+      saved.push([file, content]);
     },
   });
   return { status, printed: printed.join("\n"), saved, calls };
@@ -248,41 +248,75 @@ describe("runGate", () => {
       expect(saved).toStrictEqual([]);
     });
 
+    it("returns 2 naming the error when saving a document fails", () => {
+      const printed: string[] = [];
+
+      const status = runGate({
+        base: "main",
+        head: "feature",
+        headCheckout: "/banana/checkout",
+        runGymrat: gymratRuns(STEADY).runGymrat,
+        print: (text) => {
+          printed.push(text);
+        },
+        save: () => {
+          throw new Error("EACCES: permission denied, open 'first-compare.json'");
+        },
+      });
+
+      expect({ status, named: printed.join("\n").includes("EACCES") }).toStrictEqual({
+        status: 2,
+        named: true,
+      });
+    });
+
     it("saves no document from the compare gymrat failed", () => {
       const { saved } = gateWith(regressed, { status: 2, stdout: "" });
 
-      expect(saved).toStrictEqual([["first", regressed.stdout]]);
+      expect(saved).toStrictEqual([["first-compare.json", regressed.stdout]]);
     });
   });
 
   describe("when saving documents", () => {
-    it("saves each compare's document under the compare's name", () => {
+    it("saves each compare's document under the compare's name, then the verdict", () => {
       const first = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
       const second = compared({ "apple#time": { verdict: "no-signal", change: 0.4 } });
 
       const { saved } = gateWith(first, second);
 
       expect(saved).toStrictEqual([
-        ["first", first.stdout],
-        ["second", second.stdout],
+        ["first-compare.json", first.stdout],
+        ["second-compare.json", second.stdout],
+        ["verdict.txt", "pass\n"],
       ]);
     });
 
-    it("saves the one document of a compare with no regression", () => {
+    it("saves the one document of a compare with no regression, then the verdict", () => {
       const { saved } = gateWith(STEADY);
 
-      expect(saved).toStrictEqual([["first", STEADY.stdout]]);
+      expect(saved).toStrictEqual([
+        ["first-compare.json", STEADY.stdout],
+        ["verdict.txt", "pass\n"],
+      ]);
+    });
+
+    it("saves the verdict regressed once a regression is confirmed", () => {
+      const regressed = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
+
+      const { saved } = gateWith(regressed, regressed);
+
+      expect(saved.at(-1)).toStrictEqual(["verdict.txt", "regressed\n"]);
     });
   });
 });
 
 describe("documentSaver", () => {
-  it("writes each compare's document to <compare>-compare.json in the directory, creating it", () => {
+  it("writes each file under its name in the directory, creating it", () => {
     const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
     const save = documentSaver(outputDir);
 
-    save?.("first", '{"apple": 1}');
-    save?.("second", '{"kiwi": 2}');
+    save?.("first-compare.json", '{"apple": 1}');
+    save?.("second-compare.json", '{"kiwi": 2}');
 
     expect({
       first: readFileSync(join(outputDir, "first-compare.json"), "utf8"),
@@ -295,5 +329,48 @@ describe("documentSaver", () => {
     { when: "empty", outputDir: "" },
   ])("saves nowhere when the directory is $when", ({ outputDir }) => {
     expect(documentSaver(outputDir)).toBeUndefined();
+  });
+});
+
+describe("gateCommand", () => {
+  /** Runs the command with `args` against `runs`, returning its status, what it printed and gymrat's calls. */
+  function commandWith(
+    args: readonly string[],
+    ...runs: readonly ChildRun[]
+  ): { status: 0 | 1 | 2; printed: string; calls: GymratCall[] } {
+    const { runGymrat, calls } = gymratRuns(...runs);
+    const printed: string[] = [];
+    const status = gateCommand(args, {
+      headCheckout: "/banana/checkout",
+      runGymrat,
+      print: (text) => {
+        printed.push(text);
+      },
+      save: () => {},
+    });
+    return { status, printed: printed.join("\n"), calls };
+  }
+
+  it("compares the base and head it is given", () => {
+    const { status, calls } = commandWith(["main", "feature"], STEADY);
+
+    expect({ status, compared: calls[0]?.args.slice(0, 3) }).toStrictEqual({
+      status: 0,
+      compared: ["compare", "main", "feature"],
+    });
+  });
+
+  it.each([
+    { when: "no revision", args: [] },
+    { when: "one revision", args: ["main"] },
+    { when: "three revisions", args: ["main", "feature", "kiwi"] },
+  ])("returns 2 with the usage and runs no compare when given $when", ({ args }) => {
+    const { status, printed, calls } = commandWith(args);
+
+    expect({ status, usage: printed.includes("usage"), compares: calls.length }).toStrictEqual({
+      status: 2,
+      usage: true,
+      compares: 0,
+    });
   });
 });

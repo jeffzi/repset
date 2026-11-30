@@ -48,16 +48,21 @@ jobs:
           grep -m 1 'model name' /proc/cpuinfo
           printf 'vCPUs: %s\n' "$(nproc)"
 
-      # A red verdict (status 1) is a result to record, not a failure: only status 2, no verdict at
-      # all, fails the job.
+      # A red verdict (status 1) is a result to record, not a failure. A crash around the gate, a
+      # failed `npm ci` or a module that fails to load, exits 1 too, but leaves no verdict file: the
+      # job fails unless the gate's verdict matches its status.
       - name: Timing gate on unchanged code
         env:
           TIMING_GATE_OUTPUT_DIR: ${{ runner.temp }}/timing-gate
         run: |
           status=0
           task -x timing-gate -- base=HEAD head=HEAD || status=$?
-          printf 'gate status: %s\n' "$status"
-          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then exit "$status"; fi
+          verdict=$(cat "$TIMING_GATE_OUTPUT_DIR/verdict.txt" 2>/dev/null || echo none)
+          printf 'gate status: %s, verdict: %s\n' "$status" "$verdict"
+          case "$status/$verdict" in
+            0/pass | 1/regressed) ;;
+            *) exit 1 ;;
+          esac
 
       - name: Upload gymrat's documents
         if: ${{ !cancelled() }}

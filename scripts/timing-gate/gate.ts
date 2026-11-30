@@ -15,10 +15,12 @@
  * a gating metric that regressed in both. gymrat's stderr, its progress and any error message, goes
  * straight to the gate's stderr.
  *
- * The gate exits 0 when no regression is confirmed, 1 when one is, and 2 when gymrat fails, so a
- * caller can tell a verdict from no verdict. When `TIMING_GATE_OUTPUT_DIR` names a directory, the
- * gate writes each compare's JSON document there as `first-compare.json` and
- * `second-compare.json`.
+ * The gate exits 0 when no regression is confirmed, 1 when one is, and 2 when it gives no verdict:
+ * gymrat failed, a document could not be saved, or the arguments were wrong. Run through Task,
+ * pass `-x` (`task -x timing-gate`) so Task passes the status through instead of its own 201.
+ * When `TIMING_GATE_OUTPUT_DIR` names a directory, the gate writes each compare's JSON document
+ * there as `first-compare.json` and `second-compare.json`, then its verdict, `pass` or
+ * `regressed`, to `verdict.txt`. A crash around the gate also exits 1 but writes no verdict.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,18 +45,24 @@ export interface GateInput {
   readonly headCheckout: string;
   readonly runGymrat: RunGymrat;
   readonly print: (text: string) => void;
-  /** Keeps the JSON document a compare printed, under the compare's name. */
-  readonly save: (compare: CompareName, document: string) => void;
+  /** Keeps a file the gate produces: each compare's JSON document, then the verdict. */
+  readonly save: (file: string, content: string) => void;
 }
 
 /** Which of the gate's two compares. */
-export type CompareName = "first" | "second";
+type CompareName = "first" | "second";
 
 /** The environment variable naming the directory the gate writes each compare's document to. */
 export const OUTPUT_DIR_VAR = "TIMING_GATE_OUTPUT_DIR";
 
-/** The gate's exit status when gymrat fails and so gives no verdict. */
-const GYMRAT_FAILED = 2;
+/**
+ * The file holding the verdict, `pass` or `regressed`, written once the gate reaches one. A caller
+ * reads it to tell the gate's status 1 from a crash around the gate that also exits 1.
+ */
+const VERDICT_FILE = "verdict.txt";
+
+/** The gate's exit status when it gives no verdict: gymrat failed, or the gate could not run. */
+const NO_VERDICT = 2;
 
 /** A compare that ended without a verdict: gymrat failed, was killed, or printed no document. */
 class GymratFailure extends Error {}
@@ -185,7 +193,7 @@ function confirmRegressions({
       );
     }
     const found = run.status === 0 ? new Map<string, number | null>() : regressions(subject, run);
-    save(name, run.stdout);
+    save(`${name}-compare.json`, run.stdout);
     return found;
   };
   const firstRegressions = compare("first");
@@ -215,47 +223,67 @@ function confirmRegressions({
  *
  * @param input - The revisions, the head checkout, the gymrat runner, where to print and where to
  *   save each compare's document.
- * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when gymrat
- *   gave no verdict, after printing which compare failed and how it ended.
- * @throws The error `save` or `print` throws.
+ * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
+ *   no verdict: gymrat failed, or a document could not be saved. Before returning 2 it prints which
+ *   compare failed and how it ended, or the error.
+ * @throws The error `print` throws.
  */
 export function runGate(input: GateInput): 0 | 1 | 2 {
   try {
-    return confirmRegressions(input);
+    const status = confirmRegressions(input);
+    input.save(VERDICT_FILE, status === 1 ? "regressed\n" : "pass\n");
+    return status;
   } catch (error) {
-    if (!(error instanceof GymratFailure)) throw error;
-    input.print(error.message);
-    return GYMRAT_FAILED;
+    // Exit 1 must mean a confirmed regression and nothing else, so every other failure, a
+    // document that cannot be saved included, ends as no verdict.
+    input.print(error instanceof Error ? error.message : String(error));
+    return NO_VERDICT;
   }
 }
 
 /**
- * The writer of each compare's document to `outputDir`, as `<compare>-compare.json`.
+ * Runs the gate on the command line's two revisions.
+ *
+ * @param args - The arguments after the script's path: the base revision, then the head.
+ * @param input - The head checkout, the gymrat runner, where to print and where to save each
+ *   compare's document.
+ * @returns What {@link runGate} returns, or 2 after printing the usage when `args` does not hold
+ *   exactly two revisions.
+ * @throws The error `print` throws.
+ */
+export function gateCommand(
+  args: readonly string[],
+  input: Omit<GateInput, "base" | "head">,
+): 0 | 1 | 2 {
+  const [base, head, ...rest] = args;
+  if (base === undefined || head === undefined || rest.length > 0) {
+    input.print("usage: gate.ts <base> <head>");
+    return NO_VERDICT;
+  }
+  return runGate({ ...input, base, head });
+}
+
+/**
+ * The writer of each file the gate keeps to `outputDir`, under the file's name.
  *
  * @param outputDir - The directory to write to, created on the first write; unset or empty to
- *   keep no documents.
+ *   keep no files.
  * @returns The writer, or `undefined` when `outputDir` is unset or empty. The writer throws the
  *   filesystem error from creating the directory or writing the file.
  */
 export function documentSaver(
   outputDir: string | undefined,
-): ((compare: CompareName, document: string) => void) | undefined {
+): ((file: string, content: string) => void) | undefined {
   if (outputDir === undefined || outputDir === "") return undefined;
-  return (compare, document) => {
+  return (file, content) => {
     mkdirSync(outputDir, { recursive: true });
-    writeFileSync(join(outputDir, `${compare}-compare.json`), document);
+    writeFileSync(join(outputDir, file), content);
   };
 }
 
 if (import.meta.main) {
-  const [base, head, ...rest] = process.argv.slice(2);
-  if (base === undefined || head === undefined || rest.length > 0) {
-    throw new Error("usage: gate.ts <base> <head>");
-  }
   const headCheckout = join(import.meta.dirname, "..", "..");
-  process.exitCode = runGate({
-    base,
-    head,
+  process.exitCode = gateCommand(process.argv.slice(2), {
     headCheckout,
     // cwd: gymrat reads the head checkout's `gymrat.toml` from its working directory.
     runGymrat: (args, env) =>

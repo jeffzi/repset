@@ -29,10 +29,14 @@ this file. It is gitignored for personal, machine-specific preferences and never
   from the head checkout. gymrat builds each revision in its own worktree, then alternates their
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies: `each` and
   `inlined` on Node and Bun, calibrated and at one call per sample, plus calibrated `inlined8`. All
-  ten time metrics gate, at 12 samples (`gymrat.toml`). The task exits 1 only when the same metric
-  regresses in two compares in a row, and 2 when gymrat gives no verdict. `TIMING_GATE_OUTPUT_DIR`
-  names a directory to keep each compare's JSON document in. gymrat is not in `mise.toml`: install
-  it with `uv tool install` at the commit `ci.yml` pins.
+  ten time metrics gate, at 12 samples (`gymrat.toml`). Run it as `task -x timing-gate`: without
+  `-x`, Task replaces every failing status with its own 201. The gate exits 1 only when the same
+  metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
+  document could not be saved, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a
+  directory to keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in
+  `verdict.txt`. A crash around the gate, such as a failed `npm ci`, also exits 1 but writes no
+  verdict. gymrat is not in `mise.toml`: install it with `uv tool install` at the commit `ci.yml`
+  pins.
 
   CI runs it in the required `Timing checks` job. The base is the merge commit's first parent on a
   pull request, the previous tip on a push to `main`, and the merge base with `main` on a `fix-ci/`

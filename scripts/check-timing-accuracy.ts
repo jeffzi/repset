@@ -408,15 +408,13 @@ export function baselineSpawn(body: BodyName, counts: BaselineCounts): BaselineS
   };
 }
 
-/** A once request for reading a baseline case's result line, whose shape only the mode decides. */
-const BASELINE_RESULT_REQUEST: OnceRequest = { mode: "once", file: resolve(BENCH_FILE), id: "" };
-
 /**
  * Checks one run of a baseline case and reads the median from its `{"median": <ns per call>}`
  * line on stdout.
  *
  * @param name - What the run read, which every error names first.
  * @param run - How the child ended and what it wrote.
+ * @param request - The request the child ran, which sets the shape its result line must have.
  * @returns The median the case printed, in nanoseconds per call.
  * @throws Error naming `name`, how the child ended and its stderr when it exited non-zero or a
  *   signal killed it.
@@ -424,13 +422,13 @@ const BASELINE_RESULT_REQUEST: OnceRequest = { mode: "once", file: resolve(BENCH
  *   was wrong when the line is not an ok result.
  * @throws Error naming `name` when stdout is not JSON or holds no finite numeric median.
  */
-export function baselineMedian(name: string, run: BaselineRun): number {
+export function baselineMedian(name: string, run: BaselineRun, request: OnceRequest): number {
   if (run.status !== 0) {
     throw new Error(
       `${howRunEnded(`${name}: the baseline child`, run)}. Its stderr:\n${run.stderr}`,
     );
   }
-  const result = readResult(run.written, BASELINE_RESULT_REQUEST);
+  const result = readResult(run.written, request);
   if (typeof result === "string") {
     throw new Error(`${name}: the baseline child wrote no usable result: ${result}`);
   }
@@ -575,13 +573,17 @@ function readBaseline(
   });
   const name = scenarioName(scenario);
   throwSpawnError(name, run.error);
-  return baselineMedian(name, {
-    status: run.status,
-    signal: run.signal,
-    written: run.output[RESULT_FD] ?? "",
-    stdout: run.stdout,
-    stderr: run.stderr,
-  });
+  return baselineMedian(
+    name,
+    {
+      status: run.status,
+      signal: run.signal,
+      written: run.output[RESULT_FD] ?? "",
+      stdout: run.stdout,
+      stderr: run.stderr,
+    },
+    request,
+  );
 }
 
 // ---------------------------------------------------------------------------

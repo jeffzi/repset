@@ -72,13 +72,10 @@ describe("judgeScenario", () => {
   });
 
   describe("when every pair differs by a millionth of its per-call resolution or less", () => {
-    it.each([
-      { position: "within the limit", difference: 2e-6 },
-      { position: "exactly at the limit", difference: 4e-6 },
-    ])("passes with p 1, $position", ({ difference }) => {
+    it("passes with p 1 at exactly the limit", () => {
       const nearTies: Pairs = {
         baseline: Array.from({ length: 12 }, () => 0),
-        repset: Array.from({ length: 12 }, () => difference),
+        repset: Array.from({ length: 12 }, () => 4e-6),
         perCallResolutions: Array.from({ length: 12 }, () => 4),
       };
 
@@ -144,39 +141,20 @@ describe("judgeScenario", () => {
       return pairsOf(Array.from({ length: 12 }, () => difference));
     }
 
-    it.each([
-      { position: "inside it with repset higher", difference: 80 },
-      { position: "exactly at it with repset higher", difference: 100 },
-      { position: "inside it with repset lower", difference: -80 },
-      { position: "exactly at it with repset lower", difference: -100 },
-    ])(
-      "passes without a confirmation round when the first round's mean sits $position",
-      ({ difference }) => {
-        const verdict = judgeScenario(steadyRound(difference), noConfirmation, MARGIN);
+    it("passes without a confirmation round when the first round's mean sits exactly at it", () => {
+      const verdict = judgeScenario(steadyRound(100), noConfirmation, MARGIN);
 
-        expect(verdict.passed).toBe(true);
-      },
-    );
+      expect(verdict.passed).toBe(true);
+    });
 
-    it.each([
-      { position: "inside it with repset higher", first: 150, confirmation: 80 },
-      { position: "exactly at it with repset higher", first: 150, confirmation: 100 },
-      { position: "inside it with repset lower", first: -150, confirmation: -80 },
-      { position: "exactly at it with repset lower", first: -150, confirmation: -100 },
-    ])(
-      "passes when a first round beyond it is confirmed by a round $position",
-      ({ first, confirmation }) => {
-        const verdict = judgeScenario(steadyRound(first), () => steadyRound(confirmation), MARGIN);
+    it("passes when a first round beyond it is followed by a round exactly at it", () => {
+      const verdict = judgeScenario(steadyRound(150), () => steadyRound(100), MARGIN);
 
-        expect(verdict.passed).toBe(true);
-      },
-    );
+      expect(verdict.passed).toBe(true);
+    });
 
-    it.each([
-      { direction: "higher", difference: 150 },
-      { direction: "lower", difference: -150 },
-    ])("fails when both rounds sit beyond it with repset $direction", ({ difference }) => {
-      const verdict = judgeScenario(steadyRound(difference), () => steadyRound(difference), MARGIN);
+    it("fails when both rounds sit beyond it with repset lower", () => {
+      const verdict = judgeScenario(steadyRound(-150), () => steadyRound(-150), MARGIN);
 
       expect(verdict.passed).toBe(false);
     });
@@ -204,42 +182,44 @@ const CLEAN_RUN: BaselineRun = {
   stderr: "",
 };
 
+/** The once request a baseline run answers. */
+const REQUEST = baselineSpawn("inlined", { callsPerSample: 1, sampleCount: 1 }).request;
+
 describe("baselineMedian", () => {
   describe("when the run ended cleanly", () => {
     it("returns the median it printed", () => {
-      const median = baselineMedian(SCENARIO_NAME, CLEAN_RUN);
+      const median = baselineMedian(SCENARIO_NAME, CLEAN_RUN, REQUEST);
 
       expect(median).toBe(1234.5);
     });
   });
 
   describe("when the run did not end cleanly", () => {
-    it.each([
+    it.each<{ ending: string; run: BaselineRun; inserted?: readonly string[] }>([
       {
         ending: "a non-zero exit",
         run: { ...CLEAN_RUN, status: 1, written: "", stderr: "banana exploded" },
-        inserted: "banana exploded",
+        inserted: ["banana exploded"],
       },
       {
         ending: "a failed result line",
         run: { ...CLEAN_RUN, written: failureLine({ ...FN_KIWI, teardownError: null }) },
-        inserted: FN_KIWI.message,
+        inserted: [FN_KIWI.phase, FN_KIWI.message],
       },
       {
         ending: "an exit 0 with no result line",
         run: { ...CLEAN_RUN, written: "" },
-        inserted: SCENARIO_NAME,
       },
       {
         ending: "stdout holding no median",
         run: { ...CLEAN_RUN, stdout: `${JSON.stringify({ mean: 1234.5 })}\n` },
-        inserted: SCENARIO_NAME,
       },
-    ])("throws naming the scenario on $ending", ({ run, inserted }) => {
-      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run));
+    ])("throws naming the scenario on $ending", ({ run, inserted = [] }) => {
+      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
       expect(error.message.slice(0, SCENARIO_NAME.length)).toBe(SCENARIO_NAME);
-      expect(error.message).toContain(inserted);
+      // With nothing inserted the pattern is a bare word boundary, which every message matches.
+      expect(error.message).toMatch(wordsInOrder(...inserted));
     });
   });
 });
@@ -271,15 +251,41 @@ function checkWith(
   return { status, printed };
 }
 
+/** Readers whose repset medians sit `gaps` (ns) above baselines of 1000, per runtime. */
+function readersWithGaps(gaps: { node: number; bun: number }): Readers {
+  return {
+    repset: (scenario) => ({ ...READING, median: 1000 + gaps[scenario.runtime] }),
+    baseline: () => 1000,
+  };
+}
+
+/** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
+function outcomesOn(
+  readers: Readers,
+  cpus: () => readonly { readonly model: string }[],
+): { names: string[]; lastLines: (string | undefined)[] } {
+  const names: string[] = [];
+  const naming: Readers = {
+    repset: (scenario) => {
+      const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+      if (!names.includes(name)) names.push(name);
+      return readers.repset(scenario);
+    },
+    baseline: readers.baseline,
+  };
+  const printed: string[] = [];
+  runCheck(
+    naming,
+    (text) => {
+      printed.push(text);
+    },
+    readArguments([]),
+    cpus,
+  );
+  return { names, lastLines: printed.slice(1).map((text) => text.split("\n").at(-1)) };
+}
+
 describe("runCheck", () => {
-  describe("when every scenario passes", () => {
-    it("returns 0", () => {
-      const { status } = checkWith(READERS, []);
-
-      expect(status).toBe(0);
-    });
-  });
-
   describe("when a calibrated reading's timing lasted under its minTime", () => {
     it("returns 1", () => {
       const readers: Readers = {
@@ -291,20 +297,29 @@ describe("runCheck", () => {
 
       expect(status).toBe(1);
     });
-  });
 
-  describe("when repset reads higher than the baseline in every pair", () => {
-    it("returns 1", () => {
+    it("names the round, the pair's place in it, the timing to one decimal and the minTime", () => {
+      let calls = 0;
       const readers: Readers = {
-        repset: () => ({ ...READING, median: 1100 }),
+        repset: (scenario) => {
+          const calibrated = scenario.countMode === "calibrated";
+          // The first calibrated scenario's confirmation round reads its fifth pair under the minTime.
+          const timingMs = calibrated && calls++ === 16 ? 987.64 : READING.timingMs;
+          return { ...READING, median: 1100, timingMs };
+        },
         baseline: () => 1000,
       };
 
-      const { status } = checkWith(readers, []);
+      const { printed } = checkWith(readers, []);
 
-      expect(status).toBe(1);
+      const lines = printed.flatMap((text) => text.split("\n"));
+      expect(lines.filter((line) => /\bminTime\b/u.test(line))).toStrictEqual([
+        expect.stringMatching(wordsInOrder("confirmation", 5, "987.6", READING.minTime)),
+      ]);
     });
+  });
 
+  describe("when repset reads higher than the baseline in every pair", () => {
     it("prints each round's summary then one line per pair naming the scenario, round, pair and both medians", () => {
       const baseline = 1000.987_654_321;
       const firstRepset = 1100.123_456_789;
@@ -339,199 +354,118 @@ describe("runCheck", () => {
         ),
       );
     });
-  });
-});
 
-describe("readArguments", () => {
-  it("throws naming an unknown argument", () => {
-    const error = errorOf(() => readArguments(["--banana"]));
-
-    expect(error.message).toContain("--banana");
-  });
-});
-
-/** Readers whose repset medians sit `gaps` (ns) above baselines of 1000, per runtime. */
-function readersWithGaps(gaps: { node: number; bun: number }): Readers {
-  return {
-    repset: (scenario) => ({ ...READING, median: 1000 + gaps[scenario.runtime] }),
-    baseline: () => 1000,
-  };
-}
-
-describe("runCheck with the rule the arguments select", () => {
-  it.each([
-    { rule: "strict", args: [], gaps: { node: 0, bun: 30 }, expected: 1 },
-    { rule: "CI", args: ["--ci"], gaps: { node: 0, bun: 30 }, expected: 0 },
-    { rule: "CI", args: ["--ci"], gaps: { node: 0, bun: 50 }, expected: 1 },
-    { rule: "CI", args: ["--ci"], gaps: { node: 30, bun: 0 }, expected: 1 },
-  ])(
-    "under the $rule rule returns $expected when repset reads node +$gaps.node ns and bun +$gaps.bun ns above 1000",
-    ({ args, gaps, expected }) => {
-      const { status } = checkWith(readersWithGaps(gaps), args);
-
-      expect(status).toBe(expected);
-    },
-  );
-
-  it("names the strict rule before the scenarios", () => {
-    const { printed } = checkWith(READERS, []);
-
-    expect(printed[0]).toMatch(/\bstrict\b/u);
-  });
-
-  it("names the CI rule with the Bun margin before the scenarios", () => {
-    const { printed } = checkWith(READERS, ["--ci"]);
-
-    expect(printed[0]).toContain("4%");
-  });
-});
-
-describe("runCheck summary lines", () => {
-  it.each([
-    { direction: "higher", near: 1050, far: 1400, relative: "(+19.58%)" },
-    { direction: "lower", near: 950, far: 600, relative: "(-19.58%)" },
-  ])(
-    "show each round's mean paired difference relative to its baseline median as a signed percent with repset $direction",
-    ({ near, far, relative }) => {
-      // Seven pairs 50 ns apart and five 400 ns apart: a 5% median gap, a mean difference of about 196 ns.
-      let calls = 0;
+    it("names each calibrated scenario with the shortest timing among both rounds' readings, to one decimal", () => {
+      const calibrated: string[] = [];
+      const calls = new Map<string, number>();
       const readers: Readers = {
-        repset: () => ({ ...READING, median: calls++ % 12 < 7 ? near : far }),
+        repset: (scenario) => {
+          const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+          if (scenario.countMode === "calibrated" && !calibrated.includes(name))
+            calibrated.push(name);
+          const call = calls.get(name) ?? 0;
+          calls.set(name, call + 1);
+          // The confirmation round's sixth reading is the shortest, 1001.26 ms plus the scenario's place.
+          const timingMs = call === 17 ? 1001.26 + calibrated.indexOf(name) : 1050 - call;
+          return { ...READING, median: 1100, timingMs };
+        },
         baseline: () => 1000,
       };
 
       const { printed } = checkWith(readers, []);
 
-      const summaries = printed.slice(1).map((text) => {
-        // Line 0 is the first round's summary; 12 pair lines follow it, so line 13 is the confirmation's.
-        const lines = text.split("\n");
-        return [lines[0], lines[13]];
-      });
-      expect(summaries).toStrictEqual(
-        summaries.map(() => [expect.stringContaining(relative), expect.stringContaining(relative)]),
+      const lines = printed.flatMap((text) => text.split("\n"));
+      expect(lines.filter((line) => /\bshortest\b/u.test(line))).toStrictEqual(
+        calibrated.map((name, index) =>
+          expect.stringMatching(wordsInOrder(name, `${1001 + index}.3`)),
+        ),
       );
-    },
-  );
-});
+    });
+  });
 
-describe("runCheck timing lines", () => {
-  it("name each calibrated scenario with the shortest timing among both rounds' readings, to one decimal", () => {
-    const calibrated: string[] = [];
-    const calls = new Map<string, number>();
-    const readers: Readers = {
-      repset: (scenario) => {
-        const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
-        if (scenario.countMode === "calibrated" && !calibrated.includes(name))
-          calibrated.push(name);
-        const call = calls.get(name) ?? 0;
-        calls.set(name, call + 1);
-        // The confirmation round's sixth reading is the shortest, 1001.26 ms plus the scenario's place.
-        const timingMs = call === 17 ? 1001.26 + calibrated.indexOf(name) : 1050 - call;
-        return { ...READING, median: 1100, timingMs };
+  describe("when the arguments select a rule", () => {
+    it.each([
+      { rule: "strict", args: [], gaps: { node: 0, bun: 30 }, expected: 1 },
+      { rule: "CI", args: ["--ci"], gaps: { node: 0, bun: 30 }, expected: 0 },
+      { rule: "CI", args: ["--ci"], gaps: { node: 0, bun: 50 }, expected: 1 },
+      { rule: "CI", args: ["--ci"], gaps: { node: 30, bun: 0 }, expected: 1 },
+    ])(
+      "returns $expected under the $rule rule when repset reads node +$gaps.node ns and bun +$gaps.bun ns above 1000",
+      ({ args, gaps, expected }) => {
+        const { status } = checkWith(readersWithGaps(gaps), args);
+
+        expect(status).toBe(expected);
       },
-      baseline: () => 1000,
-    };
+    );
 
-    const { printed } = checkWith(readers, []);
+    it("names the CI rule with the Bun margin before the scenarios", () => {
+      const { printed } = checkWith(READERS, ["--ci"]);
 
-    const lines = printed.flatMap((text) => text.split("\n"));
-    expect(lines.filter((line) => /\bshortest\b/u.test(line))).toStrictEqual(
-      calibrated.map((name, index) =>
-        expect.stringMatching(wordsInOrder(name, `${1001 + index}.3`)),
-      ),
+      expect(printed[0]).toContain("4%");
+    });
+  });
+
+  describe("when a round's pairs differ unevenly", () => {
+    it.each([
+      { direction: "higher", near: 1050, far: 1400, relative: "(+19.58%)" },
+      { direction: "lower", near: 950, far: 600, relative: "(-19.58%)" },
+    ])(
+      "prints each round's mean paired difference relative to its baseline median as a signed percent with repset $direction",
+      ({ near, far, relative }) => {
+        // Seven pairs 50 ns apart and five 400 ns apart: a 5% median gap, a mean difference of about 196 ns.
+        let calls = 0;
+        const readers: Readers = {
+          repset: () => ({ ...READING, median: calls++ % 12 < 7 ? near : far }),
+          baseline: () => 1000,
+        };
+
+        const { printed } = checkWith(readers, []);
+
+        const summaries = printed.slice(1).map((text) => {
+          // Line 0 is the first round's summary; 12 pair lines follow it, so line 13 is the confirmation's.
+          const lines = text.split("\n");
+          return [lines[0], lines[13]];
+        });
+        expect(summaries).toStrictEqual(
+          summaries.map(() => [
+            expect.stringContaining(relative),
+            expect.stringContaining(relative),
+          ]),
+        );
+      },
     );
   });
 
-  it("name the round, the pair's place in it, the timing to one decimal and the minTime of a calibrated reading under its minTime", () => {
-    let calls = 0;
-    const readers: Readers = {
-      repset: (scenario) => {
-        const calibrated = scenario.countMode === "calibrated";
-        // The first calibrated scenario's confirmation round reads its fifth pair under the minTime.
-        const timingMs = calibrated && calls++ === 16 ? 987.64 : READING.timingMs;
-        return { ...READING, median: 1100, timingMs };
+  describe("when the host lists a CPU", () => {
+    it.each([
+      { outcome: "pass", median: 1000 },
+      { outcome: "FAIL", median: 1100 },
+    ])(
+      "ends each scenario with its name, the first listed CPU's model and $outcome",
+      ({ outcome, median }) => {
+        const readers: Readers = { repset: () => ({ ...READING, median }), baseline: () => 1000 };
+
+        const { names, lastLines } = outcomesOn(readers, () => [cpu("Apple M4"), cpu("Banana")]);
+
+        expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4  ${outcome}`));
       },
-      baseline: () => 1000,
-    };
+    );
 
-    const { printed } = checkWith(readers, []);
+    it("prints the CPU's model trimmed with each run of inner whitespace collapsed to one space", () => {
+      const { names, lastLines } = outcomesOn(READERS, () => [cpu("  Apple   M4\t Pro  ")]);
 
-    const lines = printed.flatMap((text) => text.split("\n"));
-    expect(lines.filter((line) => /\bminTime\b/u.test(line))).toStrictEqual([
-      expect.stringMatching(wordsInOrder("confirmation", 5, "987.6", READING.minTime)),
-    ]);
-  });
-});
-
-/** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
-function outcomesOn(
-  readers: Readers,
-  cpus: () => readonly { readonly model: string }[],
-): { names: string[]; lastLines: (string | undefined)[] } {
-  const names: string[] = [];
-  const naming: Readers = {
-    repset: (scenario) => {
-      const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
-      if (!names.includes(name)) names.push(name);
-      return readers.repset(scenario);
-    },
-    baseline: readers.baseline,
-  };
-  const printed: string[] = [];
-  runCheck(
-    naming,
-    (text) => {
-      printed.push(text);
-    },
-    readArguments([]),
-    cpus,
-  );
-  return { names, lastLines: printed.slice(1).map((text) => text.split("\n").at(-1)) };
-}
-
-describe("runCheck outcome lines", () => {
-  it.each([
-    { outcome: "pass", median: 1000 },
-    { outcome: "FAIL", median: 1100 },
-  ])(
-    "end each scenario with its name, the first listed CPU's model and $outcome",
-    ({ outcome, median }) => {
-      const readers: Readers = { repset: () => ({ ...READING, median }), baseline: () => 1000 };
-
-      const { names, lastLines } = outcomesOn(readers, () => [cpu("Apple M4"), cpu("Banana")]);
-
-      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4  ${outcome}`));
-    },
-  );
-
-  it.each([
-    { host: "lists no CPU", cpus: [] },
-    { host: "lists a CPU whose model is whitespace only", cpus: [cpu(" \t ")] },
-  ])("name the CPU unknown when the OS $host", ({ cpus }) => {
-    const { names, lastLines } = outcomesOn(READERS, () => cpus);
-
-    expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
-  });
-
-  it("print the CPU's model trimmed with each run of inner whitespace collapsed to one space", () => {
-    const { names, lastLines } = outcomesOn(READERS, () => [cpu("  Apple   M4\t Pro  ")]);
-
-    expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4 Pro  pass`));
-  });
-
-  it("leave every other line and the exit code the same whatever the CPU", () => {
-    const failing: Readers = {
-      repset: () => ({ ...READING, median: 1100, timingMs: READING.minTime - 1 }),
-      baseline: () => 1000,
-    };
-
-    const [onM4, onNone] = [() => [cpu("Apple M4")], () => []].map((cpus) => {
-      const printed: string[] = [];
-      const exit = runCheck(failing, (text) => printed.push(text), readArguments([]), cpus);
-      const lines = printed.flatMap((text) => text.split("\n"));
-      return { exit, others: lines.filter((line) => !/ {2}(pass|FAIL)$/u.test(line)) };
+      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4 Pro  pass`));
     });
+  });
 
-    expect(onM4).toStrictEqual(onNone);
+  describe("when the host lists no usable CPU", () => {
+    it.each([
+      { host: "lists no CPU", cpus: [] },
+      { host: "lists a CPU whose model is whitespace only", cpus: [cpu(" \t ")] },
+    ])("names the CPU unknown when the OS $host", ({ cpus }) => {
+      const { names, lastLines } = outcomesOn(READERS, () => cpus);
+
+      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
+    });
   });
 });

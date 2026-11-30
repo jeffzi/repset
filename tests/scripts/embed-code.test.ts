@@ -164,25 +164,33 @@ describe("embedCode", () => {
     });
   });
 
-  describe("when a CODE block with attributes on their own lines is up to date", () => {
+  describe("when a CODE block is up to date", () => {
     it("returns no changed files", async () => {
       const dir = createProject({
         "x.ts": "export const x = 1;\n",
-        "README.md": [
-          "<!-- docs CODE",
-          '  src="./x.ts"',
-          "-->",
-          `${FENCE}ts`,
-          "export const x = 1;",
-          FENCE,
-          "<!-- /docs -->",
-          "",
-        ].join("\n"),
+        "README.md": `${codeBlock("./x.ts", `${FENCE}ts\nexport const x = 1;\n${FENCE}`)}\n`,
       });
 
       const changed = await embedCode([join(dir, "README.md")]);
 
       expect(changed).toStrictEqual([]);
+    });
+  });
+
+  describe("when a stale CODE block has its attributes on their own lines", () => {
+    it("rewrites the block with the source fence", async () => {
+      const opener = ["<!-- docs CODE", '  src="./x.ts"', "-->"].join("\n");
+      const dir = createProject({
+        "x.ts": "export const x = 1;\n",
+        "README.md": `${opener}\nstale\n<!-- /docs -->\n`,
+      });
+
+      const changed = await embedCode([join(dir, "README.md")]);
+
+      expect({ changed, markdown: read(dir, "README.md") }).toStrictEqual({
+        changed: [join(dir, "README.md")],
+        markdown: `${opener}\n${FENCE}ts\nexport const x = 1;\n${FENCE}\n<!-- /docs -->\n`,
+      });
     });
   });
 

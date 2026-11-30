@@ -36,6 +36,28 @@ benchRecorded("quiet");
 benchRecorded("other");
 benchRecorded("quiet-per-call", true);
 
+/** The slot where a test installs the function the `hooked-per-call` case's callbacks call. */
+const HOOK = Symbol.for("repset.child-hook");
+
+/** Calls the hook a test installed with the callback's name and state; returns what the hook returns. */
+function hooked(callback: string, state?: unknown): unknown {
+  const hook: unknown = Reflect.get(globalThis, HOOK);
+  if (typeof hook !== "function") throw new Error("no hook installed");
+  const result: unknown = Reflect.apply(hook, undefined, [callback, state]);
+  return result;
+}
+
+bench("hooked-per-call", {
+  setupPerCall: true,
+  setup: () => hooked("setup"),
+  fn: (state) => {
+    hooked("fn", state);
+  },
+  teardown: (state) => {
+    hooked("teardown", state);
+  },
+});
+
 bench("third-fn-throws-per-call", {
   setup: () => {
     record("third setup");

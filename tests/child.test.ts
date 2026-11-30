@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
+import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -324,6 +325,83 @@ function cleanProbe(bytesPerCall = 0): MemoryProbe {
   return { heapUsed: fakeHeap(bytesPerCall), detector: fakeDetector() };
 }
 
+/** The slot where the `hooked-per-call` case of the lifecycle fixture finds the hook its callbacks call. */
+const HOOK = Symbol.for("repset.child-hook");
+
+/** More states than any `hooked-per-call` pass builds. */
+const POOL_SIZE = 4096;
+
+/** What a `hooked-per-call` pass recorded: each state's index as it was built and as it was torn down. */
+interface HookedRecord {
+  readonly built: number[];
+  readonly torn: number[];
+  /** The torn-down states still reachable when a collection forced before the next setup ended. */
+  readonly kept: number[];
+}
+
+interface HookOptions {
+  /** The fn call, counted from zero, that throws `cherry`. */
+  readonly fnThrowsAt?: number;
+  /** The teardown call, counted from zero, that throws `peach`. */
+  readonly teardownThrowsAt?: number;
+  /** A later teardown call, counted from zero, that throws `plum`. */
+  readonly laterTeardownThrowsAt?: number;
+  /** Forces a collection at the first setup after each run of teardown calls, filling `kept`. */
+  readonly collect?: () => void;
+}
+
+/** The `index` of a state the `hooked-per-call` hook handed out. */
+function indexOf(state: unknown): number {
+  const index = property(state, "index");
+  if (typeof index !== "number") throw new Error("not a pooled state");
+  return index;
+}
+
+/** Records `state` as torn down, then throws where `options` says this teardown call throws. */
+function tearDownHooked(record: HookedRecord, state: unknown, options: HookOptions): void {
+  record.torn.push(indexOf(state));
+  const call = record.torn.length - 1;
+  if (call === options.teardownThrowsAt) throw new Error("peach");
+  if (call === options.laterTeardownThrowsAt) throw new Error("plum");
+}
+
+/**
+ * Installs the hook of the `hooked-per-call` case. Setup hands out states from a pool built now, each
+ * weakly held; every callback records `"hooked <callback>"` in the call list, so the fake heap and
+ * detector count its calls.
+ *
+ * @param options - Which fn and teardown calls throw, and the collection that checks the release.
+ * @returns The record the callbacks fill as the pass runs.
+ */
+function installHook(options: HookOptions): HookedRecord {
+  const pool = Array.from({ length: POOL_SIZE }, (_, index) => ({ index }));
+  const refs = pool.map((state) => new WeakRef(state));
+  const record: HookedRecord = { built: [], torn: [], kept: [] };
+  let fnCalls = 0;
+  let checked = 0;
+  Reflect.set(globalThis, HOOK, (callback: string, state: unknown) => {
+    calls().push(`hooked ${callback}`);
+    if (callback === "fn" && fnCalls++ === options.fnThrowsAt) throw new Error("cherry");
+    if (callback === "teardown") tearDownHooked(record, state, options);
+    if (callback !== "setup") return undefined;
+    if (options.collect !== undefined && record.torn.length > checked) {
+      options.collect();
+      const since = record.torn.slice(checked);
+      record.kept.push(...since.filter((index) => refs[index]?.deref() !== undefined));
+      checked = record.torn.length;
+    }
+    const built = pool.pop();
+    if (built === undefined) throw new Error("the state pool ran out");
+    record.built.push(built.index);
+    return built;
+  });
+  return record;
+}
+
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, HOOK);
+});
+
 /** Runs the memory pass alone on `id` of the lifecycle fixture with `probe`. */
 async function passOn(id: string, probe: MemoryProbe = cleanProbe()): Promise<ChildResult> {
   return measureCase(LIFECYCLE, id, MEMORY_ONLY, probe);
@@ -487,6 +565,32 @@ describe("measureCase", () => {
           repeated(START_CALLS / 2, 4 * PAIRS),
         );
       });
+
+      it.each([
+        { why: "no sample is flagged", flags: () => false },
+        {
+          why: "the calls per sample halve",
+          flags: (bodyCalls: number, nth: number) => bodyCalls === START_CALLS && nth === 0,
+        },
+      ])(
+        "lets each torn-down state be collected before the next sample's states are built when $why",
+        async ({ flags }) => {
+          const record = installHook({ collect: enabledGc() });
+          // Ends the job, so the pool's new weak references stop holding their targets.
+          await setImmediate();
+
+          const result = await passOn("hooked-per-call", {
+            heapUsed: fakeHeap(0),
+            detector: fakeDetector(flags),
+          });
+
+          expect({
+            status: result.status,
+            checked: record.torn.length > START_CALLS,
+            kept: record.kept.length,
+          }).toStrictEqual({ status: "ok", checked: true, kept: 0 });
+        },
+      );
     });
 
     describe("when no sample is flagged", () => {
@@ -633,6 +737,42 @@ describe("measureCase", () => {
           result,
           alive: count(log, " setup") - count(log, " teardown"),
         }).toMatchObject({ result: { status: "failed", error: { phase: "fn" } }, alive: 0 });
+      });
+
+      it.each([
+        {
+          why: "a teardown after a sample throws",
+          options: { teardownThrowsAt: START_CALLS + 6 },
+          error: { phase: "teardown", message: "peach", teardownError: null },
+        },
+        {
+          why: "fn throws inside a sample and a cleanup teardown throws",
+          options: { fnThrowsAt: 10, teardownThrowsAt: 3 },
+          error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
+        },
+      ])("tears each state down exactly once when $why", async ({ options, error }) => {
+        const record = installHook(options);
+
+        const result = await passOn("hooked-per-call");
+
+        expect({
+          result,
+          torn: record.torn.toSorted((a, b) => a - b),
+        }).toMatchObject({
+          result: { status: "failed", error },
+          torn: record.built.toSorted((a, b) => a - b),
+        });
+      });
+
+      it("fails with the first of several teardown calls that throw after a sample", async () => {
+        installHook({ teardownThrowsAt: START_CALLS + 6, laterTeardownThrowsAt: START_CALLS + 7 });
+
+        const result = await passOn("hooked-per-call");
+
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { phase: "teardown", message: "peach" },
+        });
       });
 
       it.each([
@@ -860,19 +1000,13 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     describe("when every call collects", () => {
-      it("halves to one call per sample", async () => {
+      it("reads null statistics at one call per sample", async () => {
         const run = await spawnChild(measuringMemory("collect"));
 
         expect(resultLine(run.fd3)).toMatchObject({
           status: "ok",
-          memory: { sampling: { callsPerSample: 1 } },
+          memory: { stats: null, sampling: { callsPerSample: 1 } },
         });
-      });
-
-      it("reads null statistics", async () => {
-        const run = await spawnChild(measuringMemory("collect"));
-
-        expect(resultLine(run.fd3)).toMatchObject({ status: "ok", memory: { stats: null } });
       });
     });
   });

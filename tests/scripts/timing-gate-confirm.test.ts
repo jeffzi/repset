@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { runGate } from "../../scripts/timing-gate/gate.js";
+import { documentSaver, runGate } from "../../scripts/timing-gate/gate.js";
 import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
 import { HEAD_CHECKOUT_VAR } from "../../scripts/timing-gate/run.js";
 import type { ChildRun } from "../../scripts/timing-gate/run.js";
-import { errorOf } from "../helpers/error-of.js";
+import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
 interface MetricVerdict {
@@ -54,14 +57,16 @@ function gymratRuns(...runs: readonly ChildRun[]): {
   return { runGymrat, calls };
 }
 
-/** Runs the gate on `main` against `feature`, returning its status, what it printed and gymrat's calls. */
+/** Runs the gate on `main` against `feature`, returning its status, what it printed and saved, and gymrat's calls. */
 function gateWith(...runs: readonly ChildRun[]): {
-  status: 0 | 1;
+  status: 0 | 1 | 2;
   printed: string;
+  saved: (readonly [string, string])[];
   calls: GymratCall[];
 } {
   const { runGymrat, calls } = gymratRuns(...runs);
   const printed: string[] = [];
+  const saved: (readonly [string, string])[] = [];
   const status = runGate({
     base: "main",
     head: "feature",
@@ -70,8 +75,11 @@ function gateWith(...runs: readonly ChildRun[]): {
     print: (text) => {
       printed.push(text);
     },
+    save: (compare, document) => {
+      saved.push([compare, document]);
+    },
   });
-  return { status, printed: printed.join("\n"), calls };
+  return { status, printed: printed.join("\n"), saved, calls };
 }
 
 const STEADY = compared({
@@ -203,10 +211,89 @@ describe("runGate", () => {
         runs: [{ status: null, signal: "SIGKILL", stdout: "" }],
         named: ["first", "SIGKILL"],
       },
-    ])("throws naming the compare and how it ended when $when", ({ runs, named }) => {
-      const error = errorOf(() => gateWith(...runs));
+    ])("returns 2 naming the compare and how it ended when $when", ({ runs, named }) => {
+      const { status, printed } = gateWith(...runs);
 
-      expect(error.message).toMatch(wordsInOrder(...named));
+      expect({ status, named: wordsInOrder(...named).test(printed) }).toStrictEqual({
+        status: 2,
+        named: true,
+      });
     });
+
+    it("returns 2 naming the compare and the error when gymrat cannot start", () => {
+      const printed: string[] = [];
+
+      const status = runGate({
+        base: "main",
+        head: "feature",
+        headCheckout: "/banana/checkout",
+        runGymrat: () => {
+          throw new Error("gymrat cannot start: spawn gymrat ENOENT");
+        },
+        print: (text) => {
+          printed.push(text);
+        },
+        save: () => {},
+      });
+
+      expect({
+        status,
+        named: wordsInOrder("first", "spawn gymrat ENOENT").test(printed.join("\n")),
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("saves nothing from a compare that exits 1 without a JSON document", () => {
+      const { saved } = gateWith({ status: 1, stdout: "Traceback" });
+
+      expect(saved).toStrictEqual([]);
+    });
+
+    it("saves no document from the compare gymrat failed", () => {
+      const { saved } = gateWith(regressed, { status: 2, stdout: "" });
+
+      expect(saved).toStrictEqual([["first", regressed.stdout]]);
+    });
+  });
+
+  describe("when saving documents", () => {
+    it("saves each compare's document under the compare's name", () => {
+      const first = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
+      const second = compared({ "apple#time": { verdict: "no-signal", change: 0.4 } });
+
+      const { saved } = gateWith(first, second);
+
+      expect(saved).toStrictEqual([
+        ["first", first.stdout],
+        ["second", second.stdout],
+      ]);
+    });
+
+    it("saves the one document of a compare with no regression", () => {
+      const { saved } = gateWith(STEADY);
+
+      expect(saved).toStrictEqual([["first", STEADY.stdout]]);
+    });
+  });
+});
+
+describe("documentSaver", () => {
+  it("writes each compare's document to <compare>-compare.json in the directory, creating it", () => {
+    const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
+    const save = documentSaver(outputDir);
+
+    save?.("first", '{"apple": 1}');
+    save?.("second", '{"kiwi": 2}');
+
+    expect({
+      first: readFileSync(join(outputDir, "first-compare.json"), "utf8"),
+      second: readFileSync(join(outputDir, "second-compare.json"), "utf8"),
+    }).toStrictEqual({ first: '{"apple": 1}', second: '{"kiwi": 2}' });
+  });
+
+  it.each([
+    { when: "unset", outputDir: undefined },
+    { when: "empty", outputDir: "" },
+  ])("saves nowhere when the directory is $when", ({ outputDir }) => {
+    expect(documentSaver(outputDir)).toBeUndefined();
   });
 });

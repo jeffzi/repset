@@ -3,7 +3,6 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Outcome } from "../src/children.js";
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js";
 import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
@@ -32,11 +31,8 @@ import { fixturePath } from "./helpers/fixture-path.js";
 import {
   cpu,
   DISCOVERY,
-  JOIN,
-  LOOP,
   measuresAll,
   type RunInput,
-  runCases,
   runHere,
   starter,
 } from "./helpers/run-here.js";
@@ -84,13 +80,6 @@ function logsPlans(events: string[]): NonNullable<OnceInput["onPlanned"]> {
   return (total) => {
     events.push(`planned ${String(total)}`);
   };
-}
-
-/** An outcome in which the child measured its case on the fake 41.7 ns timer at `callsPerSample` calls per sample. */
-function sampledOutcome(callsPerSample: number): Outcome {
-  const result = measured(4656);
-  const sampling = { ...result.time.sampling, callsPerSample };
-  return { status: "ok", result: { ...result, time: { ...result.time, sampling } }, output: "" };
 }
 
 /** Freezes `Date` at `STARTED_AT`, leaving every timer real. */
@@ -203,21 +192,6 @@ describe("run", () => {
           coreCount: null,
         });
       });
-    });
-
-    it("gives each contender the timer's step per call of its repetition with the fewest calls per sample", async () => {
-      const callsPerSample = [4, 1, 2];
-
-      const { report } = await runCases(
-        [JOIN, LOOP],
-        { contestRepetitionCount: callsPerSample.length },
-        (_request, call) => sampledOutcome(callsPerSample[call] ?? Number.NaN),
-      );
-
-      expect(report.results.map((result) => [result.id, result.time?.resolution])).toStrictEqual([
-        ["concat/join", 41.7],
-        ["concat/loop", 41.7],
-      ]);
     });
 
     it("records the time run was called as startedAt, not a later one", async () => {

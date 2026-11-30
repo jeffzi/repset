@@ -5,7 +5,6 @@ import type {
   CaseMeasurement,
   ContestPair,
   FailedResult,
-  HeadlineMemory,
   MeasuredResult,
   Result,
 } from "../src/report.js";
@@ -14,9 +13,6 @@ import { measured, memoryOf, runtimeOf } from "./helpers/fake-children.js";
 import { repeated } from "./helpers/repeated.js";
 import { bytesPerCall, nsPerCall } from "./helpers/report-results.js";
 import { wordsInOrder } from "./helpers/words-in-order.js";
-
-/** What a contender's child gave in one repetition: its median, or its median at a calls per sample. */
-type Timing = number | { readonly median: number; readonly callsPerSample: number };
 
 /** What every result of contender `key` of contest `concat` on Node holds. */
 function base(
@@ -33,21 +29,9 @@ function base(
   };
 }
 
-/** The measurement of repetition `repetition` timed at `timing`, 41.7 ns timer and 2 calls per sample unless given. */
-function timedIn(repetition: number, timing: Timing): CaseMeasurement {
-  const { median, callsPerSample = 2 } = typeof timing === "number" ? { median: timing } : timing;
-  const { time } = measured(median);
-  return {
-    repetition,
-    orderInRepetition: 1,
-    time: { ...time, sampling: { ...time.sampling, callsPerSample } },
-    memory: null,
-  };
-}
-
-/** The timer's step per call of a measurement taken at `callsPerSample` calls per sample. */
-function stepAt(callsPerSample: number): number {
-  return measured(0).time.sampling.timerResolutionNs / callsPerSample;
+/** The measurement of repetition `repetition` timed at `median`. */
+function timedIn(repetition: number, median: number): CaseMeasurement {
+  return { repetition, orderInRepetition: 1, time: measured(median).time, memory: null };
 }
 
 /** The median of `values`, the mean of the two middle values when their count is even. */
@@ -59,24 +43,16 @@ function medianOf(values: readonly number[]): number {
     : ((sorted[middle - 1] ?? Number.NaN) + (sorted[middle] ?? Number.NaN)) / 2;
 }
 
-/** Contender `key`, timed in repetition `i + 1` at `timings[i]`, reading `memory`. */
-function timed(
-  key: string,
-  timings: readonly Timing[],
-  memory: HeadlineMemory | null = null,
-): MeasuredResult {
-  const [first, ...rest] = timings.map((timing, index) => timedIn(index + 1, timing));
+/** Contender `key`, timed in repetition `i + 1` at `medians[i]`, its headline at `resolution` or `nsPerCall`'s default. */
+function timed(key: string, medians: readonly number[], resolution?: number): MeasuredResult {
+  const [first, ...rest] = medians.map((median, index) => timedIn(index + 1, median));
   if (first === undefined) throw new RangeError("a timed contender needs one repetition");
-  const medians = timings.map((timing) => (typeof timing === "number" ? timing : timing.median));
-  const steps = [first, ...rest].flatMap(({ time }) =>
-    time === null ? [] : [time.sampling.timerResolutionNs / time.sampling.callsPerSample],
-  );
   return {
     ...base(key),
     status: "ok",
     error: null,
-    time: nsPerCall(medianOf(medians), Math.max(...steps)),
-    memory,
+    time: nsPerCall(medianOf(medians), resolution),
+    memory: null,
     measurements: [first, ...rest],
   };
 }
@@ -138,11 +114,14 @@ function failed(key: string, medians: readonly number[]): FailedResult {
   };
 }
 
-/** The contest of one timed contender per key of `byKey`, in key order. */
+/** The contest of one timed contender per key of `byKey`, in key order, each at its key's entry of `resolutions`. */
 function judgedOf(
-  byKey: Readonly<Record<string, readonly Timing[]>>,
+  byKey: Readonly<Record<string, readonly number[]>>,
+  resolutions: Readonly<Record<string, number | undefined>> = {},
 ): ReturnType<typeof contestOf> {
-  const [first, ...rest] = Object.entries(byKey).map(([key, timings]) => timed(key, timings));
+  const [first, ...rest] = Object.entries(byKey).map(([key, medians]) =>
+    timed(key, medians, resolutions[key]),
+  );
   if (first === undefined) throw new RangeError("a contest needs one contender");
   return contestOf([first, ...rest]);
 }
@@ -259,17 +238,21 @@ describe("contestOf", () => {
   });
 
   it("sorts a contender proven faster ahead of one with a lower median", () => {
-    const callsPerSample = 1_000_000;
-    const at = (median: number): Timing => ({ median, callsPerSample });
+    const resolution = 0.000_041_7;
 
-    const contest = judgedOf({
-      x: [11, 11, 11, 11, 110, 110, 110, 95].map(at),
-      y: [10, 10, 10, 10, 100, 100, 100, 100].map(at),
-    });
+    const contest = judgedOf(
+      {
+        x: [11, 11, 11, 11, 110, 110, 110, 95],
+        y: [10, 10, 10, 10, 100, 100, 100, 100],
+      },
+      { x: resolution, y: resolution },
+    );
 
-    expect(contest.contenders.map(({ id, time, rank }) => ({ id, time, rank }))).toStrictEqual([
-      { id: "concat/y", time: nsPerCall(55, stepAt(callsPerSample)), rank: 1 },
-      { id: "concat/x", time: nsPerCall(53, stepAt(callsPerSample)), rank: 2 },
+    expect(
+      contest.contenders.map(({ id, time, rank }) => ({ id, median: time?.median, rank })),
+    ).toStrictEqual([
+      { id: "concat/y", median: 55, rank: 1 },
+      { id: "concat/x", median: 53, rank: 2 },
     ]);
   });
 
@@ -318,42 +301,46 @@ describe("contestOf", () => {
     },
     {
       why: "proven within 1.25 resolutions per call of 1, as a share of the smaller median",
-      loop: repeated<Timing>(1026, 7),
+      loop: repeated(1026, 7),
       faster: null,
       tie: "timer",
     },
     {
       why: "proven beyond it",
-      loop: repeated<Timing>(1030, 7),
+      loop: repeated(1030, 7),
       faster: "concat/join",
       tie: null,
     },
     {
       why: "proven beyond it the other way",
-      loop: repeated<Timing>(970, 7),
+      loop: repeated(970, 7),
       faster: "concat/loop",
       tie: null,
     },
     {
-      why: "proven within the resolution per call of the pair's coarsest process",
-      loop: [1030, 1030, { median: 1030, callsPerSample: 1 }, 1030, 1030, 1030, 1030],
+      why: "proven within the larger of both contenders' resolutions per call, here the second's",
+      loop: repeated(1030, 7),
+      resolutions: { loop: 41.7 },
       faster: null,
       tie: "timer",
     },
     {
-      why: "proven within the resolution per call of the pair's coarsest process, in its first contender",
-      join: [1000, 1000, { median: 1000, callsPerSample: 1 }, 1000, 1000, 1000, 1000],
-      loop: repeated<Timing>(1030, 7),
+      why: "proven within the larger of both contenders' resolutions per call, here the first's",
+      loop: repeated(1030, 7),
+      resolutions: { join: 41.7 },
       faster: null,
       tie: "timer",
     },
-  ])("names $faster faster and $tie as the tie for a ratio $why", ({ join, loop, faster, tie }) => {
-    const contest = judgedOf({ join: join ?? repeated(1000, 7), loop });
+  ])(
+    "names $faster faster and $tie as the tie for a ratio $why",
+    ({ loop, resolutions, faster, tie }) => {
+      const contest = judgedOf({ join: repeated(1000, 7), loop }, resolutions);
 
-    expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
-      { faster, tie },
-    ]);
-  });
+      expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
+        { faster, tie },
+      ]);
+    },
+  );
 
   it("ties pairs whose p clears the bar only before the Holm adjustment", () => {
     const contest = judgedOf({

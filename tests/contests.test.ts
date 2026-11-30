@@ -2,6 +2,7 @@ import { basename } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { Outcome } from "../src/children.js";
 import type { Report, Result } from "../src/report.js";
 import {
   answered,
@@ -13,6 +14,7 @@ import {
   failsLoopInRepetitionTwo,
   listed,
   listingStarter,
+  measured,
   measuredOutcome,
   memoryOf,
   stopped,
@@ -48,6 +50,13 @@ function readsPerContender(
 
 /** What a contender's child answers in one repetition: its median, or `null` to fail. */
 type Answered = number | null;
+
+/** An outcome in which the child measured its case on the fake 41.7 ns timer at `callsPerSample` calls per sample. */
+function sampledOutcome(callsPerSample: number): Outcome {
+  const result = measured(4656);
+  const sampling = { ...result.time.sampling, callsPerSample };
+  return { status: "ok", result: { ...result, time: { ...result.time, sampling } }, output: "" };
+}
 
 /** How many entries of `items` equal `item`. */
 function countOf(items: readonly string[], item: string): number {
@@ -115,6 +124,21 @@ describe("run", () => {
         ).toStrictEqual([expectedOf("concat/join"), expectedOf("concat/loop")]);
       },
     );
+
+    it("gives each contender the timer's step per call of its repetition with the fewest calls per sample", async () => {
+      const callsPerSample = [4, 1, 2];
+
+      const { report } = await runCases(
+        [JOIN, LOOP],
+        { contestRepetitionCount: callsPerSample.length },
+        (_request, call) => sampledOutcome(callsPerSample[call] ?? Number.NaN),
+      );
+
+      expect(report.results.map((result) => [result.id, result.time?.resolution])).toStrictEqual([
+        ["concat/join", 41.7],
+        ["concat/loop", 41.7],
+      ]);
+    });
 
     describe("when the repetition orders are drawn", () => {
       it("records the seed drawn when the run starts", async () => {

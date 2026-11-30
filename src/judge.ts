@@ -256,8 +256,8 @@ function tieOf(
  * Tests every pair of `measured`, adjusting the p values by Holm's over all of them.
  *
  * @param measured - The contenders that never failed.
- * @returns A verdict per pair; a pair is proven when its adjusted p is at most `ALPHA` and its
- *   ratio clears 1 by more than `RESOLUTIONS` timer resolutions per call.
+ * @returns A verdict per pair; a pair is proven when its adjusted p is at most `ALPHA` and
+ *   `max(ratio, 1 / ratio) − 1` exceeds `RESOLUTIONS` timer resolutions per call.
  * @throws RangeError When two contenders ran different repetitions, or Holm's correction returns
  *   fewer p values than it was given.
  */

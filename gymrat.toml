@@ -4,7 +4,8 @@
 bench = 'mise exec -- node --import tsx "$TIMING_GATE_HEAD_CHECKOUT/scripts/timing-gate/run.ts"'
 prepare = "mise exec -- npm ci && mise exec -- task build"
 adapter = "repset"
-# A placeholder until runs on unchanged code fix the count.
+# gymrat's default. It bounds the smallest slowdown the gate can see: each metric's `detectable_pct`
+# in the compare's JSON document says how small, for that run.
 samples = 12
 
 [kinds.time]

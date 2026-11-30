@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { hodgesLehmann, holm, signedRankInterval, signedRankP } from "../src/judge.js";
 import { isRecord } from "../src/utils.js";
+import { errorOf } from "./helpers/error-of.js";
 import { fixturePath } from "./helpers/fixture-path.js";
+import { wordsInOrder } from "./helpers/words-in-order.js";
 
 interface FixtureInterval {
   readonly level: number;
@@ -119,10 +121,11 @@ describe("hodgesLehmann", () => {
 });
 
 describe("signedRankInterval", () => {
-  it("throws a RangeError when no order statistic reaches the level", () => {
-    const interval = (): readonly [number, number] => signedRankInterval([1, 2, 3], 0.95);
+  it("throws a RangeError naming the level and the count when too few differences reach it", () => {
+    const error = errorOf(() => signedRankInterval([0.1, 0.2], 0.95));
 
-    expect(interval).toThrow(RangeError);
+    expect(error).toBeInstanceOf(RangeError);
+    expect(error.message).toMatch(wordsInOrder(0.95, 2));
   });
 
   it.each(INTERVALS.filter(({ name }) => name !== "ties, n = 10" && name !== "untied, n = 54"))(

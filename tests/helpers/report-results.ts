@@ -157,7 +157,12 @@ export function tableLines(
   contests: readonly Contest[] = [],
   options: Partial<Parameters<typeof formatTable>[2]> = {},
 ): string[] {
-  return formatTable(results, contests, { color: false, ...options }).split("\n");
+  return formatTable(results, contests, {
+    color: false,
+    contested: new Set(),
+    measure: ["time"],
+    ...options,
+  }).split("\n");
 }
 
 /** The index of the first line that starts with `id` and a space, or -1 when no row does. */

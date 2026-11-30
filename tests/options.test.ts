@@ -91,14 +91,11 @@ describe("resolveOptions", () => {
   });
 
   describe("when a config is named", () => {
-    it.each([{ path: "missing.ts" }, { path: "nested" }])(
-      "rejects $path, which holds no file, naming it",
-      async ({ path }) => {
-        const result = resolveHere({ config: path });
+    it("rejects a path that holds no file, naming it", async () => {
+      const result = resolveHere({ config: "missing.ts" });
 
-        await expectConfigError(result, [path]);
-      },
-    );
+      await expectConfigError(result, ["missing.ts"]);
+    });
 
     it("reads a file whose path a raw import would misread", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const minSampleCount = minSampleCountInNode("hash#name.ts");

@@ -63,7 +63,11 @@ describe("main", () => {
 
       expect({ styled: styled(ended.stdout), stdout: ended.stdout }).toStrictEqual({
         styled: color,
-        stdout: formatTable(ended.report.results, ended.report.contests, { color }),
+        stdout: formatTable(ended.report.results, ended.report.contests, {
+          color,
+          contested: new Set<string>(),
+          measure: ["time"],
+        }),
       });
     });
 
@@ -76,7 +80,13 @@ describe("main", () => {
 
       expect({
         results: results.length,
-        tableEnd: stderr.endsWith(formatTable(results, [], { color: true })),
+        tableEnd: stderr.endsWith(
+          formatTable(results, [], {
+            color: true,
+            contested: new Set<string>(),
+            measure: ["time"],
+          }),
+        ),
       }).toStrictEqual({ results: 2, tableEnd: true });
     });
 

@@ -169,7 +169,11 @@ function notePattern(
 
 /** The lines of the table of `results` with no finished contest, `contested` scheduled in a contest. */
 function contestedTableLines(results: readonly Result[], contested: readonly string[]): string[] {
-  return formatTable(results, [], { color: false, contested: new Set(contested) }).split("\n");
+  return formatTable(results, [], {
+    color: false,
+    contested: new Set(contested),
+    measure: ["time"],
+  }).split("\n");
 }
 
 /** The footer of `lines`: its lines after the last blank line before the closing one. */
@@ -246,7 +250,11 @@ function rowTexts(results: readonly Result[], id: string): string[] {
 describe("formatTable", () => {
   describe("when there is no result", () => {
     it("returns the empty string", () => {
-      const table = formatTable([], [], { color: false });
+      const table = formatTable([], [], {
+        color: false,
+        contested: new Set<string>(),
+        measure: ["time"],
+      });
 
       expect(table).toBe("");
     });

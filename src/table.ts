@@ -167,23 +167,17 @@ function columnWidths(header: readonly string[], rows: readonly (readonly string
   );
 }
 
-/** Pads `cell` to the width of `column` in `widths`, on the side `align` names for it. */
-function padCell(
-  cell: string,
-  column: number,
-  widths: readonly number[],
-  align: readonly Align[],
-): string {
-  return padTo(cell, widths[column] ?? 0, align[column] ?? "right");
+/**
+ * Pads `cell` to the width of `column` in `widths`: left-aligned in the first column, the label,
+ * and right-aligned in the others.
+ */
+function padCell(cell: string, column: number, widths: readonly number[]): string {
+  return padTo(cell, widths[column] ?? 0, column === 0 ? "left" : "right");
 }
 
-/** Lays out `row` in columns of `widths`, each padded on the side `align` names. */
-function alignRow(
-  row: readonly string[],
-  widths: readonly number[],
-  align: readonly Align[],
-): string {
-  return row.map((cell, column) => padCell(cell, column, widths, align)).join(COLUMN_SEPARATOR);
+/** Lays out `row` in columns of `widths`. */
+function alignRow(row: readonly string[], widths: readonly number[]): string {
+  return row.map((cell, column) => padCell(cell, column, widths)).join(COLUMN_SEPARATOR);
 }
 
 /**
@@ -273,7 +267,6 @@ function failedLines(
 interface Columns {
   /** Sets the column count. */
   readonly header: readonly string[];
-  readonly align: readonly Align[];
   readonly cellsOf: (result: MeasuredResult) => string[];
   /** What a failed result's first cell shows. */
   readonly labelOf: (result: Result) => string;
@@ -288,7 +281,7 @@ interface Columns {
  * @returns A rule, the column header, a rule, then each result's row.
  */
 function boxLines(
-  { header, align, cellsOf, labelOf }: Columns,
+  { header, cellsOf, labelOf }: Columns,
   results: readonly Result[],
   color: boolean,
 ): string[] {
@@ -298,11 +291,11 @@ function boxLines(
   const widths = columnWidths(header, cells);
   const rows = results.flatMap((result, index) =>
     result.status === "ok"
-      ? [alignRow(cells[index] ?? [], widths, align)]
+      ? [alignRow(cells[index] ?? [], widths)]
       : failedLines(labelOf(result), result, widths[0] ?? 0, color),
   );
   const headerCells = header.map((cell, column) =>
-    paint("dim", padCell(cell, column, widths, align), color),
+    paint("dim", padCell(cell, column, widths), color),
   );
   return [rule("┬", widths), headerCells.join(COLUMN_SEPARATOR), rule("┼", widths), ...rows];
 }
@@ -313,19 +306,19 @@ function boxLines(
  * @param label - The label column's header.
  * @param timeHeader - The headers of the columns time adds.
  * @param measure - What the run measured.
- * @returns The headers, every column after the label right-aligned.
+ * @returns The headers.
  */
 function columnsOf(
   label: string,
   timeHeader: readonly string[],
   measure: readonly Measure[],
-): Pick<Columns, "header" | "align"> {
+): Pick<Columns, "header"> {
   const header = [
     label,
     ...(measure.includes("time") ? timeHeader : []),
     ...(measure.includes("memory") ? [MEMORY_HEADER] : []),
   ];
-  return { header, align: header.map((_, column) => (column === 0 ? "left" : "right")) };
+  return { header };
 }
 
 /**
@@ -578,11 +571,11 @@ function stoppedContests(
  * @param results - The results that finished, in run order.
  * @param contests - The contests that finished; their contenders' results show in a sub-table each.
  * @param options - Whether the stream the table goes to shows color; the footer's lines show dim.
- *   `contested` holds the case ids of the contenders scheduled in a contest, none by default: a
- *   contender's result that no finished contest lists shows in its stopped contest's sub-table when
- *   its id is among them, and as a plain case otherwise. `measure` holds what the run measured,
- *   time alone by default: without time, the time columns and the lines on contest verdicts are
- *   absent; with memory, each measured row ends in a memory column.
+ *   `contested` holds the case ids of the contenders scheduled in a contest: a contender's result
+ *   that no finished contest lists shows in its stopped contest's sub-table when its id is among
+ *   them, and as a plain case otherwise. `measure` holds what the run measured: without time, the
+ *   time columns and the lines on contest verdicts are absent; with memory, each measured row ends
+ *   in a memory column.
  * @returns The table, then the footer after a blank line when it has anything to say, ending in a
  *   newline, or the empty string when there is no result.
  */
@@ -591,12 +584,12 @@ export function formatTable(
   contests: readonly Contest[],
   options: {
     readonly color: boolean;
-    readonly contested?: ReadonlySet<string>;
-    readonly measure?: readonly Measure[];
+    readonly contested: ReadonlySet<string>;
+    readonly measure: readonly Measure[];
   },
 ): string {
   if (results.length === 0) return "";
-  const { color, contested = new Set<string>(), measure = ["time"] } = options;
+  const { color, contested, measure } = options;
   const byRuntime = Map.groupBy(results, (result) => result.runtime.name);
   const ran = [...byRuntime].map(([runtime, section]) => {
     const finished = contests.filter((contest) => contest.runtime.name === runtime);

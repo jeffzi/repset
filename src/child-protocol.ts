@@ -109,49 +109,21 @@ export type ChildResult = Listed | Measured | Ran | Failed;
 // ---------------------------------------------------------------------------
 
 /**
- * Reads a string field of the request.
+ * Reads a field of the request that must hold a value of `type`.
  *
  * @param request - The parsed request.
  * @param name - The field to read.
+ * @param type - The `typeof` the field's value must have.
  * @returns The field's value.
- * @throws TypeError when the field is absent or not a string.
+ * @throws TypeError when the field is absent or its value is not of `type`.
  */
-function stringField(request: object, name: string): string {
+function field(request: object, name: string, type: "string"): string;
+function field(request: object, name: string, type: "number"): number;
+function field(request: object, name: string, type: "boolean"): boolean;
+function field(request: object, name: string, type: "string" | "number" | "boolean"): unknown {
   const value: unknown = Reflect.get(request, name);
-  if (typeof value !== "string") {
-    throw new TypeError(`the request's ${name} must be a string, got ${describe(value)}`);
-  }
-  return value;
-}
-
-/**
- * Reads a number field of the request.
- *
- * @param request - The parsed request.
- * @param name - The field to read.
- * @returns The field's value.
- * @throws TypeError when the field is absent or not a number.
- */
-function numberField(request: object, name: string): number {
-  const value: unknown = Reflect.get(request, name);
-  if (typeof value !== "number") {
-    throw new TypeError(`the request's ${name} must be a number, got ${describe(value)}`);
-  }
-  return value;
-}
-
-/**
- * Reads a boolean field of the request.
- *
- * @param request - The parsed request.
- * @param name - The field to read.
- * @returns The field's value.
- * @throws TypeError when the field is absent or not a boolean.
- */
-function booleanField(request: object, name: string): boolean {
-  const value: unknown = Reflect.get(request, name);
-  if (typeof value !== "boolean") {
-    throw new TypeError(`the request's ${name} must be a boolean, got ${describe(value)}`);
+  if (typeof value !== type) {
+    throw new TypeError(`the request's ${name} must be a ${type}, got ${describe(value)}`);
   }
   return value;
 }
@@ -173,7 +145,7 @@ export function parseRequest(argument: string): ChildRequest {
     throw new TypeError(`the request must be a JSON object, got ${describe(request)}`);
   }
   const mode: unknown = Reflect.get(request, "mode");
-  const file = stringField(request, "file");
+  const file = field(request, "file", "string");
   if (!isAbsolute(file)) {
     throw new TypeError(`the request's file must be an absolute path, got ${describe(file)}`);
   }
@@ -181,20 +153,20 @@ export function parseRequest(argument: string): ChildRequest {
     case "list":
       return { mode, file };
     case "once":
-      return { mode, file, id: stringField(request, "id") };
+      return { mode, file, id: field(request, "id", "string") };
     case "measure":
       return {
         mode,
         file,
-        id: stringField(request, "id"),
-        minTime: numberField(request, "minTime"),
-        minSamples: numberField(request, "minSamples"),
+        id: field(request, "id", "string"),
+        minTime: field(request, "minTime", "number"),
+        minSamples: field(request, "minSamples", "number"),
         callsPerSample:
           Reflect.get(request, "callsPerSample") === undefined
             ? undefined
-            : numberField(request, "callsPerSample"),
-        time: booleanField(request, "time"),
-        memory: booleanField(request, "memory"),
+            : field(request, "callsPerSample", "number"),
+        time: field(request, "time", "boolean"),
+        memory: field(request, "memory", "boolean"),
       };
     default:
       throw new TypeError(

@@ -27,8 +27,8 @@ export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
 /** `calibrated` lets warmup choose the count; `one-call` fixes it at one call per sample. */
 export type CountMode = "calibrated" | "one-call";
 
-/** How one run of the repset command ended and what it printed on stdout. */
-export interface RepsetRun {
+/** How one child process ended and what it printed on stdout. */
+export interface ChildRun {
   readonly status: number | null;
   /** The signal that killed the run, if any. */
   readonly signal?: NodeJS.Signals | null;
@@ -36,7 +36,7 @@ export interface RepsetRun {
 }
 
 /** Runs the repset command over the bench file at `benchFile` on the cases of `countMode`. */
-export type RunRepset = (benchFile: string, countMode: CountMode) => RepsetRun;
+export type RunRepset = (benchFile: string, countMode: CountMode) => ChildRun;
 
 /** What {@link gateReport} reads and runs. */
 export interface GateInput {
@@ -64,7 +64,7 @@ const GATE_FILES = [BENCH_FILE, join("scripts", "check-timing-accuracy", "bodies
  * @throws Error naming the count mode when its stdout is not a report.
  * @throws Error naming the count mode, the runtime and the case when a case failed.
  */
-function runReport(countMode: CountMode, run: RepsetRun): Report {
+function runReport(countMode: CountMode, run: ChildRun): Report {
   const name = `the ${countMode} run`;
   if (run.status !== 0) {
     throw new Error(
@@ -113,6 +113,34 @@ export function gateReport({ headCheckout, cwd, runRepset }: GateInput): Report 
 }
 
 /**
+ * Runs `command` in `cwd` with `args`, its stderr going to this process's.
+ *
+ * @param subject - What runs, as a sentence's subject, which the error for a command that cannot
+ *   start names.
+ * @param command - The executable to run.
+ * @param args - The executable's arguments.
+ * @param options - The working directory, and the complete environment the command runs with.
+ * @returns How the run ended and what it printed on stdout.
+ * @throws Error naming `subject` when the command cannot start.
+ */
+export function spawnChild(
+  subject: string,
+  command: string,
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+): ChildRun {
+  const run = spawnSync(command, args, {
+    ...options,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (run.error !== undefined) {
+    throw new Error(`${subject} cannot start: ${run.error.message}`, { cause: run.error });
+  }
+  return run;
+}
+
+/**
  * Runs the built repset command in `cwd` under the driver's own Node, on Node then Bun, over the
  * cases of `countMode`, with `--node-import tsx` and the report on stdout. The table goes to the
  * command's stderr.
@@ -125,9 +153,10 @@ export function gateReport({ headCheckout, cwd, runRepset }: GateInput): Report 
  * @returns How the run ended and what it printed on stdout.
  * @throws Error naming the count mode when the command cannot start.
  */
-function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): RepsetRun {
+function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): ChildRun {
   const { [CALLS_PER_SAMPLE]: _inherited, ...env } = process.env;
-  const run = spawnSync(
+  return spawnChild(
+    `the ${countMode} run`,
     process.execPath,
     [
       join("dist", "cli.js"),
@@ -141,19 +170,8 @@ function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): Reps
       "--output",
       OUTPUT_STDOUT,
     ],
-    {
-      cwd,
-      env: countMode === "one-call" ? { ...env, [CALLS_PER_SAMPLE]: "1" } : env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
-    },
+    { cwd, env: countMode === "one-call" ? { ...env, [CALLS_PER_SAMPLE]: "1" } : env },
   );
-  if (run.error !== undefined) {
-    throw new Error(`the ${countMode} run cannot start: ${run.error.message}`, {
-      cause: run.error,
-    });
-  }
-  return run;
 }
 
 if (import.meta.main) {

@@ -77,6 +77,14 @@ tasks:
       - task: build
       - "{{.MISE}} node --import tsx scripts/check-memory-timing.ts"
 
+  timing-gate:
+    desc:
+      From the head checkout, compare <base> and <head> (after --) with gymrat; fail on a regression
+      a second compare confirms
+    deps: [_deps]
+    cmds:
+      - "{{.MISE}} node --import tsx scripts/timing-gate/gate.ts {{.CLI_ARGS}}"
+
   check-package:
     desc:
       Build, lint the published surface, then install the packed package in an empty app, import

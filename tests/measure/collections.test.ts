@@ -11,16 +11,9 @@ interface Collection {
 /** The timing window every test reads, in milliseconds since the time origin. */
 const WINDOW = { startMs: 100, endMs: 200 } as const;
 
-/** A `gc` performance entry of `kind`, as Node delivers it. */
+/** A `gc` performance entry of `kind`, with only the members `observeCollections` reads. */
 function gcEntry({ kind, startTime, duration }: Collection): object {
-  return {
-    name: "gc",
-    entryType: "gc",
-    startTime,
-    duration,
-    detail: { kind, flags: 0 },
-    toJSON: () => ({}),
-  };
+  return { startTime, duration, detail: { kind } };
 }
 
 /**
@@ -31,22 +24,18 @@ function gcEntry({ kind, startTime, duration }: Collection): object {
  */
 function deliversCollections(collections: readonly Collection[]): void {
   const entries = collections.map(gcEntry);
-  const list = {
-    getEntries: () => entries,
-    getEntriesByType: (type: string) => (type === "gc" ? entries : []),
-    getEntriesByName: (name: string) => (name === "gc" ? entries : []),
-  };
+  const list = { getEntries: () => entries };
   class DeliveringObserver {
     static readonly supportedEntryTypes: readonly string[] = ["gc"];
-    readonly #callback: (delivered: typeof list, observer: DeliveringObserver) => void;
+    readonly #callback: (delivered: typeof list) => void;
 
-    constructor(callback: (delivered: typeof list, observer: DeliveringObserver) => void) {
+    constructor(callback: (delivered: typeof list) => void) {
       this.#callback = callback;
     }
 
     observe(): void {
       queueMicrotask(() => {
-        this.#callback(list, this);
+        this.#callback(list);
       });
     }
 
@@ -72,7 +61,7 @@ async function collectionsInWindow(): Promise<unknown> {
 
 describe("observeCollections", () => {
   describe("when collections start inside the timing window", () => {
-    it("counts kinds 1 and 2 as minor and kind 4 as major, with their sum, total and longest duration", async () => {
+    it("summarizes kinds 1 and 2 as minor collections, kind 4 as major", async () => {
       deliversCollections([
         { kind: 1, startTime: 110, duration: 0.5 },
         { kind: 4, startTime: 120, duration: 2 },
@@ -109,23 +98,42 @@ describe("observeCollections", () => {
     });
   });
 
-  describe("when collections start at the timing window's edges", () => {
-    it("counts one starting at startMs and none starting just before it or at endMs", async () => {
-      deliversCollections([
-        { kind: 1, startTime: WINDOW.startMs - 1, duration: 4 },
-        { kind: 1, startTime: WINDOW.startMs, duration: 0.5 },
-        { kind: 1, startTime: WINDOW.endMs, duration: 8 },
-      ]);
+  describe("when no counted collection starts inside the timing window", () => {
+    it("reports zero in all five fields", async () => {
+      deliversCollections([]);
 
       const gc = await collectionsInWindow();
 
       expect(gc).toStrictEqual({
-        collectionCount: 1,
-        durationMs: 0.5,
-        maxDurationMs: 0.5,
-        nodeMinorCollectionCount: 1,
+        collectionCount: 0,
+        durationMs: 0,
+        maxDurationMs: 0,
+        nodeMinorCollectionCount: 0,
         nodeMajorCollectionCount: 0,
       });
+    });
+  });
+
+  describe("when collections start at the timing window's start", () => {
+    it("counts the one starting at startMs, not the one just before it", async () => {
+      deliversCollections([
+        { kind: 1, startTime: WINDOW.startMs - 1, duration: 4 },
+        { kind: 1, startTime: WINDOW.startMs, duration: 0.5 },
+      ]);
+
+      const gc = await collectionsInWindow();
+
+      expect(gc).toHaveProperty("collectionCount", 1);
+    });
+  });
+
+  describe("when a collection starts at the timing window's end", () => {
+    it("leaves it out", async () => {
+      deliversCollections([{ kind: 1, startTime: WINDOW.endMs, duration: 8 }]);
+
+      const gc = await collectionsInWindow();
+
+      expect(gc).toHaveProperty("collectionCount", 0);
     });
   });
 

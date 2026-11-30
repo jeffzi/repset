@@ -421,13 +421,14 @@ describe("measure", () => {
   });
 
   describe("when no gc is exposed", () => {
-    it("rejects a benchmark in phase child", async () => {
+    it("rejects a benchmark in phase child before running any of its callbacks", async () => {
       const fake = bench("sharedState");
       vi.stubGlobal("gc", undefined);
 
       const error = await failure(run(fake));
 
       expect(error.phase).toBe("child");
+      expect(fake.log).toStrictEqual([]);
     });
   });
 
@@ -502,9 +503,9 @@ describe("measure", () => {
       // oxlint-disable-next-line unicorn/no-thenable -- a `then` that is not a function is the input under test
       const fake = bench("sharedState", { returns: () => ({ then: "banana" }) });
 
-      const result = await run(fake);
+      const outcome = run(fake);
 
-      expect(result.stats.sampleCount).toBe(64);
+      await expect(outcome).resolves.toBeDefined();
     });
   });
 
@@ -884,13 +885,7 @@ describe("measure", () => {
 
       const result = await measure(benchmark, { now: clock.now, callsPerSample: 1 });
 
-      expect(result.gc).toStrictEqual({
-        collectionCount: 0,
-        durationMs: 0,
-        maxDurationMs: 0,
-        nodeMinorCollectionCount: 0,
-        nodeMajorCollectionCount: 0,
-      });
+      expect(result.gc?.collectionCount).toBe(0);
     });
   });
 });

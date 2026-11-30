@@ -28,10 +28,9 @@
  *
  *   node --import tsx scripts/check-timing-accuracy.ts
  *
- * Every significant difference that a confirmation round repeats fails a scenario. CI runs the
- * check without failing on it: a shared runner's noise can tip a strict verdict, so CI's required
- * gate is the timing gate, which compares repset with the base branch's. The check is the
- * quiet-machine audit of whether repset's readings match a bare loop at all.
+ * Every significant difference that a confirmation round repeats fails a scenario, at no margin:
+ * a shared runner's noise can tip that strict verdict, so do not add a margin to quiet it. The
+ * check is the quiet-machine audit of whether repset's readings match a bare loop at all.
  *
  * Run it from the repository root, as the Taskfile does: every path it hands a child is relative to
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
@@ -50,7 +49,13 @@ import { CALLS_PER_SAMPLE } from "../src/command-line.js";
 import type { SamplingReport } from "../src/measure/measure.js";
 import { RUNTIMES, type Runtime } from "../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../src/options.js";
-import { type FailedResult, isReport, type MeasuredResult, type Report } from "../src/report.js";
+import {
+  type FailedResult,
+  firstFailedResult,
+  isReport,
+  type MeasuredResult,
+  type Report,
+} from "../src/report.js";
 import { RESULT_FD } from "../src/result-fd.js";
 import { property, thrownMessage } from "../src/utils.js";
 import {
@@ -60,6 +65,8 @@ import {
   type BodyName,
   baselineName,
   benchName,
+  COUNT_MODES,
+  type CountMode,
 } from "./check-timing-accuracy/bodies.js";
 import {
   pairPlace,
@@ -80,8 +87,7 @@ import {
 /** One scenario: a runtime, how its count is chosen, and the body both sides time. */
 export interface Scenario {
   readonly runtime: Runtime;
-  /** `calibrated` lets warmup choose the count; `one-call` fixes it at one call per sample. */
-  readonly countMode: "calibrated" | "one-call";
+  readonly countMode: CountMode;
   readonly body: BodyName;
 }
 
@@ -138,8 +144,6 @@ const CHILD_ENTRY = join("dist", "child.js");
 /** The pairs one round of a timing check takes. */
 export const PAIRS = 12;
 
-const COUNT_MODES: readonly Scenario["countMode"][] = ["calibrated", "one-call"];
-
 const SCENARIOS: readonly Scenario[] = RUNTIMES.flatMap((runtime) =>
   COUNT_MODES.flatMap((countMode) => BODY_NAMES.map((body) => ({ runtime, countMode, body }))),
 );
@@ -152,24 +156,17 @@ function scenarioName(scenario: Scenario): string {
 // The rule
 // ---------------------------------------------------------------------------
 
-/** The rule the check judges by, which it names on its first line: always the strict rule. */
-export interface CheckRule {
-  /** What the run prints before the scenarios to name the rule. */
-  readonly label: string;
-}
-
-const STRICT_RULE: CheckRule = { label: "strict" };
+/** The rule the check judges by, which it names on its first line. */
+const RULE = "strict";
 
 /**
- * Reads the check's command-line arguments into the rule it judges by.
+ * Refuses any command-line argument: the check takes none.
  *
  * @param args - The arguments after the script's path.
- * @returns The strict rule; the check takes no arguments.
  * @throws TypeError naming the argument when `args` holds any.
  */
-export function readArguments(args: readonly string[]): CheckRule {
+function refuseArguments(args: readonly string[]): void {
   parseArgs({ args: [...args], options: {} });
-  return STRICT_RULE;
 }
 
 // ---------------------------------------------------------------------------
@@ -202,7 +199,7 @@ function failedResult(name: string, reportPath: string): FailedResult | undefine
   } catch {
     return undefined;
   }
-  return report.results.find((result): result is FailedResult => result.status === "failed");
+  return firstFailedResult(report);
 }
 
 /**
@@ -392,16 +389,30 @@ export function baselineMedian(name: string, run: BaselineRun, request: OnceRequ
 }
 
 /**
- * Throws a spawn failure, such as a missing executable, as an error naming what the run read.
+ * Throws a spawn failure, such as a missing executable, as an error naming what could not start.
  *
- * @param name - What the run read.
+ * @param subject - What the spawn runs, as a sentence's subject.
  * @param error - The error `spawnSync` reported, if any.
- * @throws Error naming `name` when `error` is set.
+ * @throws Error naming `subject` when `error` is set.
  */
-function throwSpawnError(name: string, error: Error | undefined): void {
+export function throwSpawnError(subject: string, error: Error | undefined): void {
   if (error !== undefined) {
-    throw new Error(`${name}: cannot start the child: ${error.message}`, { cause: error });
+    throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
   }
+}
+
+/**
+ * The environment a repset run gets: the inherited one without `REPSET_CALLS_PER_SAMPLE`, so warmup
+ * calibrates the count, unless `fixedCallsPerSample` sets it.
+ *
+ * @param fixedCallsPerSample - The count to fix through `REPSET_CALLS_PER_SAMPLE`, if any.
+ * @returns The environment to run the repset command with.
+ */
+export function repsetEnv(fixedCallsPerSample?: number): NodeJS.ProcessEnv {
+  const { [CALLS_PER_SAMPLE]: _inherited, ...env } = process.env;
+  return fixedCallsPerSample === undefined
+    ? env
+    : { ...env, [CALLS_PER_SAMPLE]: String(fixedCallsPerSample) };
 }
 
 /**
@@ -431,17 +442,10 @@ export function readRepsetRun(
   const dir = mkdtempSync(join(tmpdir(), "check-timing-accuracy-"));
   try {
     const outPath = join(dir, "report.json");
-    const { [CALLS_PER_SAMPLE]: _inherited, ...env } = process.env;
     const run = spawnSync(
       process.execPath,
       [CLI, ...args, "--node-import", TS_LOADER, "--output", outPath],
-      {
-        env:
-          fixedCallsPerSample === undefined
-            ? env
-            : { ...env, [CALLS_PER_SAMPLE]: String(fixedCallsPerSample) },
-        stdio: ["ignore", "ignore", "inherit"],
-      },
+      { env: repsetEnv(fixedCallsPerSample), stdio: ["ignore", "ignore", "inherit"] },
     );
     throwSpawnError(name, run.error);
     return repsetReading(name, run, outPath, check);
@@ -675,7 +679,6 @@ function cpuName(cpus: CpuLister): string {
  * @param readers - The two sides' readers; the real ones run `dist/cli.js` and the baseline case in
  *   `dist/child.js`.
  * @param print - Where the rule's line, then each scenario's lines go.
- * @param rule - The rule, whose label the first line names.
  * @param cpus - Lists the host's logical CPUs; each outcome line names the first one's model.
  * @returns 1 when any scenario failed or any calibrated reading's timing lasted under `minTime`, 0
  *   otherwise.
@@ -690,10 +693,9 @@ function cpuName(cpus: CpuLister): string {
 export function runCheck(
   readers: Readers,
   print: (text: string) => void,
-  rule: CheckRule,
   cpus: CpuLister = realCpus,
 ): 0 | 1 {
-  print(`rule: ${rule.label}`);
+  print(`rule: ${RULE}`);
   const cpu = cpuName(cpus);
   let failed = false;
   for (const scenario of SCENARIOS) {
@@ -712,7 +714,7 @@ export function runCheck(
 }
 
 if (import.meta.main) {
-  const rule = readArguments(process.argv.slice(2));
+  refuseArguments(process.argv.slice(2));
   const executables = await findExecutables();
   process.exitCode = runCheck(
     {
@@ -720,6 +722,5 @@ if (import.meta.main) {
       baseline: (scenario, counts) => readBaseline(executables, scenario, counts),
     },
     console.log,
-    rule,
   );
 }

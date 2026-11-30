@@ -8,7 +8,7 @@
 // nothing else: `bench` comes from `repset` by name, which resolves to that revision's own build.
 import { bench } from "repset";
 
-import { BODIES, buildState, type State } from "../check-timing-accuracy/bodies.js";
+import { BODIES, buildState, COUNT_MODES, type State } from "../check-timing-accuracy/bodies.js";
 
 /** How many points `inlined8` moves per call. */
 const SHORT_SIZE = 8;
@@ -26,7 +26,7 @@ function inlined8({ points }: State): void {
   }
 }
 
-for (const countMode of ["calibrated", "one-call"]) {
+for (const countMode of COUNT_MODES) {
   bench(`each/${countMode}`, { setup: buildState, fn: BODIES.each });
   bench(`inlined/${countMode}`, { setup: buildState, fn: BODIES.inlined });
 }

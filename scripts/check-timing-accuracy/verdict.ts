@@ -105,8 +105,8 @@ function summarizeRound(pairs: Pairs): RoundSummary {
  *
  * A first round at p >= 0.05 passes outright and `confirmationRound` is never called. Otherwise
  * the scenario fails only when the confirmation round alone reads p < 0.05 with its paired
- * differences summing to the same sign as the first round's. The direction is the sign the p-value tested, never the gap's: the two sides' medians
- * can tie while most pairs differ one way.
+ * differences summing to the same sign as the first round's. The direction is the sign the p-value
+ * tested, never the gap's: the two sides' medians can tie while most pairs differ one way.
  *
  * @param first - The scenario's first round of pairs.
  * @param confirmationRound - Produces a new round of pairs; called at most once.

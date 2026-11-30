@@ -26,8 +26,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { howItEnded } from "../../src/children.js";
-import { isRecord, property } from "../../src/utils.js";
-import { type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
+import { isRecord, property, thrownMessage } from "../../src/utils.js";
+import { type ChildRun, HEAD_CHECKOUT_VAR, runEnded, spawnChild } from "./run.js";
 
 /** Runs gymrat with `args`, adding `env` to the inherited environment. */
 export type RunGymrat = (
@@ -49,7 +49,6 @@ export interface GateInput {
   readonly save: (file: string, content: string) => void;
 }
 
-/** Which of the gate's two compares. */
 type CompareName = "first" | "second";
 
 /** The environment variable naming the directory the gate writes its documents and verdict to. */
@@ -63,9 +62,6 @@ const VERDICT_FILE = "verdict.txt";
 
 /** The gate's exit status when it gives no verdict: gymrat failed, or the gate could not run. */
 const NO_VERDICT = 2;
-
-/** A compare that ended without a verdict: gymrat failed, was killed, or printed no document. */
-class GymratFailure extends Error {}
 
 /** gymrat's exit status when a `--fail-on` condition trips. */
 const GATE_TRIPPED = 1;
@@ -81,12 +77,16 @@ interface Judged {
   readonly change: number | null;
 }
 
-/** The error for a compare that tripped its gate without printing a compare document. */
-function notADocument(name: string, cause?: unknown): GymratFailure {
-  return new GymratFailure(
-    `${howItEnded(name, { kind: "exit", code: GATE_TRIPPED, signal: null })} without a compare JSON document`,
-    { cause },
-  );
+/**
+ * The error for a compare that tripped its gate without printing a compare document.
+ *
+ * @param name - The compare, as a sentence's subject.
+ * @param cause - The error that reading the document threw, if any; its message ends the error's.
+ * @returns The error naming the compare, how it ended, and `cause`'s message when there is one.
+ */
+function notADocument(name: string, cause?: unknown): Error {
+  const ended = `${howItEnded(name, { kind: "exit", code: GATE_TRIPPED, signal: null })} without a compare JSON document`;
+  return new Error(cause === undefined ? ended : `${ended}: ${thrownMessage(cause)}`, { cause });
 }
 
 /**
@@ -95,15 +95,13 @@ function notADocument(name: string, cause?: unknown): GymratFailure {
  * @param name - The compare, as a sentence's subject, which every error names.
  * @param run - How the compare ended and what it printed.
  * @returns The document's `metrics` object, keyed by metric name.
- * @throws GymratFailure naming the compare and how it ended when it ended otherwise than with the
+ * @throws Error naming the compare and how it ended when it ended otherwise than with the
  *   tripped-gate status.
- * @throws GymratFailure naming the compare when its stdout is not JSON holding a `metrics` object.
+ * @throws Error naming the compare when its stdout is not JSON holding a `metrics` object.
  */
 function compareMetrics(name: string, run: ChildRun): Record<string, unknown> {
   if (run.status !== GATE_TRIPPED) {
-    throw new GymratFailure(
-      howItEnded(name, { kind: "exit", code: run.status, signal: run.signal ?? null }),
-    );
+    throw new Error(runEnded(name, run));
   }
   let parsed: unknown;
   try {
@@ -138,9 +136,9 @@ function judgedMetric(entry: unknown): Judged | undefined {
  * @param name - The compare, as a sentence's subject, which every error names.
  * @param run - How the compare ended and what it printed.
  * @returns Each gating metric whose single candidate regressed, with its change.
- * @throws GymratFailure naming the compare and how it ended when it ended otherwise than with the
+ * @throws Error naming the compare and how it ended when it ended otherwise than with the
  *   tripped-gate status.
- * @throws GymratFailure naming the compare when its stdout is not a compare document.
+ * @throws Error naming the compare when its stdout is not a compare document.
  */
 function regressions(name: string, run: ChildRun): Regressions {
   const found = new Map<string, number | null>();
@@ -165,7 +163,7 @@ function percent(change: number | null): string {
  * @param input - The revisions, the head checkout, the gymrat runner, where to print and where to
  *   save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did.
- * @throws GymratFailure naming the compare and how it ended when gymrat cannot start, ends
+ * @throws Error naming the compare and how it ended when gymrat cannot start, ends
  *   otherwise than with status 0 or a tripped gate, or trips it without printing a compare JSON
  *   document.
  * @throws The error `save` or `print` throws.
@@ -178,7 +176,7 @@ function confirmRegressions({
   print,
   save,
 }: GateInput): 0 | 1 {
-  // Runs one compare and reads its regressions, saving its document once it is known to be one.
+  // Save the document only after `regressions` has read it.
   const compare = (name: CompareName): Regressions => {
     const subject = `the ${name} compare`;
     let run: ChildRun;
@@ -187,10 +185,7 @@ function confirmRegressions({
         [HEAD_CHECKOUT_VAR]: headCheckout,
       });
     } catch (error) {
-      throw new GymratFailure(
-        `${subject}: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
+      throw new Error(`${subject}: ${thrownMessage(error)}`, { cause: error });
     }
     const found = run.status === 0 ? new Map<string, number | null>() : regressions(subject, run);
     save(`${name}-compare.json`, run.stdout);
@@ -236,7 +231,7 @@ export function runGate(input: GateInput): 0 | 1 | 2 {
   } catch (error) {
     // Exit 1 must mean a confirmed regression and nothing else, so every other failure, a
     // document that cannot be saved included, ends as no verdict.
-    input.print(error instanceof Error ? error.message : String(error));
+    input.print(thrownMessage(error));
     return NO_VERDICT;
   }
 }

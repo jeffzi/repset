@@ -2,12 +2,7 @@ import { isAbsolute } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  baselineMedian,
-  baselineSpawn,
-  readArguments,
-  runCheck,
-} from "../../scripts/check-timing-accuracy.js";
+import { baselineMedian, baselineSpawn, runCheck } from "../../scripts/check-timing-accuracy.js";
 import type { BaselineRun, Readers } from "../../scripts/check-timing-accuracy.js";
 import {
   BASELINE_CALLS_VAR,
@@ -198,19 +193,12 @@ describe("baselineSpawn", () => {
   });
 });
 
-/** Runs the check under the rule `args` select, returning its status and everything it printed. */
-function checkWith(
-  readers: Readers,
-  args: readonly string[],
-): { status: 0 | 1; printed: string[] } {
+/** Runs the check, returning its status and everything it printed. */
+function checkWith(readers: Readers): { status: 0 | 1; printed: string[] } {
   const printed: string[] = [];
-  const status = runCheck(
-    readers,
-    (text) => {
-      printed.push(text);
-    },
-    readArguments(args),
-  );
+  const status = runCheck(readers, (text) => {
+    printed.push(text);
+  });
   return { status, printed };
 }
 
@@ -242,7 +230,6 @@ function outcomesOn(
     (text) => {
       printed.push(text);
     },
-    readArguments([]),
     cpus,
   );
   return { names, lastLines: printed.slice(1).map((text) => text.split("\n").at(-1)) };
@@ -256,7 +243,7 @@ describe("runCheck", () => {
         baseline: () => 1000,
       };
 
-      const { status } = checkWith(readers, []);
+      const { status } = checkWith(readers);
 
       expect(status).toBe(1);
     });
@@ -273,7 +260,7 @@ describe("runCheck", () => {
         baseline: () => 1000,
       };
 
-      const { printed } = checkWith(readers, []);
+      const { printed } = checkWith(readers);
 
       const lines = printed.flatMap((text) => text.split("\n"));
       expect(lines.filter((line) => /\bminTime\b/u.test(line))).toStrictEqual([
@@ -305,7 +292,7 @@ describe("runCheck", () => {
           ),
         );
 
-      const { printed } = checkWith(readers, []);
+      const { printed } = checkWith(readers);
 
       expect(printed.slice(1).map((text) => text.split("\n").slice(0, 26))).toStrictEqual(
         names.map((name) =>
@@ -335,7 +322,7 @@ describe("runCheck", () => {
         baseline: () => 1000,
       };
 
-      const { printed } = checkWith(readers, []);
+      const { printed } = checkWith(readers);
 
       const lines = printed.flatMap((text) => text.split("\n"));
       expect(lines.filter((line) => /\bshortest\b/u.test(line))).toStrictEqual(
@@ -346,15 +333,12 @@ describe("runCheck", () => {
     });
   });
 
-  describe("when the arguments select a rule", () => {
-    it.each([{ rule: "strict", args: [], gaps: { node: 0, bun: 30 }, expected: 1 }])(
-      "returns $expected under the $rule rule when repset reads node +$gaps.node ns and bun +$gaps.bun ns above 1000",
-      ({ args, gaps, expected }) => {
-        const { status } = checkWith(readersWithGaps(gaps), args);
+  describe("when repset reads above the baseline on one runtime", () => {
+    it("returns 1 when repset reads bun +30 ns above 1000", () => {
+      const { status } = checkWith(readersWithGaps({ node: 0, bun: 30 }));
 
-        expect(status).toBe(expected);
-      },
-    );
+      expect(status).toBe(1);
+    });
   });
 
   describe("when a round's pairs differ unevenly", () => {
@@ -371,7 +355,7 @@ describe("runCheck", () => {
           baseline: () => 1000,
         };
 
-        const { printed } = checkWith(readers, []);
+        const { printed } = checkWith(readers);
 
         const summaries = printed.slice(1).map((text) => {
           // Line 0 is the first round's summary; 12 pair lines follow it, so line 13 is the confirmation's.

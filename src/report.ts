@@ -201,6 +201,8 @@ export interface Report {
   readonly contests: readonly Contest[];
 }
 
+const REPORT_SCHEMA: Report["schema"] = 1;
+
 /**
  * Checks that `value` is a report, trusting the rest of its shape once `schema` names the format
  * repset writes.
@@ -212,8 +214,18 @@ export interface Report {
 export function isReport(value: unknown): value is Report {
   return (
     isRecord(value) &&
-    value["schema"] === 1 &&
+    value["schema"] === REPORT_SCHEMA &&
     Array.isArray(value["results"]) &&
     Array.isArray(value["contests"])
   );
+}
+
+/**
+ * Finds the first failed result of a report.
+ *
+ * @param report - The report whose results are searched, in order.
+ * @returns The first result whose status is `failed`, or `undefined` when none failed.
+ */
+export function firstFailedResult(report: Report): FailedResult | undefined {
+  return report.results.find((result): result is FailedResult => result.status === "failed");
 }

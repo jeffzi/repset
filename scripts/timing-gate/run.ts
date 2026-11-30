@@ -18,14 +18,14 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { howItEnded } from "../../src/children.js";
-import { CALLS_PER_SAMPLE, OUTPUT_STDOUT } from "../../src/command-line.js";
-import { type FailedResult, isReport, type Report } from "../../src/report.js";
+import { OUTPUT_STDOUT } from "../../src/command-line.js";
+import { firstFailedResult, isReport, type Report } from "../../src/report.js";
+import { thrownMessage } from "../../src/utils.js";
+import { repsetEnv, throwSpawnError } from "../check-timing-accuracy.js";
+import type { CountMode } from "../check-timing-accuracy/bodies.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
-
-/** `calibrated` lets warmup choose the count; `one-call` fixes it at one call per sample. */
-export type CountMode = "calibrated" | "one-call";
 
 /** How one child process ended and what it printed on stdout. */
 export interface ChildRun {
@@ -39,7 +39,7 @@ export interface ChildRun {
 export type RunRepset = (benchFile: string, countMode: CountMode) => ChildRun;
 
 /** What {@link gateReport} reads and runs. */
-export interface GateInput {
+export interface GateReportInput {
   /** The head checkout, whose bench file and bodies are copied. */
   readonly headCheckout: string;
   /** The checkout whose build is timed, where the copy goes. */
@@ -53,6 +53,22 @@ const BENCH_FILE = join("scripts", "timing-gate", "gate.bench.ts");
 const GATE_FILES = [BENCH_FILE, join("scripts", "check-timing-accuracy", "bodies.ts")];
 
 /**
+ * Says how a child run ended, as a sentence.
+ *
+ * @param subject - What ran, as a sentence's subject.
+ * @param run - How the run ended.
+ * @returns The sentence naming `subject` and the run's exit status or signal.
+ */
+export function runEnded(subject: string, run: ChildRun): string {
+  return howItEnded(subject, { kind: "exit", code: run.status, signal: run.signal ?? null });
+}
+
+/** The subject naming the repset run of `countMode` in a sentence. */
+function runSubject(countMode: CountMode): string {
+  return `the ${countMode} run`;
+}
+
+/**
  * Reads the report one count mode's run printed, refusing a run that failed.
  *
  * @param countMode - The run's count mode, which every error names.
@@ -60,22 +76,20 @@ const GATE_FILES = [BENCH_FILE, join("scripts", "check-timing-accuracy", "bodies
  * @returns The report the run printed.
  * @throws Error naming the count mode and how the run ended when it ended otherwise than with
  *   status 0.
- * @throws SyntaxError when its stdout is not JSON.
- * @throws Error naming the count mode when its stdout is not a report.
+ * @throws Error naming the count mode when its stdout is not JSON, or not a report.
  * @throws Error naming the count mode, the runtime and the case when a case failed.
  */
 function runReport(countMode: CountMode, run: ChildRun): Report {
-  const name = `the ${countMode} run`;
-  if (run.status !== 0) {
-    throw new Error(
-      howItEnded(name, { kind: "exit", code: run.status, signal: run.signal ?? null }),
-    );
+  const name = runSubject(countMode);
+  if (run.status !== 0) throw new Error(runEnded(name, run));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(run.stdout);
+  } catch (error) {
+    throw new Error(`${name} printed no JSON: ${thrownMessage(error)}`, { cause: error });
   }
-  const parsed: unknown = JSON.parse(run.stdout);
   if (!isReport(parsed)) throw new Error(`${name} printed no report`);
-  const failed = parsed.results.find(
-    (result): result is FailedResult => result.status === "failed",
-  );
+  const failed = firstFailedResult(parsed);
   if (failed !== undefined) {
     throw new Error(
       `${name}: on ${failed.runtime.name}, ${failed.id} failed in phase ${failed.error.phase}: ${failed.error.message}`,
@@ -91,11 +105,10 @@ function runReport(countMode: CountMode, run: ChildRun): Report {
  * @param input - The head checkout, the working directory and the repset runner.
  * @returns The calibrated run's report, holding both runs' results and contests, calibrated first.
  * @throws Error naming the count mode when a run ended otherwise than with status 0, printed no
- *   report, or reports a failed case (see {@link runReport}).
- * @throws SyntaxError when a run's stdout is not JSON.
+ *   JSON or no report, or reports a failed case (see {@link runReport}).
  * @throws The filesystem error from copying the files or creating or removing the directory.
  */
-export function gateReport({ headCheckout, cwd, runRepset }: GateInput): Report {
+export function gateReport({ headCheckout, cwd, runRepset }: GateReportInput): Report {
   const stage = mkdtempSync(join(cwd, ".timing-gate-"));
   try {
     for (const file of GATE_FILES) cpSync(join(headCheckout, file), join(stage, file));
@@ -134,9 +147,7 @@ export function spawnChild(
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   });
-  if (run.error !== undefined) {
-    throw new Error(`${subject} cannot start: ${run.error.message}`, { cause: run.error });
-  }
+  throwSpawnError(subject, run.error);
   return run;
 }
 
@@ -154,9 +165,8 @@ export function spawnChild(
  * @throws Error naming the count mode when the command cannot start.
  */
 function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): ChildRun {
-  const { [CALLS_PER_SAMPLE]: _inherited, ...env } = process.env;
   return spawnChild(
-    `the ${countMode} run`,
+    runSubject(countMode),
     process.execPath,
     [
       join("dist", "cli.js"),
@@ -170,7 +180,7 @@ function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): Chil
       "--output",
       OUTPUT_STDOUT,
     ],
-    { cwd, env: countMode === "one-call" ? { ...env, [CALLS_PER_SAMPLE]: "1" } : env },
+    { cwd, env: repsetEnv(countMode === "one-call" ? 1 : undefined) },
   );
 }
 

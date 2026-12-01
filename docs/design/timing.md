@@ -54,8 +54,8 @@ body a call of its own without adding time.
 ### 3. The clock step is probed once, at startup
 
 Each process probes the clock step once, when it starts. It reads the clock through a discarded pass
-of 2000 changes, then takes the smallest change across a second pass. Every later rule is a multiple
-of that clock step.
+of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
+are multiples of that clock step.
 
 **Why.** repset never assumes a clock. On the M2 Max, the probe read the true 41 ns step in 2000 of
 2000 fresh processes.

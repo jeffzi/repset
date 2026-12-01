@@ -79,8 +79,8 @@ other side of a pair cancels it.
 ## Design records
 
 `docs/design/` explains why repset times, judges contests and reads memory the way it does, one
-numbered record per decision. A change to a constant or rule a record names updates that record in
-the same commit, with the measurement behind the change.
+numbered record per decision. A change to a constant or rule a record describes updates that record
+in the same commit, with the measurement behind the change.
 
 ## Tools (mise)
 

@@ -1,8 +1,8 @@
 # Design
 
-Why repset measures the way it does. Each document walks through one part of repset, one decision at
-a time: what the code does and why. Where they apply, it also says what was tried instead and when
-to measure again.
+Why repset measures the way it does, decision by decision. Each document walks through one part of
+repset and states each decision with its reason. Where they apply, it also says what was tried
+instead and when to measure again.
 
 | Document                | What it covers                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------ |
@@ -10,8 +10,51 @@ to measure again.
 | [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults    |
 | [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates, and what it promises |
 
-When you change the code a decision describes, update the decision in the same commit, with the
-measurement behind the change.
+When you change a constant or rule a decision describes, update the decision in the same commit,
+with the measurement behind the change.
+
+## How a reading is made
+
+A contest of two functions, `a` and `b`, shows how the pieces nest. Each level reduces the level
+below it to one number.
+
+1. **A sample** is the time of a batch of calls, divided by the number of calls in the batch. The
+   batch's size is the case's [calls per sample](#calls-per-sample).
+2. **A timing attempt** is a run of samples, long enough to fill `minTime` and `minSampleCount`. For
+   a shared-state case at a calibrated count, repset keeps an attempt only when its median sample
+   spans at least 200 [clock steps](#clock-step); otherwise it grows the count and times again.
+   Every other case keeps its first attempt.
+3. **A process** warms the body up, times attempts until one is kept, and reports that attempt's
+   median sample, as time per call. repset starts a fresh process for every case, so no case reads
+   after another.
+4. **A repetition** starts one fresh process per contender, back to back, in a random order. It
+   yields one number per pair of contenders: the log ratio `ln(median_b / median_a)` of the two
+   processes' medians.
+5. **A contest** runs a signed-rank test over the repetitions' log ratios, one test per pair, and
+   corrects the p values with Holm's method across the pairs. A pair the test proves gets a verdict;
+   the ratio the contest shows is the Hodges–Lehmann estimate of the pair's log ratio.
+
+A case outside a contest stops at the process: it runs once per runtime, and its reading is that
+process's median.
+
+```mermaid
+flowchart TB
+    accTitle: How a contest reading nests
+
+    contest["Contest: signed-rank test per pair, Holm across pairs"]
+    repetition["Repetition: log ratio of two process medians"]
+    process["Process: median sample of the kept attempt"]
+    attempt["Timing attempt: a run of samples, kept or timed again"]
+    sample["Sample: time of a batch of calls ÷ calls"]
+
+    contest -->|"over every repetition"| repetition
+    repetition -->|"one fresh process per contender"| process
+    process -->|"until an attempt is kept"| attempt
+    attempt -->|"until minTime and minSampleCount"| sample
+```
+
+The [timing](timing.md) records explain the sample, the attempt and the process. The
+[contest](contests.md) records explain the repetition and the test.
 
 ## Why repset exists
 
@@ -35,6 +78,189 @@ Two limits apply throughout:
   runner models. A decision's reasoning holds; its exact numbers may not.
 - **Memory figures belong to one V8.** Page sizes, the pass's own bytes and the small-integer range
   are Node 26's. A Node release that changes them can move every memory figure.
+
+## Glossary
+
+The records use these terms without defining them. Engine terms are written for a reader who knows
+no compiler internals.
+
+### Clock step
+
+The smallest change the clock can show. Each process probes it once, at startup. On an Apple M2 Max
+it is 41 ns. repset sets the shortest a sample may be, and a contest's tie floor, in clock steps;
+its warmup and timing budgets are fixed milliseconds.
+
+### Warmup
+
+The calls repset runs before timing starts. They let the engine compile the body, and let repset
+settle the calls per sample before any sample counts.
+
+### Timing window
+
+The span in which a process takes its timed samples, after warmup.
+
+### Calls per sample
+
+How many calls of the body one sample times together. A short body needs many calls per sample, so
+that a sample spans enough clock steps to be read accurately.
+
+### Sweep, cell
+
+A sweep is a measurement run that varies one setting, such as a count or a warmup, over several
+bodies and many fresh processes, to see where a reading changes. A cell is one combination in a
+sweep, such as one body on one runtime at one setting.
+
+### Metric and compare, in gymrat
+
+[gymrat](https://github.com/jeffzi/gymrat) times two revisions and compares them. A compare is one
+such comparison run. A metric is one reading it compares, such as one body's time on one runtime.
+Its noise band is the range of change it treats as noise rather than as a regression.
+
+### Calibrated and fixed count
+
+A calibrated count of calls per sample is one repset settles itself, during warmup, by growing it
+until a sample spans 200 clock steps. A fixed count is one the user sets with the
+`REPSET_CALLS_PER_SAMPLE` environment variable; repset runs it as given.
+
+### Shared-state and per-call case
+
+A shared-state case builds its state once with `setup`, and every call of `fn` reuses it. A per-call
+case sets `setupPerCall: true`: each call gets a fresh state, built before the call and torn down
+after it, off the clock.
+
+### Quantized reading
+
+A reading that can only take whole multiples of the clock step. When a sample spans few clock steps,
+one step more or less is a large share of it, and the reading jumps between a few values.
+
+### Timing attempt
+
+One run of samples, timed after warmup and a forced collection. A process can discard an attempt and
+time another; the one it keeps gives the reading. The report's `timingAttemptCount` says how many
+attempts a process took.
+
+### Phase
+
+The step a case failed in, as the report and the table name it: `failed in calibration` means the
+case failed while repset was settling its count. The records name phases such as `calibration`,
+`optimized-away` and `child`.
+
+### Empty body
+
+A function that does nothing, timed the same way as the body. Its reading is the cost of the timing
+loop alone. repset compares the body against it to catch a body the engine reduced to nothing, and
+the memory pass subtracts it to cancel the pass's own bytes.
+
+### Memory pass
+
+The part of a process that reads how many heap bytes one call allocates, when `--measure` includes
+`memory`. It runs after timing, with samples of its own.
+
+### Clean sample and clean pair
+
+A memory sample is clean when no garbage collection ran between its two heap readings. A clean pair
+is a body sample and the empty-body sample that follows it, both clean. A sample that is not clean
+is flagged.
+
+### Band
+
+The accuracy the memory pass promises: a clean reading lands within the larger of 8 bytes per call
+and 0.2 % of what the body allocates.
+
+### Sink
+
+A place a body's result is stored so the engine cannot treat the work as unused. repset keeps one
+for shared-state cases; a benchmark can also keep its own, such as a module-level number it adds
+into.
+
+### Exception region
+
+Code inside a `try`, `catch` or `finally` block. An engine can compile a loop differently when it
+sits inside one.
+
+### Minor and full collection
+
+A garbage collection frees memory the program no longer uses. A minor collection sweeps only the
+young generation and is quick. A full collection sweeps the whole heap.
+
+### Young and old generation
+
+V8, the engine inside Node, splits its heap in two. New objects start in the young generation, which
+is small and collected often. Objects that survive collections move to the old generation, which is
+large and collected rarely.
+
+### Promotion
+
+Moving a surviving object from the young generation to the old one. Where the objects land in the
+old generation decides how close together they sit in memory, which can change how fast a body walks
+them.
+
+### Tier-up
+
+An engine first runs a function through a quick, simple compiler. Once the function has run often
+enough, the engine compiles it again with an optimizing compiler, and it runs faster. That switch is
+the tier-up, and it can happen partway through a measurement.
+
+### Inlining
+
+Copying a called function's body into its caller, so the call itself disappears. The engine does it
+to save the cost of a call. When the engine copies the body into the timing loop, the reading no
+longer separates the body from the loop.
+
+### Dead-code elimination
+
+Removing work whose result nothing uses. A body that returns a value nobody reads can lose that work
+to the optimizer, and its reading then measures less than the body does.
+
+### Page
+
+A fixed-size block of memory the engine places objects in. V8 fills the young generation's 256 KiB
+pages in order, so where an object lands depends on what was allocated before it.
+
+### Resident memory
+
+The memory the operating system holds for a process: the engine's heap and everything else the
+process uses.
+
+### Small integer
+
+An integer small enough that V8 stores it in place, inside the variable, with no memory allocated.
+Past that range, V8 stores the number as a separate 16-byte heap number, so every change to it
+allocates.
+
+### Pointer compression
+
+A way to build V8 that stores each reference to an object in 32 bits instead of 64, to save memory.
+Chrome builds V8 with it, which leaves a small integer 31 bits instead of 32.
+
+## Which principles the records apply
+
+[`VISION.md` § Principles](../../VISION.md#principles) ranks repset's principles. Four of them
+decide most records:
+
+- **#1, Honest numbers over convenience:**
+  [nothing encloses the timed calls](timing.md#1-nothing-encloses-the-timed-calls),
+  [per-call never batches](timing.md#13-per-call-never-batches),
+  [the state in flight](timing.md#15-per-call-teardown-and-the-state-in-flight) and
+  [memory's own samples](memory.md#1-memory-has-samples-of-its-own).
+- **#4, Measured defaults over options:**
+  [the warmup](timing.md#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples),
+  [the full budget per process](timing.md#17-each-process-keeps-the-full-budget),
+  [the default repetition count](contests.md#8-the-default-the-fewest-repetitions-that-survive-one-dissent),
+  [64 calls per memory sample](memory.md#5-64-calls-per-sample-with-no-warmup-calls),
+  [21 clean pairs](memory.md#6-21-clean-pairs) and
+  [memory off by default](memory.md#15-memory-is-opt-in).
+- **#6, Isolated, and invisible to the user:**
+  [one process per case](timing.md#16-one-process-per-case-runtime-and-repetition),
+  [the result on file descriptor 3](timing.md#18-the-result-travels-on-file-descriptor-3),
+  [the child's few modules](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can) and
+  [a contest's fresh processes](contests.md#1-repetitions-of-fresh-processes-one-per-contender-back-to-back).
+- **#8, Diagnose loudly:**
+  [the timing attempt that fails in `calibration`](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again),
+  [the empty-body check](timing.md#11-a-body-under-142-times-the-empty-body-fails),
+  [`--expose-gc` in every child](timing.md#19-every-child-runs-with---expose-gc),
+  [the tie on the timer](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied) and
+  [memory on Node only](memory.md#3-node-only).
 
 ## Not yet measured
 

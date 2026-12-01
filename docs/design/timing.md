@@ -1,6 +1,7 @@
 # Timing inside one process
 
-How a repset child times one case, and why. This document groups the records by topic:
+How repset times one case inside a process of its own, and why. This document groups the records by
+topic:
 
 - [The timed call](#the-timed-call)
 - [The clock](#the-clock)
@@ -11,16 +12,16 @@ How a repset child times one case, and why. This document groups the records by 
 - [The checks that keep the readings honest](#the-checks-that-keep-the-readings-honest)
 - [What this means for a reading](#what-this-means-for-a-reading), when you read a result
 
-Each record says what the code does and why. Where they apply, it also says what was tried instead
-and when the choice should be measured again.
+Each record states a decision and why repset made it. Where they apply, it also says what was tried
+instead and when the choice should be measured again.
 
 ## The timed call
 
 ### 1. Nothing encloses the timed calls
 
-The samplers in `src/measure/sampler.ts` and the empty run in `src/measure/measure.ts` are plain
-synchronous loops. No `try`, `catch`, `finally`, `async` function, generator or Promise surrounds
-the timed calls. Error handling and teardown live in the caller.
+The loops that time the body, and the loops that time the empty body, are plain synchronous loops.
+No `try`, `catch`, `finally`, `async` function, generator or Promise surrounds the timed calls.
+Error handling and teardown live in the function that calls those loops.
 
 **Why.** On Node, an exception region or an `async` function around a hot loop changes how the
 engine compiles the loop. A 1 µs body read 1110 ns in a plain loop and 2866 ns inside `try`. A `try`
@@ -34,25 +35,27 @@ of repset's other requirements (see the [vision](../../VISION.md#problem)).
 
 ### 2. Under Bun, `noInline` on the body
 
-`measure` passes `fn` and the empty body to `noInline` from `bun:jsc`.
+Under Bun, repset passes the body and the empty body to `noInline` from `bun:jsc`, so each stays a
+call of its own.
 
 **Why.** Without it, Bun compiles a short body into the loop around it, and the reading is the
 loop's and the body's together. `noInline` must reach the body, not the loop around it. A 1 µs body
-read 817 ns with `noInline` on the sampler. With it on the body, it read 592 ns, close to a plain
-loop.
+read 817 ns with `noInline` on the timing loop. With it on the body, it read 592 ns, close to a
+plain loop.
 
-**Tried instead.** `noInline` on the sampler or the sample function. For browsers, which have no
-`noInline`, call-through substitutes such as `Reflect.apply`; none kept the body a call of its own
-without adding time.
+**Tried instead.** `noInline` on the timing loop or on the function that takes one sample. For
+browsers, which have no `noInline`, call-through substitutes such as `Reflect.apply`; none kept the
+body a call of its own without adding time.
 
 **Revisit when** a Bun release changes `noInline`, or repset times bodies in a browser.
 
 ## The clock
 
-### 3. The resolution is probed once, at startup
+### 3. The clock step is probed once, at startup
 
-`timerResolutionMs` in `src/utils.ts` reads the clock through a discarded pass of 2000 changes, then
-takes the smallest change across a second pass. Every later rule is a multiple of that resolution.
+Each process probes the clock step once, when it starts. It reads the clock through a discarded pass
+of 2000 changes, then takes the smallest change across a second pass. Every later rule is a multiple
+of that clock step.
 
 **Why.** repset never assumes a clock. On the M2 Max, the probe read the true 41 ns step in 2000 of
 2000 fresh processes.
@@ -64,29 +67,31 @@ fix.
 
 **Revisit when** repset runs on a clock other than a 41 ns step, or the probe changes.
 
-### 4. A sample spans at least 200 resolutions
+### 4. A sample spans at least 200 clock steps
 
-`MIN_RESOLUTIONS_PER_SAMPLE` in `src/measure/sampler.ts`.
+repset grows the calls per sample until one sample spans at least 200 clock steps.
 
-**Why.** At 200 resolutions, one clock step is at most 0.5 % of a sample. That is the point above
+**Why.** At 200 clock steps, one clock step is at most 0.5 % of a sample. That is the point above
 which [gymrat](https://github.com/jeffzi/gymrat), the comparison tool repset's timing gate runs on,
 flags quantized readings, and the floor of its noise band. For a shared-state case at a calibrated
 count, the rule holds for the median sample of a kept attempt (see
-[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). The per-call sampler and a
-fixed count reach it only through warmup, and repset never checks them again.
+[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). A per-call case and a fixed
+count reach it only through warmup, and repset never checks them again.
 
-**Tried instead.** 100 resolutions, the rule in use before repset. No sweep of the count itself was
-run.
+**Tried instead.** 100 clock steps, the rule in use before repset. No sweep of the count itself was
+run, so 200 is on the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Revisit when** a comparison tool repset feeds changes its quantization threshold.
 
 ## Warmup and timing attempts
 
-### 5. Warmup runs at least 250 ms and 16 samples
+### 5. A shared-state case warms up for at least 250 ms and 16 samples
 
-`WARMUP_MIN_MS` and `WARMUP_MIN_SAMPLES` in `src/measure/sampler.ts`; the empty run uses the same.
+A shared-state case warms up for at least 250 ms and at least 16 samples before timing starts. The
+empty-body run warms up the same way. A per-call case warms up on wall time instead, under
+[record 14's rule](#14-per-call-warmup-and-timing-run-on-wall-time).
 
-**Why.** Warmup grows the calls per sample until a sample spans 200 resolutions. Every case runs in
+**Why.** Warmup grows the calls per sample until a sample spans 200 clock steps. Every case runs in
 [a process of its own](#16-one-process-per-case-runtime-and-repetition), so every case is read at
 the same point after launch.
 
@@ -97,16 +102,15 @@ only, and one body's median still rose 7 % about 2.3 s after launch, whatever th
 
 ### 6. A timing attempt that falls short is timed again
 
-`isKept`, `grownCount` and `MAX_TIMING_ATTEMPTS` in `src/measure/sampler.ts`. This applies to the
-shared-state sampler at a calibrated count only.
+For a shared-state case at a calibrated count, repset discards a timing attempt whose median sample
+spans under 200 clock steps, grows the count, and times again, up to three attempts.
 
 **Why.** On Node, a body can keep getting faster after warmup ends, so samples shrink below 200
-resolutions during timing. In one sweep, 28 of 96 Node processes did this. repset checks each
-attempt after it ends, outside the timing loop. An attempt whose median sample spans under 200
-resolutions, or that filled its buffer, is discarded. The count grows from that attempt's shortest
-sample, and repset collects and times again. A third short attempt fails the case in phase
-`calibration`. So does a count that would pass a cap set by the shortest body repset can time, 0.1
-ns per call.
+clock steps during timing. In one sweep, 28 of 96 Node processes did this. repset checks each
+attempt after it ends, outside the timing loop. An attempt whose median sample spans under 200 clock
+steps, or that filled its buffer, is discarded. The count grows from that attempt's shortest sample,
+and repset collects and times again. A third short attempt fails the case in phase `calibration`. So
+does a count that would pass a cap set by the shortest body repset can time, 0.1 ns per call.
 
 A second attempt costs about 0.8 s and does not move the median. It does lower an allocating body's
 mean: 3 % on Node and 8 % on Bun, against a process that kept its first attempt.
@@ -123,34 +127,35 @@ failures.
 
 ### 7. The sample buffer is sized from the budget
 
-`sampleBuffer` in `src/measure/sampler.ts` allocates the buffer before timing, so nothing allocates
-inside the timing loop. A calibrated count sizes it at `ceil(minTime / sampleMs) + minSamples`. A
-fixed count in the shared-state sampler sizes it from warmup's shortest sample. The per-call sampler
-always sizes it at 200 resolutions per sample.
+repset allocates the buffer that holds the samples before timing, so nothing allocates inside the
+timing loop. The buffer holds as many samples of 200 clock steps as `minTime` takes, rounded up,
+plus `minSampleCount`. A shared-state case at a calibrated count and every per-call case, at a
+calibrated or a fixed count, size it that way. A shared-state case at a fixed count counts samples
+of warmup's shortest sample length instead.
 
 **Why.** Timing runs on `minTime`, so the buffer must hold every sample a full budget can take at
 the calibrated count. A run that fills its buffer stops there.
 
-**Tried instead.** A 2000-sample cap on the per-call sampler. It cut timing short on most per-call
+**Tried instead.** A 2000-sample cap for per-call cases. It cut timing short on most per-call
 benchmarks under Bun, and removing it moved no Bun median by more than 0.4 %.
 
-**Revisit when** the buffer's size formula changes.
+**Revisit when** the way the buffer's size is computed changes.
 
 ### 8. The return sink
 
-The shared-state sampler keeps what `fn` returns in a local and stores the last value once per
-sample, after the second clock read. The per-call sampler discards it.
+For a shared-state case, repset keeps what `fn` returns in a local and stores the last value once
+per sample, after the second clock read. For a per-call case, it discards what `fn` returns.
 
 **Why.** Without a sink, Node can drop work whose result goes nowhere: one body lost a third of its
-work. A store on every call would add about 2 ns to every call. The per-call sampler needs no sink,
+work. A store on every call would add about 2 ns to every call. A per-call case needs no sink,
 because each call gets a fresh state. A sink there raised Bun's mean by 10 % on a body returning new
 objects.
 
 The sink does not save a small pure body whose state never changes: Node can still reduce it to the
 empty loop, and the [empty-body check](#11-a-body-under-142-times-the-empty-body-fails) fails it.
 
-**Tried instead.** A store on every call, to a module variable or a holder object. A sink in the
-per-call sampler.
+**Tried instead.** A store on every call, to a module variable or a holder object. A sink for
+per-call cases.
 
 **Revisit when** a Node or Bun release changes how it eliminates dead code in loops.
 
@@ -158,12 +163,12 @@ per-call sampler.
 
 ### 9. A forced collection before every timing attempt, with one state alive
 
-`timingAttempt` collects before each attempt. The per-call sampler keeps one built-and-run state
-alive across that collection.
+repset forces a garbage collection before each timing attempt. For a per-call case, one state that
+was built and run stays alive across that collection.
 
-**Why.** Collecting gives every attempt the same starting heap. In the per-call sampler, collecting
-with no state alive made the first 16 timed samples of two bodies read 4.7 and 3.6 times slower on
-Node. With one state alive, nothing moved.
+**Why.** Collecting gives every attempt the same starting heap. For a per-call case, collecting with
+no state alive made the first 16 timed samples of two bodies read 4.7 and 3.6 times slower on Node.
+With one state alive, nothing moved.
 
 **Tried instead.** Collecting with no state alive.
 
@@ -171,13 +176,13 @@ Node. With one state alive, nothing moved.
 
 ### 10. The collection is a minor one, then a full one
 
-`collectGarbage` in `src/measure/measure.ts`.
+The collection before each timing attempt is a minor collection followed by a full one.
 
 **Why.** On Node, a full collection that finds the case's state still young promotes it to the old
 generation, spread over many pages. A body that walks that state then reads up to 2.3 times slower
-in that process, a figure from the code comment with no recorded measurement behind it. A minor
-collection first compacts the state, so the full one moves it as a block. The timing accuracy
-check's baseline loop collects the same way.
+in that process. No recorded measurement backs the 2.3 times figure, so it is on the list of figures
+[not yet measured](README.md#not-yet-measured). A minor collection first compacts the state, so the
+full one moves it as a block. The timing accuracy check's baseline loop collects the same way.
 
 **Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did. With the minor collection
 removed, the timing accuracy check's 1 µs bodies read slow in some Node processes. repset read at
@@ -188,18 +193,17 @@ with and without the minor collection, and record the result here.
 
 ### 11. A body under 1.42 times the empty body fails
 
-`MIN_RATIO_TO_EMPTY_BODY` and `checkedRatioToEmptyBody` in `src/measure/measure.ts`.
+A case whose mean per call is under 1.42 times the empty body's fails in phase `optimized-away`.
 
 **Why.** A body the engine optimized away reads like the loop around it. After timing the body,
-repset times an empty body in the same lifecycle, over 64 samples. A case whose mean per call is
-under 1.42 times the empty body's fails in phase `optimized-away`. A reading of nothing is not a
-reading, so repset fails rather than warns
+repset times an empty body in the same lifecycle, over 64 samples, and compares the two means. A
+reading of nothing is not a reading, so repset fails rather than warns
 ([vision principle 8, Diagnose loudly](../../VISION.md#principles)).
 
 The threshold comes from [pmndrs/labs](https://github.com/pmndrs/labs), a JavaScript benchmark
 library. Real bodies clear it by far: the shortest warmed bodies measured cleared it 220 times over
 on Bun and 1860 times on Node. At one call per sample the empty body reads one clock step, so there
-the check only catches bodies under about 1.4 steps.
+the check only catches bodies under about 1.4 clock steps.
 
 **Tried instead.** A check that only warns.
 
@@ -207,25 +211,26 @@ the check only catches bodies under about 1.4 steps.
 
 ### 12. The body runs first, and the empty run has loops of its own
 
-`measure` runs nothing through the samplers and collects nothing before the body's first state is
-built. The empty run comes after the body, in loops of its own that keep the samplers' shape.
+repset times the body before anything else runs through the timing loops, and forces no collection
+before the body's first state is built. The empty body runs after the body, in loops of its own that
+have the same shape as the body's.
 
-**Why.** On Node, running another function through the sampling loops first changes how the engine
+**Why.** On Node, running another function through the timing loops first changes how the engine
 compiles the body. So does a collection before the body's setup. Some bodies read up to 78 % slow.
-For the same reason, a sampling loop that has already run the body reads the empty body about six
-times slow, so the empty run cannot share it. Both figures come from the code comments, with no
-recorded measurement behind them.
+For the same reason, a timing loop that has already run the body reads the empty body about six
+times slow, so the empty run cannot share it. No recorded measurement backs either figure, so both
+are on the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.** Running the empty body first. It left the reading unchanged in the prototype
-sampler, but repset's own samplers read some bodies up to 78 % slow.
+timing loop, but repset's own timing loops read some bodies up to 78 % slow.
 
-**Revisit when** the samplers or the empty run change shape.
+**Revisit when** the timing loops or the empty run change shape.
 
 ## The per-call lifecycle
 
 ### 13. Per-call never batches
 
-`perCallSample` gives each call its own pair of clock reads, and a sample sums them.
+For a per-call case, each call gets its own pair of clock reads, and a sample sums those spans.
 
 **Why.** No setup or teardown lands inside a span. Building several states before one pair of clock
 reads read 1 to 10 % higher than summed spans, and up to 89 % higher with thousands of states built
@@ -237,8 +242,8 @@ ahead. Summed spans stay unbiased in the mean even under a coarse clock.
 
 ### 14. Per-call warmup and timing run on wall time
 
-`perCallWarmup` runs up to 1000 samples, and stops sooner once it has run 3000 ms and 16 samples.
-`timePerCallSamples` counts wall time, every `setupPerCall` and `teardown` call included.
+A per-call case warms up for at most 1000 samples, and stops sooner once it has run 3000 ms and 16
+samples. Its timing budget counts wall time, every `setup` and `teardown` call included.
 
 **Why.** A per-call body builds a fresh state every call, so a budget in wall time bounds what a
 case costs. Against fixed counts, it moved no median and cut the per-call set's time by a fifth to a
@@ -251,23 +256,23 @@ quarter.
 
 ### 15. Per-call teardown and the state in flight
 
-`InFlight`, `holdInFlight` and `releaseInFlight` in `src/measure/sampler.ts` mark the state a
-per-call sample holds, outside every pair of clock reads. `measurePerCall` wraps the case's
-`teardown` in a flag.
+For a per-call case, repset records which state a sample holds, outside every pair of clock reads,
+and marks when the case's `teardown` is running.
 
-**Why.** A per-call case can fail in `setup`, `fn` or `teardown` with a state still alive. The
-caller must know which state to tear down, and whether teardown itself threw. Neither the wrapper
-nor the marker moved a median by more than about 1 %.
+**Why.** A per-call case can fail in `setup`, `fn` or `teardown` with a state still alive. repset
+must know which state to tear down, and whether teardown itself threw. Neither the record nor the
+mark moved a median by more than about 1 %.
 
 **Tried instead.** Marking the state in an array slot cleared to `undefined`.
 
-**Revisit when** the per-call sampler's bookkeeping changes.
+**Revisit when** the way a per-call sample tracks its state changes.
 
 ## The process boundary
 
 ### 16. One process per case, runtime and repetition
 
-`src/schedule.ts` and `src/children.ts`. The parent never imports a benchmark file.
+repset starts a fresh process for each case, on each runtime, in each repetition. The parent process
+never imports a benchmark file.
 
 **Why.** A body measured in a process that already measured others can read very differently. In a
 shared process that measured ten benchmarks in turn, 7 of 10 moved on at least one engine in one of
@@ -279,11 +284,11 @@ two orders, one by +242 % on Bun. What carries over was not isolated.
 
 ### 17. Each process keeps the full budget
 
-`DEFAULT_MIN_TIME` (1000 ms) and `DEFAULT_MIN_SAMPLES` (64) in `src/measure/measure.ts`.
+Every process times for the full budget, 1000 ms (`minTime`) and 64 samples (`minSampleCount`) by
+default, whatever the repetition count.
 
 **Why.** A contest repeats each contender in many processes. Splitting `minTime` across them would
-make each run shorter, and a shorter run moved a 100 µs body's median on Node by 2.6 %. So every
-process times for the full budget, whatever the repetition count.
+make each run shorter, and a shorter run moved a 100 µs body's median on Node by 2.6 %.
 
 **Tried instead.** Splitting a contest's budget across its repetitions.
 
@@ -291,8 +296,8 @@ process times for the full budget, whatever the repetition count.
 
 ### 18. The result travels on file descriptor 3
 
-`RESULT_FD` in `src/result-fd.ts`; the child writes one JavaScript Object Notation (JSON) line with
-a synchronous write.
+A child process sends its result to the parent as one JavaScript Object Notation (JSON) line on file
+descriptor 3, with a synchronous write.
 
 **Why.** A synchronous write needs no callback before the child exits, so a child that ends at once
 still delivers. A benchmark file's `console.log` goes to stdout and never mixes with the result.
@@ -304,7 +309,7 @@ the child exited before the send called back.
 
 ### 19. Every child runs with `--expose-gc`
 
-The child arguments in `src/children.ts`; `exposedGc` in `src/measure/measure.ts`.
+repset starts every child process with `--expose-gc`, and a child that finds no collector fails.
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -315,8 +320,8 @@ read a different heap ([vision principle 8, Diagnose loudly](../../VISION.md#pri
 
 ### 20. Under Bun, the child loads as few modules as it can
 
-`src/child.ts` imports only the measuring modules, `bench`, the child protocol, the result channel,
-the generic helpers and Node built-ins.
+A child process loads only what measuring needs: the measuring code, the `bench` function, the code
+that talks to the parent, a few generic helpers and Node built-ins.
 
 **Why.** Under Bun, loaded module code moves timed calls even when it never runs, in either
 direction. On 1 µs bodies, loading a module that never ran moved readings by −44 to +14 ns.
@@ -325,8 +330,8 @@ direction. On 1 µs bodies, loading a module that never ran moved readings by �
 
 ### 21. Collections are counted only on Node
 
-`observeCollections` in `src/measure/collections.ts` counts `gc` performance entries inside the
-timing window, and waits two timer turns for Node to deliver them.
+On Node, repset counts the `gc` performance entries that fall inside the timing window, and waits
+two timer turns for Node to deliver them. Under Bun, it counts none.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 so repset starts no observer there and reports no collections.
@@ -335,8 +340,7 @@ so repset starts no observer there and reports no collections.
 
 ### 22. Top-level `await` is allowed
 
-`loadCases` in `src/child.ts` awaits the benchmark file's import, so top-level `await` finishes
-before cases register.
+The child awaits the benchmark file's import, so top-level `await` finishes before cases register.
 
 **Why.** A WebAssembly module's setup needs it. Measured, it moved no reading beyond normal noise on
 either runtime, so repset does not warn about it.
@@ -345,8 +349,8 @@ either runtime, so repset does not warn about it.
 
 ### 23. Three timing checks in CI
 
-`task timing-gate`, `task check-timing-accuracy` and `task check-memory-timing`, run by the
-`Timing checks` job in continuous integration (CI).
+repset's continuous integration (CI) runs three timing checks: the timing gate, the timing accuracy
+check and the memory-timing check.
 
 **Why.** Each answers a different question.
 

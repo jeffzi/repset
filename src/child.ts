@@ -5,7 +5,8 @@
  *
  * A measuring child loads this module beside the benchmark, so it imports only the `measure`
  * modules, `bench`, `child-protocol`, `result-fd`, the generic helpers in `utils` and Node builtins:
- * under Bun, module code a child loads slows the timed calls even when it never runs.
+ * under Bun, module code a child loads moves the timed calls, in either direction, even when it never
+ * runs.
  */
 import { existsSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";

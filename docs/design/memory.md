@@ -4,14 +4,14 @@ How `--measure memory` reads the heap bytes one call allocates, and why. This do
 records by topic: the pass itself, the accuracy it promises, where it runs and what it costs, and
 how contests use it.
 
-Each record says what the code does and why. Where they apply, it also says what was tried instead
-and when the choice should be measured again.
+Each record states a decision and why repset made it. Where they apply, it also says what was tried
+instead and when the choice should be measured again.
 
 ## The pass
 
 ### 1. Memory has samples of its own
 
-`measureCase` in `src/child.ts` runs the memory pass after timing, with samples of its own.
+The memory pass runs after timing, with samples of its own.
 
 **Why.** A memory sample forces a collection, reads the heap, calls `fn` a number of times and reads
 the heap again. Timing forbids both the collection and the heap reads inside its samples (see
@@ -23,7 +23,7 @@ other's samples.
 
 ### 2. The reading is `heapUsed`
 
-`processHeapUsed` in `src/child.ts` reads `process.memoryUsage().heapUsed`.
+The memory pass reads the heap with `process.memoryUsage().heapUsed`.
 
 **Why.** It is the one Node reading that held every test body within its band from 64 calls per
 sample. It counts the JavaScript heap only: an `ArrayBuffer`'s backing store lives outside it, so a
@@ -42,8 +42,8 @@ sample. It counts the JavaScript heap only: an `ArrayBuffer`'s backing store liv
 
 ### 3. Node only
 
-`HEAP_READING_RUNTIMES` in `src/measure/runtime.ts`. A Bun child returns `memory: null`, and a run
-that asks for memory alone on runtimes that cannot read it exits with an error.
+repset reads memory on Node only. A Bun child returns `memory: null`, and a run that asks for memory
+alone on runtimes that cannot read it exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body.
@@ -52,23 +52,25 @@ body.
 
 ### 4. A forced collection before every sample
 
-`openSample` in `src/child.ts` runs a minor collection, then a full one, starts the collection
+Before every memory sample, the pass runs a minor collection, then a full one, starts the collection
 detector, then reads the heap.
 
 **Why.** The collection empties the young generation, so every sample starts at the same point on
 its page. That makes a clean sample's reading repeat exactly from process to process. Without it, a
 body that allocates a 1024-element array per call filled the young generation sooner. The pass then
-halved its calls per sample from 64 to 16 on collections it would not have met.
+halved its calls per sample from 64 to 16 on collections it would not have met. No recorded
+measurement backs that halving, so it is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Revisit when** a Node major changes the young generation's sizing.
 
 ### 5. 64 calls per sample, with no warmup calls
 
-`PASS_CALLS` in `src/child.ts`.
+The pass starts at 64 calls per sample and makes no warmup calls. Before its first sample, one call
+of `fn` checks that it returns nothing with a callable `then`, such as a Promise.
 
-**Why.** The pass starts at 64 calls per sample with no warmup. That was the smallest setting that
-held every test body within its band, both after timing and alone. At 64 calls a per-call case also
-holds at most 64 states at once (see
+**Why.** That was the smallest setting that held every test body within its band, both after timing
+and alone. At 64 calls a per-call case also holds at most 64 states at once (see
 [per-call states](#10-per-call-states-are-built-before-the-first-reading)).
 
 **Tried instead.**
@@ -76,7 +78,8 @@ holds at most 64 states at once (see
 - **Fewer calls.** 1, 4 and 16 calls failed, because the pass's own 288 bytes per sample, divided by
   the calls, swamped small bodies. The
   [empty-body subtraction](#7-each-body-sample-is-paired-with-an-empty-body-sample) now cancels
-  those bytes, but no sweep has started under 64 since.
+  those bytes, but no sweep has started under 64 since, so 64 is on the list of figures
+  [not yet measured](README.md#not-yet-measured).
 - **12 800 warmup calls,** the first design. Its readings turned out to measure two artifacts: a
   benchmark's accumulator that had outgrown a small integer (see
   [the sink advice](#13-keep-a-sink-that-lives-across-calls-a-small-integer)), and collections
@@ -87,11 +90,10 @@ make the pass cheaper (see [the cost](#15-memory-is-opt-in)).
 
 ### 6. 21 clean pairs
 
-`PASS_PAIRS` in `src/child.ts`.
+The pass reads the median of 21 clean pairs of samples.
 
-**Why.** The pass reads the median of 21 clean pairs. A process's first 6 samples read high, so with
-11 samples the median landed among them, at 56 bytes per call for a body that allocates nothing. 21
-samples put them safely in the tail.
+**Why.** A process's first 6 samples read high, so with 11 samples the median landed among them, at
+56 bytes per call for a body that allocates nothing. 21 samples put them safely in the tail.
 
 **Tried instead.** 11 samples, which failed. 41, which held but costs twice as much.
 
@@ -99,12 +101,11 @@ samples put them safely in the tail.
 
 ### 7. Each body sample is paired with an empty-body sample
 
-`takePairs`, `sampleDelta` and `emptyBody` in `src/child.ts`.
+Each body sample is followed by a sample of a function that does nothing, at the same count, read
+the same way. The reading is the median of the paired differences, divided by the calls.
 
-**Why.** Each body sample is followed by a sample of a function that does nothing, at the same
-count, read the same way. The reading is the median of the paired differences, divided by the calls.
-The difference cancels the bytes the pass itself allocates, so a body that allocates nothing reads
-exactly 0, and a 40-byte object reads exactly 40.
+**Why.** The difference cancels the bytes the pass itself allocates, so a body that allocates
+nothing reads exactly 0, and a 40-byte object reads exactly 40.
 
 **Tried instead.** No subtraction, which left 4.5 bytes per call of the pass's own at 64 calls.
 
@@ -112,11 +113,12 @@ exactly 0, and a 40-byte object reads exactly 40.
 
 ### 8. A `GCProfiler` per sample detects a collection inside it
 
-`gcProfilerDetector` in `src/child.ts` loads `node:v8` only when the pass runs.
+A fresh `GCProfiler` per sample counts the collections between the sample's two heap readings.
+repset loads `node:v8` only when the pass runs.
 
 **Why.** A minor collection between a sample's two readings frees the sample's own garbage, so the
-difference reads too low. A fresh `GCProfiler` per sample counts the collections inside it. Checked
-against `--trace-gc` over 7560 samples, it flagged exactly the interrupted ones.
+difference reads too low. Checked against `--trace-gc` over 7560 samples, it flagged exactly the
+interrupted ones.
 
 **Tried instead.** `gc` performance entries. They flag the same samples but need a timer turn
 between samples: over 30 cells they added 25 times the wall time `GCProfiler` added.
@@ -125,11 +127,11 @@ between samples: over 30 cells they added 25 times the wall time `GCProfiler` ad
 
 ### 9. On a flagged pair, halve the calls and start again
 
-`takePairs` in `src/child.ts`.
+When a collection lands inside a sample, the pass discards the pairs taken at the current count,
+halves the count and starts again.
 
-**Why.** A collection inside a sample means the count is too large for the young generation. The
-pass discards the pairs taken at the current count, halves it and starts again. At one call per
-sample it retakes up to 21 extra pairs. A case with no clean pair reads `null`.
+**Why.** A collection inside a sample means the count is too large for the young generation. At one
+call per sample it retakes up to 21 extra pairs. A case with no clean pair reads `null`.
 
 **Tried instead.**
 
@@ -144,13 +146,13 @@ sample it retakes up to 21 extra pairs. A case with no clean pair reads `null`.
 
 ### 10. Per-call states are built before the first reading
 
-`passPerCall`, `buildStates` and `tearDownStates` in `src/child.ts`.
+With `setupPerCall`, the pass builds every state a sample uses before the sample's first reading,
+and tears them down after the second.
 
-**Why.** With `setupPerCall`, the pass builds every state a sample uses before the sample's first
-reading and tears it down after the second, so only `fn` allocates between them. Starting at 64
-calls caps the states alive at once: the heaviest per-call cases peaked at about 200 MiB of resident
-memory at 64 calls, against nearly 2 GiB at 4096. Every torn-down state is released before the next
-sample, so its collection cannot land between a later sample's readings.
+**Why.** Only `fn` then allocates between the two readings. Starting at 64 calls caps the states
+alive at once: the heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls,
+against nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its
+collection cannot land between a later sample's readings.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 
@@ -158,25 +160,27 @@ sample, so its collection cannot land between a later sample's readings.
 
 ### 11. A shared-state return value is stored after the second reading
 
-`consumed` in `src/child.ts`.
+As in [timing](timing.md#8-the-return-sink), a shared-state body's result goes into a local and is
+stored once per sample, after the second heap reading. A per-call body's result is discarded, as in
+timing.
 
-**Why.** As in [timing](timing.md#8-the-return-sink), a shared-state body's result goes into a local
-and is stored once per sample, after the second reading. The engine cannot drop the body, and the
-store adds nothing between the readings. A per-call body's result is discarded, as in timing.
+**Why.** The engine cannot drop the body, and the store adds nothing between the readings.
 
 ## The accuracy promise
 
 ### 12. Within 8 bytes per call, or 0.2 % of the body's size
 
-Nothing in the code enforces it. `tests/child.test.ts` holds bodies that allocate nothing at exactly
-0, and a 40-byte object within 1 byte per call.
+repset promises that a clean reading lands within the larger of 8 bytes per call and 0.2 % of what
+the body allocates. Nothing checks the promise at run time. The test suite holds bodies that
+allocate nothing at exactly 0, and 40-byte objects within 1 byte per call, each as a shared-state
+and as a per-call case, but no test pins the 0.2 % fraction, so it is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Why.** A clean sample reads a little more than its body allocates. V8 allocates young objects in
 order through 256 KiB pages. An allocation that does not fit the room left on a page starts the next
 one, and that room is never used. `heapUsed` counts it as used. A page of small objects loses 8 to
 40 bytes. The pass cannot see page positions from JavaScript, so it cannot subtract these tails.
-Instead, repset promises a band: the larger of 8 bytes per call and 0.2 % of what the body
-allocates.
+Instead, repset promises a band around the body's size.
 
 - **The 8-byte floor.** The smallest allocation is a 16-byte heap number. 8 is the largest floor at
   which the band around 0 and the band around 16 do not overlap, so one extra number per call always
@@ -184,8 +188,6 @@ allocates.
 - **The 0.2 % fraction.** The worst clean reading was 0.098 % over its body's size, on a body
   allocating 49 200 bytes per call. 0.1 % would leave about a byte per call of margin, and one probe
   of the same body read 0.129 %. 0.2 % is the smallest candidate above every clean reading recorded.
-
-No test pins the fraction.
 
 **Tried instead.**
 
@@ -201,7 +203,8 @@ band.
 
 ### 13. Keep a sink that lives across calls a small integer
 
-Advice to users, in the README.
+repset advises users to keep a number that a body adds into across calls within a small integer, for
+example by masking it.
 
 **Why.** A body that adds into a number kept across calls, such as a module-level sink never reset,
 allocates once that number outgrows a small integer. On Node, past 2³¹ − 1 every add allocates 16
@@ -215,8 +218,8 @@ integer has 31 bits, so `| 0` would still allocate past 2³⁰ − 1.
 
 ### 14. In the measuring child, after timing
 
-`measureCase` in `src/child.ts` runs the pass after `measure` returns. With `--measure memory` alone
-it runs no timing first, and a case whose timing failed runs no pass.
+The memory pass runs in the child process that timed the case, once timing ends. With
+`--measure memory` alone it runs no timing first, and a case whose timing failed runs no pass.
 
 **Why.** Every body read within its band both after timing and alone, so the pass shares the
 measuring child. A child of its own per case would have added about 3 s over 33 cases for no gain.
@@ -227,7 +230,7 @@ measuring child. A child of its own per case would have added about 3 s over 33 
 
 ### 15. Memory is opt-in
 
-`DEFAULT_MEASURE` in `src/options.ts` is `["time"]`.
+repset measures time alone unless asked for memory: `--measure` defaults to `time`.
 
 **Why.** The pass costs wall time on every case. On one library's 31 benchmarks it added about 20 s
 to a 55 s run that only timed, most of it on per-call cases. A run that only times should not pay
@@ -242,8 +245,8 @@ that. A project that keeps allocation budgets asks for it with `--measure time,m
 
 ### 16. A contender's memory is read once, after timing
 
-The measuring request in `src/run.ts` asks for memory in the first repetition only. `repetitionsOf`
-in `src/schedule.ts` runs a memory-only contest once.
+A contest reads each contender's memory in its first repetition only. A contest measured for memory
+alone runs one repetition.
 
 **Why.** Repetitions exist to order timings, which vary from process to process. Read after timing,
 every body with a known size read the same bytes per call in every process, so one read is enough.

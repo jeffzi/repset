@@ -1,9 +1,15 @@
 # Timing inside one process
 
-How a repset child times one case, and why. The records are grouped by topic: the timed call, the
-clock, warmup and timing attempts, the collection before timing, the per-call lifecycle, the process
-boundary, and the checks that keep the readings honest. The last section says what this means when
-you read a result.
+How a repset child times one case, and why. This document groups the records by topic:
+
+- [The timed call](#the-timed-call)
+- [The clock](#the-clock)
+- [Warmup and timing attempts](#warmup-and-timing-attempts)
+- [The collection before timing](#the-collection-before-timing)
+- [The per-call lifecycle](#the-per-call-lifecycle)
+- [The process boundary](#the-process-boundary)
+- [The checks that keep the readings honest](#the-checks-that-keep-the-readings-honest)
+- [What this means for a reading](#what-this-means-for-a-reading), when you read a result
 
 Each record says what the code does and why. Where they apply, it also says what was tried instead
 and when the choice should be measured again.
@@ -31,8 +37,9 @@ of repset's other requirements (see the [vision](../../VISION.md#problem)).
 `measure` passes `fn` and the empty body to `noInline` from `bun:jsc`.
 
 **Why.** Without it, Bun compiles a short body into the loop around it, and the reading is the
-loop's and the body's together. `noInline` must reach the body, not the loop around it: a 1 µs body
-read 817 ns with `noInline` on the sampler, and 592 ns, close to a plain loop, with it on the body.
+loop's and the body's together. `noInline` must reach the body, not the loop around it. A 1 µs body
+read 817 ns with `noInline` on the sampler. With it on the body, it read 592 ns, close to a plain
+loop.
 
 **Tried instead.** `noInline` on the sampler or the sample function. For browsers, which have no
 `noInline`, call-through substitutes such as `Reflect.apply`; none kept the body a call of its own
@@ -62,9 +69,11 @@ fix.
 `MIN_RESOLUTIONS_PER_SAMPLE` in `src/measure/sampler.ts`.
 
 **Why.** At 200 resolutions, one clock step is at most 0.5 % of a sample. That is the point above
-which gymrat flags quantized readings, and the floor of its noise band. The rule holds for the
-median sample of a kept attempt (see
-[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)).
+which [gymrat](https://github.com/jeffzi/gymrat), the comparison tool repset's timing gate runs on,
+flags quantized readings, and the floor of its noise band. For a shared-state case at a calibrated
+count, the rule holds for the median sample of a kept attempt (see
+[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). The per-call sampler and a
+fixed count reach it only through warmup, and repset never checks them again.
 
 **Tried instead.** 100 resolutions, the rule in use before repset. No sweep of the count itself was
 run.
@@ -88,7 +97,8 @@ only, and one body's median still rose 7 % about 2.3 s after launch, whatever th
 
 ### 6. A timing attempt that falls short is timed again
 
-`isKept`, `grownCount` and `MAX_TIMING_ATTEMPTS` in `src/measure/sampler.ts`.
+`isKept`, `grownCount` and `MAX_TIMING_ATTEMPTS` in `src/measure/sampler.ts`. This applies to the
+shared-state sampler at a calibrated count only.
 
 **Why.** On Node, a body can keep getting faster after warmup ends, so samples shrink below 200
 resolutions during timing. In one sweep, 28 of 96 Node processes did this. repset checks each
@@ -165,13 +175,13 @@ Node. With one state alive, nothing moved.
 
 **Why.** On Node, a full collection that finds the case's state still young promotes it to the old
 generation, spread over many pages. A body that walks that state then reads up to 2.3 times slower
-in that process. A minor collection first compacts the state, so the full one moves it as a block.
-The timing accuracy check's baseline loop collects the same way.
+in that process, a figure from the code comment with no recorded measurement behind it. A minor
+collection first compacts the state, so the full one moves it as a block. The timing accuracy
+check's baseline loop collects the same way.
 
-**Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did. The 2.3 times figure has no
-recorded measurement behind it beyond the code comment. With the minor collection removed, the
-timing accuracy check's 1 µs bodies read slow in some Node processes: repset read at least 5 % above
-the baseline in 17 of 36 processes.
+**Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did. With the minor collection
+removed, the timing accuracy check's 1 µs bodies read slow in some Node processes. repset read at
+least 5 % above the baseline in 17 of 36 processes.
 
 **Revisit when** a Node major changes promotion. Before then, measure a body that walks its state
 with and without the minor collection, and record the result here.
@@ -183,11 +193,13 @@ with and without the minor collection, and record the result here.
 **Why.** A body the engine optimized away reads like the loop around it. After timing the body,
 repset times an empty body in the same lifecycle, over 64 samples. A case whose mean per call is
 under 1.42 times the empty body's fails in phase `optimized-away`. A reading of nothing is not a
-reading, so repset fails rather than warns (VISION #8).
+reading, so repset fails rather than warns
+([vision principle 8, Diagnose loudly](../../VISION.md#principles)).
 
-The threshold comes from pmndrs/labs. Real bodies clear it by far: the shortest warmed bodies
-measured cleared it 220 times over on Bun and 1860 times on Node. At one call per sample the empty
-body reads one clock step, so there the check only catches bodies under about 1.4 steps.
+The threshold comes from [pmndrs/labs](https://github.com/pmndrs/labs), a JavaScript benchmark
+library. Real bodies clear it by far: the shortest warmed bodies measured cleared it 220 times over
+on Bun and 1860 times on Node. At one call per sample the empty body reads one clock step, so there
+the check only catches bodies under about 1.4 steps.
 
 **Tried instead.** A check that only warns.
 
@@ -198,14 +210,14 @@ body reads one clock step, so there the check only catches bodies under about 1.
 `measure` runs nothing through the samplers and collects nothing before the body's first state is
 built. The empty run comes after the body, in loops of its own that keep the samplers' shape.
 
-**Why.** On Node, another function run through the sampling loops first, or a collection before the
-body's setup, changes how the engine compiles the body: some bodies read up to 78 % slow. For the
-same reason, a sampling loop that has already run the body reads the empty body about six times
-slow, so the empty run cannot share it.
+**Why.** On Node, running another function through the sampling loops first changes how the engine
+compiles the body. So does a collection before the body's setup. Some bodies read up to 78 % slow.
+For the same reason, a sampling loop that has already run the body reads the empty body about six
+times slow, so the empty run cannot share it. Both figures come from the code comments, with no
+recorded measurement behind them.
 
 **Tried instead.** Running the empty body first. It left the reading unchanged in the prototype
-sampler, but repset's own samplers showed the slowdown above. Neither figure has a recorded
-measurement beyond the code comments.
+sampler, but repset's own samplers read some bodies up to 78 % slow.
 
 **Revisit when** the samplers or the empty run change shape.
 
@@ -279,13 +291,14 @@ process times for the full budget, whatever the repetition count.
 
 ### 18. The result travels on file descriptor 3
 
-`RESULT_FD` in `src/result-fd.ts`; the child writes one JSON line with a synchronous write.
+`RESULT_FD` in `src/result-fd.ts`; the child writes one JavaScript Object Notation (JSON) line with
+a synchronous write.
 
 **Why.** A synchronous write needs no callback before the child exits, so a child that ends at once
 still delivers. A benchmark file's `console.log` goes to stdout and never mixes with the result.
 
-**Tried instead.** Node's IPC channel. It lost a 1 MB result whenever the child exited before the
-send called back.
+**Tried instead.** Node's inter-process communication (IPC) channel. It lost a 1 MB result whenever
+the child exited before the send called back.
 
 **Revisit when** Node or Bun changes how a child's extra pipes behave at exit.
 
@@ -296,7 +309,7 @@ The child arguments in `src/children.ts`; `exposedGc` in `src/measure/measure.ts
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
 needs a collector. A child without one fails in phase `child` rather than skip the collection and
-read a different heap (VISION #8).
+read a different heap ([vision principle 8, Diagnose loudly](../../VISION.md#principles)).
 
 **Revisit when** a runtime exposes a collector another way.
 
@@ -322,15 +335,18 @@ so repset starts no observer there and reports no collections.
 
 ### 22. Top-level `await` is allowed
 
-A benchmark file may `await` at top level, as a WebAssembly module's setup needs. Measured, it moved
-no reading beyond normal noise on either runtime, so repset does not warn about it.
+`loadCases` in `src/child.ts` awaits the benchmark file's import, so top-level `await` finishes
+before cases register.
+
+**Why.** A WebAssembly module's setup needs it. Measured, it moved no reading beyond normal noise on
+either runtime, so repset does not warn about it.
 
 ## The checks that keep the readings honest
 
 ### 23. Three timing checks in CI
 
 `task timing-gate`, `task check-timing-accuracy` and `task check-memory-timing`, run by the
-`Timing checks` job.
+`Timing checks` job in continuous integration (CI).
 
 **Why.** Each answers a different question.
 
@@ -359,9 +375,9 @@ model: rerun the gate's calibration workflow.
 
 ## What this means for a reading
 
-- **On Node, `p99` includes a body's slow first samples.** Some bodies run up to 1.8 times slower
-  for their first 1024 samples. The median ignores them, but dropping them lowered `p99` by up to 18
-  %. repset keeps those samples because no fixed cut fits every body.
+- **On Node, `p99`, the 99th-percentile sample, includes a body's slow first samples.** Some bodies
+  run up to 1.8 times slower for their first 1024 samples. The median ignores them, but dropping
+  them lowered `p99` by up to 18 %. repset keeps those samples because no fixed cut fits every body.
 - **An allocating body's mean depends on its process's history.** A process that timed it twice
   reads a lower mean (see [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)).
   Compare allocating bodies by their medians, or compare means only at the same

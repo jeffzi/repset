@@ -1,8 +1,8 @@
 # Memory
 
-How `--measure memory` reads the heap bytes one call allocates, and why. The records are grouped by
-topic: the pass itself, the accuracy it promises, where it runs and what it costs, and how contests
-use it.
+How `--measure memory` reads the heap bytes one call allocates, and why. This document groups the
+records by topic: the pass itself, the accuracy it promises, where it runs and what it costs, and
+how contests use it.
 
 Each record says what the code does and why. Where they apply, it also says what was tried instead
 and when the choice should be measured again.
@@ -57,7 +57,7 @@ detector, then reads the heap.
 
 **Why.** The collection empties the young generation, so every sample starts at the same point on
 its page. That makes a clean sample's reading repeat exactly from process to process. Without it, a
-body that allocates a 1024-element array per call fills the young generation sooner, and the pass
+body that allocates a 1024-element array per call filled the young generation sooner. The pass then
 halved its calls per sample from 64 to 16 on collections it would not have met.
 
 **Revisit when** a Node major changes the young generation's sizing.
@@ -146,11 +146,11 @@ sample it retakes up to 21 extra pairs. A case with no clean pair reads `null`.
 
 `passPerCall`, `buildStates` and `tearDownStates` in `src/child.ts`.
 
-**Why.** With `setupPerCall`, every state a sample uses is built before its first reading and torn
-down after its second, so only `fn` allocates between them. Starting at 64 calls caps the states
-alive at once: the heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls,
-against nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its
-collection cannot land between a later sample's readings.
+**Why.** With `setupPerCall`, the pass builds every state a sample uses before the sample's first
+reading and tears it down after the second, so only `fn` allocates between them. Starting at 64
+calls caps the states alive at once: the heaviest per-call cases peaked at about 200 MiB of resident
+memory at 64 calls, against nearly 2 GiB at 4096. Every torn-down state is released before the next
+sample, so its collection cannot land between a later sample's readings.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 
@@ -229,9 +229,10 @@ measuring child. A child of its own per case would have added about 3 s over 33 
 
 `DEFAULT_MEASURE` in `src/options.ts` is `["time"]`.
 
-**Why.** The pass costs wall time on every case. On one library's 31 benchmarks it added 20 s to 55
-s, most of it on per-call cases. A run that only times should not pay that. A project that keeps
-allocation budgets asks for it with `--measure time,memory`, or `--measure memory` to skip timing.
+**Why.** The pass costs wall time on every case. On one library's 31 benchmarks it added about 20 s
+to a 55 s run that only timed, most of it on per-call cases. A run that only times should not pay
+that. A project that keeps allocation budgets asks for it with `--measure time,memory`, or
+`--measure memory` to skip timing.
 
 **Tried instead.** Memory on by default.
 
@@ -250,7 +251,7 @@ Ranks and verdicts come from time only. A contest measured for memory alone runs
 nothing.
 
 That agreement does not cover every body. After timing, a few larger benchmarks with no known size
-still varied across processes: one update step over a few thousand objects read from about 19 900 to
+still varied across processes. One update step over a few thousand objects read from about 19 900 to
 27 800 bytes per call. Run alone, with no timing first, even bodies with a known size varied
 slightly, by a fraction of a byte.
 

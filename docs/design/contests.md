@@ -1,8 +1,8 @@
 # Contests
 
-How repset tells two or more functions apart, and why. The records are grouped by topic: why a
-contest repeats and how it orders contenders, how it judges a pair, and how many repetitions it
-runs.
+How repset tells two or more functions apart, its contenders, and why. This document groups the
+records by topic: why a contest repeats and how it orders contenders, how it judges a pair, and how
+many repetitions it runs.
 
 Each record says what the code does and why. Where they apply, it also says what was tried instead
 and when the choice should be measured again.
@@ -14,7 +14,7 @@ and when the choice should be measured again.
 The repetition loop in `src/schedule.ts` starts one process per contender per repetition, and runs a
 repetition's processes back to back. `contestOf` in `src/judge.ts` judges the repetitions.
 
-**Why.** One process per contender cannot order two functions. Two processes of identical code read
+**Why.** One process per contender cannot order two contenders. Two processes of identical code read
 up to 19 % apart on Node and 25 % on Bun. How noisy a benchmark is also varies 30 to 50 times from
 one benchmark to the next, and its body's size does not predict it. Repeating in fresh processes
 lets a test see through that noise. Running a repetition's processes back to back helps further:
@@ -27,7 +27,7 @@ the variance the test has to see through by about half or more.
   ranks rare on noisy benchmarks misses most real 10 % gaps on quiet ones. A floor low enough to
   find those gaps ranks identical code half the time on noisy benchmarks.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
-  compare two functions of one revision. Only repset starts the processes and knows which cases
+  compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
 
 **Revisit when** a runtime's process-to-process spread drops under the gaps users care about.
@@ -138,13 +138,13 @@ test in 14 of 248 cells.
 `RESOLUTIONS`, `resolutionPerCall` and `tieOf` in `src/judge.ts`.
 
 **Why.** A gap the timer cannot resolve is not a gap the contest proved, however small its p. A pair
-is tied on the timer when its ratio sits within 1.25 times the larger contender's `time.resolution`,
-over the smaller contender's median. `time.resolution` is the coarsest timer step per call among a
-contender's measurements. The report's `tie` says why a pair has no verdict: `timer` for this floor,
-`repetitions` when the test did not pass.
+is tied on the timer when its ratio sits within 1.25 times the larger of the two contenders'
+`time.resolution`, over the smaller of their medians. `time.resolution` is the coarsest timer step
+per call among a contender's measurements. The report's `tie` says why a pair has no verdict:
+`timer` for this floor, `repetitions` when the test did not pass.
 
-In an A/A contest, the test found a 0.05 % gap between two copies of one loop on Bun. The floor, 0.6
-% there, kept it from a false verdict.
+An A/A contest pits two copies of one function against each other. In one such contest of a loop on
+Bun, the test found a 0.05 % gap. The floor, 0.6 % there, kept it from a false verdict.
 
 **Tried instead.** No floor. The 1.25 factor is gymrat's.
 
@@ -164,11 +164,11 @@ needs, not the count that settles noisy benchmarks. When the test leaves a pair 
 suggests twice as many repetitions, through `--contest-repetition-count`. A pair tied on the timer
 gets no such suggestion, since more repetitions do not help.
 
-Three measurements back it. Contests of two identical functions ran 100 repetitions on a quiet
-machine, a shared CI runner and a machine under heavy load. None got a verdict, though on the quiet
-machine the timer floor was what kept one tied. Read in windows of 7 repetitions, the test passed at
-most 5 times in 84. Contenders built 2, 5 and 15 % apart got the right verdict in 18 to 20 of 20
-contests at 7 repetitions, and never the wrong one.
+Three measurements back it. Contests of two identical contenders ran 100 repetitions on a quiet
+machine, a shared continuous integration (CI) runner and a machine under heavy load. None got a
+verdict, though on the quiet machine the timer floor was what kept one tied. Read in windows of 7
+repetitions, the test passed at most 5 times in 84. Contenders built 2, 5 and 15 % apart got the
+right verdict in 18 to 20 of 20 contests at 7 repetitions, and never the wrong one.
 
 **Tried instead.**
 
@@ -181,7 +181,9 @@ contests at 7 repetitions, and never the wrong one.
 
 ### 9. Each process settles its own count
 
-The measuring request in `src/run.ts` carries no calls-per-sample count across repetitions.
+The measuring request in `src/run.ts` carries no calls-per-sample count across repetitions. A count
+fixed with `REPSET_CALLS_PER_SAMPLE` is the exception: every process runs it, and the verdict then
+holds only at that count.
 
 **Why.** A verdict must replicate everything that is not the contender, and the count a process
 settles moves its reading: one body read 14 % slower at 2 calls per sample than at 4. A count frozen

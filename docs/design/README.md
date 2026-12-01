@@ -1,8 +1,8 @@
 # Design
 
 Why repset measures the way it does. Each document walks through one part of repset, one decision at
-a time: what the code does and why, and, where they apply, what was tried instead and when to
-measure again.
+a time: what the code does and why. Where they apply, it also says what was tried instead and when
+to measure again.
 
 | Document                | What it covers                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------ |

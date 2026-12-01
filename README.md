@@ -6,6 +6,7 @@ repset times synchronous JavaScript and TypeScript functions on Node and Bun.
 - [Install](#install)
 - [Write a benchmark](#write-a-benchmark)
 - [Run the benchmarks](#run-the-benchmarks)
+- [Read a timing](#read-a-timing)
 - [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
 - [Configure a project](#configure-a-project)
@@ -193,15 +194,21 @@ A case can fail before it gives a reading:
 
 - **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, so
   the engine most likely removed its work. Return the body's result, or make it depend on its input.
-- **`failed in calibration`.** repset could not settle a sample count: the body kept getting faster
-  through three timing attempts, or its count passed the cap set for the shortest body repset can
-  time. Give the body more work per call.
+- **`failed in calibration`.** repset could not settle the calls per sample: the body kept getting
+  faster through three timing attempts, or the calls per sample passed the cap set for the shortest
+  body repset can time. Give the body more work per call.
 
 When you compare readings:
 
-- **On Node, `p99` includes a body's slow first samples.** Compare cases by their median.
-- **A body that allocates reads a lower mean in a process that timed it twice.** Compare such bodies
-  by their median, or compare means only between results with the same `timingAttemptCount`.
+- **On Node, `p99`, the 99th-percentile sample, includes a body's slow first samples.** The table
+  does not show it; the JSON report holds it at `measurements[].time.stats.p99`. Compare cases by
+  their median.
+- **On Node, a body that walks thousands of objects depends on what its process ran first.** Compare
+  such readings only with the same repset version on the same runtime.
+- **A body that allocates reads a lower mean in a process that timed it twice.** repset sometimes
+  discards a timing attempt and times again; `measurements[].time.sampling.timingAttemptCount` in
+  the JSON report records how many attempts a process took. Compare such bodies by their median, or
+  compare means only between results with the same `timingAttemptCount`.
 - **Under Bun, a benchmark file's imports can move its readings**, even when their code never runs.
   Keep each benchmark file to the imports its cases need.
 

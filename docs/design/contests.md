@@ -145,8 +145,8 @@ verdict steps down through Holm's thresholds: `0.05 / pairs` for the smallest p,
 contenders at 8 repetitions, a pair with p = 6 / 256 ≈ 0.023 is proven at Holm's second step, under
 0.025. Its interval at `1 − 0.05 / 3` still spans 1×. With two contenders the two levels coincide,
 so the levels cannot set the verdict and the interval apart. The
-[clock-step floor](#7-a-pair-within-125-clock-steps-per-call-is-tied) still can: it withholds the
-verdict of a pair whose interval excludes 1×.
+[timer floor](#7-a-pair-within-125-clock-steps-per-call-is-tied) still can: it withholds the verdict
+of a pair whose interval excludes 1×.
 
 **Tried instead.** The median of the per-repetition ratios. On past sweeps it pointed against the
 test in 14 of 248 cells.

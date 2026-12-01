@@ -75,8 +75,9 @@ repset grows the calls per sample until one sample spans at least 200 clock step
 which [gymrat](https://github.com/jeffzi/gymrat), the comparison tool repset's timing gate runs on,
 flags quantized readings, and the floor of its noise band. For a shared-state case at a calibrated
 count, the rule holds for the median sample of a kept attempt (see
-[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). A per-call case and a fixed
-count reach it only through warmup, and repset never checks them again.
+[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). A per-call case at a
+calibrated count reaches it only through warmup, and repset never checks it again. A fixed count
+runs as the user set it, so its samples span 200 clock steps only when the count is large enough.
 
 **Tried instead.** 100 clock steps, the rule in use before repset. No sweep of the count itself was
 run, so 200 is on the list of figures [not yet measured](README.md#not-yet-measured).
@@ -363,7 +364,7 @@ check and the memory-timing check.
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a
   quiet machine before a release.
 - **The memory-timing check** asks whether measuring memory moves a body's timing. It fails when the
-  timing differs in the same direction in both rounds.
+  timing differs significantly, in the same direction, in both rounds.
 
 **Tried instead.**
 

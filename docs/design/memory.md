@@ -52,8 +52,8 @@ body.
 
 ### 4. A forced collection before every sample
 
-Before every memory sample, the pass runs a minor collection, then a full one, starts the collection
-detector, then reads the heap.
+Before every memory sample, the pass runs a minor collection, then a full one, starts the
+[collection check](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it), then reads the heap.
 
 **Why.** The collection empties the young generation, so every sample starts at the same point on
 its page. That makes a clean sample's reading repeat exactly from process to process. Without it, a

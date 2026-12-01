@@ -19,7 +19,8 @@ A contest of two functions, `a` and `b`, shows how the pieces nest. Each level r
 below it to one number.
 
 1. **A sample** is the time of a batch of calls, divided by the number of calls in the batch. The
-   batch's size is the case's [calls per sample](#calls-per-sample).
+   batch's size is the case's [calls per sample](#calls-per-sample). A per-call case times each call
+   on its own and sums those spans, so its setup and teardown stay off the clock.
 2. **A timing attempt** is a run of samples, long enough to fill `minTime` and `minSampleCount`. For
    a shared-state case at a calibrated count, repset keeps an attempt only when its median sample
    spans at least 200 [clock steps](#clock-step); otherwise it grows the count and times again.
@@ -31,8 +32,10 @@ below it to one number.
    yields one number per pair of contenders: the log ratio `ln(median_b / median_a)` of the two
    processes' medians.
 5. **A contest** runs a signed-rank test over the repetitions' log ratios, one test per pair, and
-   corrects the p values with Holm's method across the pairs. A pair the test proves gets a verdict;
-   the ratio the contest shows is the Hodges–Lehmann estimate of the pair's log ratio.
+   corrects the p values with Holm's method across the pairs. A pair the test proves gets a verdict,
+   unless its ratio sits within the contest's
+   [timer floor](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied). The ratio the
+   contest shows is the Hodges–Lehmann estimate of the pair's log ratio.
 
 A case outside a contest stops at the process: it runs once per runtime, and its reading is that
 process's median.
@@ -87,7 +90,7 @@ no compiler internals.
 ### Clock step
 
 The smallest change the clock can show. Each process probes it once, at startup. On an Apple M2 Max
-it is 41 ns. repset sets the shortest a sample may be, and a contest's tie floor, in clock steps;
+it is 41 ns. repset sets the shortest a sample may be, and a contest's timer floor, in clock steps;
 its warmup and timing budgets are fixed milliseconds.
 
 ### Warmup
@@ -109,6 +112,24 @@ that a sample spans enough clock steps to be read accurately.
 A sweep is a measurement run that varies one setting, such as a count or a warmup, over several
 bodies and many fresh processes, to see where a reading changes. A cell is one combination in a
 sweep, such as one body on one runtime at one setting.
+
+### P value and two-sided test
+
+A p value is the probability of a result at least as extreme as the one observed, if the two
+contenders were in fact equal. A two-sided test counts extremes in both directions, faster and
+slower, because repset does not assume which contender is faster.
+
+### Null distribution
+
+How a test's statistic would be spread if the contenders were equal. When they are equal, each
+repetition's log ratio is as likely to be positive as negative. Every pattern of plus and minus
+signs on the ranks is then equally likely, so the signed-rank test finds its null distribution by
+counting those patterns.
+
+### Family error rate
+
+The probability that a contest makes at least one false claim across all its pairs. Holm's
+correction holds it at 0.05, however many pairs a contest has.
 
 ### Metric and compare, in gymrat
 

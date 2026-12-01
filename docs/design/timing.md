@@ -13,8 +13,8 @@ topic:
 - [The checks that keep the readings honest](#the-checks-that-keep-the-readings-honest)
 - [What this means for a reading](#what-this-means-for-a-reading), when you read a result
 
-Each record states a decision and why repset made it. Where they apply, it also says what was tried
-instead and when the choice should be measured again.
+Each record states a decision and why repset made it. Some records also name what was tried instead,
+and some say when to measure the choice again.
 
 ## The timed call
 
@@ -279,7 +279,7 @@ repset starts a fresh process for each case, on each runtime, in each repetition
 never imports a benchmark file.
 
 **Why.** A body measured in a process that already measured others can read very differently. In a
-shared process that measured ten benchmarks in turn, 7 of 10 moved on at least one engine in one of
+shared process that measured ten benchmarks in turn, 7 of 10 moved on at least one runtime in one of
 two orders, one by +242 % on Bun. What carries over was not isolated.
 
 **Tried instead.** Measuring several benchmarks in one shared process.
@@ -351,7 +351,7 @@ either runtime, so repset does not warn about it.
 
 ## The checks that keep the readings honest
 
-### 23. Three timing checks in CI
+### 23. Three timing checks in continuous integration
 
 repset's continuous integration (CI) runs three timing checks: the timing gate, the timing accuracy
 check and the memory-timing check.

@@ -8,8 +8,8 @@ records by topic:
 - [Where it runs, and what it costs](#where-it-runs-and-what-it-costs)
 - [Contests](#contests), and how they use memory
 
-Each record states a decision and why repset made it. Where they apply, it also says what was tried
-instead and when the choice should be measured again.
+Each record states a decision and why repset made it. Some records also name what was tried instead,
+and some say when to measure the choice again.
 
 ## The pass
 

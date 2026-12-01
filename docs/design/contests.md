@@ -7,8 +7,8 @@ This document groups the records by topic:
 - [Judging](#judging), how it judges a pair
 - [How many repetitions](#how-many-repetitions) it runs
 
-Each record states a decision and why repset made it. Where they apply, it also says what was tried
-instead and when the choice should be measured again.
+Each record states a decision and why repset made it. Some records also name what was tried instead,
+and some say when to measure the choice again.
 
 ## Scheduling
 
@@ -26,7 +26,7 @@ the variance the test has to see through by about half or more.
 
 **Tried instead.**
 
-- **A rank from one run, called past a noise floor per engine.** A floor high enough to keep false
+- **A rank from one run, called past a noise floor per runtime.** A floor high enough to keep false
   ranks rare on noisy benchmarks misses most real 10 % gaps on quiet ones. A floor low enough to
   find those gaps ranks identical code half the time on noisy benchmarks.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
@@ -89,9 +89,12 @@ identical code 4 % of the time.
 
 - **A sign test.** It ignores magnitudes and finds much less. In the same simulation, at 8
   repetitions and a 6 % spread, it found 25 % of 5 % gaps, where the signed rank found 57 %.
-- **A paired t-test, or a sign-flip test on the mean.** One slow process dominates the mean.
-- **A bootstrap.** At a handful of repetitions its interval is too narrow to trust.
-- **A Bayesian signed-rank test.** It has no guaranteed error rate.
+- **A paired t-test, or a sign-flip test on the mean.** Both test the mean of the log ratios. One
+  slow process dominates the mean.
+- **A bootstrap**, which resamples the repetitions to estimate the interval. At a handful of
+  repetitions its interval is too narrow to trust.
+- **A Bayesian signed-rank test**, which returns the probability that one contender is faster in
+  place of a p value. It has no guaranteed error rate.
 
 Exactness costs time as repetitions grow: judging one pair takes about 0.1 s at 200 repetitions and
 7 s at 800. No recorded measurement backs those two times, so they are on the list of figures
@@ -118,14 +121,17 @@ their noise.
 **Tried instead.**
 
 - **Dividing 0.05 by the number of pairs.** Holm rejects everything this does, and sometimes more.
-- **Step-up corrections stronger than Holm's.** They need tests that depend positively. Pairs that
-  share a contender depend negatively: `ln(B/A)` and `ln(C/B)` share B with opposite signs.
-- **A false-discovery-rate correction.** It allows false rank claims, and with a few pairs it adds
-  little power.
+- **Step-up corrections stronger than Holm's**, which start from the largest p value and stop at the
+  first one under its threshold. They hold their error rate only when the tests depend positively,
+  rising and falling together. Pairs that share a contender depend negatively: `ln(B/A)` and
+  `ln(C/B)` share B with opposite signs.
+- **A false-discovery-rate correction**, which bounds the expected share of false claims among the
+  claims made. It allows false rank claims, and with a few pairs it adds little power.
 - **Testing only neighbors after sorting.** It found 45 % of real gaps, and it never tests first
   against last, so its ranks rest on claims no test made.
-- **A Friedman test with rank-based follow-up tests.** Each pair's result depends on which other
-  contenders are in the contest.
+- **A Friedman test with rank-based follow-up tests**, which ranks the contenders within each
+  repetition and compares those ranks. Each pair's result depends on which other contenders are in
+  the contest.
 
 **Revisit when** contests with many contenders become common and lose power to the correction.
 
@@ -138,8 +144,8 @@ ratio, with an exact interval at the level `1 − 0.05 / pairs`.
 ratios, each repetition paired with itself included. It is the estimate the signed-rank test is
 built on, so the ratio and the verdict cannot point opposite ways. The interval holds every ratio
 the signed-rank test at that level would not reject. Setting it at `1 − 0.05 / pairs` makes a
-contest's intervals hold together at 95 %. An ordinary 95 % interval on a tied pair could exclude 1,
-and read as a gap the contest did not prove.
+contest's intervals cover together at 95 %. An ordinary 95 % interval on a tied pair could exclude
+1, and read as a gap the contest did not prove.
 
 With three or more contenders, a pair can be proven while its interval still contains 1×. The
 verdict steps down through Holm's thresholds: `0.05 / pairs` for the smallest p, then

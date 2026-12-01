@@ -1,8 +1,8 @@
 # Design
 
 Why repset measures the way it does, decision by decision. Each document walks through one part of
-repset and states each decision with its reason. Where they apply, it also says what was tried
-instead and when to measure again.
+repset and states each decision with its reason. Some records also name what was tried instead, and
+some say when to measure the choice again.
 
 | Document                | What it covers                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------ |
@@ -10,8 +10,8 @@ instead and when to measure again.
 | [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults    |
 | [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates, and what it promises |
 
-When you change a constant or rule a decision describes, update the decision in the same commit,
-with the measurement behind the change.
+When you change a constant or rule a record describes, update the record in the same commit, with
+the measurement behind the change.
 
 This page has these sections:
 
@@ -33,7 +33,7 @@ below it to one number.
 2. **A timing attempt** is a run of samples, long enough to fill `minTime` (1000 ms by default) and
    `minSampleCount` (64 by default). For a [shared-state case](#shared-state-and-per-call-case) at a
    [calibrated count](#calibrated-and-fixed-count), repset keeps an attempt only when its median
-   sample spans at least 200 [clock steps](#clock-step); otherwise it grows the count and times
+   sample spans at least 200 [clock steps](#clock-step). Otherwise it grows the count and times
    again. Every other case keeps its first attempt.
 3. **A process** warms the body up, times attempts until one is kept, and reports that attempt's
    median sample, as time per call. repset starts a fresh process for every case, so no case reads

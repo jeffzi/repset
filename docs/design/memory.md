@@ -1,11 +1,11 @@
 # Memory
 
-How `--measure memory` reads the heap bytes one call allocates, and why. The records follow the pass
-from start to finish, then the accuracy it promises, where it runs and what it costs, and how
-contests use it.
+How `--measure memory` reads the heap bytes one call allocates, and why. The records are grouped by
+topic: the pass itself, the accuracy it promises, where it runs and what it costs, and how contests
+use it.
 
-Each record says what the code does, why, what was tried instead, and when the choice should be
-measured again.
+Each record says what the code does and why. Where they apply, it also says what was tried instead
+and when the choice should be measured again.
 
 ## The pass
 

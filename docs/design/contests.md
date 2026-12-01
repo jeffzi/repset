@@ -1,11 +1,11 @@
 # Contests
 
-How repset tells two or more functions apart, and why. The records follow a contest from start to
-finish: why it repeats, how it orders contenders, the statistic, the test, the correction across
-pairs, the effect, the timer floor, and how many repetitions it runs.
+How repset tells two or more functions apart, and why. The records are grouped by topic: why a
+contest repeats and how it orders contenders, how it judges a pair, and how many repetitions it
+runs.
 
-Each record says what the code does, why, what was tried instead, and when the choice should be
-measured again.
+Each record says what the code does and why. Where they apply, it also says what was tried instead
+and when the choice should be measured again.
 
 ## Scheduling
 

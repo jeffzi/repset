@@ -193,8 +193,9 @@ A case can fail before it gives a reading:
 
 - **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, so
   the engine most likely removed its work. Return the body's result, or make it depend on its input.
-- **`failed in calibration`.** Three timing attempts could not settle a sample count: the body kept
-  getting faster, or it is too short to time. Give the body more work per call.
+- **`failed in calibration`.** repset could not settle a sample count: the body kept getting faster
+  through three timing attempts, or its count passed the cap set for the shortest body repset can
+  time. Give the body more work per call.
 
 When you compare readings:
 

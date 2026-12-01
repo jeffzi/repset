@@ -1,12 +1,12 @@
 # Timing inside one process
 
-How a repset child times one case, and why. The records follow a process from start to finish: the
-timed call, the clock, warmup, timing attempts, the collection before timing, the empty-body check
-and the per-call lifecycle. Then come the process boundary and the checks that keep the readings
-honest. The last section says what this means when you read a result.
+How a repset child times one case, and why. The records are grouped by topic: the timed call, the
+clock, warmup and timing attempts, the collection before timing, the per-call lifecycle, the process
+boundary, and the checks that keep the readings honest. The last section says what this means when
+you read a result.
 
-Each record says what the code does, why, what was tried instead, and when the choice should be
-measured again.
+Each record says what the code does and why. Where they apply, it also says what was tried instead
+and when the choice should be measured again.
 
 ## The timed call
 
@@ -95,7 +95,8 @@ resolutions during timing. In one sweep, 28 of 96 Node processes did this. repse
 attempt after it ends, outside the timing loop. An attempt whose median sample spans under 200
 resolutions, or that filled its buffer, is discarded. The count grows from that attempt's shortest
 sample, and repset collects and times again. A third short attempt fails the case in phase
-`calibration`.
+`calibration`. So does a count that would pass a cap set by the shortest body repset can time, 0.1
+ns per call.
 
 A second attempt costs about 0.8 s and does not move the median. It does lower an allocating body's
 mean: 3 % on Node and 8 % on Bun, against a process that kept its first attempt.

@@ -25,32 +25,56 @@ this file. It is gitignored for personal, machine-specific preferences and never
   `scripts/signed-rank-fixtures.py`, with the Python and scipy that `mise.lock` and `uv.lock` pin
 - `task check-package` — pack the package, install it in an empty app, import every entry and run
   the installed `repset --version` once, which loads the command's static imports. CI runs it.
+- `task -x timing-gate -- <base> <head>` — compare repset's timings at two revisions with gymrat,
+  run from the head checkout. gymrat builds each revision in its own worktree, then alternates their
+  runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and
+  Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8`. All
+  ten time metrics gate, at 12 samples (`gymrat.toml`). Without `-x`, Task replaces every failing
+  status with its own 201. The gate exits 0 when no regression is confirmed, 1 only when the same
+  metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
+  document could not be saved, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a
+  directory to keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in
+  `verdict.txt`. gymrat is not in `mise.toml` or on PyPI: install it with
+  `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
+  `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
   (`dist/child.js`) as a case of the same bench file. It exits 1 when a calibrated reading's timing
   lasted under its `minTime`, or when repset and the baseline differ significantly in the same
-  direction in both rounds, judged by one of two rules. Run bare, alone on a quiet machine, it uses
-  the strict rule: any such difference fails. With `--ci` (`task check-timing-accuracy -- --ci`),
-  which CI passes, including the release workflow that calls `ci.yml`, a Bun scenario fails only
-  when each round's mean paired difference also exceeds 4% of its baseline median; Node has no
-  margin and stays strict. Under `--ci` a Bun slowdown of several percent can pass, so a green CI
-  run does not clear a small Bun change. On macOS, Bun's one-call readings move in whole clock steps
-  of about 4%, so a local run cannot catch a Bun one-call slowdown smaller than one step.
-
-  Each scenario's verdict line names the CPU it ran on, as `<scenario>  cpu <model>  pass|FAIL`.
-  Treat a Bun red from this check as real until a rerun on the same CPU model passes.
-
+  direction in both rounds. It takes no arguments.
 - `task check-memory-timing` — build, then compare repset's timings on Node with `--measure time`
   and with `--measure time,memory`, in alternating pairs. It exits 1 when a body's timing with
   memory measured differs significantly from its timing alone, in the same direction, in both
   rounds.
 
-  CI runs both timing checks, one after the other, on every pull request and release; `task check`
-  runs neither. A shared runner resolves only gaps above its own noise: before a release, also run
-  both alone on a quiet machine, which resolves the smaller ones.
+## Timing checks
 
-  Both checks judge each round by the mean of its paired differences, so a slowdown that hits only
-  some processes can pass: one slow process on the other side of a pair cancels it.
+CI runs the three timing tasks in the required `Timing checks` job. The `Timing gate` step in
+`.github/workflows/ci.yml` says which base each event compares against. `task check` runs none of
+them.
+
+On unchanged code, 12 CI runs on AMD EPYC 7763, 9V74 and 9V45 runners ran the gate. Two first
+compares read a false regression, on 3 metrics in all; the second compare cleared both, so no run
+failed. At 12 samples a calibrated metric's median detectable change is about 1 to 6% per CPU, and a
+one-call metric's about 5 to 10%. The worst single compare could detect only 9.9% calibrated and
+14.6% one-call, so a one-call slowdown of 10% or more can still pass.
+
+The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
+after a Node or Bun bump, after a change to the gated bodies, scenarios or sample count, and when a
+runner reports a CPU model other than those three.
+
+`task check-timing-accuracy` audits whether repset's readings are right at all: run it alone on a
+quiet machine. CI runs it but never fails on it, since a shared runner's noise can tip it either
+way. On macOS, Bun's one-call readings move in whole clock steps of about 4%, so a local run cannot
+catch a Bun one-call slowdown smaller than one step. Each scenario's verdict line names the CPU it
+ran on, as `<scenario>  cpu <model>  pass|FAIL`.
+
+CI runs `task check-memory-timing` after the gate and the accuracy check, and fails on it.
+
+Before a release, also run the accuracy and memory checks alone on a quiet machine, which resolves
+gaps smaller than a shared runner's noise. Both of those checks judge each round by the mean of its
+paired differences, so a slowdown that hits only some processes can pass: one slow process on the
+other side of a pair cancels it.
 
 ## Tools (mise)
 

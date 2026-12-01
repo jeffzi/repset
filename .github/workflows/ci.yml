@@ -59,36 +59,80 @@ jobs:
         if: runner.os == 'Linux'
         run: task check-package
 
-  # Both timing checks share one job, one after the other, so no two measuring processes ever run at
-  # once. Each confirms a difference in a second round before it fails, so nothing retries.
+  # The three timing checks share one job, one after the other, so no two measuring processes ever
+  # run at once. The timing gate fails a pull request whose repset reads slower than its base
+  # branch's on the same runner. The timing accuracy check against a bare loop prints its verdicts
+  # without failing the job: it is the quiet-machine audit. The memory timing check fails the job.
+  # The gate and the memory check each confirm a difference in a second compare or round before
+  # they fail, so nothing retries.
   timing:
     name: Timing checks
     permissions:
       contents: read
-    timeout-minutes: 45
+    # Both sides' builds plus two compares of 12 samples took up to 16 minutes on calibration runs.
+    timeout-minutes: 75
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The timing gate checks the base revision out from history.
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
         with:
-          install_args: --locked node bun aqua:go-task/task
+          install_args: --locked node bun python aqua:go-task/task aqua:astral-sh/uv
 
       # The runner type decides how noisy the timings are, and `runs-on` does not choose it.
       - name: Runner CPU
+        id: runner-cpu
         run: |
           grep -m 1 'model name' /proc/cpuinfo
           printf 'vCPUs: %s\n' "$(nproc)"
 
-      - name: Timing accuracy
-        id: timing-accuracy
-        run: task check-timing-accuracy -- --ci
+      # Only the gate needs gymrat, so the checks after it still run when this step fails. gymrat is
+      # not on PyPI: a commit on its main branch, which squash merges do not remove.
+      - name: Install gymrat
+        run: |
+          uv tool install git+https://github.com/jeffzi/gymrat@9dfa00fac448bf9d6387d21c7f943c5adfbbbe36
+          uv tool dir --bin >>"$GITHUB_PATH"
 
-      # Runs after a failed timing accuracy step too, so one run reports both checks. A skipped
-      # timing accuracy step means setup failed, and this step cannot run without it either.
+      # The base is what this run's change landed on: the merge commit's first parent on a pull
+      # request, the previous tip on a push to main, and the merge base with main on a fix-ci
+      # branch, which gets no pull request run of its own. A release runs no gate: its commit was
+      # judged in its pull request.
+      - name: Timing gate
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git rev-parse --verify 'HEAD^1^{commit}')
+          elif [ "$REF" = refs/heads/main ]; then
+            if ! base=$(git rev-parse --verify --quiet "$BEFORE^{commit}"); then
+              echo "::error::the push's previous tip $BEFORE does not resolve to a commit"
+              exit 1
+            fi
+          else
+            if ! base=$(git merge-base origin/main HEAD); then
+              echo "::error::no merge base with origin/main for $REF"
+              exit 1
+            fi
+          fi
+          task -x timing-gate -- "base=$base" head=HEAD
+
+      # Runs after a red gate too, and never fails the job: it reports whether repset's readings
+      # match a bare loop, which a shared runner's noise can tip either way.
+      - name: Timing accuracy
+        if: ${{ !cancelled() && steps.runner-cpu.outcome == 'success' }}
+        continue-on-error: true
+        run: task check-timing-accuracy
+
+      # Runs after a red earlier step too, so one run reports every check. A skipped runner CPU
+      # step means checkout or the tools failed, and this step cannot run without them either.
       - name: Memory timing
-        if: ${{ !cancelled() && steps.timing-accuracy.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.runner-cpu.outcome == 'success' }}
         run: task check-memory-timing

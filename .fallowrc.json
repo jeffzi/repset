@@ -3,6 +3,7 @@
   "entry": ["src/child.ts"],
   "supportEntry": [
     "scripts/*.ts",
+    "scripts/timing-gate/*.ts",
     "scripts/check-timing-accuracy/timing-accuracy.bench.ts",
     "examples/*.ts",
     "docs/snippets/*.ts",

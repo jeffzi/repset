@@ -1,0 +1,12 @@
+# The timing gate: `task timing-gate -- <base> <head>` compares two revisions' timings of the gate's
+# bodies, each timed with its own build. The bench command runs inside each revision's checkout and
+# times the head checkout's copy of the bodies, which `TIMING_GATE_HEAD_CHECKOUT` names.
+bench = 'mise exec -- node --import tsx "$TIMING_GATE_HEAD_CHECKOUT/scripts/timing-gate/run.ts"'
+prepare = "mise exec -- npm ci && mise exec -- task build"
+adapter = "repset"
+# gymrat's default. It bounds the smallest slowdown the gate can see: each metric's `detectable_pct`
+# in the compare's JSON document says how small, for that run.
+samples = 12
+
+[kinds.time]
+gating = true

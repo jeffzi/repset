@@ -1,0 +1,33 @@
+// The timing gate's bench file: the bodies whose timings the gate compares between two revisions.
+//
+// `each` and `inlined` register once per count mode, `inlined8` on the calibrated count alone. Each
+// case id ends with its count mode, which `run.ts` filters on, so each count mode's run picks its
+// own cases and every scenario lands as its own metric.
+//
+// `run.ts` copies this file and `bodies.ts` into the revision it measures, so they must import
+// nothing else: `bench` comes from `repset` by name, which resolves to that revision's own build.
+import { bench } from "repset";
+
+import { BODIES, buildState, COUNT_MODES, type State } from "../check-timing-accuracy/bodies.js";
+
+/** How many points `inlined8` moves per call. */
+const SHORT_SIZE = 8;
+
+/**
+ * `inlined` over the first 8 points only, about 10 ns per call on Bun, short enough that the code
+ * around the body call is a visible share of its reading.
+ *
+ * @param state - The points the body moves.
+ */
+function inlined8({ points }: State): void {
+  for (let index = 0; index < SHORT_SIZE; index++) {
+    const point = points[index];
+    if (point !== undefined) point.x += point.vx;
+  }
+}
+
+for (const countMode of COUNT_MODES) {
+  bench(`each/${countMode}`, { setup: buildState, fn: BODIES.each });
+  bench(`inlined/${countMode}`, { setup: buildState, fn: BODIES.inlined });
+}
+bench("inlined8/calibrated", { setup: buildState, fn: inlined8 });

@@ -21,6 +21,11 @@ const VELOCITY_LEVELS = 7;
 
 const VELOCITY_STEP = 0.001;
 
+/** `calibrated` lets warmup choose the count; `one-call` fixes it at one call per sample. */
+export const COUNT_MODES = ["calibrated", "one-call"] as const;
+
+export type CountMode = (typeof COUNT_MODES)[number];
+
 export const BODY_NAMES = ["each", "inlined"] as const;
 
 export type BodyName = (typeof BODY_NAMES)[number];

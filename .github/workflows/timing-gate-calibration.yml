@@ -1,0 +1,73 @@
+name: Timing gate calibration
+
+# Runs the timing gate on unchanged code, the same commit on both sides, so every regression it
+# reads is a false one. The runs record the gate's false-red rate per runner CPU and how small a
+# change each metric can show. Start it from the Actions tab; AGENTS.md says when.
+on:
+  workflow_dispatch:
+
+# A later start on the same branch replaces the earlier set of runs.
+concurrency:
+  group: timing-gate-calibration-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  calibrate:
+    name: Unchanged-code gate run ${{ matrix.run }}
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # gymrat checks each side out into a worktree of its own.
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node bun python aqua:go-task/task aqua:astral-sh/uv
+
+      # The same gymrat commit as the timing gate in ci.yml: change both together.
+      - name: Install gymrat
+        run: |
+          uv tool install git+https://github.com/jeffzi/gymrat@9dfa00fac448bf9d6387d21c7f943c5adfbbbe36
+          uv tool dir --bin >>"$GITHUB_PATH"
+
+      # The runner type decides how noisy the timings are, and `runs-on` does not choose it.
+      - name: Runner CPU
+        run: |
+          grep -m 1 'model name' /proc/cpuinfo
+          printf 'vCPUs: %s\n' "$(nproc)"
+
+      # A red verdict (status 1) is a result to record, not a failure. A crash around the gate, a
+      # failed `npm ci` or a module that fails to load, exits 1 too, but leaves no verdict file: the
+      # job fails unless the gate's verdict matches its status.
+      - name: Timing gate on unchanged code
+        env:
+          TIMING_GATE_OUTPUT_DIR: ${{ runner.temp }}/timing-gate
+        run: |
+          status=0
+          task -x timing-gate -- base=HEAD head=HEAD || status=$?
+          verdict=$(cat "$TIMING_GATE_OUTPUT_DIR/verdict.txt" 2>/dev/null || echo none)
+          printf 'gate status: %s, verdict: %s\n' "$status" "$verdict"
+          case "$status/$verdict" in
+            0/pass | 1/regressed) ;;
+            *) exit 1 ;;
+          esac
+
+      - name: Upload gymrat's documents
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timing-gate-run-${{ matrix.run }}
+          path: ${{ runner.temp }}/timing-gate
+          if-no-files-found: error

@@ -7,6 +7,7 @@ topic:
 - [The clock](#the-clock)
 - [Warmup and timing attempts](#warmup-and-timing-attempts)
 - [The collection before timing](#the-collection-before-timing)
+- [The empty-body check](#the-empty-body-check)
 - [The per-call lifecycle](#the-per-call-lifecycle)
 - [The process boundary](#the-process-boundary)
 - [The checks that keep the readings honest](#the-checks-that-keep-the-readings-honest)
@@ -71,10 +72,10 @@ fix.
 
 repset grows the calls per sample until one sample spans at least 200 clock steps.
 
-**Why.** At 200 clock steps, one clock step is at most 0.5 % of a sample. That is the point above
-which [gymrat](https://github.com/jeffzi/gymrat), the comparison tool repset's timing gate runs on,
-flags quantized readings, and the floor of its noise band. For a shared-state case at a calibrated
-count, the rule holds for the median sample of a kept attempt (see
+**Why.** At 200 clock steps, one clock step is at most 0.5 % of a sample.
+[gymrat](https://github.com/jeffzi/gymrat) is the comparison tool repset's timing gate runs on. It
+flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
+shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). A per-call case at a
 calibrated count reaches it only through warmup, and repset never checks it again. A fixed count
 runs as the user set it, so its samples span 200 clock steps only when the count is large enough.
@@ -130,9 +131,9 @@ failures.
 
 repset allocates the buffer that holds the samples before timing, so nothing allocates inside the
 timing loop. The buffer holds as many samples of 200 clock steps as `minTime` takes, rounded up,
-plus `minSampleCount`. A shared-state case at a calibrated count and every per-call case, at a
-calibrated or a fixed count, size it that way. A shared-state case at a fixed count counts samples
-of warmup's shortest sample length instead.
+plus `minSampleCount`. Every per-call case sizes it that way, at a calibrated or a fixed count, and
+so does a shared-state case at a calibrated count. A shared-state case at a fixed count counts
+samples of warmup's shortest sample length instead.
 
 **Why.** Timing runs on `minTime`, so the buffer must hold every sample a full budget can take at
 the calibrated count. A run that fills its buffer stops there.
@@ -191,6 +192,8 @@ least 5 % above the baseline in 17 of 36 processes.
 
 **Revisit when** a Node major changes promotion. Before then, measure a body that walks its state
 with and without the minor collection, and record the result here.
+
+## The empty-body check
 
 ### 11. A body under 1.42 times the empty body fails
 

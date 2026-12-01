@@ -1,8 +1,11 @@
 # Contests
 
-How repset tells two or more functions apart, its contenders, and why. This document groups the
-records by topic: why a contest repeats and how it orders contenders, how it judges a pair, and how
-many repetitions it runs.
+How repset tells two or more functions apart, and why. Those functions are a contest's contenders.
+This document groups the records by topic:
+
+- [Scheduling](#scheduling), why a contest repeats and how it orders contenders
+- [Judging](#judging), how it judges a pair
+- [How many repetitions](#how-many-repetitions) it runs
 
 Each record states a decision and why repset made it. Where they apply, it also says what was tried
 instead and when the choice should be measured again.
@@ -106,8 +109,8 @@ costs them. Holm's correction holds that error at 5 % per contest, whichever con
 differ, and assumes nothing about how the tests depend on each other. Each contest is its own
 question, so repset does not correct across contests.
 
-In the simulation of [record 4](#4-an-exact-signed-rank-test), with 4 contenders at 8 repetitions
-and a 3 % spread, Holm over every pair made a false claim 4 % of the time and found 94 % of real
+The simulation of [record 4](#4-an-exact-signed-rank-test) ran 4 contenders at 8 repetitions and a 3
+% spread. There, Holm over every pair made a false claim 4 % of the time and found 94 % of real
 gaps. Without a correction it made one 18 % of the time. Each process's log median there was drawn
 from resampled process-to-process variation, with the two processes of a repetition sharing half
 their noise.
@@ -247,10 +250,9 @@ No calls-per-sample count carries across repetitions: each process settles its o
 with the `REPSET_CALLS_PER_SAMPLE` environment variable is the exception: every process runs it, and
 the verdict then holds only at that count.
 
-**Why.** A verdict must replicate everything that is not the contender, and the count a process
-settles moves its reading: one body read 14 % slower at 2 calls per sample than at 4. A count frozen
-in the first repetition would carry that one draw through every repetition and hide it from the
-test.
+**Why.** A verdict must replicate everything that is not the contender. The count a process settles
+moves its reading: one body read 14 % slower at 2 calls per sample than at 4. A count frozen in the
+first repetition would carry that one draw through every repetition and hide it from the test.
 
 **Tried instead.** A count frozen from the first repetition.
 

@@ -13,6 +13,15 @@ instead and when to measure again.
 When you change a constant or rule a decision describes, update the decision in the same commit,
 with the measurement behind the change.
 
+This page has these sections:
+
+- [How a reading is made](#how-a-reading-is-made)
+- [Why repset exists](#why-repset-exists)
+- [Where the numbers come from](#where-the-numbers-come-from)
+- [Glossary](#glossary)
+- [Which principles the records apply](#which-principles-the-records-apply)
+- [Not yet measured](#not-yet-measured)
+
 ## How a reading is made
 
 A contest of two functions, `a` and `b`, shows how the pieces nest. Each level reduces the level
@@ -21,21 +30,25 @@ below it to one number.
 1. **A sample** is the time of a batch of calls, divided by the number of calls in the batch. The
    batch's size is the case's [calls per sample](#calls-per-sample). A per-call case times each call
    on its own and sums those spans, so its setup and teardown stay off the clock.
-2. **A timing attempt** is a run of samples, long enough to fill `minTime` and `minSampleCount`. For
-   a shared-state case at a calibrated count, repset keeps an attempt only when its median sample
-   spans at least 200 [clock steps](#clock-step); otherwise it grows the count and times again.
-   Every other case keeps its first attempt.
+2. **A timing attempt** is a run of samples, long enough to fill `minTime` (1000 ms by default) and
+   `minSampleCount` (64 by default). For a [shared-state case](#shared-state-and-per-call-case) at a
+   [calibrated count](#calibrated-and-fixed-count), repset keeps an attempt only when its median
+   sample spans at least 200 [clock steps](#clock-step); otherwise it grows the count and times
+   again. Every other case keeps its first attempt.
 3. **A process** warms the body up, times attempts until one is kept, and reports that attempt's
    median sample, as time per call. repset starts a fresh process for every case, so no case reads
    after another.
 4. **A repetition** starts one fresh process per contender, back to back, in a random order. It
    yields one number per pair of contenders: the log ratio `ln(median_b / median_a)` of the two
    processes' medians.
-5. **A contest** runs a signed-rank test over the repetitions' log ratios, one test per pair, and
-   corrects the p values with Holm's method across the pairs. A pair the test proves gets a verdict,
-   unless its ratio sits within the contest's
+5. **A contest** runs a [signed-rank test](contests.md#4-an-exact-signed-rank-test) over the
+   repetitions' log ratios, one test per pair, and corrects the p values with
+   [Holm's method](contests.md#5-holm-over-every-pair-of-a-contest) across the pairs. A pair the
+   test proves gets a verdict, unless its ratio sits within the contest's
    [timer floor](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied). The ratio the
-   contest shows is the Hodges–Lehmann estimate of the pair's log ratio.
+   contest shows is the
+   [Hodges–Lehmann estimate](contests.md#6-the-effect-a-hodgeslehmann-ratio-with-an-exact-interval)
+   of the pair's log ratio.
 
 A case outside a contest stops at the process: it runs once per runtime, and its reading is that
 process's median.
@@ -72,8 +85,8 @@ The figures come from measurements run while repset was built, mostly on one App
 26 and Bun 1.4. Contests were also checked on a GitHub-hosted runner, and the timing gate was
 calibrated on GitHub's AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran
 in alternating back-to-back pairs, or with the order of the variants rotated each round. Apart from
-the runs meant to test noise, on a shared runner or under deliberate load, nothing else CPU-heavy
-ran alongside.
+the runs meant to test noise, on a shared runner or under deliberate load, nothing else heavy on the
+central processing unit (CPU) ran alongside.
 
 Two limits apply throughout:
 

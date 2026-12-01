@@ -1,8 +1,12 @@
 # Memory
 
 How `--measure memory` reads the heap bytes one call allocates, and why. This document groups the
-records by topic: the pass itself, the accuracy it promises, where it runs and what it costs, and
-how contests use it.
+records by topic:
+
+- [The pass](#the-pass) itself
+- [The accuracy promise](#the-accuracy-promise)
+- [Where it runs, and what it costs](#where-it-runs-and-what-it-costs)
+- [Contests](#contests), and how they use memory
 
 Each record states a decision and why repset made it. Where they apply, it also says what was tried
 instead and when the choice should be measured again.
@@ -82,8 +86,8 @@ and alone. At 64 calls a per-call case also holds at most 64 states at once (see
   [not yet measured](README.md#not-yet-measured).
 - **12 800 warmup calls,** the first design. Its readings turned out to measure two artifacts: a
   benchmark's accumulator that had outgrown a small integer (see
-  [the sink advice](#13-keep-a-sink-that-lives-across-calls-a-small-integer)), and collections
-  inside samples.
+  [the sink advice](#13-keep-a-sink-that-lives-across-calls-within-a-small-integer)), and
+  collections inside samples.
 
 **Revisit when** a sweep starts the pass under 64 calls with the subtraction on. A lower count would
 make the pass cheaper (see [the cost](#15-memory-is-opt-in)).
@@ -150,7 +154,7 @@ With `setupPerCall`, the pass builds every state a sample uses before the sample
 and tears them down after the second.
 
 **Why.** Only `fn` then allocates between the two readings. Starting at 64 calls caps the states
-alive at once: the heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls,
+alive at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls,
 against nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its
 collection cannot land between a later sample's readings.
 
@@ -172,9 +176,9 @@ timing.
 
 repset promises that a clean reading lands within the larger of 8 bytes per call and 0.2 % of what
 the body allocates. Nothing checks the promise at run time. The test suite holds bodies that
-allocate nothing at exactly 0, and 40-byte objects within 1 byte per call, each as a shared-state
-and as a per-call case, but no test pins the 0.2 % fraction, so it is on the list of figures
-[not yet measured](README.md#not-yet-measured).
+allocate nothing at exactly 0, and 40-byte objects within 1 byte per call. It checks each as a
+shared-state and as a per-call case. No test pins the 0.2 % fraction, so it is on the list of
+figures [not yet measured](README.md#not-yet-measured).
 
 **Why.** A clean sample reads a little more than its body allocates. V8 allocates young objects in
 order through 256 KiB pages. An allocation that does not fit the room left on a page starts the next
@@ -201,7 +205,7 @@ Instead, repset promises a band around the body's size.
 **Revisit when** a Node major changes the young generation's pages, or a body reads outside its
 band.
 
-### 13. Keep a sink that lives across calls a small integer
+### 13. Keep a sink that lives across calls within a small integer
 
 repset advises users to keep a number that a body adds into across calls within a small integer, for
 example by masking it.

@@ -184,6 +184,29 @@ Node runs TypeScript files by stripping their types, but it does not map an impo
 `foo.ts`. If your benchmarks import TypeScript files that way, give Node a loader such as
 [tsx](https://github.com/privatenumber/tsx): `npx repset --node-import tsx`. Bun needs none.
 
+## Read a timing
+
+repset probes the clock's step when a process starts, and grows the calls per sample until a sample
+spans at least 200 steps. The clock's step is then at most 0.5 % of a sample.
+
+A case can fail before it gives a reading:
+
+- **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, so
+  the engine most likely removed its work. Return the body's result, or make it depend on its input.
+- **`failed in calibration`.** Three timing attempts could not settle a sample count: the body kept
+  getting faster, or it is too short to time. Give the body more work per call.
+
+When you compare readings:
+
+- **On Node, `p99` includes a body's slow first samples.** Compare cases by their median.
+- **A body that allocates reads a lower mean in a process that timed it twice.** Compare such bodies
+  by their median, or compare means only between results with the same `timingAttemptCount`.
+- **Under Bun, a benchmark file's imports can move its readings**, even when their code never runs.
+  Keep each benchmark file to the imports its cases need.
+
+[How repset times a case](https://github.com/jeffzi/repset/blob/main/docs/design/timing.md) explains
+each of these rules and the measurements behind them.
+
 ## Measure memory
 
 `--measure time,memory` adds a `memory` column at the end of the table: the heap bytes one call of
@@ -221,9 +244,10 @@ revisions takes a comparison tool.
   first, so one sample's per-call states are alive together. To read an empty call, it also sets up
   and tears down states it never passes to `fn`. State shared across calls, such as a pool or a
   cache, must handle many calls' states alive at once, and states that `fn` never receives.
-- **In a contest.** repset reads each contender's memory once, in its first repetition: bytes per
-  call agree across processes where times do not. Ranks and ratios still come from time. A contest
-  measured for memory alone shows each contender's bytes and ranks nothing.
+- **In a contest.** repset reads each contender's memory once, in its first repetition. Read after
+  timing, bytes per call agree across processes where times do not, though some bodies that allocate
+  many kilobytes per call still vary from process to process. Ranks and ratios still come from time.
+  A contest measured for memory alone shows each contender's bytes and ranks nothing.
 
 A number kept across calls allocates once it outgrows a small integer: on Node, every add past 2³¹ −
 1 allocates 16 bytes. If `fn` adds into a module-level sink that is never reset, its bytes per call
@@ -301,8 +325,8 @@ join      │ 8.46 µs │ 3.10× │    2
   another count.
 
 Each repetition starts one process per contender, and each process takes as long as one plain case.
-Judging is exact at every count, and its cost grows with the cube of the repetitions: 38 ms per pair
-at 200 repetitions, about 2 seconds at 800.
+Judging's cost grows with the cube of the repetitions: about 0.1 seconds per pair at 200
+repetitions, and about 7 seconds at 800.
 
 Each process runs `setup` on its own, so `setup` must build the same state every time: random data
 needs a fixed seed.
@@ -379,6 +403,8 @@ and `tie`: `"repetitions"`, `"timer"` or `null`.
   returning objects to a pool with `teardown`.
 - [VISION.md](https://github.com/jeffzi/repset/blob/main/VISION.md) says what repset is for and what
   it will not do.
+- [docs/design/](https://github.com/jeffzi/repset/tree/main/docs/design) explains why repset times,
+  judges contests and reads memory the way it does, and what was tried instead.
 
 ## License
 

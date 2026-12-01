@@ -174,6 +174,9 @@ async function withSelectedCase<T>(
 // cancels the bytes the pass itself allocates per sample. Nothing between a sample's two readings
 // may allocate: the readings go into a buffer allocated before the first sample, per-call states
 // are built before the first reading, and the calls run in an indexed loop.
+//
+// Why each rule and constant of the pass is what it is, and when to measure it again:
+// `docs/design/memory.md`.
 
 /** The calls per sample the pass starts at, before any halving. */
 const PASS_CALLS = 64;

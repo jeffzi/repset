@@ -17,6 +17,9 @@
  *
  * The module imports only the generic helpers and reads no Node builtin, so it loads in a browser
  * page.
+ *
+ * Why each rule and constant here is what it is, and when to measure it again:
+ * `docs/design/timing.md`.
  */
 
 import { valueAt } from "../utils.js";

@@ -46,9 +46,9 @@ below it to one number.
    [Holm's method](contests.md#5-holm-over-every-pair-of-a-contest) across the pairs. A pair the
    test proves gets a verdict, unless its ratio sits within the contest's
    [timer floor](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied). The ratio the
-   contest shows is the
+   contest shows is e raised to the
    [Hodges–Lehmann estimate](contests.md#6-the-effect-a-hodgeslehmann-ratio-with-an-exact-interval)
-   of the pair's log ratio.
+   of the pair's log ratios.
 
 A case outside a contest stops at the process: it runs once per runtime, and its reading is that
 process's median.
@@ -92,8 +92,9 @@ Two limits apply throughout:
 
 - **One machine.** Another CPU can move a figure, as the timing gate's calibration shows across
   runner models. A decision's reasoning holds; its exact numbers may not.
-- **Memory figures belong to one V8.** Page sizes, the pass's own bytes and the small-integer range
-  are Node 26's. A Node release that changes them can move every memory figure.
+- **Memory figures belong to one V8,** the JavaScript engine inside Node. Page sizes, the pass's own
+  bytes and the small-integer range are Node 26's. A Node release that changes them can move every
+  memory figure.
 
 ## Glossary
 
@@ -217,6 +218,10 @@ sits inside one.
 A garbage collection frees memory the program no longer uses. A minor collection sweeps only the
 young generation and is quick. A full collection sweeps the whole heap.
 
+### V8
+
+The JavaScript engine inside Node and Chrome. Bun runs a different engine, JavaScriptCore.
+
 ### Young and old generation
 
 V8, the engine inside Node, splits its heap in two. New objects start in the young generation, which
@@ -309,8 +314,12 @@ until a measurement backs it or replaces it.
   measurement shows the 78 % slowdown or the empty body reading six times slow.
 - [Contests #4](contests.md#4-an-exact-signed-rank-test): no recorded measurement backs the judging
   times of 0.1 s at 200 repetitions and 7 s at 800.
+- [Contests #4](contests.md#4-an-exact-signed-rank-test): the contaminated model's share of slow
+  processes, 5 %, and their shift, 5 standard deviations of the normal part, were never measured.
+  The A/A reports on hand predate today's report format, and `noise.py` reads a slow process's
+  excess in standard deviations of the whole log median, a different unit from the model's.
 - [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
-  the pass halving its calls from 64 to 16 without the collection.
+  the pass halving its calls twice, from 64 to 16, without the collection.
 - [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
   under 64 calls since the empty-body subtraction was added.
 - [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no test pins the 0.2

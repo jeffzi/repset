@@ -33,6 +33,9 @@ def variance_ratio(pairs: Sequence[Pair]) -> float:
 
     Returns:
         The ratio, NaN when every unpaired log ratio is the same.
+
+    Raises:
+        statistics.StatisticsError: Fewer than two pairs.
     """
     a, b = _log_medians(pairs)
     paired = statistics.variance(y - x for x, y in zip(a, b, strict=True))
@@ -56,7 +59,7 @@ def within_correlation(pairs: Sequence[Pair]) -> float:
 
 
 def _report(options: argparse.Namespace) -> Iterator[str]:
-    paired = reports.require_pairs(reports.load(options.reports), options.reports)
+    paired = reports.by_runtime(reports.load_pairs(options.reports))
     rows = [
         [
             runtime,
@@ -65,10 +68,9 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
             f"{variance_ratio(pairs):.2f}",
             f"{within_correlation(pairs):+.2f}",
         ]
-        for (body, runtime), pairs in sorted(
-            paired.items(), key=lambda item: (item[0][1], item[0][0])
-        )
-        if len(pairs) >= 2
+        for runtime, bodies in sorted(paired.items())
+        for body, pairs in sorted(bodies.items())
+        if len(pairs) >= reports.MIN_REPETITIONS
     ]
     if not rows:
         raise ReportError("no body ran two or more repetitions of both contenders")
@@ -90,6 +92,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         0 on success, 2 when a file is not a repset report or holds no contest to read.
+
+    Raises:
+        SystemExit: With status 2 when argparse rejects the arguments.
     """
     return reports.run(reports.parser(__doc__), _report, argv)
 

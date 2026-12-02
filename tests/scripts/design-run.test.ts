@@ -1,4 +1,7 @@
+import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +28,16 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** Starts two workers whose second spawns a missing executable, recording every child spawned. */
+async function startWithSecondMissing(spawned: ChildProcess[]): Promise<Workers> {
+  const missing = join(temporaryDir("design-run-"), "banana");
+  return startWorkers(2, (command, args, options) => {
+    const child = spawn(spawned.length === 0 ? command : missing, args, options);
+    spawned.push(child);
+    return child;
+  });
+}
+
 describe("runSeries", () => {
   it("writes each run's report and header under the bench name, numbered from 01", async () => {
     const out = temporaryDir("design-run-");
@@ -45,11 +58,29 @@ describe("runSeries", () => {
     ]);
   });
 
+  it("returns 2 without a run when a count is above the largest safe integer", async () => {
+    const runs: (readonly string[])[] = [];
+
+    const status = await runSeries(
+      ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--runs", "9007199254740992"],
+      {
+        runRepset: (args) => {
+          runs.push(args);
+          throw new Error("banana");
+        },
+        startWorkers,
+        print: () => undefined,
+      },
+    );
+
+    expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
+  });
+
   describe("when a run fails under load", () => {
     it("returns 2 with every busy worker stopped", async () => {
       const processIds: number[] = [];
-      const recordingWorkers = (count: number): Workers => {
-        const workers = startWorkers(count);
+      const recordingWorkers = async (count: number): Promise<Workers> => {
+        const workers = await startWorkers(count);
         processIds.push(...workers.processIds);
         return workers;
       };
@@ -68,6 +99,32 @@ describe("runSeries", () => {
         workers: 2,
         alive: [],
       });
+    });
+  });
+});
+
+describe("startWorkers", () => {
+  describe("when a worker cannot start", () => {
+    it("rejects naming the worker, with the spawn error as the cause", async () => {
+      const spawned: ChildProcess[] = [];
+
+      const started = startWithSecondMissing(spawned);
+
+      await expect(started).rejects.toMatchObject({
+        message: expect.stringContaining("busy worker 2 of 2 cannot start: spawn"),
+        cause: { code: "ENOENT" },
+      });
+    });
+
+    it("stops the workers already started before rejecting", async () => {
+      const spawned: ChildProcess[] = [];
+
+      await startWithSecondMissing(spawned).catch(() => undefined);
+
+      expect({
+        spawned: spawned.length,
+        alive: spawned.filter((child) => child.pid !== undefined && isAlive(child.pid)).length,
+      }).toStrictEqual({ spawned: 2, alive: 0 });
     });
   });
 });

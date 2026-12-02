@@ -161,6 +161,29 @@ export function quotedList(names: readonly string[], conjunction: string): strin
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
 }
 
+/**
+ * Joins numbers with commas.
+ *
+ * @param values - The numbers to join, in order; `null` prints as `null`.
+ * @returns The values joined by a comma and a space, or `none` when there are no values.
+ */
+export function listed(values: readonly (number | null)[]): string {
+  return values.length === 0 ? "none" : values.map(String).join(", ");
+}
+
+/**
+ * Reads a count of 1 or more from text.
+ *
+ * @param text - The text to read.
+ * @returns The number when `text` is decimal digits naming a safe integer of 1 or more; otherwise
+ *   `undefined`.
+ */
+export function countFrom(text: string): number | undefined {
+  if (!/^\d+$/u.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) && value >= 1 ? value : undefined;
+}
+
 /** How many distinct pairs `size` items form. */
 export function pairsOf(size: number): number {
   return (size * (size - 1)) / 2;

@@ -8,7 +8,8 @@ This document groups the records by topic:
 - [How many repetitions](#how-many-repetitions) it runs
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again.
+and some say when to measure the choice again. Terms such as sweep, p value, null distribution,
+family error rate and clock step are defined in the [glossary](README.md#glossary).
 
 ## Scheduling
 
@@ -79,16 +80,21 @@ repetitions; past that, the distribution is built from probabilities that round.
 **Why.** One slow process moves the statistic by at most its rank. That matters because slow
 processes are common: on Node, the slowest of one sweep's processes read 29 % slow.
 
-The power figures in this document come from a simulation. It draws each process's log median by
-resampling the process-to-process variation measured on Node, rescaled so that a repetition's log
-ratio has a stated standard deviation, its spread. The two processes of a repetition share half
-their noise. At 7 repetitions and a 3 % spread, the test found a 5 % gap 91 % of the time and called
-identical code 4 % of the time.
+The power figures in this document come from a simulation, seeded with 7, that runs 2000 contests
+per figure. It draws each process's log median from a normal distribution scaled so that a
+repetition's log ratio has a stated standard deviation, its spread. Noise that both processes of a
+repetition share cancels in their log ratio, so the model leaves it out. Beside this normal model it
+reports a contaminated one, in which 5 % of processes read 5 standard deviations of the normal part
+slow. Both values are provisional: they are on the list of figures
+[not yet measured](README.md#not-yet-measured). At 7 repetitions and a 3 % spread, the test found a
+5 % gap 93 % of the time under the normal model and 89 % under the contaminated one. It called
+identical code 4 % and 5 % of the time.
 
 **Tried instead.**
 
 - **A sign test.** It ignores magnitudes and finds much less. In the same simulation, at 8
-  repetitions and a 6 % spread, it found 25 % of 5 % gaps, where the signed rank found 57 %.
+  repetitions and a 6 % spread, it found 15 % of 5 % gaps under the normal model and 25 % under the
+  contaminated one, where the signed rank found 45 % and 54 %.
 - **A paired t-test, or a sign-flip test on the mean.** Both test the mean of the log ratios. One
   slow process dominates the mean.
 - **A bootstrap**, which resamples the repetitions to estimate the interval. At a handful of
@@ -99,6 +105,9 @@ identical code 4 % of the time.
 Exactness costs time as repetitions grow: judging one pair takes about 0.1 s at 200 repetitions and
 7 s at 800. No recorded measurement backs those two times, so they are on the list of figures
 [not yet measured](README.md#not-yet-measured).
+
+The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
+defaults.
 
 **Revisit when** contests routinely run hundreds of repetitions.
 
@@ -113,10 +122,10 @@ differ, and assumes nothing about how the tests depend on each other. Each conte
 question, so repset does not correct across contests.
 
 The simulation of [record 4](#4-an-exact-signed-rank-test) ran 4 contenders at 8 repetitions and a 3
-% spread. There, Holm over every pair made a false claim 4 % of the time and found 94 % of real
-gaps. Without a correction it made one 18 % of the time. Each process's log median there was drawn
-from resampled process-to-process variation, with the two processes of a repetition sharing half
-their noise.
+% spread. There, Holm over every pair made a false claim 5.2 % of the time under the normal model
+and 4.2 % under the contaminated one, within the half a point of sampling error that 2000 contests
+leave. It found 96 % and 93 % of real gaps. Without a correction, a false claim came 19.9 % and 18.0
+% of the time.
 
 **Tried instead.**
 
@@ -127,18 +136,22 @@ their noise.
   `ln(C/B)` share B with opposite signs.
 - **A false-discovery-rate correction**, which bounds the expected share of false claims among the
   claims made. It allows false rank claims, and with a few pairs it adds little power.
-- **Testing only neighbors after sorting.** It found 45 % of real gaps, and it never tests first
-  against last, so its ranks rest on claims no test made.
+- **Testing only neighbors after sorting.** It found 46 % of real gaps under the normal model and 43
+  % under the contaminated one, and it never tests first against last, so its ranks rest on claims
+  no test made.
 - **A Friedman test with rank-based follow-up tests**, which ranks the contenders within each
   repetition and compares those ranks. Each pair's result depends on which other contenders are in
   the contest.
+
+The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
+defaults.
 
 **Revisit when** contests with many contenders become common and lose power to the correction.
 
 ### 6. The effect: a Hodges–Lehmann ratio with an exact interval
 
-The ratio a contest shows for a pair, such as `1.08×`, is the Hodges–Lehmann estimate of its log
-ratio, with an exact interval at the level `1 − 0.05 / pairs`.
+The ratio a contest shows for a pair, such as `1.08×`, is e raised to the Hodges–Lehmann estimate of
+its log ratio, with an exact interval at the level `1 − 0.05 / pairs`.
 
 **Why.** The Hodges–Lehmann estimate is the median of the averages of every two repetitions' log
 ratios, each repetition paired with itself included. It is the estimate the signed-rank test is
@@ -233,20 +246,27 @@ count that settles noisy benchmarks. When the test leaves a pair tied, the table
 many repetitions, through `--contest-repetition-count`. A pair tied on the timer gets no such
 suggestion, since more repetitions do not help.
 
-Three measurements back it. Contests of two identical contenders ran 100 repetitions on a quiet
-machine, a shared continuous integration (CI) runner and a machine under heavy load. None got a
-verdict, though on the quiet machine the timer floor was what kept one tied. Read in windows of 7
-repetitions, the test passed at most 5 times in 84. Contenders built 2, 5 and 15 % apart got the
-right verdict in 18 to 20 of 20 contests at 7 repetitions, and never the wrong one.
+Three measurements back it:
+
+- **Identical contenders, 100 repetitions.** Contests of two identical contenders ran on a quiet
+  machine, a shared continuous integration (CI) runner and a machine under heavy load. None got a
+  verdict, though on the quiet machine the timer floor, not the test, was what kept one contest
+  tied.
+- **The same runs, in windows of 7 repetitions.** The test passed at most 5 times in 84.
+- **Contenders built 2, 5 and 15 % apart.** They got the right verdict in 18 to 20 of 20 contests at
+  7 repetitions, and never the wrong one.
 
 **Tried instead.**
 
 - **6 repetitions for two contenders.** At 6, the test can only reject when all six agree. In the
   simulation of [record 4](#4-an-exact-signed-rank-test), at a 3 % spread, the seventh lifts its
-  power on a 5 % gap from 79 % to 91 %. Each process's log median there was drawn from resampled
-  process-to-process variation, with the two processes of a repetition sharing half their noise.
+  power on a 5 % gap from 74 % to 92 % under the normal model, and to 88 % under the contaminated
+  one.
 - **12 repetitions,** gymrat's default, which is that tool's convention rather than a power
   calculation.
+
+The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
+defaults.
 
 **Revisit when** contests run mostly on noisy machines, or a false verdict shows up at the default.
 
@@ -265,4 +285,4 @@ first repetition would carry that one draw through every repetition and hide it 
 **Revisit when** a runtime's readings stop depending on the calls per sample.
 
 Each process also keeps the full timing budget (see
-[timing](timing.md#17-each-process-keeps-the-full-budget)).
+[each process keeps the full budget](timing.md#17-each-process-keeps-the-full-budget)).

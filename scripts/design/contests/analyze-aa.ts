@@ -7,17 +7,20 @@
  *   node --import tsx scripts/design/contests/analyze-aa.ts [--cells <n>] [--window <n>] <report.json>...
  *
  * `--cells` is the joint family's size (default: the report's own contests, one per body and
- * runtime); `--window` is the default repetition count of a two-contender contest (default 7).
+ * runtime); `--window` is the repetitions in one window of the null spread (default: the count
+ * repset runs for a two-contender contest that measures time and sets no count).
  */
 import { parseArgs } from "node:util";
 
-import { hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
+import { hodgesLehmann, RESOLUTIONS, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
-import { property } from "../../../src/utils.js";
+import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
+import { countFrom, property } from "../../../src/utils.js";
 import {
   estimateLine,
   logRatios,
   percent,
+  percentOf,
   positionRatios,
   type ReadReport,
   runAnalysis,
@@ -26,15 +29,19 @@ import {
   timedContenders,
 } from "./report.js";
 
-const ALPHA = 0.05;
+/**
+ * The fewest repetitions a window can hold for an interval at level `1 − ALPHA` to exist: the
+ * smallest `n` with `2 · 2^-n ≤ ALPHA`.
+ */
+const MIN_WINDOW = Math.ceil(Math.log2(2 / ALPHA));
 
-/** A pair is tied on the timer when its gap is at most this many timer resolutions per call. */
-const RESOLUTIONS = 1.25;
+/** The repetitions repset runs for a two-contender contest that measures time and sets no count. */
+const DEFAULT_WINDOW = repetitionsOf(2, { measure: ["time"] });
 
 const USAGE = "usage: analyze-aa.ts [--cells <n>] [--window <n>] <report.json>...";
 
-/** The analysis's command-line arguments. */
 interface AaOptions {
+  /** The report files to read. */
   readonly paths: readonly string[];
   /**
    * The joint family's size, which sets the intervals' level `1 − ALPHA / cells`; `undefined` takes
@@ -76,9 +83,9 @@ export function nullWindows(
  *
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
- * @returns `resolution`, the largest timer resolution per call among the timed contenders'
- *   processes over the smallest of their medians, and `floor`, 1.25 times it: the largest gap the
- *   contest ties on the timer.
+ * @returns `resolution`, the largest timer resolution per call among the timed contenders over the
+ *   smallest of their medians, and `floor`, 1.25 times it: the largest gap the contest ties on the
+ *   timer.
  * @throws RangeError When the contest has no timed contender.
  */
 export function timerFloor(
@@ -89,13 +96,7 @@ export function timerFloor(
   if (contenders.length === 0) {
     throw new RangeError(`${contest.runtime.name} ${contest.name} has no timed contender`);
   }
-  const perCall = Math.max(
-    ...contenders.flatMap((result) =>
-      result.measurements.flatMap(({ time }) =>
-        time === null ? [] : [time.sampling.timerResolutionNs / time.sampling.callsPerSample],
-      ),
-    ),
-  );
+  const perCall = Math.max(...contenders.map((result) => result.time.resolution));
   const resolution = perCall / Math.min(...contenders.map((result) => result.time.median));
   return { resolution, floor: RESOLUTIONS * resolution };
 }
@@ -116,15 +117,19 @@ function windowSummary(ratios: readonly number[], window: number): string {
   return [
     `${estimates.length} windows of ${window}`,
     `estimate ${percent(sorted[0] ?? Number.NaN)} to ${percent(sorted.at(-1) ?? Number.NaN)}`,
-    `sd ${(standardDeviation(estimates) * 100).toFixed(2)} %`,
-    `median 95 % half-width ${(middle * 100).toFixed(2)} %`,
+    `sd ${percentOf(standardDeviation(estimates), 2)}`,
+    `median ${percentOf(1 - ALPHA, 0)} half-width ${percentOf(middle, 2)}`,
     `p ≤ ${ALPHA} in ${reaching}/${estimates.length}`,
   ].join(", ");
 }
 
 /**
- * The command's verdict on one pair, with why it is tied when the pair says, and for a tie on the
- * timer the gap the floor held, measured as the judge does: `max(ratio, 1 / ratio) − 1`.
+ * Words the command's verdict on one pair.
+ *
+ * @param pair - The contest's pair.
+ * @param floor - The largest gap, as a fraction, that the contest ties on the timer.
+ * @returns The verdict, with why it is tied when the pair says, and for a tie on the timer the gap
+ *   the floor held, measured as the judge does: `max(ratio, 1 / ratio) − 1`.
  */
 function verdictOf(pair: ContestPair, floor: number): string {
   const verdict = `${pair.faster ?? "tie"} (p ${pair.p.toPrecision(3)})`;
@@ -133,17 +138,16 @@ function verdictOf(pair: ContestPair, floor: number): string {
   if (tie === "repetitions") return `${verdict} on repetitions`;
   if (tie !== "timer") return verdict;
   const gap = Math.exp(Math.abs(Math.log(pair.ratio))) - 1;
-  return (
-    `${verdict} on timer, gap ${(gap * 100).toFixed(3)} % within the floor` +
-    ` ${(floor * 100).toFixed(3)} %`
-  );
+  return `${verdict} on timer, gap ${percentOf(gap, 3)} within the floor ${percentOf(floor, 3)}`;
 }
 
 /** The lines of one A/A contest, or one line saying a contender failed. */
 function contestLines(report: Report, contest: Contest, level: number, window: number): string[] {
   const runtime = contest.runtime.name;
-  const a = timedContender(report, contest, `${contest.name}/a`);
-  const ratios = logRatios(report, contest, `${contest.name}/a`, `${contest.name}/b`);
+  const aId = `${contest.name}/a`;
+  const bId = `${contest.name}/b`;
+  const a = timedContender(report, contest, aId);
+  const ratios = logRatios(report, contest, aId, bId);
   if (a === undefined || ratios === null) return [`${runtime} ${contest.name}: a contender failed`];
   const [low, high] = signedRankInterval(ratios, level);
   const position = positionRatios(report, contest);
@@ -155,13 +159,13 @@ function contestLines(report: Report, contest: Contest, level: number, window: n
   return [
     `${runtime} ${contest.name} (${ratios.length} repetitions, median a ${a.time.median} ns)`,
     `  b/a: ${estimateLine(ratios, level)} — ${low <= 0 && high >= 0 ? "includes" : "EXCLUDES"} 0` +
-      `; per-repetition sd ${(standardDeviation(ratios) * 100).toFixed(2)} %` +
+      `; per-repetition sd ${percentOf(standardDeviation(ratios), 2)}` +
       `; command's verdict ${verdict.join(", ")}`,
     `  null spread: ${windowSummary(ratios, window)}`,
     `  quantization: ${ratios.filter((ratio) => ratio === 0).length} repetitions of equal medians,` +
       ` ${new Set(medians).size} distinct medians of ${medians.length}, resolution per call` +
-      ` ${(resolution * 100).toFixed(3)} % of the median, tie threshold` +
-      ` ${(floor * 100).toFixed(3)} %`,
+      ` ${percentOf(resolution, 3)} of the median, tie threshold` +
+      ` ${percentOf(floor, 3)}`,
     `  second/first: ${estimateLine(position, level)}; second slower in` +
       ` ${position.filter((ratio) => ratio > 0).length}/${position.length}`,
   ];
@@ -173,7 +177,8 @@ function contestLines(report: Report, contest: Contest, level: number, window: n
  * @param reports - The reports, each with the path it was read from.
  * @param options - The joint family's size and the null spread's window.
  * @returns Per report, its header lines, then each contest's lines.
- * @throws RangeError When a contest's repetitions are too few for an interval at its level.
+ * @throws RangeError When a contest's repetitions are too few for an interval at its level, or its
+ *   two contenders ran different repetitions.
  */
 export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
   return reports.flatMap(({ path, report }) => {
@@ -187,53 +192,56 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
   });
 }
 
-/** A positive integer read from `text`, or `undefined` when it is not one. */
-function positiveInteger(text: string): number | undefined {
-  const value = Number(text);
-  return /^\d+$/u.test(text) && value > 0 ? value : undefined;
+/**
+ * Reads a whole number of 1 or more.
+ *
+ * @param option - The option the value belongs to, which the error names.
+ * @param text - The value.
+ * @returns The number.
+ * @throws Error naming `option` and `text` when `text` is not decimal digits naming a safe integer
+ *   of 1 or more.
+ */
+function wholeNumber(option: string, text: string): number {
+  const value = countFrom(text);
+  if (value === undefined) {
+    throw new Error(`${option} needs a whole number of 1 or more, got ${text}`);
+  }
+  return value;
 }
 
 /**
  * Parses the command's arguments.
  *
  * @param args - The arguments after the script's path.
- * @returns The options, or `undefined` when an option is unknown or not a positive integer, or no
- *   report is named.
+ * @returns The options.
+ * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
+ * @throws Error saying what is wrong when `--cells` or `--window` is not a whole number of 1 or
+ *   more, the window is too short for an interval at level `1 − ALPHA`, or no report is named.
  */
-function parseAaArgs(args: readonly string[]): AaOptions | undefined {
-  let parsed;
-  try {
-    parsed = parseArgs({
-      args: [...args],
-      allowPositionals: true,
-      options: {
-        cells: { type: "string" },
-        window: { type: "string", default: "7" },
-      },
-    });
-  } catch {
-    return undefined;
-  }
+function parseAaArgs(args: readonly string[]): AaOptions {
+  const parsed = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    options: {
+      cells: { type: "string" },
+      window: { type: "string", default: String(DEFAULT_WINDOW) },
+    },
+  });
   const { cells: cellsText } = parsed.values;
-  const cells = cellsText === undefined ? undefined : positiveInteger(cellsText);
-  const window = positiveInteger(parsed.values.window);
-  if (
-    (cellsText !== undefined && cells === undefined) ||
-    window === undefined ||
-    parsed.positionals.length === 0
-  ) {
-    return undefined;
+  const cells = cellsText === undefined ? undefined : wholeNumber("--cells", cellsText);
+  const window = wholeNumber("--window", parsed.values.window);
+  if (window < MIN_WINDOW) {
+    throw new Error(
+      `--window needs ${MIN_WINDOW} or more for an interval at ${percentOf(1 - ALPHA, 0)}, ` +
+        `got ${window}`,
+    );
   }
+  if (parsed.positionals.length === 0) throw new Error("no report named");
   return cells === undefined
     ? { paths: parsed.positionals, window }
     : { paths: parsed.positionals, cells, window };
 }
 
 if (import.meta.main) {
-  process.exitCode = runAnalysis(
-    "analyze-aa",
-    USAGE,
-    parseAaArgs(process.argv.slice(2)),
-    analyzeAa,
-  );
+  process.exitCode = runAnalysis("analyze-aa", USAGE, parseAaArgs, analyzeAa);
 }

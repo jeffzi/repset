@@ -18,7 +18,7 @@ import type {
   Result,
 } from "./report.js";
 import { ALPHA } from "./schedule.js";
-import { pairsOf, quantile, valueAt } from "./utils.js";
+import { listed, pairsOf, quantile, valueAt } from "./utils.js";
 
 /**
  * The null distribution of the sum of the positive weights when each weight's sign is a fair coin
@@ -169,7 +169,7 @@ export function holm(pValues: readonly number[]): number[] {
 }
 
 /** How many timer resolutions per call a pair's ratio must clear past 1 to tell its contenders apart. */
-const RESOLUTIONS = 1.25;
+export const RESOLUTIONS = 1.25;
 
 /** A measurement that timed its case. */
 interface TimedMeasurement extends CaseMeasurement {
@@ -195,11 +195,6 @@ interface Verdict {
   readonly pAdjusted: number;
   readonly faster: TimedResult | null;
   readonly tie: ContestPair["tie"];
-}
-
-/** `repetitions` joined by commas, or `none` when it is empty. */
-function listed(repetitions: readonly (number | null)[]): string {
-  return repetitions.length === 0 ? "none" : repetitions.map(String).join(", ");
 }
 
 /**

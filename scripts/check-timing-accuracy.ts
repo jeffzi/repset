@@ -136,9 +136,9 @@ interface Round {
   readonly readings: readonly RepsetReading[];
 }
 
-const CLI = join("dist", "cli.js");
+export const CLI = join("dist", "cli.js");
 const BENCH_FILE = join("scripts", "check-timing-accuracy", "timing-accuracy.bench.ts");
-const TS_LOADER = "tsx";
+export const TS_LOADER = "tsx";
 const CHILD_ENTRY = join("dist", "child.js");
 
 /** The pairs one round of a timing check takes. */
@@ -645,7 +645,7 @@ type CpuLister = () => readonly { readonly model: string }[];
  *   `unknown` when `cpus` lists none or that model is blank.
  * @throws Whatever `cpus` throws.
  */
-function cpuName(cpus: CpuLister): string {
+export function cpuName(cpus: CpuLister): string {
   const model = cpus()[0]?.model.trim().replaceAll(/\s+/gu, " ") ?? "";
   return model === "" ? "unknown" : model;
 }

@@ -14,7 +14,8 @@ topic:
 - [What this means for a reading](#what-this-means-for-a-reading), when you read a result
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again.
+and some say when to measure the choice again. Terms such as clock step, calls per sample, timing
+attempt, phase and sweep are defined in the [glossary](README.md#glossary).
 
 ## The timed call
 
@@ -105,7 +106,7 @@ only, and one body's median still rose 7 % about 2.3 s after launch, whatever th
 ### 6. A timing attempt that falls short is timed again
 
 For a shared-state case at a calibrated count, repset discards a timing attempt whose median sample
-spans under 200 clock steps, grows the count, and times again, up to three attempts.
+spans under 200 clock steps. It grows the count and times again, up to three attempts.
 
 **Why.** On Node, a body can keep getting faster after warmup ends, so samples shrink below 200
 clock steps during timing. In one sweep, 28 of 96 Node processes did this. repset checks each
@@ -378,8 +379,8 @@ check and the memory-timing check.
 - A margin on the accuracy check in CI. It followed whichever runner the job drew. The gate replaced
   it.
 
-**Revisit when** Node or Bun is bumped, the gated bodies change, or a runner reports a new CPU
-model: rerun the gate's calibration workflow.
+**Revisit when** Node or Bun is bumped, the gated bodies change, or a runner reports a new central
+processing unit (CPU) model: rerun the gate's calibration workflow.
 
 ## What this means for a reading
 

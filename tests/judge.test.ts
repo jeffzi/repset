@@ -1,73 +1,34 @@
 import { describe, expect, it } from "vitest";
 
 import { contestOf, hodgesLehmann, holm, signedRankInterval, signedRankP } from "../src/judge.js";
-import type {
-  CaseMeasurement,
-  ContestPair,
-  FailedResult,
-  MeasuredResult,
-  Result,
-} from "../src/report.js";
+import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
 import { errorOf } from "./helpers/error-of.js";
-import { measured, memoryOf, runtimeOf } from "./helpers/fake-children.js";
+import { memoryOf, runtimeOf } from "./helpers/fake-children.js";
 import { repeated } from "./helpers/repeated.js";
-import { bytesPerCall, nsPerCall } from "./helpers/report-results.js";
-
-/** What every result of contender `key` of contest `concat` on Node holds. */
-function base(
-  key: string,
-): Pick<Result, "id" | "name" | "contender" | "params" | "file" | "runtime" | "setupPerCall"> {
-  return {
-    id: `concat/${key}`,
-    name: "concat",
-    contender: key,
-    params: {},
-    file: "concat.bench.ts",
-    runtime: runtimeOf("node"),
-    setupPerCall: false,
-  };
-}
-
-/** The measurement of repetition `repetition` timed at `median`. */
-function timedIn(repetition: number, median: number): CaseMeasurement {
-  return { repetition, orderInRepetition: 1, time: measured(median).time, memory: null };
-}
-
-/** The median of `values`, the mean of the two middle values when their count is even. */
-function medianOf(values: readonly number[]): number {
-  const sorted = values.toSorted((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] ?? Number.NaN)
-    : ((sorted[middle - 1] ?? Number.NaN) + (sorted[middle] ?? Number.NaN)) / 2;
-}
+import {
+  bytesPerCall,
+  contenderBase,
+  contenderOver,
+  failedContender,
+  nsPerCall,
+} from "./helpers/report-results.js";
 
 /** Contender `key`, timed in repetition `i + 1` at `medians[i]`, its headline at `resolution` or `nsPerCall`'s default. */
 function timed(key: string, medians: readonly number[], resolution?: number): MeasuredResult {
-  const [first, ...rest] = medians.map((median, index) => timedIn(index + 1, median));
+  const [first, ...rest] = medians.map((median, index) => ({
+    repetition: index + 1,
+    order: 1,
+    median,
+  }));
   if (first === undefined) throw new RangeError("a timed contender needs one repetition");
-  return {
-    ...base(key),
-    status: "ok",
-    error: null,
-    time: nsPerCall(medianOf(medians), resolution),
-    memory: null,
-    measurements: [first, ...rest],
-  };
+  return contenderOver("concat", key, [first, ...rest], { resolution });
 }
 
 /** Contender `key`, timed at `median` in each repetition of `repetitions`. */
 function timedOver(key: string, repetitions: readonly number[], median: number): MeasuredResult {
-  const [first, ...rest] = repetitions.map((repetition) => timedIn(repetition, median));
+  const [first, ...rest] = repetitions.map((repetition) => ({ repetition, order: 1, median }));
   if (first === undefined) throw new RangeError("a timed contender needs one repetition");
-  return {
-    ...base(key),
-    status: "ok",
-    error: null,
-    time: nsPerCall(median),
-    memory: null,
-    measurements: [first, ...rest],
-  };
+  return contenderOver("concat", key, [first, ...rest]);
 }
 
 /** The repetitions from `first` to `last`, both included. */
@@ -89,7 +50,7 @@ function naming(key: string, repetitions: readonly number[]): RegExp {
 /** Contender `key`, measured in repetition 1 for its memory alone, `bytes` per call. */
 function memoryOnly(key: string, bytes: number): MeasuredResult {
   return {
-    ...base(key),
+    ...contenderBase("concat", key),
     status: "ok",
     error: null,
     time: null,
@@ -100,17 +61,11 @@ function memoryOnly(key: string, bytes: number): MeasuredResult {
 
 /** Contender `key`, timed at `medians` in the repetitions before the one it failed in. */
 function failed(key: string, medians: readonly number[]): FailedResult {
-  return {
-    ...base(key),
-    status: "failed",
-    error: { phase: "fn", message: "kiwi", stack: null, teardownError: null, output: "" },
-    time: null,
-    memory: null,
-    measurements: [
-      ...medians.map((median, index) => timedIn(index + 1, median)),
-      { repetition: medians.length + 1, orderInRepetition: 1, time: null, memory: null },
-    ],
-  };
+  return failedContender(
+    "concat",
+    key,
+    medians.map((median, index) => ({ repetition: index + 1, order: 1, median })),
+  );
 }
 
 /** The contest of one timed contender per key of `byKey`, in key order, each at its key's entry of `resolutions`. */

@@ -18,7 +18,7 @@
  * Run it from the repository root, after a build: it runs `dist/cli.js`. It exits 0 when every run
  * exited 0, and 2 on bad arguments or at the first run that did not, naming it.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cpus, loadavg, release, type } from "node:os";
 import { basename, join } from "node:path";
@@ -26,17 +26,22 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { howItEnded } from "../../../src/children.js";
 import { thrownMessage } from "../../../src/utils.js";
-import { throwSpawnError } from "../../check-timing-accuracy.js";
+import { CLI, cpuName, throwSpawnError, TS_LOADER } from "../../check-timing-accuracy.js";
 
 /** How one repset run ended and what it printed, stderr then stdout. */
 export interface RepsetRun {
   readonly status: number | null;
-  /** The signal that killed the run, if any. */
   readonly signal?: NodeJS.Signals | null;
   readonly output: string;
 }
 
-/** Runs the built repset command once with `args`, the arguments after `dist/cli.js`. */
+/**
+ * Runs the built repset command once.
+ *
+ * @param args - The arguments after `dist/cli.js`.
+ * @returns How the run ended and what it printed.
+ * @throws Error when the command cannot start.
+ */
 export type RunRepset = (args: readonly string[]) => RepsetRun;
 
 /** Busy worker processes that load the machine while the series runs. */
@@ -49,7 +54,7 @@ export interface Workers {
 /** What {@link runSeries} runs and where it prints. */
 export interface SeriesInput {
   readonly runRepset: RunRepset;
-  readonly startWorkers: (count: number) => Workers;
+  readonly startWorkers: (count: number) => Promise<Workers>;
   readonly print: (text: string) => void;
 }
 
@@ -65,14 +70,11 @@ interface Series {
   readonly repsetArgs: readonly string[];
 }
 
-const USAGE =
-  "usage: run.ts <bench> --out <dir> [--runs <k>] [--load <n>] [--wait-quiet] [repset options...]";
+const PROGRAM = "run.ts";
+
+const USAGE = `usage: ${PROGRAM} <bench> --out <dir> [--runs <k>] [--load <n>] [--wait-quiet] [repset options...]`;
 
 const BENCH_SUFFIX = ".bench.ts";
-
-const CLI = join("dist", "cli.js");
-
-const TS_LOADER = "tsx";
 
 /** The one-minute load under which the machine counts as quiet. */
 const QUIET_LOAD = 2;
@@ -110,7 +112,7 @@ interface SplitOptions {
  * @param least - The smallest count allowed.
  * @returns The count.
  * @throws UsageError when the option is given without a value, or with one that is not a whole
- *   number of at least `least`.
+ *   number from `least` to `Number.MAX_SAFE_INTEGER`.
  */
 function countOf(
   option: string,
@@ -120,9 +122,15 @@ function countOf(
 ): number {
   if (!values.has(option)) return fallback;
   const value = values.get(option);
-  if (value === undefined || !/^\d+$/u.test(value) || Number(value) < least) {
+  if (
+    value === undefined ||
+    !/^\d+$/u.test(value) ||
+    !Number.isSafeInteger(Number(value)) ||
+    Number(value) < least
+  ) {
     throw new UsageError(
-      `${option} needs a whole number of at least ${String(least)}, got ${value ?? "nothing"}`,
+      `${option} needs a whole number from ${String(least)} to ${String(Number.MAX_SAFE_INTEGER)}, ` +
+        `got ${value ?? "nothing"}`,
     );
   }
   return Number(value);
@@ -201,11 +209,11 @@ async function waitForQuiet(print: (text: string) => void): Promise<void> {
 }
 
 /**
- * The first line a command prints, or `absent` when it cannot run.
+ * Runs a command and reads the first line it prints.
  *
  * @param command - The command to run.
  * @param args - Its arguments.
- * @returns Its stdout's first line, trimmed.
+ * @returns Its stdout's first line, trimmed, or `absent` when it cannot start or exits non-zero.
  */
 function firstLineOf(command: string, args: readonly string[]): string {
   const run = spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -216,28 +224,36 @@ function firstLineOf(command: string, args: readonly string[]): string {
 /** Where the series runs: the machine, the runtimes and the repset commit, as header lines. */
 function machineLines(): string[] {
   return [
-    `# machine: ${cpus()[0]?.model ?? "unknown CPU"}, ${type()} ${release()}`,
+    `# machine: ${cpuName(cpus)}, ${type()} ${release()}`,
     `# node ${process.version}, bun ${firstLineOf("bun", ["--version"])}, ` +
       `repset ${firstLineOf("git", ["rev-parse", "--short", "HEAD"])}`,
   ];
+}
+
+/** One run of a series: its name, `<name>-NN`, and where its header file goes. */
+interface RunTarget {
+  readonly name: string;
+  readonly textPath: string;
 }
 
 /**
  * Runs one run of the series and writes its report path's header file.
  *
  * @param series - The series the run belongs to.
- * @param run - The run's name, `<name>-NN`.
+ * @param target - The run's name and the path of its header file.
  * @param machine - The header lines naming the machine.
  * @param runRepset - Runs the built command.
  * @returns How repset ended.
+ * @throws Error when repset cannot start, from `runRepset`.
  * @throws The filesystem error from writing the header file.
  */
 function runOnce(
   series: Series,
-  run: string,
+  target: RunTarget,
   machine: readonly string[],
   runRepset: RunRepset,
 ): RepsetRun {
+  const { name: run, textPath } = target;
   const args = [
     series.bench,
     "--node-import",
@@ -255,7 +271,7 @@ function runOnce(
   const ended = runRepset(args);
   const status = ended.signal ?? String(ended.status);
   writeFileSync(
-    join(series.out, `${run}.txt`),
+    textPath,
     [
       ...header,
       ended.output.trimEnd(),
@@ -273,6 +289,7 @@ function runOnce(
  * @param series - The series to run.
  * @param input - Runs repset and prints.
  * @returns 0 when every run exited 0, 2 otherwise.
+ * @throws Error when repset cannot start, from `input.runRepset`.
  * @throws The filesystem error from creating the output directory or writing a header file.
  */
 function runAll(series: Series, input: SeriesInput): 0 | 2 {
@@ -280,15 +297,16 @@ function runAll(series: Series, input: SeriesInput): 0 | 2 {
   const machine = machineLines();
   for (let index = 1; index <= series.runs; index++) {
     const run = `${series.name}-${String(index).padStart(2, "0")}`;
+    const textPath = join(series.out, `${run}.txt`);
     input.print(`${run}: running`);
-    const ended = runOnce(series, run, machine, input.runRepset);
+    const ended = runOnce(series, { name: run, textPath }, machine, input.runRepset);
     if (ended.status !== 0) {
       const how = howItEnded("repset", {
         kind: "exit",
         code: ended.status,
         signal: ended.signal ?? null,
       });
-      input.print(`${run} failed: ${how}; see ${join(series.out, `${run}.txt`)}`);
+      input.print(`${run} failed: ${how}; see ${textPath}`);
       return 2;
     }
   }
@@ -304,27 +322,30 @@ function runAll(series: Series, input: SeriesInput): 0 | 2 {
  * @returns 0 when every run exited 0; 2 on bad arguments, a failed run, or an error, each named.
  */
 export async function runSeries(args: readonly string[], input: SeriesInput): Promise<0 | 2> {
+  const report = (error: unknown): void => {
+    input.print(`${PROGRAM}: ${thrownMessage(error)}`);
+  };
   let series: Series;
   try {
     series = parseSeries(args);
   } catch (error) {
-    input.print(`run.ts: ${thrownMessage(error)}\n${USAGE}`);
+    input.print(`${PROGRAM}: ${thrownMessage(error)}\n${USAGE}`);
     return 2;
   }
   if (series.waitQuiet) await waitForQuiet(input.print);
   let workers: Workers | undefined;
   let status: 0 | 2;
   try {
-    if (series.load > 0) workers = input.startWorkers(series.load);
+    if (series.load > 0) workers = await input.startWorkers(series.load);
     status = runAll(series, input);
   } catch (error) {
-    input.print(`run.ts: ${thrownMessage(error)}`);
+    report(error);
     status = 2;
   }
   try {
     await workers?.stop();
   } catch (error) {
-    input.print(`run.ts: ${thrownMessage(error)}`);
+    report(error);
     status = 2;
   }
   return status;
@@ -347,28 +368,66 @@ async function killed(child: ChildProcess): Promise<void> {
 }
 
 /**
- * Starts `count` busy worker processes, each spinning one core under this Node.
+ * Waits until `child` has started.
+ *
+ * @param child - A process just spawned.
+ * @returns The process id once the process has started.
+ * @throws The error `child` emitted when it could not start.
+ */
+async function processIdOnceStarted(child: ChildProcess): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error): void => {
+      child.off("spawn", onSpawn);
+      reject(error);
+    };
+    const onSpawn = (): void => {
+      child.off("error", onError);
+      if (child.pid === undefined) reject(new Error("the process started without a process id"));
+      else resolve(child.pid);
+    };
+    child.once("spawn", onSpawn);
+    child.once("error", onError);
+  });
+}
+
+/**
+ * Starts `count` busy worker processes, each spinning one core under this Node, one after another.
  *
  * @param count - How many workers to start.
- * @returns The workers, which run until stopped; `stop` rejects with the first error a worker
- *   emitted, once every worker has exited.
- * @throws Error when a worker cannot start; the ones already started are killed.
+ * @param spawnProcess - Spawns each worker, as `spawn` does.
+ * @returns The workers, once each has started; they run until stopped, and `stop` rejects with the
+ *   first error a worker emitted, once every worker has exited.
+ * @throws Error naming the worker that cannot start, with the spawn error as its cause, once the
+ *   workers already started have been killed and have exited.
  */
-export function startWorkers(count: number): Workers {
+export async function startWorkers(
+  count: number,
+  spawnProcess: (
+    command: string,
+    args: readonly string[],
+    options: SpawnOptions,
+  ) => ChildProcess = spawn,
+): Promise<Workers> {
   const children: ChildProcess[] = [];
   const processIds: number[] = [];
   const errors: Error[] = [];
   for (let index = 0; index < count; index++) {
-    const child = spawn(process.execPath, ["-e", "for (;;) {}"], { stdio: "ignore" });
+    const child = spawnProcess(process.execPath, ["-e", "for (;;) {}"], { stdio: "ignore" });
+    let processId: number;
+    try {
+      processId = await processIdOnceStarted(child);
+    } catch (error) {
+      await Promise.all(children.map(killed));
+      throw new Error(
+        `busy worker ${index + 1} of ${count} cannot start: ${thrownMessage(error)}`,
+        { cause: error },
+      );
+    }
     child.on("error", (error) => {
       errors.push(error);
     });
     children.push(child);
-    if (child.pid === undefined) {
-      for (const started of children) started.kill("SIGKILL");
-      throw new Error(`busy worker ${index + 1} of ${count} cannot start`);
-    }
-    processIds.push(child.pid);
+    processIds.push(processId);
   }
   return {
     processIds,

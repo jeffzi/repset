@@ -11,7 +11,7 @@ import type {
   MeasuredResult,
   Report,
 } from "../../../src/report.js";
-import { thrownMessage } from "../../../src/utils.js";
+import { listed, thrownMessage } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 
 /** A contender's result that was measured and timed. */
@@ -25,11 +25,14 @@ export interface ReadReport {
   readonly report: Report;
 }
 
+/** A contender's process that ran in a repetition and timed its case. */
+interface TimedProcess extends CaseMeasurement {
+  readonly repetition: number;
+  readonly time: NonNullable<CaseMeasurement["time"]>;
+}
+
 /** Whether `measurement` is a contender's process that timed its case. */
-function isTimedProcess(measurement: CaseMeasurement): measurement is CaseMeasurement & {
-  repetition: number;
-  time: NonNullable<CaseMeasurement["time"]>;
-} {
+function isTimedProcess(measurement: CaseMeasurement): measurement is TimedProcess {
   return measurement.repetition !== null && measurement.time !== null;
 }
 
@@ -90,6 +93,14 @@ function logRatiosByRepetition(
   return ratios;
 }
 
+/** The repetitions of `ran` that `other` lacks, ascending. */
+function repetitionsAlone(
+  ran: ReadonlyMap<number, number>,
+  other: ReadonlyMap<number, number>,
+): number[] {
+  return [...ran.keys()].filter((repetition) => !other.has(repetition)).toSorted((x, y) => x - y);
+}
+
 /**
  * Reads the per-repetition `ln(median_b / median_a)` of two contenders' process medians.
  *
@@ -97,14 +108,26 @@ function logRatiosByRepetition(
  * @param contest - The contest, on one runtime.
  * @param a - The case id of the denominator's contender.
  * @param b - The case id of the numerator's contender.
- * @returns The log ratios over the repetitions both contenders ran, in repetition order, or `null`
- *   when either contender failed, was not timed or is absent.
+ * @returns The log ratios, one per repetition in repetition order, or `null` when either
+ *   contender failed, was not timed or is absent.
+ * @throws RangeError When one contender timed a repetition the other did not; the message names
+ *   both contenders and the repetitions each ran alone.
  */
 export function logRatios(report: Report, contest: Contest, a: string, b: string): number[] | null {
   const denominator = timedContender(report, contest, a);
   const numerator = timedContender(report, contest, b);
   if (denominator === undefined || numerator === undefined) return null;
-  return logRatiosByRepetition(mediansByRepetition(denominator), mediansByRepetition(numerator));
+  const denominators = mediansByRepetition(denominator);
+  const numerators = mediansByRepetition(numerator);
+  const onlyA = repetitionsAlone(denominators, numerators);
+  const onlyB = repetitionsAlone(numerators, denominators);
+  if (onlyA.length > 0 || onlyB.length > 0) {
+    throw new RangeError(
+      `${a} and ${b} ran different repetitions: ${a} alone ran ${listed(onlyA)}; ` +
+        `${b} alone ran ${listed(onlyB)}`,
+    );
+  }
+  return logRatiosByRepetition(denominators, numerators);
 }
 
 /**
@@ -142,6 +165,17 @@ export function percent(logRatio: number): string {
 }
 
 /**
+ * Prints a fraction as a percentage.
+ *
+ * @param fraction - The fraction, as 0.05 for 5 %.
+ * @param digits - The decimals to print.
+ * @returns The percentage, with a sign only when the fraction is negative.
+ */
+export function percentOf(fraction: number, digits: number): string {
+  return `${(fraction * 100).toFixed(digits)} %`;
+}
+
+/**
  * Computes the sample standard deviation.
  *
  * @param values - Two values or more.
@@ -170,25 +204,29 @@ export function estimateLine(ratios: readonly number[], level: number): string {
 }
 
 /**
- * Runs one analysis script's command: reads every report its arguments name, then prints the
- * analysis line by line.
+ * Runs one analysis script's command: parses the process's arguments, reads every report they
+ * name, then prints the analysis line by line.
  *
- * @param script - The script's file name, which a report that cannot be read is named after.
- * @param usage - The usage line, printed when the arguments are not valid.
- * @param options - The parsed arguments, `undefined` when they are not valid.
+ * @param script - The script's name, which every error printed to stderr starts with.
+ * @param usage - The usage line, printed after the error when the arguments are not valid.
+ * @param parse - Turns the arguments after the script's path into the options, throwing an error
+ *   that says what is wrong when they are not valid.
  * @param analyze - Turns the reports, in the arguments' order, into the lines to print.
- * @returns 0 once printed, or 2 after printing to stderr the usage or the error naming a file that
- *   is not a readable repset report.
+ * @returns 0 once printed, or 2 after printing to stderr what is wrong with the arguments and the
+ *   usage, or the error naming a file that is not a readable repset report.
  * @throws Whatever `analyze` throws.
  */
 export function runAnalysis<Options extends { readonly paths: readonly string[] }>(
   script: string,
   usage: string,
-  options: Options | undefined,
+  parse: (args: readonly string[]) => Options,
   analyze: (reports: readonly ReadReport[], options: Options) => readonly string[],
 ): 0 | 2 {
-  if (options === undefined) {
-    console.error(usage);
+  let options: Options;
+  try {
+    options = parse(process.argv.slice(2));
+  } catch (error) {
+    console.error(`${script}: ${thrownMessage(error)}\n${usage}`);
     return 2;
   }
   let reports: ReadReport[];

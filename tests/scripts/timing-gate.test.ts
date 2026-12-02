@@ -14,36 +14,11 @@ import { errorOf } from "../helpers/error-of.js";
 import { ROOT } from "../helpers/fixture-path.js";
 import { requiresRealBunHere } from "../helpers/real-bun.js";
 import { parseReport } from "../helpers/report-file.js";
-import { failed, flatStats, measured } from "../helpers/report-results.js";
+import { failed, flatStats, measured, reportOf } from "../helpers/report-results.js";
 import { temporaryDir, temporaryProject } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
-/** A schema-1 report started at `startedAt`, holding `results` and no contest. */
-function reportOf(results: readonly Result[], startedAt = "2026-11-30T09:00:00.000Z"): Report {
-  return {
-    schema: 1,
-    repset: "0.3.0",
-    startedAt,
-    interrupted: false,
-    options: {
-      runtimes: ["node", "bun"],
-      measure: ["time"],
-      files: null,
-      filter: null,
-      minTime: 1000,
-      minSampleCount: 64,
-      contestRepetitionCount: null,
-      debug: false,
-      seed: null,
-      timeout: 600_000,
-      nodeImport: null,
-      rawSamples: false,
-    },
-    host: { os: "darwin", arch: "arm64", cpu: "Apple M4", coreCount: 10 },
-    results,
-    contests: [],
-  };
-}
+const RUNTIMES = ["node", "bun"] as const;
 
 const RESULTS: Readonly<Record<CountMode, readonly Result[]>> = {
   calibrated: [
@@ -65,7 +40,9 @@ const STARTED_AT: Readonly<Record<CountMode, string>> = {
 /** A repset run that exits 0 printing its count mode's report. */
 const REPORTS_ALL: RunRepset = (_benchFile, countMode) => ({
   status: 0,
-  stdout: `${JSON.stringify(reportOf(RESULTS[countMode], STARTED_AT[countMode]))}\n`,
+  stdout: `${JSON.stringify(
+    reportOf(RESULTS[countMode], { runtimes: RUNTIMES, startedAt: STARTED_AT[countMode] }),
+  )}\n`,
 });
 
 /** A repset run that gives `run` in `countMode` and reports normally in the other. */
@@ -96,7 +73,10 @@ describe("gateReport", () => {
       const report = gateReportIn(REPORTS_ALL);
 
       expect(report).toStrictEqual(
-        reportOf([...RESULTS.calibrated, ...RESULTS["one-call"]], STARTED_AT.calibrated),
+        reportOf([...RESULTS.calibrated, ...RESULTS["one-call"]], {
+          runtimes: RUNTIMES,
+          startedAt: STARTED_AT.calibrated,
+        }),
       );
     });
   });
@@ -177,7 +157,9 @@ describe("gateReport", () => {
     it("throws naming the case and its runtime", () => {
       const runRepset = reportsAllBut("calibrated", {
         status: 0,
-        stdout: JSON.stringify(reportOf([failed("cherry/calibrated", "fn", "kiwi")])),
+        stdout: JSON.stringify(
+          reportOf([failed("cherry/calibrated", "fn", "kiwi")], { runtimes: RUNTIMES }),
+        ),
       });
 
       const error = errorOf(() => gateReportIn(runRepset));

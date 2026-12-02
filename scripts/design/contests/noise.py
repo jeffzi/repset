@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from scipy import stats
 
 import reports
-from reports import Pair, ReportError
+from reports import Pair
 
 # Scales a median absolute deviation to the standard deviation of a normal distribution.
 ROBUST_SD_PER_MAD = 1.4826
@@ -60,12 +60,22 @@ def body_spreads(bodies: Mapping[str, Sequence[Pair]]) -> dict[str, float]:
     return {
         body: statistics.stdev(pair.log_ratio for pair in pairs)
         for body, pairs in bodies.items()
-        if len(pairs) >= 2
+        if len(pairs) >= reports.MIN_REPETITIONS
     }
 
 
 def spread_ratio(spreads: Mapping[str, float]) -> float:
-    """The largest spread over the smallest, infinite when the smallest is zero."""
+    """The largest spread over the smallest.
+
+    Args:
+        spreads: Each body's spread.
+
+    Returns:
+        The ratio, infinite when the smallest spread is zero.
+
+    Raises:
+        ValueError: `spreads` is empty.
+    """
     smallest = min(spreads.values())
     return math.inf if smallest == 0 else max(spreads.values()) / smallest
 
@@ -136,9 +146,7 @@ def _noise_table(paired: Mapping[str, Mapping[str, Sequence[Pair]]]) -> str:
     for runtime, bodies in sorted(paired.items()):
         spreads = body_spreads(bodies)
         if not spreads:
-            raise ReportError(
-                f"no body on {runtime} ran two or more repetitions of both contenders"
-            )
+            raise reports.too_few_repetitions(runtime)
         quietest = min(spreads, key=spreads.__getitem__)
         noisiest = max(spreads, key=spreads.__getitem__)
         rho = size_order(bodies)
@@ -222,6 +230,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         0 on success, 2 when a file is not a repset report or holds no contest to read.
+
+    Raises:
+        SystemExit: With status 2 when argparse rejects the arguments.
     """
     arguments = reports.parser(__doc__)
     arguments.add_argument(

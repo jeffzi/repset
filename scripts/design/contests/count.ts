@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 
 import { signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { thrownMessage } from "../../../src/utils.js";
+import { countFrom, thrownMessage } from "../../../src/utils.js";
 import { readRepsetRun } from "../../check-timing-accuracy.js";
 
 const USAGE = "usage: count.ts [--counts <a>,<b>] [--pairs <n>]";
@@ -68,8 +68,8 @@ export function compareCounts(pairs: readonly (readonly [number, number])[]): Co
  *   more.
  */
 function wholeNumber(option: string, text: string): number {
-  const value = /^\d+$/u.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isSafeInteger(value) || value < 1) {
+  const value = countFrom(text);
+  if (value === undefined) {
     throw new Error(`${option} needs whole numbers of 1 or more, got ${text}`);
   }
   return value;

@@ -12,12 +12,16 @@ import json
 import math
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 REPORT_SCHEMA = 1
+# The default contest of two contenders runs 7 repetitions.
+DEFAULT_REPETITIONS = 7
+# A spread or an effect over a body's repetitions needs two or more of them.
+MIN_REPETITIONS = 2
 
 
 class ReportError(Exception):
@@ -94,6 +98,22 @@ def _body(result: Mapping[str, Any]) -> str:
     return f"{result['name']} {json.dumps(params, sort_keys=True, separators=(',', ':'))}"
 
 
+def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Repetition, Process]]:
+    contender = result["contender"]
+    if contender is None:
+        return
+    cell = Cell(_body(result), result["runtime"]["name"], contender)
+    for measurement in result["measurements"]:
+        time = measurement["time"]
+        if measurement["repetition"] is None or time is None:
+            continue
+        yield (
+            cell,
+            Repetition(index, measurement["repetition"]),
+            Process(time["stats"]["median"], measurement["orderInRepetition"]),
+        )
+
+
 def load(paths: Sequence[Path]) -> Processes:
     """Reads the contest processes of `paths`.
 
@@ -111,20 +131,11 @@ def load(paths: Sequence[Path]) -> Processes:
     """
     cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
     for index, path in enumerate(paths):
+        results = _results(path)
         try:
-            for result in _results(path):
-                contender = result["contender"]
-                if contender is None:
-                    continue
-                cell = Cell(_body(result), result["runtime"]["name"], contender)
-                for measurement in result["measurements"]:
-                    time = measurement["time"]
-                    if measurement["repetition"] is None or time is None:
-                        continue
-                    repetition = Repetition(index, measurement["repetition"])
-                    cells[cell][repetition] = Process(
-                        time["stats"]["median"], measurement["orderInRepetition"]
-                    )
+            for result in results:
+                for cell, repetition, process in _processes(result, index):
+                    cells[cell][repetition] = process
         except (KeyError, TypeError) as error:
             raise ReportError(f"{path} is not a repset report: a result lacks {error}") from error
     return dict(cells)
@@ -222,6 +233,26 @@ def positive(text: str) -> float:
     return value
 
 
+def at_least(text: str, least: int) -> int:
+    """An integer argument of `least` or more.
+
+    Args:
+        text: The argument as given.
+        least: The smallest value accepted.
+
+    Returns:
+        The value.
+
+    Raises:
+        ArgumentTypeError: When the value is below `least`.
+        ValueError: When `text` is not an integer.
+    """
+    value = int(text)
+    if value < least:
+        raise argparse.ArgumentTypeError(f"{text} is below {least}")
+    return value
+
+
 def count(text: str) -> int:
     """An integer argument of 0 or more.
 
@@ -235,19 +266,35 @@ def count(text: str) -> int:
         ArgumentTypeError: When the value is below 0.
         ValueError: When `text` is not an integer.
     """
-    value = int(text)
-    if value < 0:
-        raise argparse.ArgumentTypeError(f"{text} is below 0")
-    return value
+    return at_least(text, 0)
+
+
+def described(doc: str | None) -> argparse.ArgumentParser:
+    """An argument parser described by the first line of `doc`.
+
+    Args:
+        doc: The script's module docstring.
+
+    Returns:
+        The parser, with no arguments added.
+    """
+    return argparse.ArgumentParser(description=doc.splitlines()[0] if doc else None)
 
 
 def parser(doc: str | None) -> argparse.ArgumentParser:
-    """An argument parser taking one or more report paths, described by the first line of `doc`."""
-    result = argparse.ArgumentParser(description=doc.splitlines()[0] if doc else None)
-    result.add_argument(
+    """An argument parser taking one or more report paths, described by the first line of `doc`.
+
+    Args:
+        doc: The script's module docstring.
+
+    Returns:
+        The parser.
+    """
+    arguments = described(doc)
+    arguments.add_argument(
         "reports", nargs="+", type=Path, metavar="report", help="a repset JSON report"
     )
-    return result
+    return arguments
 
 
 def run(
@@ -258,12 +305,15 @@ def run(
     """Parses `argv`, then prints the tables `report` returns, separated by blank lines.
 
     Args:
-        arguments: The script's parser; it exits 2 itself on bad arguments.
+        arguments: The script's parser.
         report: Builds the tables from the parsed arguments.
         argv: The arguments, or `None` for the process's own.
 
     Returns:
         0 when every table printed, 2 when `report` raised `ReportError`, which goes to stderr.
+
+    Raises:
+        SystemExit: With status 2 when argparse rejects the arguments.
     """
     options = arguments.parse_args(argv)
     try:
@@ -294,3 +344,31 @@ def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
             f"no repetition holds both contenders a and b in {', '.join(map(str, paths))}"
         )
     return paired
+
+
+def load_pairs(paths: Sequence[Path]) -> Paired:
+    """Reads the contest processes of `paths` and pairs them.
+
+    Args:
+        paths: The report files, as `load` takes them.
+
+    Returns:
+        Per (body, runtime), the pairs in repetition order.
+
+    Raises:
+        ReportError: A file cannot be read or is not a repset report, or no repetition holds both
+            contenders a and b.
+    """
+    return require_pairs(load(paths), paths)
+
+
+def too_few_repetitions(runtime: str) -> ReportError:
+    """The error for a runtime where no body ran enough repetitions of both contenders.
+
+    Args:
+        runtime: The runtime the message names.
+
+    Returns:
+        The error, for the caller to raise.
+    """
+    return ReportError(f"no body on {runtime} ran two or more repetitions of both contenders")

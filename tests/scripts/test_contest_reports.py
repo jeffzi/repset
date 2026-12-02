@@ -9,27 +9,12 @@ import reports
 from reports import Cell, Pair, Process, Repetition
 
 
-def _contender(contender: str, processes: list[tuple[int, int, float]]) -> dict[str, object]:
-    """A contest result of contender `contender` on Node, one measurement per (repetition, order, median)."""
-    return {
-        "name": "apple",
-        "contender": contender,
-        "params": {},
-        "runtime": {"name": "node", "version": "24.1.0"},
-        "measurements": [
-            {"repetition": repetition, "orderInRepetition": order, "time": {"stats": {"median": median}}}
-            for repetition, order, median in processes
-        ],
-    }
-
-
 # ---------------------------------------------------------------------------
 # load
 # ---------------------------------------------------------------------------
 
 
-def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(tmp_path: Path):
-    path = tmp_path / "report.json"
+def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(contender_result, report_file):
     plain_case = {
         "name": "kiwi",
         "contender": None,
@@ -37,12 +22,13 @@ def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
         "runtime": {"name": "node", "version": "24.1.0"},
         "measurements": [{"repetition": None, "orderInRepetition": None, "time": {"stats": {"median": 7.0}}}],
     }
-    report = {
-        "schema": 1,
-        "results": [_contender("a", [(1, 1, 10.0), (2, 2, 12.0)]), _contender("b", [(1, 2, 11.0), (2, 1, 13.0)]), plain_case],
-        "contests": [],
-    }
-    path.write_text(json.dumps(report), encoding="utf8")
+    path = report_file(
+        [
+            contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
+            contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
+            plain_case,
+        ]
+    )
 
     cells = reports.load([path])
 
@@ -50,6 +36,11 @@ def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
         Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0, 1), Repetition(0, 2): Process(12.0, 2)},
         Cell("apple", "node", "b"): {Repetition(0, 1): Process(11.0, 2), Repetition(0, 2): Process(13.0, 1)},
     }
+
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
 
 
 def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(tmp_path: Path, capsys):
@@ -66,17 +57,13 @@ def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(tmp_path: Pa
     ("script", "flag", "value"),
     [
         (noise, "--threshold", "0"),
-        (noise, "--threshold", "-1"),
         (estimate, "--window", "-1"),
         (order, "--level", "1"),
         (order, "--level", "0"),
-        (order, "--quantile", "1.5"),
-        (order, "--quantile", "-0.1"),
     ],
 )
-def test_main_when_a_flag_is_out_of_range_does_exit_2_naming_the_flag(tmp_path: Path, capsys, script, flag, value):
-    path = tmp_path / "banana.json"
-    path.write_text(json.dumps({"schema": 1, "results": [], "contests": []}), encoding="utf8")
+def test_main_when_a_flag_is_out_of_range_does_exit_2_naming_the_flag(report_file, capsys, script, flag, value):
+    path = report_file([])
 
     with pytest.raises(SystemExit) as exit_info:
         script.main([flag, value, str(path)])

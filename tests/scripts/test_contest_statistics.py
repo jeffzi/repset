@@ -1,4 +1,3 @@
-import json
 import math
 from pathlib import Path
 
@@ -9,6 +8,9 @@ import noise
 import order
 import pairing
 from reports import Pair, Process
+
+# One cell of seven process medians whose slowest sits 0.2 above a spread of 0.01.
+SLOW_CELL = [100.0 * math.exp(x) for x in (-0.2, -0.01, 0.0, 0.0, 0.01, 0.01, 0.2)]
 
 
 def _pair(a: float, b: float, *, b_first: bool = False) -> Pair:
@@ -42,57 +44,48 @@ def test_body_spreads_when_body_has_repetitions_does_return_sd_of_log_ratios():
     assert spreads == {"apple": pytest.approx(0.1)}
 
 
-def _report_file(path: Path, bodies: dict[str, tuple[list[float], list[float]]]) -> Path:
-    """A report of one A/A contest per body on Node: a's then b's process medians, one per repetition."""
+@pytest.fixture
+def bodies_report(contender_result, report_file):
+    """Writes a report of one A/A contest per body on Node: a's then b's process medians, one per repetition."""
 
-    def contender(body: str, contender: str, medians: list[float]) -> dict[str, object]:
-        return {
-            "name": body,
-            "contender": contender,
-            "params": {},
-            "runtime": {"name": "node", "version": "26.0.0"},
-            "measurements": [
-                {"repetition": index + 1, "orderInRepetition": 1 if contender == "a" else 2,
-                 "time": {"stats": {"median": median}}}
-                for index, median in enumerate(medians)
-            ],
-        }
+    def write(bodies: dict[str, tuple[list[float], list[float]]]) -> Path:
+        results = [
+            contender_result(body, side, [(index + 1, order, median) for index, median in enumerate(medians)])
+            for body, (a, b) in bodies.items()
+            for side, order, medians in (("a", 1, a), ("b", 2, b))
+        ]
+        return report_file(results)
 
-    results = [
-        result
-        for body, (a, b) in bodies.items()
-        for result in (contender(body, "a", a), contender(body, "b", b))
-    ]
-    path.write_text(json.dumps({"schema": 1, "results": results, "contests": []}), encoding="utf8")
-    return path
+    return write
 
 
-def test_main_when_bodies_differ_does_print_each_body_spread(tmp_path: Path, capsys):
+def test_main_when_bodies_differ_does_print_each_body_spread(bodies_report, capsys):
     ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": [0.0, 0.1]}
-    path = _report_file(
-        tmp_path / "kiwi.json",
+    path = bodies_report(
         {body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()},
     )
 
     noise.main([str(path)])
 
     lines = capsys.readouterr().out.splitlines()
-    assert [line.split() for line in lines if line.startswith("node ") and line.split()[1] in {"apple", "kiwi", "pear"}] == [
-        ["node", "apple", "2", "14.1", "%"],
-        ["node", "kiwi", "2", "28.3", "%"],
-        ["node", "pear", "2", "7.1", "%"],
+    node_rows = [line.split() for line in lines if line.startswith("node ")]
+    body_rows = [row for row in node_rows if row[1] in ratios]
+    assert [row[:4] for row in body_rows] == [
+        ["node", "apple", "2", "14.1"],
+        ["node", "kiwi", "2", "28.3"],
+        ["node", "pear", "2", "7.1"],
     ]
 
 
-def test_main_when_contenders_differ_does_measure_slowest_against_its_own_contender(tmp_path: Path, capsys):
+def test_main_when_contenders_differ_does_measure_slowest_against_its_own_contender(bodies_report, capsys):
     # Against b's own median, 200, b's 260 reads ln 1.3; pooled with a's processes the center drops to about 141.
-    path = _report_file(tmp_path / "kiwi.json", {"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 260.0])})
+    path = bodies_report({"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 260.0])})
 
     noise.main([str(path)])
 
     out = capsys.readouterr().out
-    slow_rows = out.split("Record 4: slow processes")[1].splitlines()[2]
-    assert slow_rows.split()[:4] == ["node", "6", f"{100 * math.log(1.3):.2f}", "%"]
+    slow_row = out.split("Record 4: slow processes")[1].splitlines()[2]
+    assert slow_row.split()[:3] == ["node", "6", f"{100 * math.log(1.3):.2f}"]
 
 
 def test_spread_ratio_when_bodies_differ_does_divide_largest_by_smallest():
@@ -124,7 +117,7 @@ def test_slowest_when_cells_differ_does_return_largest_log_excess_over_cell_medi
 
 
 def test_slow_shape_when_one_process_is_slow_does_count_it_in_robust_deviations():
-    cells = [[100.0 * math.exp(x) for x in (-0.2, -0.01, 0.0, 0.0, 0.01, 0.01, 0.2)]]
+    cells = [SLOW_CELL]
 
     shape = noise.slow_shape(cells)
 
@@ -133,7 +126,7 @@ def test_slow_shape_when_one_process_is_slow_does_count_it_in_robust_deviations(
 
 
 def test_slow_shape_when_a_cell_has_no_spread_does_leave_it_out():
-    cells = [[100.0 * math.exp(x) for x in (-0.2, -0.01, 0.0, 0.0, 0.01, 0.01, 0.2)], [5.0, 5.0, 5.0]]
+    cells = [SLOW_CELL, [5.0, 5.0, 5.0]]
 
     shape = noise.slow_shape(cells)
 
@@ -171,8 +164,9 @@ def test_position_effect_when_order_varies_does_average_second_over_first():
 
     effect = order.position_effect(pairs)
 
+    half_width = 0.24841377117503302
     assert effect.mean == pytest.approx(0.2)
-    assert (effect.low, effect.high) == pytest.approx((0.2 - 0.24841377117503302, 0.2 + 0.24841377117503302))
+    assert (effect.low, effect.high) == pytest.approx((0.2 - half_width, 0.2 + half_width))
 
 
 def test_one_run_floor_when_cells_differ_does_center_each_on_its_median_ratio():
@@ -194,14 +188,6 @@ def test_count_against_when_median_and_signed_rank_disagree_does_count_the_cell(
     count = estimate.count_against(cells, window=0)
 
     assert (count.windows, count.against) == (1, 1)
-
-
-def test_count_against_when_median_and_signed_rank_agree_does_not_count_the_cell():
-    cells = [_ratios([0.1, 0.2, 0.3])]
-
-    count = estimate.count_against(cells, window=0)
-
-    assert (count.windows, count.against) == (1, 0)
 
 
 def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_rest():

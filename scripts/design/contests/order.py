@@ -22,7 +22,7 @@ import numpy as np
 from scipy import stats
 
 import reports
-from reports import Pair, ReportError
+from reports import Pair
 
 LEVEL = 0.95
 FLOOR_QUANTILE = 0.95
@@ -38,7 +38,18 @@ class Effect:
 
 
 def mean_interval(values: Sequence[float], level: float = LEVEL) -> Effect:
-    """The mean of `values` with its t interval at `level`; needs two or more values."""
+    """The mean of `values` with its t interval.
+
+    Args:
+        values: The sample, two or more values.
+        level: The confidence level of the interval.
+
+    Returns:
+        The mean and the bounds of its t interval at `level`.
+
+    Raises:
+        statistics.StatisticsError: Fewer than two values.
+    """
     mean = statistics.fmean(values)
     half = (
         stats.t.ppf((1 + level) / 2, len(values) - 1)
@@ -49,7 +60,18 @@ def mean_interval(values: Sequence[float], level: float = LEVEL) -> Effect:
 
 
 def position_effect(pairs: Sequence[Pair], level: float = LEVEL) -> Effect:
-    """The mean of ln(second / first) over `pairs`, with its t interval at `level`."""
+    """The mean of ln(second / first) over `pairs`, with its t interval.
+
+    Args:
+        pairs: One body's pairs on one runtime, two or more.
+        level: The confidence level of the interval.
+
+    Returns:
+        The mean and the bounds of its t interval at `level`.
+
+    Raises:
+        statistics.StatisticsError: Fewer than two pairs.
+    """
     return mean_interval([pair.second_over_first for pair in pairs], level)
 
 
@@ -68,9 +90,7 @@ def _interval(effect: Effect) -> str:
 
 
 def _report(options: argparse.Namespace) -> Iterator[str]:
-    paired = reports.by_runtime(
-        reports.require_pairs(reports.load(options.reports), options.reports)
-    )
+    paired = reports.by_runtime(reports.load_pairs(options.reports))
     floors = [
         [runtime, reports.percent(one_run_floor(bodies.values(), options.quantile), 1)]
         for runtime, bodies in sorted(paired.items())
@@ -85,12 +105,10 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
         effects = {
             body: position_effect(pairs, options.level)
             for body, pairs in sorted(bodies.items())
-            if len(pairs) >= 2
+            if len(pairs) >= reports.MIN_REPETITIONS
         }
         if not effects:
-            raise ReportError(
-                f"no body on {runtime} ran two or more repetitions of both contenders"
-            )
+            raise reports.too_few_repetitions(runtime)
         rows += [
             [runtime, body, str(len(bodies[body])), _interval(effect)]
             for body, effect in effects.items()
@@ -114,8 +132,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: The command's arguments, or `None` for the process's own.
 
     Returns:
-        0 on success, 2 on bad arguments, or when a file is not a repset report or holds no contest
-        to read.
+        0 on success, 2 when a file is not a repset report or holds no contest to read.
+
+    Raises:
+        SystemExit: With status 2 when argparse rejects the arguments.
     """
     arguments = reports.parser(__doc__)
     arguments.add_argument(

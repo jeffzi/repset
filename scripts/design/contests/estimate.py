@@ -16,13 +16,13 @@ from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import NDArray
 from scipy import stats
 
 import reports
 from reports import Pair
 
-# The default contest of two contenders runs 7 repetitions.
-WINDOW = 7
+WINDOW = reports.DEFAULT_REPETITIONS
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +33,15 @@ class Count:
     against: int
 
 
-def signed_rank_statistic(log_ratios: Sequence[float]) -> float:
-    """The sum of each nonzero log ratio's sign times its magnitude's rank; ties share a rank."""
+def signed_rank_statistic(log_ratios: Sequence[float] | NDArray[np.float64]) -> float:
+    """The signed-rank statistic of `log_ratios`.
+
+    Args:
+        log_ratios: The log ratios; zeros are dropped.
+
+    Returns:
+        The sum of each nonzero log ratio's sign times its magnitude's rank; ties share a rank.
+    """
     nonzero = np.array([ratio for ratio in log_ratios if ratio != 0])
     return float(np.sum(np.sign(nonzero) * stats.rankdata(np.abs(nonzero))))
 
@@ -61,9 +68,7 @@ def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Coun
 
 
 def _report(options: argparse.Namespace) -> Iterator[str]:
-    paired = reports.by_runtime(
-        reports.require_pairs(reports.load(options.reports), options.reports)
-    )
+    paired = reports.by_runtime(reports.load_pairs(options.reports))
     counts = {
         runtime: count_against(bodies.values(), options.window)
         for runtime, bodies in sorted(paired.items())
@@ -90,8 +95,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: The command's arguments, or `None` for the process's own.
 
     Returns:
-        0 on success, 2 on bad arguments, or when a file is not a repset report or holds no contest
-        to read.
+        0 on success, 2 when a file is not a repset report or holds no contest to read.
+
+    Raises:
+        SystemExit: With status 2 when argparse rejects the arguments.
     """
     arguments = reports.parser(__doc__)
     arguments.add_argument(

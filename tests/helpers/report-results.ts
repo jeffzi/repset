@@ -1,12 +1,14 @@
 import type { ChildPhase } from "../../src/child-protocol.js";
 import type { StrictOmit } from "../../src/command-line.js";
 import type {
+  CaseMeasurement,
   Contest,
   ContestContender,
   FailedResult,
   HeadlineMemory,
   HeadlineTime,
   MeasuredResult,
+  Report,
   Result,
   ResultError,
 } from "../../src/report.js";
@@ -116,6 +118,129 @@ export function contenderResult(
 ): MeasuredResult {
   const stats = median === null ? null : flatStats(median);
   return { ...measured(`${name}/${key}`, runtime, stats, memory), name, contender: key };
+}
+
+/** One process of a contender: its repetition, its order in it, and its median. */
+export interface Process {
+  readonly repetition: number;
+  readonly order: number;
+  readonly median: number;
+}
+
+/** What a contender's timer reads, over what a fake child reads, and the headline's resolution (a fake child's step unless given). */
+interface ContenderOptions {
+  readonly timerResolutionNs?: number;
+  readonly callsPerSample?: number;
+  readonly resolution?: number | undefined;
+}
+
+/** The median of `values`, the mean of the two middle values when their count is even. */
+function medianOf(values: readonly number[]): number {
+  const sorted = values.toSorted((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[middle] ?? Number.NaN)
+    : ((sorted[middle - 1] ?? Number.NaN) + (sorted[middle] ?? Number.NaN)) / 2;
+}
+
+/** The measurement of `process`, timed by the timer `timer` sets over a fake child's. */
+function processMeasurement(
+  { repetition, order, median }: Process,
+  timer: Pick<ContenderOptions, "timerResolutionNs" | "callsPerSample"> = {},
+): CaseMeasurement {
+  const time = measuredChild(median).time;
+  return {
+    repetition,
+    orderInRepetition: order,
+    time: { ...time, sampling: { ...time.sampling, ...timer } },
+    memory: null,
+  };
+}
+
+/** What every result of contender `key` of contest `name` on Node holds, measured or failed. */
+export function contenderBase(name: string, key: string): ResultBase {
+  return { ...resultBase(`${name}/${key}`, "node"), name, contender: key };
+}
+
+/** Contender `key` of contest `name` on Node, measured in `processes` in the order given, its headline the median of their medians. */
+export function contenderOver(
+  name: string,
+  key: string,
+  processes: readonly [Process, ...Process[]],
+  { resolution, ...timer }: ContenderOptions = {},
+): MeasuredResult {
+  const [first, ...rest] = processes;
+  return {
+    ...contenderBase(name, key),
+    status: "ok",
+    error: null,
+    time: nsPerCall(medianOf(processes.map(({ median }) => median)), resolution),
+    memory: null,
+    measurements: [
+      processMeasurement(first, timer),
+      ...rest.map((process) => processMeasurement(process, timer)),
+    ],
+  };
+}
+
+/** Contender `key` of contest `name` on Node, measured in `processes` and failed in the repetition after them. */
+export function failedContender(
+  name: string,
+  key: string,
+  processes: readonly Process[],
+): FailedResult {
+  const { error } = failed(`${name}/${key}`, "fn", "kiwi");
+  return {
+    ...contenderBase(name, key),
+    status: "failed",
+    error,
+    time: null,
+    memory: null,
+    measurements: [
+      ...processes.map((process) => processMeasurement(process)),
+      { repetition: processes.length + 1, orderInRepetition: 1, time: null, memory: null },
+    ],
+  };
+}
+
+/** A schema-1 report of `results` and `contests`, started at `startedAt`, run on `runtimes` with `seed`. */
+export function reportOf(
+  results: readonly Result[],
+  {
+    contests = [],
+    runtimes = ["node"],
+    seed = null,
+    startedAt = "2026-11-30T09:00:00.000Z",
+  }: {
+    contests?: readonly Contest[];
+    runtimes?: Report["options"]["runtimes"];
+    seed?: number | null;
+    startedAt?: string;
+  } = {},
+): Report {
+  return {
+    schema: 1,
+    repset: "0.3.0",
+    startedAt,
+    interrupted: false,
+    options: {
+      runtimes,
+      measure: ["time"],
+      files: null,
+      filter: null,
+      minTime: 1000,
+      minSampleCount: 64,
+      contestRepetitionCount: null,
+      debug: false,
+      seed,
+      timeout: 600_000,
+      nodeImport: null,
+      rawSamples: false,
+    },
+    host: { os: "darwin", arch: "arm64", cpu: "Apple M4", coreCount: 10 },
+    results,
+    contests,
+  };
 }
 
 /** Contender `id` of a contest entry, with its median, and its ratio and rank once judged (null otherwise). */

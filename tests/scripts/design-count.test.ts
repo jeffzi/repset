@@ -13,13 +13,16 @@ const PAIRS: readonly (readonly [number, number])[] = [
 ];
 
 describe("compareCounts", () => {
-  it("returns each count's median per call and the second's gap relative to the first", () => {
+  it("returns each count's median per call", () => {
     const comparison = compareCounts(PAIRS);
 
-    expect({ medians: comparison.medians, gap: comparison.gap }).toStrictEqual({
-      medians: [100, 150],
-      gap: expect.closeTo(0.5, 12),
-    });
+    expect(comparison.medians).toStrictEqual([100, 150]);
+  });
+
+  it("returns the second count's gap relative to the first", () => {
+    const comparison = compareCounts(PAIRS);
+
+    expect(comparison.gap).toBeCloseTo(0.5, 12);
   });
 
   it("returns the exact signed-rank p of the per-pair log ratios", () => {

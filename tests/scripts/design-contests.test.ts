@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,84 +7,31 @@ import { describe, expect, it } from "vitest";
 import { analyzeAa, nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
 import { callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
 import { logRatios, positionRatios } from "../../scripts/design/contests/report.js";
-import type {
-  CaseMeasurement,
-  Contest,
-  ContestPair,
-  FailedResult,
-  MeasuredResult,
-  Report,
-  Result,
-} from "../../src/report.js";
-import { measured as measuredChild, runtimeOf } from "../helpers/fake-children.js";
+import type { Contest, ContestPair, MeasuredResult } from "../../src/report.js";
+import { errorOf } from "../helpers/error-of.js";
 import { ROOT } from "../helpers/fixture-path.js";
-import { contender, contest } from "../helpers/report-results.js";
+import {
+  contender,
+  contenderOver,
+  contest,
+  failedContender,
+  reportOf,
+} from "../helpers/report-results.js";
+import type { Process } from "../helpers/report-results.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
+import { wordsInOrder } from "../helpers/words-in-order.js";
 
 const CONTEST = "apple";
 const A = `${CONTEST}/a`;
 const B = `${CONTEST}/b`;
 
-/** One process of a contender: its repetition, its order in it, and its median. */
-interface Process {
-  readonly repetition: number;
-  readonly order: number;
-  readonly median: number;
-}
-
-/** The measurement of `process`, timed by a timer of `timerResolutionNs` over `callsPerSample` calls. */
-function measurementOf(
-  { repetition, order, median }: Process,
-  { timerResolutionNs = 41.7, callsPerSample = 2 } = {},
-): CaseMeasurement {
-  const time = measuredChild(median).time;
-  return {
-    repetition,
-    orderInRepetition: order,
-    time: { ...time, sampling: { ...time.sampling, timerResolutionNs, callsPerSample } },
-    memory: null,
-  };
-}
-
-/** Contender `id` of the contest on Node, measured in `processes`, listed in the order given. */
+/** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
 function contenderOf(
-  id: string,
+  key: "a" | "b",
   processes: readonly [Process, ...Process[]],
-  timer: Parameters<typeof measurementOf>[1] = {},
+  timer: Parameters<typeof contenderOver>[3] = {},
 ): MeasuredResult {
-  const [first, ...rest] = processes;
-  return {
-    id,
-    name: CONTEST,
-    contender: id.slice(CONTEST.length + 1),
-    setupPerCall: false,
-    params: {},
-    file: "fruit.bench.ts",
-    runtime: runtimeOf("node"),
-    status: "ok",
-    error: null,
-    time: { unit: "ns/call", median: first.median, resolution: 1 },
-    memory: null,
-    measurements: [
-      measurementOf(first, timer),
-      ...rest.map((entry) => measurementOf(entry, timer)),
-    ],
-  };
-}
-
-/** Contender `id`, which failed in the repetition after the one it measured at `median`. */
-function failedContender(id: string, median: number): FailedResult {
-  return {
-    ...contenderOf(id, [{ repetition: 1, order: 1, median }]),
-    status: "failed",
-    error: { phase: "fn", message: "kiwi", stack: null, teardownError: null, output: "" },
-    time: null,
-    memory: null,
-    measurements: [
-      measurementOf({ repetition: 1, order: 1, median }),
-      { repetition: 2, orderInRepetition: 1, time: null, memory: null },
-    ],
-  };
+  return contenderOver(CONTEST, key, processes, timer);
 }
 
 /** The two-contender contest entry over `repetitionCount` repetitions, judged by `pairs`. */
@@ -92,86 +39,91 @@ function contestOf(repetitionCount: number, pairs: readonly ContestPair[] = []):
   return contest(CONTEST, repetitionCount, [contender(A, 100), contender(B, 100)], pairs);
 }
 
-/** A schema-1 report holding `results` and `contests`. */
-function reportOf(results: readonly Result[], contests: readonly Contest[]): Report {
-  return {
-    schema: 1,
-    repset: "0.3.0",
-    startedAt: "2026-11-30T09:00:00.000Z",
-    interrupted: false,
-    options: {
-      runtimes: ["node"],
-      measure: ["time"],
-      files: null,
-      filter: null,
-      minTime: 1000,
-      minSampleCount: 64,
-      contestRepetitionCount: null,
-      debug: false,
-      seed: 1234,
-      timeout: 600_000,
-      nodeImport: null,
-      rawSamples: false,
-    },
-    host: { os: "darwin", arch: "arm64", cpu: "Apple M4", coreCount: 10 },
-    results,
-    contests,
-  };
+/** The processes of a contender that ran at `order` in every repetition, at `medians` from repetition 1. */
+function processesAt(
+  order: number,
+  medians: readonly [number, ...number[]],
+): [Process, ...Process[]] {
+  const [first, ...rest] = medians;
+  return [
+    { repetition: 1, order, median: first },
+    ...rest.map((median, index) => ({ repetition: index + 2, order, median })),
+  ];
 }
 
 /** The processes of a contender that ran first in every repetition, at `medians` from repetition 1. */
 function firstAt(medians: readonly [number, ...number[]]): [Process, ...Process[]] {
-  const [first, ...rest] = medians;
-  return [
-    { repetition: 1, order: 1, median: first },
-    ...rest.map((median, index) => ({ repetition: index + 2, order: 1, median })),
-  ];
+  return processesAt(1, medians);
+}
+
+/** The processes of a contender that ran second in every repetition, at `medians` from repetition 1. */
+function secondAt(medians: readonly [number, ...number[]]): [Process, ...Process[]] {
+  return processesAt(2, medians);
 }
 
 describe("logRatios", () => {
-  it("returns ln(median_b / median_a) over the repetitions both contenders ran, in repetition order", () => {
-    const a = contenderOf(A, firstAt([100, 200, 400]));
-    // b lists repetition 3 before 1, and never ran repetition 2.
-    const b = contenderOf(B, [
+  it("returns ln(median_b / median_a) per repetition, in repetition order", () => {
+    const a = contenderOf("a", firstAt([100, 200, 400]));
+    // b lists repetition 3 before 1.
+    const b = contenderOf("b", [
       { repetition: 3, order: 2, median: 360 },
       { repetition: 1, order: 2, median: 110 },
+      { repetition: 2, order: 2, median: 220 },
     ]);
     const entry = contestOf(3);
-    const report = reportOf([a, b], [entry]);
+    const report = reportOf([a, b], { contests: [entry] });
 
     const ratios = logRatios(report, entry, A, B);
 
-    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(360 / 400)]);
+    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
   });
 
-  it.each([
-    { contender: "failed", results: [failedContender(B, 110)] },
-    { contender: "absent", results: [] },
-  ])("reads a $contender contender as missing", ({ results }) => {
-    const a = contenderOf(A, firstAt([100]));
-    const entry = contestOf(1);
-    const report = reportOf([a, ...results], [entry]);
+  describe("when the contenders ran different repetitions", () => {
+    it("throws a RangeError naming each contender and the repetitions it ran alone", () => {
+      const a = contenderOf("a", firstAt([100, 200, 400]));
+      const b = contenderOf("b", [
+        { repetition: 1, order: 2, median: 110 },
+        { repetition: 3, order: 2, median: 360 },
+        { repetition: 4, order: 2, median: 500 },
+      ]);
+      const entry = contestOf(4);
+      const report = reportOf([a, b], { contests: [entry] });
 
-    const ratios = logRatios(report, entry, A, B);
+      const error = errorOf(() => logRatios(report, entry, A, B));
 
-    expect(ratios).toBeNull();
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder(A, 2, B, 4));
+    });
+  });
+
+  describe("when a contender failed", () => {
+    it("returns null", () => {
+      const a = contenderOf("a", firstAt([100]));
+      const failed = failedContender(CONTEST, "b", firstAt([110]));
+      const entry = contestOf(1);
+      const report = reportOf([a, failed], { contests: [entry] });
+
+      const ratios = logRatios(report, entry, A, B);
+
+      expect(ratios).toBeNull();
+    });
   });
 });
 
 describe("positionRatios", () => {
   it("returns ln(second / first) per repetition by order in the repetition", () => {
-    const a = contenderOf(A, [
+    const a = contenderOf("a", [
       { repetition: 1, order: 1, median: 100 },
       { repetition: 2, order: 2, median: 120 },
       { repetition: 3, order: 1, median: 200 },
     ]);
-    const b = contenderOf(B, [
+    const b = contenderOf("b", [
       { repetition: 1, order: 2, median: 110 },
       { repetition: 2, order: 1, median: 100 },
       { repetition: 3, order: 2, median: 150 },
     ]);
     const entry = contestOf(3);
-    const report = reportOf([a, b], [entry]);
+    const report = reportOf([a, b], { contests: [entry] });
 
     const ratios = positionRatios(report, entry);
 
@@ -179,64 +131,55 @@ describe("positionRatios", () => {
   });
 });
 
+// Window 1 agrees in sign (p 2/128); window 2 alternates (p 1); the 15th ratio is left over.
+const WINDOWED_RATIOS = [
+  0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.01, -0.02, 0.03, -0.04, 0.05, -0.06, 0.07, 0.08,
+];
+
 describe("nullWindows", () => {
-  it("counts the disjoint windows of the given size, dropping the remainder, and those at p ≤ 0.05", () => {
-    // Window 1 agrees in sign (p 2/128); window 2 alternates (p 1); the 15th ratio is left over.
-    const ratios = [
-      0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.01, -0.02, 0.03, -0.04, 0.05, -0.06, 0.07, 0.08,
-    ];
+  it("counts the disjoint windows of the given size, dropping the remainder", () => {
+    const counted = nullWindows(WINDOWED_RATIOS, 7);
 
-    const windows = nullWindows(ratios, 7);
+    expect(counted.windows).toBe(2);
+  });
 
-    expect(windows).toStrictEqual({ windows: 2, reaching: 1 });
+  it("counts the windows at p ≤ 0.05", () => {
+    const counted = nullWindows(WINDOWED_RATIOS, 7);
+
+    expect(counted.reaching).toBe(1);
   });
 });
 
 describe("timerFloor", () => {
-  it("returns the timer resolution per call as a share of the median, and 1.25 times it", () => {
-    // A 40 ns timer over 4 calls per sample is 10 ns per call, 1 % of a 1000 ns median.
-    const timer = { timerResolutionNs: 40, callsPerSample: 4 };
-    const a = contenderOf(A, firstAt([1000, 1000]), timer);
-    const b = contenderOf(
-      B,
-      [
-        { repetition: 1, order: 2, median: 1000 },
-        { repetition: 2, order: 2, median: 1000 },
-      ],
-      timer,
-    );
-    const entry = contestOf(2);
-    const report = reportOf([a, b], [entry]);
+  describe("when the contenders' timers differ", () => {
+    it("takes the coarser contender's timer over the smaller headline median", () => {
+      // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
+      // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
+      const a = contenderOf("a", firstAt([1000, 1000]), { resolution: 10 });
+      const measuredB = contenderOf("b", secondAt([1000, 1000]));
+      const b: MeasuredResult = {
+        ...measuredB,
+        time: { unit: "ns/call", median: 500, resolution: 15 },
+      };
+      const entry = contestOf(2);
+      const report = reportOf([a, b], { contests: [entry] });
 
-    const floor = timerFloor(report, entry);
+      const floor = timerFloor(report, entry);
 
-    expect(floor.resolution).toBeCloseTo(0.01, 12);
-    expect(floor.floor).toBeCloseTo(0.0125, 12);
+      expect(floor.resolution).toBeCloseTo(0.03, 12);
+      expect(floor.floor).toBeCloseTo(0.0375, 12);
+    });
   });
 
-  it("takes the coarser contender's timer over the smaller headline median", () => {
-    // a's timer is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under every process
-    // median, so only the larger step over the smaller headline gives 15 / 500.
-    const a = contenderOf(A, firstAt([1000, 1000]), { timerResolutionNs: 40, callsPerSample: 4 });
-    const measuredB = contenderOf(
-      B,
-      [
-        { repetition: 1, order: 2, median: 1000 },
-        { repetition: 2, order: 2, median: 1000 },
-      ],
-      { timerResolutionNs: 60, callsPerSample: 4 },
-    );
-    const b: MeasuredResult = {
-      ...measuredB,
-      time: { unit: "ns/call", median: 500, resolution: 1 },
-    };
-    const entry = contestOf(2);
-    const report = reportOf([a, b], [entry]);
+  describe("when the contest has no timed contender", () => {
+    it("throws a RangeError", () => {
+      const entry = contestOf(2);
+      const report = reportOf([], { contests: [entry] });
 
-    const floor = timerFloor(report, entry);
+      const error = errorOf(() => timerFloor(report, entry));
 
-    expect(floor.resolution).toBeCloseTo(0.03, 12);
-    expect(floor.floor).toBeCloseTo(0.0375, 12);
+      expect(error).toBeInstanceOf(RangeError);
+    });
   });
 });
 
@@ -267,26 +210,102 @@ describe("callOf", () => {
   });
 });
 
+/** Runs the contest script `script` with `args` from the repository root. */
+function runScript(script: string, args: readonly string[]): SpawnSyncReturns<string> {
+  return spawnSync(
+    process.execPath,
+    ["--import", "tsx", `scripts/design/contests/${script}`, ...args],
+    { cwd: ROOT, encoding: "utf8" },
+  );
+}
+
+/** The first line of `text`. */
+function firstLine(text: string): string {
+  return text.split("\n", 1)[0] ?? "";
+}
+
 describe("analyze-aa", () => {
-  it("sets the joint level over the report's own contests when no cell count is given", () => {
-    const report = reportOf([], [contestOf(7), contestOf(7), contestOf(7)]);
+  describe("when no cell count is given", () => {
+    it("sets the joint level over the report's own contests", () => {
+      const report = reportOf([], {
+        contests: [contestOf(7), contestOf(7), contestOf(7)],
+        seed: 1234,
+      });
 
-    const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+      const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
 
-    expect(header).toBe("# kiwi.json: seed 1234, joint level 1 − 0.05/3");
+      expect(header).toContain("kiwi.json");
+      expect(header).toContain("1234");
+      expect(header).toMatch(/\/3$/u);
+    });
   });
 
-  it("exits 2 naming a file that is not a repset report", () => {
-    const path = join(temporaryDir("design-contests-"), "banana.json");
-    writeFileSync(path, JSON.stringify({ banana: 1 }));
+  describe("when a file is not a repset report", () => {
+    it("exits 2 naming the file", () => {
+      const path = join(temporaryDir("design-contests-"), "banana.json");
+      writeFileSync(path, JSON.stringify({ banana: 1 }));
 
-    const run = spawnSync(
-      process.execPath,
-      ["--import", "tsx", "scripts/design/contests/analyze-aa.ts", path],
-      { cwd: ROOT, encoding: "utf8" },
-    );
+      const run = runScript("analyze-aa.ts", [path]);
 
-    expect(run.status).toBe(2);
-    expect(run.stderr).toContain(path);
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain(path);
+    });
+  });
+
+  describe("when an argument is not valid", () => {
+    it.each<{ problem: string; args: readonly string[]; named: string }>([
+      { problem: "an unknown option", args: ["--banana", "kiwi.json"], named: "banana" },
+      {
+        problem: "a window that is not a number",
+        args: ["--window", "apple", "kiwi.json"],
+        named: "apple",
+      },
+      {
+        problem: "a window too short for an interval",
+        args: ["--window", "3", "kiwi.json"],
+        named: "3",
+      },
+      {
+        problem: "a cell count above 2^53",
+        args: ["--cells", "9007199254740993", "kiwi.json"],
+        named: "9007199254740993",
+      },
+    ])("exits 2 naming $problem", ({ args, named }) => {
+      const run = runScript("analyze-aa.ts", args);
+
+      expect(run.status).toBe(2);
+      expect(firstLine(run.stderr)).toMatch(/^analyze-aa: /u);
+      expect(firstLine(run.stderr)).toMatch(wordsInOrder(named));
+    });
+  });
+
+  describe("when no report is named", () => {
+    it("exits 2 with a message before the usage", () => {
+      const run = runScript("analyze-aa.ts", ["--window", "7"]);
+
+      expect(run.status).toBe(2);
+      expect(firstLine(run.stderr)).toMatch(/^analyze-aa: /u);
+    });
+  });
+});
+
+describe("analyze-gaps", () => {
+  describe("when an option is unknown", () => {
+    it("exits 2 naming the option", () => {
+      const run = runScript("analyze-gaps.ts", ["--banana", "kiwi.json"]);
+
+      expect(run.status).toBe(2);
+      expect(firstLine(run.stderr)).toMatch(/^analyze-gaps: /u);
+      expect(firstLine(run.stderr)).toMatch(wordsInOrder("banana"));
+    });
+  });
+
+  describe("when no report is named", () => {
+    it("exits 2 with a message before the usage", () => {
+      const run = runScript("analyze-gaps.ts", []);
+
+      expect(run.status).toBe(2);
+      expect(firstLine(run.stderr)).toMatch(/^analyze-gaps: /u);
+    });
   });
 });

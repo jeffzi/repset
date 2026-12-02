@@ -7,20 +7,27 @@
  *
  *   node --import tsx scripts/design/contests/analyze-gaps.ts <report.json>...
  */
+import { parseArgs } from "node:util";
+
 import { hodgesLehmann } from "../../../src/judge.js";
 import type { ContestPair } from "../../../src/report.js";
-import { quantile } from "../../../src/utils.js";
+import { medianOf } from "../../../src/run.js";
+import { ALPHA } from "../../../src/schedule.js";
 import {
   estimateLine,
   logRatios,
   percent,
+  percentOf,
   type ReadReport,
   runAnalysis,
   standardDeviation,
 } from "./report.js";
 
+/** How far a repetition may sit from its cell's pooled estimate, as a ratio's percentage. */
+const OUTLIER_PERCENT = 5;
+
 /** A repetition this far from its cell's pooled estimate, in log ratio, counts as an outlier. */
-const OUTLIER = Math.log(1.05);
+const OUTLIER = Math.log(1 + OUTLIER_PERCENT / 100);
 
 const USAGE = "usage: analyze-gaps.ts <report.json>...";
 
@@ -50,12 +57,8 @@ export function callOf(pair: ContestPair | undefined, faster: string): GapCall {
 
 /** The median absolute deviation, scaled by 1.4826 to estimate a normal sd. */
 function scaledMad(values: readonly number[]): number {
-  const center = quantile(
-    values.toSorted((x, y) => x - y),
-    0.5,
-  );
-  const deviations = values.map((value) => Math.abs(value - center)).toSorted((x, y) => x - y);
-  return 1.4826 * quantile(deviations, 0.5);
+  const center = medianOf(values);
+  return 1.4826 * medianOf(values.map((value) => Math.abs(value - center)));
 }
 
 /** Every contest of `reports`, by runtime and name, in the order first met. */
@@ -95,10 +98,10 @@ function cellLines(key: string, cell: Cell): string[] {
   return [
     `${key}: base called faster ${faster}/${runs} (${((faster / runs) * 100).toFixed(0)} %),` +
       ` slow ${slower}, tie ${tie}, failed ${failed}`,
-    `  slow/base over every repetition: ${estimateLine(cell.ratios, 0.95)}`,
-    `  per-repetition sd ${(standardDeviation(cell.ratios) * 100).toFixed(2)} %,` +
-      ` scaled MAD ${(scaledMad(cell.ratios) * 100).toFixed(2)} %;` +
-      ` ${outliers.length} repetitions more than 5 % from the estimate:` +
+    `  slow/base over every repetition: ${estimateLine(cell.ratios, 1 - ALPHA)}`,
+    `  per-repetition sd ${percentOf(standardDeviation(cell.ratios), 2)},` +
+      ` scaled MAD ${percentOf(scaledMad(cell.ratios), 2)};` +
+      ` ${outliers.length} repetitions more than ${OUTLIER_PERCENT} % from the estimate:` +
       ` ${outliers.length > 0 ? outliers.join(", ") : "none"}`,
     ...cell.ties.map((line) => `  tie ${line}`),
   ];
@@ -110,7 +113,7 @@ function cellLines(key: string, cell: Cell): string[] {
  * @param reports - The reports, one per run, each with the path it was read from.
  * @returns The run count, then each contest's lines over every run.
  * @throws RangeError When a contest's repetitions, over every run, are none or too few for an
- *   interval at 95 %.
+ *   interval at 95 %, or a run's two contenders ran different repetitions.
  */
 export function analyzeGaps(reports: readonly ReadReport[]): string[] {
   return [
@@ -119,17 +122,20 @@ export function analyzeGaps(reports: readonly ReadReport[]): string[] {
   ];
 }
 
-/** The command's options: the reports to read, or `undefined` when none is named. */
-function parseGapsArgs(args: readonly string[]): { readonly paths: readonly string[] } | undefined {
-  if (args.length === 0 || args.some((arg) => arg.startsWith("-"))) return undefined;
-  return { paths: args };
+/**
+ * Parses the command's arguments.
+ *
+ * @param args - The arguments after the script's path.
+ * @returns The reports to read.
+ * @throws TypeError From `parseArgs` on any option, since the command takes none.
+ * @throws Error When no report is named.
+ */
+function parseGapsArgs(args: readonly string[]): { readonly paths: readonly string[] } {
+  const { positionals } = parseArgs({ args: [...args], allowPositionals: true, options: {} });
+  if (positionals.length === 0) throw new Error("no report named");
+  return { paths: positionals };
 }
 
 if (import.meta.main) {
-  process.exitCode = runAnalysis(
-    "analyze-gaps",
-    USAGE,
-    parseGapsArgs(process.argv.slice(2)),
-    analyzeGaps,
-  );
+  process.exitCode = runAnalysis("analyze-gaps", USAGE, parseGapsArgs, analyzeGaps);
 }

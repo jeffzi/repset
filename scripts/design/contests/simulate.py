@@ -49,12 +49,14 @@ import reports
 LEVEL = 0.05
 SEED = 7
 SIMULATIONS = 2000
-# Provisional until noise.py's slow-process shape sets them.
+# SLOW_SHARE and SLOW_SHIFT are provisional: never measured. Do not set them from noise.py's
+# slow-process shape: it counts robust SDs of the whole log median, shared noise included, not SDs
+# of the model's normal part.
 SLOW_SHARE = 0.05
 SLOW_SHIFT = 5.0
 SPREAD = 0.03
 GAP = 0.05
-REPETITIONS = 7
+REPETITIONS = reports.DEFAULT_REPETITIONS
 FEWER_REPETITIONS = 6
 SIGN_SPREAD = 0.06
 SIGN_REPETITIONS = 8
@@ -65,6 +67,12 @@ FLOOR_GAP = 0.10
 CONTENDERS = 4
 GROUP_REPETITIONS = 8
 STEP = 0.05
+# Tied ranks sum to halves; the tolerance keeps a pattern equal to the observed one counted.
+RANK_TIE_TOLERANCE = 1e-9
+NO_CORRECTION = "none"
+HOLM_EVERY_PAIR = "Holm, every pair"
+HOLM_NEIGHBORS = "Holm, neighbors"
+RULES = (NO_CORRECTION, HOLM_EVERY_PAIR, HOLM_NEIGHBORS)
 
 type Floats = NDArray[np.float64]
 type Claim = tuple[int, int]
@@ -102,7 +110,7 @@ class FloorCalls:
     wrong_way: int
 
 
-def log_ratios(
+def draw_log_ratios(
     rng: np.random.Generator, noise: Noise, gap: float, size: int | tuple[int, ...]
 ) -> Floats:
     """Draws ln(b / a) for repetitions whose contender b is `gap` slower than a."""
@@ -117,19 +125,32 @@ def _sign_patterns(n: int) -> Floats:
 
 
 def signed_rank_p(log_ratios: Floats) -> float:
-    """The exact two-sided signed-rank p over every sign pattern, zeros dropped; 1 below two."""
+    """The exact two-sided signed-rank p over every sign pattern.
+
+    Args:
+        log_ratios: The log ratios; zeros are dropped.
+
+    Returns:
+        The p value, 1 when fewer than two log ratios are nonzero.
+    """
     nonzero = log_ratios[log_ratios != 0]
     if len(nonzero) < 2:
         return 1.0
     ranks = stats.rankdata(np.abs(nonzero))
     observed = abs(estimate.signed_rank_statistic(nonzero))
     null = np.abs(_sign_patterns(len(nonzero)) @ ranks)
-    # Tied ranks sum to halves; the tolerance keeps a pattern equal to the observed one counted.
-    return float(np.mean(null >= observed - 1e-9))
+    return float(np.mean(null >= observed - RANK_TIE_TOLERANCE))
 
 
 def sign_p(log_ratios: Floats) -> float:
-    """The exact two-sided sign-test p, zeros dropped; 1 when every ratio is zero."""
+    """The exact two-sided sign-test p.
+
+    Args:
+        log_ratios: The log ratios; zeros are dropped.
+
+    Returns:
+        The p value, 1 when every log ratio is zero.
+    """
     nonzero = log_ratios[log_ratios != 0]
     if len(nonzero) == 0:
         return 1.0
@@ -160,11 +181,15 @@ def false_claim(claims: Iterable[Claim], gaps: Sequence[float]) -> bool:
     return any(gaps[faster] >= gaps[slower] for faster, slower in claims)
 
 
+def _ratios(readings: Floats, a: int, b: int) -> Floats:
+    return readings[:, b] - readings[:, a]
+
+
 def _claims(readings: Floats, pairs: Sequence[Claim], rejects: Sequence[bool]) -> set[Claim]:
     claims: set[Claim] = set()
     for (a, b), reject in zip(pairs, rejects, strict=True):
         if reject:
-            slower_b = np.median(readings[:, b] - readings[:, a]) > 0
+            slower_b = np.median(_ratios(readings, a, b)) > 0
             claims.add((a, b) if slower_b else (b, a))
     return claims
 
@@ -181,14 +206,14 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
     """
     contenders = readings.shape[1]
     every = list(itertools.combinations(range(contenders), 2))
-    p_every = [signed_rank_p(readings[:, b] - readings[:, a]) for a, b in every]
+    p_every = [signed_rank_p(_ratios(readings, a, b)) for a, b in every]
     order = np.argsort(np.median(readings, axis=0))
     neighbors = [(int(a), int(b)) for a, b in itertools.pairwise(order)]
-    p_neighbors = [signed_rank_p(readings[:, b] - readings[:, a]) for a, b in neighbors]
+    p_neighbors = [signed_rank_p(_ratios(readings, a, b)) for a, b in neighbors]
     return {
-        "none": _claims(readings, every, [p < LEVEL for p in p_every]),
-        "Holm, every pair": _claims(readings, every, holm_rejects(p_every)),
-        "Holm, neighbors": _claims(readings, neighbors, holm_rejects(p_neighbors)),
+        NO_CORRECTION: _claims(readings, every, [p < LEVEL for p in p_every]),
+        HOLM_EVERY_PAIR: _claims(readings, every, holm_rejects(p_every)),
+        HOLM_NEIGHBORS: _claims(readings, neighbors, holm_rejects(p_neighbors)),
     }
 
 
@@ -204,7 +229,7 @@ def _rejection_row(
 ) -> list[str]:
     row = [reports.percent(spread, 1), str(n), reports.percent(gap, 0)]
     for noise in _models(options, spread).values():
-        draws = log_ratios(rng, noise, gap, (options.simulations, n))
+        draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
         rank = np.mean([signed_rank_p(d) < LEVEL for d in draws])
         sign = np.mean([sign_p(d) < LEVEL for d in draws])
         row += [reports.percent(float(rank), 0), reports.percent(float(sign), 0)]
@@ -224,22 +249,24 @@ _REJECTION_HEADER = [
 
 def _floor_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
     rows = []
-    for floor in (options.low_floor, options.high_floor):
-        for spread in (options.spread, options.noisy_spread):
-            for gap in (0.0, options.floor_gap):
-                row = [
-                    reports.percent(floor, 1),
-                    reports.percent(spread, 1),
-                    reports.percent(gap, 0),
-                ]
-                for noise in _models(options, spread).values():
-                    calls = floor_calls(log_ratios(rng, noise, gap, options.simulations), floor)
-                    wrong_way = calls.wrong_way / options.simulations if gap > 0 else math.nan
-                    row += [
-                        reports.percent(calls.called / options.simulations, 0),
-                        reports.percent(wrong_way, 1),
-                    ]
-                rows.append(row)
+    for floor, spread, gap in itertools.product(
+        (options.low_floor, options.high_floor),
+        (options.spread, options.noisy_spread),
+        (0.0, options.floor_gap),
+    ):
+        row = [
+            reports.percent(floor, 1),
+            reports.percent(spread, 1),
+            reports.percent(gap, 0),
+        ]
+        for noise in _models(options, spread).values():
+            calls = floor_calls(draw_log_ratios(rng, noise, gap, options.simulations), floor)
+            wrong_way = calls.wrong_way / options.simulations if gap > 0 else math.nan
+            row += [
+                reports.percent(calls.called / options.simulations, 0),
+                reports.percent(wrong_way, 1),
+            ]
+        rows.append(row)
     header = [
         "floor",
         "spread",
@@ -253,7 +280,6 @@ def _floor_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
 
 
 def _group_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
-    rules = ("none", "Holm, every pair", "Holm, neighbors")
     shapes = {
         "identical": [0.0] * options.contenders,
         f"staggered by {reports.percent(options.step, 0)}": [
@@ -261,27 +287,28 @@ def _group_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
         ],
     }
     rows = []
-    for model, noise in _models(options, options.spread).items():
-        for shape, gaps in shapes.items():
-            real = [(f, s) for f in range(len(gaps)) for s in range(len(gaps)) if gaps[f] < gaps[s]]
-            false = dict.fromkeys(rules, 0)
-            found = dict.fromkeys(rules, 0.0)
-            for _ in range(options.simulations):
-                readings = noise.draw(rng, (options.group_repetitions, len(gaps))) + np.log1p(gaps)
-                for rule, claims in contest_claims(readings).items():
-                    false[rule] += false_claim(claims, gaps)
-                    if real:
-                        found[rule] += sum(pair in claims for pair in real) / len(real)
-            row = [model, shape]
-            for rule in rules:
-                share = found[rule] / options.simulations if real else math.nan
-                row += [
-                    reports.percent(false[rule] / options.simulations, 1),
-                    reports.percent(share, 0),
-                ]
-            rows.append(row)
+    for (model, noise), (shape, gaps) in itertools.product(
+        _models(options, options.spread).items(), shapes.items()
+    ):
+        real = [(f, s) for f in range(len(gaps)) for s in range(len(gaps)) if gaps[f] < gaps[s]]
+        false = dict.fromkeys(RULES, 0)
+        found = dict.fromkeys(RULES, 0.0)
+        for _ in range(options.simulations):
+            readings = noise.draw(rng, (options.group_repetitions, len(gaps))) + np.log1p(gaps)
+            for rule, claims in contest_claims(readings).items():
+                false[rule] += false_claim(claims, gaps)
+                if real:
+                    found[rule] += sum(pair in claims for pair in real) / len(real)
+        row = [model, shape]
+        for rule in RULES:
+            share = found[rule] / options.simulations if real else math.nan
+            row += [
+                reports.percent(false[rule] / options.simulations, 1),
+                reports.percent(share, 0),
+            ]
+        rows.append(row)
     header = ["model", "gaps"] + [
-        f"{column}, {rule}" for rule in rules for column in ("false", "found")
+        f"{column}, {rule}" for rule in RULES for column in ("false", "found")
     ]
     title = (
         f"Record 5: {options.contenders} contenders at {options.group_repetitions} repetitions"
@@ -338,14 +365,11 @@ def whole(text: str) -> int:
         ArgumentTypeError: When the value is below 1.
         ValueError: When `text` is not an integer.
     """
-    value = int(text)
-    if value < 1:
-        raise argparse.ArgumentTypeError(f"{text} is below 1")
-    return value
+    return reports.at_least(text, 1)
 
 
 def _parser() -> argparse.ArgumentParser:
-    arguments = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    arguments = reports.described(__doc__)
     flags: list[tuple[str, Callable[[str], object], object, str]] = [
         ("--seed", reports.count, SEED, "seed of the random generator"),
         ("--simulations", whole, SIMULATIONS, "simulated contests per table cell"),
@@ -353,13 +377,13 @@ def _parser() -> argparse.ArgumentParser:
             "--slow-share",
             reports.fraction,
             SLOW_SHARE,
-            "share of slow processes; provisional until set from noise.py's slow-process shape",
+            "share of slow processes; provisional, never measured",
         ),
         (
             "--slow-shift",
             reports.positive,
             SLOW_SHIFT,
-            "a slow process's shift in normal-part SDs; provisional until set from noise.py's slow-process shape",
+            "a slow process's shift in normal-part SDs; provisional, never measured",
         ),
         ("--spread", reports.positive, SPREAD, "spread of a repetition's log ratio"),
         ("--gap", reports.positive, GAP, "gap the tests of records 4 and 8 look for"),
@@ -394,7 +418,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: The command's arguments, or `None` for the process's own.
 
     Returns:
-        0 on success; argparse exits 2 itself on bad arguments.
+        0.
+
+    Raises:
+        SystemExit: With status 2 when argparse rejects the arguments.
     """
     return reports.run(_parser(), _report, argv)
 

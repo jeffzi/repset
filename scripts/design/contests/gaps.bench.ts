@@ -9,12 +9,8 @@ import { inputOf, sumRoots } from "./square-roots.js";
 
 const BASE = 200;
 
-for (const [name, extra] of [
-  ["gap-2", 4],
-  ["gap-5", 10],
-  ["gap-15", 30],
-] as const) {
+for (const percent of [2, 5, 15]) {
   const base = inputOf(BASE);
-  const slow = inputOf(BASE + extra);
-  bench(name, { fn: { base: () => sumRoots(base), slow: () => sumRoots(slow) } });
+  const slow = inputOf(BASE + (BASE * percent) / 100);
+  bench(`gap-${percent}`, { fn: { base: () => sumRoots(base), slow: () => sumRoots(slow) } });
 }

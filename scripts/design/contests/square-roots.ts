@@ -1,14 +1,18 @@
 // The square-root loop the contest bench files time, and its input. It registers nothing, so every
 // bench file can import it.
 
+const SCATTER_PRIME = 7919;
+
+const STEPS = 1000;
+
 /**
- * `length` values in [1, 2), the same in every process.
+ * Builds the loop's input.
  *
  * @param length - How many values to build.
- * @returns The values.
+ * @returns `length` values in [1, 2), the same in every process.
  */
 export function inputOf(length: number): Float64Array {
-  return Float64Array.from({ length }, (_, index) => 1 + ((index * 7919) % 1000) / 1000);
+  return Float64Array.from({ length }, (_, index) => 1 + ((index * SCATTER_PRIME) % STEPS) / STEPS);
 }
 
 /**

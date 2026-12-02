@@ -1,6 +1,7 @@
-// The memory timing check's body names, the bench name each is registered under, and the bodies
-// only this check times. The bench file that registers them and the driver that filters on them
-// share this module, so the two cannot drift; the A/A contest bench file times the same bodies.
+// The memory timing check's body names, the bench name each is registered under, and the two
+// bodies it adds to the timing accuracy check's. The bench file that registers them and the driver
+// that filters on them share this module, so the two cannot drift. The contest bench files
+// `scripts/design/contests/aa.bench.ts` and `count.bench.ts` time the same bodies.
 //
 // This module registers nothing: importing `check-memory-timing.bench.ts` would register its cases
 // with the built repset, so the driver and other bench files import the bodies from here. `each`

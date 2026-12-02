@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import { signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { thrownMessage } from "../../../src/utils.js";
+import { countFrom, thrownMessage } from "../../../src/utils.js";
 
 const USAGE = "usage: judge-cost.ts [--repetitions <n>,...] [--runs <k>]";
 
@@ -39,8 +39,8 @@ interface CostOptions {
  *   more.
  */
 function countOf(option: string, text: string): number {
-  const count = /^\d+$/u.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isSafeInteger(count) || count < 1) {
+  const count = countFrom(text);
+  if (count === undefined) {
     throw new Error(`${option} takes counts of 1 or more, got ${text}`);
   }
   return count;
@@ -104,7 +104,7 @@ function medianSeconds(repetitions: number, runs: number): number {
  * @returns The record's table.
  * @throws Error naming the count whose judging threw.
  */
-function tableLines(options: CostOptions): string[] {
+function timeCounts(options: CostOptions): string[] {
   const lines = [
     `# contests record 4: judging one pair at level ${String(LEVEL)}, ` +
       `median of ${String(options.runs)} runs`,
@@ -140,7 +140,7 @@ function main(args: readonly string[]): 0 | 2 {
   }
   let lines: string[];
   try {
-    lines = tableLines(options);
+    lines = timeCounts(options);
   } catch (error) {
     console.error(`judge-cost.ts: ${thrownMessage(error)}`);
     return 2;

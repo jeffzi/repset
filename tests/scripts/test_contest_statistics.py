@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,10 @@ import estimate
 import noise
 import order
 import pairing
+from conftest import ContenderResult, ReportFile
 from reports import Pair, Process
+
+type BodiesReport = Callable[[dict[str, tuple[list[float], list[float]]]], Path]
 
 # One cell of seven process medians whose slowest sits 0.2 above a spread of 0.01.
 SLOW_CELL = [100.0 * math.exp(x) for x in (-0.2, -0.01, 0.0, 0.0, 0.01, 0.01, 0.2)]
@@ -45,7 +49,7 @@ def test_body_spreads_when_body_has_repetitions_does_return_sd_of_log_ratios():
 
 
 @pytest.fixture
-def bodies_report(contender_result, report_file):
+def bodies_report(contender_result: ContenderResult, report_file: ReportFile) -> BodiesReport:
     """Writes a report of one A/A contest per body on Node: a's then b's process medians, one per repetition."""
 
     def write(bodies: dict[str, tuple[list[float], list[float]]]) -> Path:
@@ -59,7 +63,9 @@ def bodies_report(contender_result, report_file):
     return write
 
 
-def test_main_when_bodies_differ_does_print_each_body_spread(bodies_report, capsys):
+def test_main_when_bodies_differ_does_print_each_body_spread(
+    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
+):
     ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": [0.0, 0.1]}
     path = bodies_report(
         {body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()},
@@ -77,7 +83,9 @@ def test_main_when_bodies_differ_does_print_each_body_spread(bodies_report, caps
     ]
 
 
-def test_main_when_contenders_differ_does_measure_slowest_against_its_own_contender(bodies_report, capsys):
+def test_main_when_contenders_differ_does_measure_slowest_against_its_own_contender(
+    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
+):
     # Against b's own median, 200, b's 260 reads ln 1.3; pooled with a's processes the center drops to about 141.
     path = bodies_report({"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 260.0])})
 

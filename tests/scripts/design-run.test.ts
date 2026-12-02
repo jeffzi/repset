@@ -8,12 +8,15 @@ import { describe, expect, it } from "vitest";
 import { runSeries, startWorkers } from "../../scripts/design/contests/run.js";
 import type { RepsetRun, Workers } from "../../scripts/design/contests/run.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
+import { wordsInOrder } from "../helpers/words-in-order.js";
 
 /** A repset run that writes `{}` to the report path after `-o` and exits with `status`. */
 function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
   return (args) => {
-    const report = args[args.indexOf("-o") + 1];
-    if (report !== undefined) writeFileSync(report, "{}");
+    const flag = args.indexOf("-o");
+    const report = flag === -1 ? undefined : args[flag + 1];
+    if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
+    writeFileSync(report, "{}");
     return { status, output: "" };
   };
 }
@@ -28,11 +31,11 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/** Starts two workers whose second spawns a missing executable, recording every child spawned. */
+/** Starts three workers whose second spawns a missing executable, recording every child spawned. */
 async function startWithSecondMissing(spawned: ChildProcess[]): Promise<Workers> {
   const missing = join(temporaryDir("design-run-"), "banana");
-  return startWorkers(2, (command, args, options) => {
-    const child = spawn(spawned.length === 0 ? command : missing, args, options);
+  return startWorkers(3, (command, args, options) => {
+    const child = spawn(spawned.length === 1 ? missing : command, args, options);
     spawned.push(child);
     return child;
   });
@@ -58,22 +61,24 @@ describe("runSeries", () => {
     ]);
   });
 
-  it("returns 2 without a run when a count is above the largest safe integer", async () => {
-    const runs: (readonly string[])[] = [];
+  describe("when a count is above the largest safe integer", () => {
+    it("returns 2 without a run", async () => {
+      const runs: (readonly string[])[] = [];
 
-    const status = await runSeries(
-      ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--runs", "9007199254740992"],
-      {
-        runRepset: (args) => {
-          runs.push(args);
-          throw new Error("banana");
+      const status = await runSeries(
+        ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--runs", "9007199254740992"],
+        {
+          runRepset: (args) => {
+            runs.push(args);
+            throw new Error("banana");
+          },
+          startWorkers,
+          print: () => undefined,
         },
-        startWorkers,
-        print: () => undefined,
-      },
-    );
+      );
 
-    expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
+      expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
+    });
   });
 
   describe("when a run fails under load", () => {
@@ -105,15 +110,16 @@ describe("runSeries", () => {
 
 describe("startWorkers", () => {
   describe("when a worker cannot start", () => {
-    it("rejects naming the worker, with the spawn error as the cause", async () => {
+    it("rejects naming the worker and the spawn error, with that error as the cause", async () => {
       const spawned: ChildProcess[] = [];
 
-      const started = startWithSecondMissing(spawned);
+      const rejection = await startWithSecondMissing(spawned).catch((error: unknown) => error);
 
-      await expect(started).rejects.toMatchObject({
-        message: expect.stringContaining("busy worker 2 of 2 cannot start: spawn"),
-        cause: { code: "ENOENT" },
-      });
+      expect(rejection).toMatchObject({ cause: { code: "ENOENT" } });
+      if (!(rejection instanceof Error) || !(rejection.cause instanceof Error)) {
+        throw new TypeError("expected an Error caused by an Error");
+      }
+      expect(rejection.message).toMatch(wordsInOrder(2, 3, rejection.cause.message));
     });
 
     it("stops the workers already started before rejecting", async () => {

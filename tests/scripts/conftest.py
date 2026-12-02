@@ -4,15 +4,15 @@ from pathlib import Path
 
 import pytest
 
-type ContenderResult = Callable[[str, str, list[tuple[int, int, float]]], dict[str, object]]
+type ContenderResult = Callable[[str, str | None, list[tuple[int | None, int | None, float]]], dict[str, object]]
 type ReportFile = Callable[[list[dict[str, object]]], Path]
 
 
 @pytest.fixture
 def contender_result() -> ContenderResult:
-    """Builds a contest result of contender `side` of `body` on Node, one measurement per (repetition, order, median)."""
+    """Builds a result of `body` on Node, one measurement per (repetition, order, median); None marks a plain case."""
 
-    def build(body: str, side: str, processes: list[tuple[int, int, float]]) -> dict[str, object]:
+    def build(body: str, side: str | None, processes: list[tuple[int | None, int | None, float]]) -> dict[str, object]:
         return {
             "name": body,
             "contender": side,

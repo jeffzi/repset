@@ -225,17 +225,20 @@ function firstLine(text: string): string {
 }
 
 describe("analyze-aa", () => {
+  it("names each report's path and seed in its header", () => {
+    const report = reportOf([], { contests: [contestOf(7)], seed: 1234 });
+
+    const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+
+    expect(header).toMatch(wordsInOrder("kiwi.json", 1234));
+  });
+
   describe("when no cell count is given", () => {
     it("sets the joint level over the report's own contests", () => {
-      const report = reportOf([], {
-        contests: [contestOf(7), contestOf(7), contestOf(7)],
-        seed: 1234,
-      });
+      const report = reportOf([], { contests: [contestOf(7), contestOf(7), contestOf(7)] });
 
       const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
 
-      expect(header).toContain("kiwi.json");
-      expect(header).toContain("1234");
       expect(header).toMatch(/\/3$/u);
     });
   });

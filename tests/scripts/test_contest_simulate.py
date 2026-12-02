@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import simulate
-from simulate import Noise
+from simulate import Claim, Floats, Noise
 
 
 # ---------------------------------------------------------------------------
@@ -68,18 +68,18 @@ def test_signed_rank_p_when_the_smallest_rank_dissents_does_count_four_patterns_
 
 
 @pytest.fixture
-def straddling_ratios():
+def straddling_ratios() -> Floats:
     """Log ratios, three of them beyond a floor of 0.1 and one of those the wrong way."""
     return np.log([1.2, 0.85, 1.05, 1 / 1.05, 1.3])
 
 
-def test_floor_calls_when_ratios_straddle_the_floor_does_count_calls(straddling_ratios):
+def test_floor_calls_when_ratios_straddle_the_floor_does_count_calls(straddling_ratios: Floats):
     calls = simulate.floor_calls(straddling_ratios, floor=0.1)
 
     assert calls.called == 3
 
 
-def test_floor_calls_when_ratios_straddle_the_floor_does_count_wrong_way_calls(straddling_ratios):
+def test_floor_calls_when_ratios_straddle_the_floor_does_count_wrong_way_calls(straddling_ratios: Floats):
     calls = simulate.floor_calls(straddling_ratios, floor=0.1)
 
     assert calls.wrong_way == 1
@@ -106,7 +106,9 @@ def test_holm_rejects_when_a_step_fails_does_stop_there():
         pytest.param({(0, 2), (0, 1)}, True, id="equal-claimed-faster"),
     ],
 )
-def test_false_claim_when_claimed_faster_is_not_truly_faster_does_count_it(claims, expected):
+def test_false_claim_when_a_contender_is_claimed_faster_does_say_whether_it_is_not_truly_faster(
+    claims: set[Claim], expected: bool
+):
     gaps = [0.0, 0.0, 0.1]
 
     claimed_falsely = simulate.false_claim(claims, gaps)
@@ -126,24 +128,30 @@ def test_main_when_flags_are_valid_does_exit_0():
 
 
 @pytest.fixture
-def readings():
+def readings() -> Floats:
     """Log readings over 8 repetitions: contender 1 is fastest, then 2, then 0, every pair the same way in all of them."""
     repetitions = 8
     steps = np.arange(repetitions)
     return np.column_stack([2 + 0.01 * steps, np.zeros(repetitions), 1 + 0.02 * steps])
 
 
-def test_contest_claims_when_index_order_differs_from_speed_does_claim_by_direction(readings):
-    # Each pair's p is 2 / 256 and Holm rejects all three.
+def test_contest_claims_when_index_order_differs_from_speed_does_claim_by_direction():
+    # Contender 1 is fastest, then 2, then 0. Pair (0, 1) agrees in all 8 repetitions, p = 2 / 256;
+    # pairs (0, 2) and (1, 2) each dissent once at rank 3, p = 10 / 256, which the uncorrected test
+    # rejects and Holm does not.
+    fast_to_middle = 0.01 * np.array([1, 2, -3, 4, 5, 6, 7, 8])
+    middle_to_slow = 0.01 * np.array([1, 2, 4, 5, 6, -3, 7, 8])
+    readings = np.column_stack([fast_to_middle + middle_to_slow, np.zeros(8), fast_to_middle])
+
     claims = simulate.contest_claims(readings)
 
     assert {name: claims[name] for name in ("none", "Holm, every pair")} == {
         "none": {(1, 0), (2, 0), (1, 2)},
-        "Holm, every pair": {(1, 0), (2, 0), (1, 2)},
+        "Holm, every pair": {(1, 0)},
     }
 
 
-def test_contest_claims_when_index_order_differs_from_speed_does_claim_sorted_neighbors(readings):
+def test_contest_claims_when_index_order_differs_from_speed_does_claim_sorted_neighbors(readings: Floats):
     claims = simulate.contest_claims(readings)
 
     assert claims["Holm, neighbors"] == {(1, 2), (2, 0)}

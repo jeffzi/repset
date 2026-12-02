@@ -25,7 +25,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { howItEnded } from "../../src/children.js";
 import { isRecord, property, thrownMessage } from "../../src/utils.js";
 import { howRunEnded } from "../check-timing-accuracy.js";
 import { type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
@@ -86,7 +85,7 @@ interface Judged {
  * @returns The error naming the compare, how it ended, and `cause`'s message when there is one.
  */
 function notADocument(name: string, cause?: unknown): Error {
-  const ended = `${howItEnded(name, { kind: "exit", code: GATE_TRIPPED, signal: null })} without a compare JSON document`;
+  const ended = `${howRunEnded(name, { status: GATE_TRIPPED })} without a compare JSON document`;
   return new Error(cause === undefined ? ended : `${ended}: ${thrownMessage(cause)}`, { cause });
 }
 

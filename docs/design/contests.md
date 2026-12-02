@@ -18,18 +18,29 @@ family error rate and clock step are defined in the [glossary](README.md#glossar
 A contest runs in repetitions. Each repetition starts one fresh process per contender and runs those
 processes back to back. The contest then judges the repetitions together.
 
-**Why.** One process per contender cannot order two contenders. Two processes of identical code read
-up to 19 % apart on Node and 25 % on Bun. How noisy a benchmark is also varies 30 to 50 times from
-one benchmark to the next, and its body's size does not predict it. Repeating in fresh processes
-lets a test see through that noise. Running a repetition's processes back to back helps further:
-they share the machine's state. Pairing them never cost anything, and in two of three sweeps it cut
-the variance the test has to see through by about half or more.
+**Why.** One process per contender cannot order two contenders. On a lightly loaded machine, two
+processes of identical code read up to 42 % apart on Node and 10 % on Bun; under heavy load, Bun's
+reached 185 %. How noisy a benchmark is also varies about 20 times from one benchmark to the next on
+that machine, and its body's size does not predict it: the rank correlation between size and noise
+was −0.11 on Node and +0.41 on Bun over seven bodies, and changed sign from one run to the next.
+Repeating in fresh processes lets a test see through that noise.
+
+Running a repetition's processes back to back helps further: they share the machine's state. For 3
+of 14 bodies on the lightly loaded machine, and 4 of 13 on a CI runner, pairing cut the variance the
+test has to see through by half or more. Where it did not help, the variance rose by at most 15 %,
+within the sampling error of 100 repetitions.
+
+These figures come from `noise.py` and `pairing.py` (see
+[how many repetitions](#8-the-default-the-fewest-repetitions-that-survive-one-dissent) for the A/A
+runs they read).
 
 **Tried instead.**
 
-- **A rank from one run, called past a noise floor per runtime.** A floor high enough to keep false
-  ranks rare on noisy benchmarks misses most real 10 % gaps on quiet ones. A floor low enough to
-  find those gaps ranks identical code half the time on noisy benchmarks.
+- **A rank from one run, called past a noise floor per runtime.** No floor works for both quiet and
+  noisy benchmarks. A floor of 14.2 % still ranks identical code 11 to 13 % of the time at an 8.9 %
+  spread, and it finds only 7 to 11 % of real 10 % gaps at a 3 % spread. A floor of 5 % finds 94 to
+  95 % of those gaps, but ranks identical code 45 to 60 % of the time at the 8.9 % spread. These
+  rates come from `simulate.py`'s one-run table, under its normal and contaminated models.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
   compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
@@ -43,8 +54,10 @@ records the seed.
 
 **Why.** A random order makes each paired difference symmetric about zero when the contenders are
 equal, whatever effect a process's position has. That makes the signed-rank test exact. A random
-order also works at any repetition count. The position effects measured stayed within about half a
-percent.
+order also works at any repetition count. Over the four A/A runs of
+[record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent), the process that ran
+second read on average 0.2 % faster than the first on Node and 0.3 % faster on Bun, and no body's 95
+% interval for its position effect excluded zero. These figures come from `order.py`.
 
 **Tried instead.**
 
@@ -78,7 +91,8 @@ null distribution over every sign pattern, with no random draw. The counts are e
 repetitions; past that, the distribution is built from probabilities that round.
 
 **Why.** One slow process moves the statistic by at most its rank. That matters because slow
-processes are common: on Node, the slowest of one sweep's processes read 29 % slow.
+processes are common: in the lightly loaded A/A run, Node's slowest process read 42 % slower than
+the median of its contender's processes (from `noise.py`).
 
 The power figures in this document come from a simulation, seeded with 7, that runs 2000 contests
 per figure. It draws each process's log median from a normal distribution scaled so that a
@@ -102,9 +116,9 @@ identical code 4 % and 5 % of the time.
 - **A Bayesian signed-rank test**, which returns the probability that one contender is faster in
   place of a p value. It has no guaranteed error rate.
 
-Exactness costs time as repetitions grow: judging one pair takes about 0.1 s at 200 repetitions and
-7 s at 800. No recorded measurement backs those two times, so they are on the list of figures
-[not yet measured](README.md#not-yet-measured).
+Exactness costs time as repetitions grow: on the M2 Max, judging one pair took 0.09 s at 200
+repetitions and 7.3 s at 800, the median of 5 runs each at a one-minute load of 1.2, from
+`node --import tsx scripts/design/contests/judge-cost.ts`.
 
 The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
 defaults.
@@ -170,8 +184,9 @@ so the levels cannot set the verdict and the interval apart. The
 [timer floor](#7-a-pair-within-125-clock-steps-per-call-is-tied) still can: it withholds the verdict
 of a pair whose interval excludes 1×.
 
-**Tried instead.** The median of the per-repetition ratios. On past sweeps it pointed against the
-test in 14 of 248 cells.
+**Tried instead.** The median of the per-repetition ratios. Read in windows of 7 repetitions over
+the four A/A runs of [record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent), it
+pointed against the test in 44 of 770 windows (from `estimate.py`).
 
 **Revisit when** the report gains a statistic other than each process's median.
 
@@ -220,8 +235,16 @@ is tied on the timer when its ratio sits within 1.25 times the larger of the two
 clock step per call among a contender's measurements. The report's `tie` says why a pair has no
 verdict: `timer` for this floor, `repetitions` when the test did not pass.
 
-An A/A contest pits two copies of one function against each other. In one such contest of a loop on
-Bun, the test found a 0.05 % gap. The floor, 0.6 % there, kept it from a false verdict.
+An A/A contest pits two copies of one function against each other. In two of the A/A contests of
+[record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent), both on Bun, the test
+passed and the floor kept the pair tied. In the first, a loop under heavy load, the test passed at p
+0.0025 on a gap under 0.001 %, against a floor of 0.62 %. In the second, a 100 µs body on the
+lightly loaded machine, it passed at p 0.039 on a gap of 0.023 %, against a floor of 0.034 %. Both
+come from `analyze-aa.ts`.
+
+`floor.bench.ts` builds such a pair on purpose: one contender runs the same loop over 2 more values
+in 500. Run once at 20 repetitions on Node, at a one-minute load of 1.9, its contest proved a 0.22 %
+gap at p 0.00003, and the report tied it on the timer.
 
 **Tried instead.** No floor. The 1.25 factor is gymrat's.
 
@@ -248,13 +271,22 @@ suggestion, since more repetitions do not help.
 
 Three measurements back it:
 
-- **Identical contenders, 100 repetitions.** Contests of two identical contenders ran on a quiet
-  machine, a shared continuous integration (CI) runner and a machine under heavy load. None got a
-  verdict, though on the quiet machine the timer floor, not the test, was what kept one contest
-  tied.
-- **The same runs, in windows of 7 repetitions.** The test passed at most 5 times in 84.
-- **Contenders built 2, 5 and 15 % apart.** They got the right verdict in 18 to 20 of 20 contests at
-  7 repetitions, and never the wrong one.
+- **Identical contenders, 100 repetitions.** `aa.bench.ts` holds seven bodies, each a contest of two
+  identical contenders, run on Node and Bun. It ran four times: on the M2 Max lightly loaded (a
+  one-minute load of 1.8 at the start and 3.1 at the end), under 8 and under 16 busy worker
+  processes (a load of up to 53), and on a GitHub-hosted runner with an AMD EPYC 9V45. On the
+  runner, repset rejected Bun's allocating body as too little work to time, which left 55 contests.
+  None got a verdict. In two, the timer floor, not the test, kept the pair tied (see
+  [record 7](#7-a-pair-within-125-clock-steps-per-call-is-tied)).
+- **The same runs, in windows of 7 repetitions.** The test passed in 7, 3, 4 and 8 windows of the
+  196, 196, 196 and 182 each run held.
+- **Contenders built 2, 5 and 15 % apart.** `gaps.bench.ts` ran 20 times on Node and Bun at 7
+  repetitions, at one-minute loads from 1.4 to 13.4. Its contests got the right verdict in 18 to 20
+  of 20 runs, and never the wrong one.
+
+Each run went through `node --import tsx scripts/design/contests/run.ts`, which records the machine,
+the runtimes, the repset commit and the load beside each report. `analyze-aa.ts` reads the A/A
+reports and `analyze-gaps.ts` the gap reports.
 
 **Tried instead.**
 
@@ -277,8 +309,13 @@ with the `REPSET_CALLS_PER_SAMPLE` environment variable is the exception: every 
 the verdict then holds only at that count.
 
 **Why.** A verdict must replicate everything that is not the contender. The count a process settles
-moves its reading: one body read 14 % slower at 2 calls per sample than at 4. A count frozen in the
-first repetition would carry that one draw through every repetition and hide it from the test.
+can move its reading, and a count frozen in the first repetition would carry that one draw through
+every repetition and hide it from the test.
+
+An earlier, unrecorded measurement had one body reading 14 % slower at 2 calls per sample than at 4.
+`count.ts` reran it on the `setup-per-call` body on Node, 12 pairs of processes at a one-minute load
+of 1.4 to 2.0: 4 calls per sample read 0.40 % slower than 2, at p 0.37. The rerun did not reproduce
+the 14 %.
 
 **Tried instead.** A count frozen from the first repetition.
 

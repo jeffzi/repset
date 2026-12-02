@@ -86,7 +86,11 @@ The figures come from measurements run while repset was built, mostly on one App
 calibrated on GitHub's AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran
 in alternating back-to-back pairs, or with the order of the variants rotated each round. Apart from
 the runs meant to test noise, on a shared runner or under deliberate load, nothing else heavy on the
-central processing unit (CPU) ran alongside.
+central processing unit (CPU) ran alongside. The contest records are the exception: their runs could
+not keep the machine quiet, so each records its one-minute load, and the records state it. Every
+contest figure comes from a script under `scripts/design/contests/`, named in its record, with two
+exceptions: the worked example reads one run of `examples/compare.bench.ts`, and record 9 quotes an
+earlier, unrecorded 14 % only to say its rerun did not reproduce it.
 
 Two limits apply throughout:
 
@@ -312,12 +316,10 @@ until a measurement backs it or replaces it.
   shows a body reading 2.3 times slower after a full collection alone.
 - [Timing #12](timing.md#12-the-body-runs-first-and-the-empty-run-has-loops-of-its-own): no recorded
   measurement shows the 78 % slowdown or the empty body reading six times slow.
-- [Contests #4](contests.md#4-an-exact-signed-rank-test): no recorded measurement backs the judging
-  times of 0.1 s at 200 repetitions and 7 s at 800.
 - [Contests #4](contests.md#4-an-exact-signed-rank-test): the contaminated model's share of slow
   processes, 5 %, and their shift, 5 standard deviations of the normal part, were never measured.
-  The A/A reports on hand predate today's report format, and `noise.py` reads a slow process's
-  excess in standard deviations of the whole log median, a different unit from the model's.
+  `noise.py` reads a slow process's excess in standard deviations of the whole log median, a
+  different unit from the model's.
 - [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
   the pass halving its calls twice, from 64 to 16, without the collection.
 - [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass

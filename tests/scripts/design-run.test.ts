@@ -1,14 +1,30 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { runSeries, startWorkers } from "../../scripts/design/contests/run.js";
 import type { RepsetRun, Workers } from "../../scripts/design/contests/run.js";
+import { ROOT } from "../helpers/fixture-path.js";
+import { reportAt } from "../helpers/report-file.js";
+import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
+
+const RUN_SCRIPT = "scripts/design/contests/run.ts";
+
+const QUICK = ["--min-time", "1", "--min-sample-count", "1"];
+
+/** A bench file of the built package whose one case fails unless `DESIGN_RUN_FRUIT` is `kiwi`. */
+const BENCH_NEEDING_KIWI = `import { bench } from ${JSON.stringify(pathToFileURL(join(ROOT, "dist", "index.js")).href)};
+
+bench("banana", () => {
+  if (process.env["DESIGN_RUN_FRUIT"] !== "kiwi") throw new Error("no kiwi");
+});
+`;
 
 /** A repset run that writes `{}` to the report path after `-o` and exits with `status`. */
 function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
@@ -79,6 +95,36 @@ describe("runSeries", () => {
 
       expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
     });
+  });
+
+  describe("when REPSET_CALLS_PER_SAMPLE is set", () => {
+    it(
+      "runs each repset child in the inherited environment without that variable",
+      { timeout: SPAWN_TIMEOUT_MS },
+      () => {
+        const out = temporaryDir("design-run-");
+        const bench = join(temporaryDir("design-run-"), "banana.bench.ts");
+        writeFileSync(bench, BENCH_NEEDING_KIWI);
+
+        const series = spawnSync(
+          process.execPath,
+          ["--import", "tsx", RUN_SCRIPT, bench, "--out", out, "--runs", "1", ...QUICK],
+          {
+            cwd: ROOT,
+            env: { ...process.env, REPSET_CALLS_PER_SAMPLE: "1", DESIGN_RUN_FRUIT: "kiwi" },
+            encoding: "utf8",
+            timeout: SPAWN_TIMEOUT_MS,
+          },
+        );
+
+        expect(series.status).toBe(0);
+        const [result] = reportAt(join(out, "banana-01.json")).results;
+        expect({
+          status: result?.status,
+          fixed: result?.measurements[0]?.time?.sampling.callsPerSampleFixed,
+        }).toStrictEqual({ status: "ok", fixed: false });
+      },
+    );
   });
 
   describe("when a run fails under load", () => {

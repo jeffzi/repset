@@ -26,7 +26,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { howItEnded } from "../../../src/children.js";
 import { thrownMessage } from "../../../src/utils.js";
-import { CLI, cpuName, throwSpawnError, TS_LOADER } from "../../check-timing-accuracy.js";
+import {
+  CLI,
+  cpuName,
+  repsetEnv,
+  throwSpawnError,
+  TS_LOADER,
+} from "../../check-timing-accuracy.js";
 
 /** How one repset run ended and what it printed, stderr then stdout. */
 export interface RepsetRun {
@@ -441,7 +447,8 @@ export async function startWorkers(
 }
 
 /**
- * Runs the built repset command once under this Node.
+ * Runs the built repset command once under this Node, without `REPSET_CALLS_PER_SAMPLE` in its
+ * environment, so each repset child calibrates its own count.
  *
  * @param args - The arguments after `dist/cli.js`.
  * @returns How the run ended and its output, stderr then stdout.
@@ -450,6 +457,7 @@ export async function startWorkers(
 function runBuiltRepset(args: readonly string[]): RepsetRun {
   const run = spawnSync(process.execPath, [CLI, ...args], {
     encoding: "utf8",
+    env: repsetEnv(),
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: MAX_OUTPUT_BYTES,
   });

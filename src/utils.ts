@@ -161,16 +161,6 @@ export function quotedList(names: readonly string[], conjunction: string): strin
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
 }
 
-/**
- * Joins numbers with commas.
- *
- * @param values - The numbers to join, in order; `null` prints as `null`.
- * @returns The values joined by a comma and a space, or `none` when there are no values.
- */
-export function listed(values: readonly (number | null)[]): string {
-  return values.length === 0 ? "none" : values.map(String).join(", ");
-}
-
 /** How many distinct pairs `size` items form. */
 export function pairsOf(size: number): number {
   return (size * (size - 1)) / 2;

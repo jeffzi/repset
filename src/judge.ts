@@ -18,7 +18,7 @@ import type {
   Result,
 } from "./report.js";
 import { ALPHA } from "./schedule.js";
-import { listed, pairsOf, quantile, valueAt } from "./utils.js";
+import { pairsOf, quantile, valueAt } from "./utils.js";
 
 /**
  * The null distribution of the sum of the positive weights when each weight's sign is a fair coin
@@ -192,9 +192,38 @@ export function isTimed(result: MeasuredResult): result is TimedResult {
   return result.time !== null && result.measurements.every(({ time }) => time !== null);
 }
 
-/** Orders two repetitions ascending; a contender's repetitions count from 1, so `null` never occurs. */
+/**
+ * Orders two repetitions ascending. A contender's repetitions count from 1, so `null` never occurs;
+ * it is accepted only because a measurement's `repetition` is typed as nullable.
+ *
+ * @param left - The first repetition.
+ * @param right - The second repetition.
+ * @returns A negative number when `left` comes first, zero when they are the same repetition, a
+ *   positive number when `right` comes first.
+ */
 function byRepetition(left: number | null, right: number | null): number {
   return Number(left) - Number(right);
+}
+
+/**
+ * Joins numbers with commas.
+ *
+ * @param values - The numbers to join, in order; `null` prints as `null`.
+ * @returns The values joined by a comma and a space, or `none` when there are no values.
+ */
+function listed(values: readonly (number | null)[]): string {
+  return values.length === 0 ? "none" : values.map(String).join(", ");
+}
+
+/**
+ * The fewest repetitions for which a two-sided signed-rank p can reach `ALPHA` split over
+ * `pairCount` pairs: the smallest integer `n` with `2 / 2ⁿ ≤ ALPHA / pairCount`.
+ *
+ * @param pairCount - How many pairs share `ALPHA`.
+ * @returns The fewest repetitions.
+ */
+export function fewestRepetitions(pairCount: number): number {
+  return Math.ceil(Math.log2((2 * pairCount) / ALPHA));
 }
 
 /** Two contenders of a contest, the signed-rank test of their repetitions, and whom it proves faster. */
@@ -381,8 +410,7 @@ export function contestOf(results: readonly [Result, ...Result[]]): Contest {
     .map((result) => contenderOf(result));
   const pairCount = pairsOf(timed.length);
   const head = { name, params: {}, runtime, repetitionCount };
-  const smallestP = 2 / 2 ** repetitionCount;
-  const tooFewRepetitions = smallestP > ALPHA / pairCount;
+  const tooFewRepetitions = repetitionCount < fewestRepetitions(pairCount);
   const notTimed = timed.length < measured.length;
   if (notTimed || timed.length < 2 || tooFewRepetitions) {
     const sorted: readonly MeasuredResult[] = notTimed

@@ -62,8 +62,6 @@ function parseOptions(args: readonly string[]): CostOptions {
       repetitions: { type: "string", default: "200,800" },
       runs: { type: "string", default: "5" },
     },
-    strict: true,
-    allowPositionals: false,
   });
   return {
     repetitions: values.repetitions.split(",").map((text) => countOf("--repetitions", text)),

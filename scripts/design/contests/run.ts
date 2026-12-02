@@ -24,11 +24,11 @@ import { cpus, loadavg, release, type } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { howItEnded } from "../../../src/children.js";
 import { thrownMessage } from "../../../src/utils.js";
 import {
   CLI,
   cpuName,
+  howRunEnded,
   repsetEnv,
   throwSpawnError,
   TS_LOADER,
@@ -308,12 +308,7 @@ function runAll(series: Series, input: SeriesInput): 0 | 2 {
     input.print(`${run}: running`);
     const ended = runOnce(series, { name: run, textPath }, machine, input.runRepset);
     if (ended.status !== 0) {
-      const how = howItEnded("repset", {
-        kind: "exit",
-        code: ended.status,
-        signal: ended.signal ?? null,
-      });
-      input.printError(`${run} failed: ${how}; see ${textPath}`);
+      input.printError(`${run} failed: ${howRunEnded("repset", ended)}; see ${textPath}`);
       return 2;
     }
   }

@@ -96,7 +96,7 @@ function cellLines(key: string, cell: Cell): string[] {
   const center = hodgesLehmann(cell.ratios);
   const outliers = cell.ratios.filter((ratio) => Math.abs(ratio - center) > OUTLIER).map(percent);
   return [
-    `${key}: base called faster ${faster}/${runs} (${((faster / runs) * 100).toFixed(0)} %),` +
+    `${key}: base called faster ${faster}/${runs} (${percentOf(faster / runs, 0)}),` +
       ` slow ${slower}, tie ${tie}, failed ${failed}`,
     `  slow/base over every repetition: ${estimateLine(cell.ratios, 1 - ALPHA)}`,
     `  per-repetition sd ${percentOf(standardDeviation(cell.ratios), 2)},` +

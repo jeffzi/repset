@@ -92,8 +92,6 @@ function parseOptions(args: readonly string[]): CountOptions {
       counts: { type: "string", default: "2,4" },
       pairs: { type: "string", default: "12" },
     },
-    strict: true,
-    allowPositionals: false,
   });
   const counts = values.counts.split(",").map((text) => wholeNumber("--counts", text));
   const [first, second] = counts;

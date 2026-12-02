@@ -36,7 +36,7 @@
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
  * the check is a measurement, and a second process would move both readings.
  */
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -113,8 +113,11 @@ export interface Readers {
   readonly baseline: (scenario: Scenario, counts: BaselineCounts) => number;
 }
 
-/** How one spawned run ended: its exit status, or the signal that killed it. */
-type RunEnd = Pick<SpawnSyncReturns<string>, "status" | "signal">;
+/** How a run ended: its exit status, and the signal that killed it, absent or `null` if none. */
+interface RunEnd {
+  readonly status: number | null;
+  readonly signal?: NodeJS.Signals | null;
+}
 
 /** How one run of a baseline case ended and what it wrote. */
 export interface BaselineRun extends RunEnd {
@@ -180,8 +183,8 @@ function refuseArguments(args: readonly string[]): void {
  * @param end - The run's exit status and signal.
  * @returns `<subject> was killed by <signal>`, or `<subject> exited with status <status>`.
  */
-function howRunEnded(subject: string, end: RunEnd): string {
-  return howItEnded(subject, { kind: "exit", code: end.status, signal: end.signal });
+export function howRunEnded(subject: string, end: RunEnd): string {
+  return howItEnded(subject, { kind: "exit", code: end.status, signal: end.signal ?? null });
 }
 
 /**

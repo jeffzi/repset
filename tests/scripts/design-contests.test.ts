@@ -107,6 +107,19 @@ describe("logRatios", () => {
       expect(ratios).toBeNull();
     });
   });
+
+  describe("when a contender ran but was not timed", () => {
+    it("returns null", () => {
+      const a = contenderOf("a", firstAt([100]));
+      const noTime: MeasuredResult = { ...contenderOf("b", secondAt([110])), time: null };
+      const entry = contestOf(1);
+      const report = reportOf([a, noTime], { contests: [entry] });
+
+      const ratios = logRatios(report, entry, A, B);
+
+      expect(ratios).toBeNull();
+    });
+  });
 });
 
 describe("positionRatios", () => {

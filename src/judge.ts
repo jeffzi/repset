@@ -177,14 +177,24 @@ interface TimedMeasurement extends CaseMeasurement {
 }
 
 /** A measured contender whose every measurement timed it, the only kind a contest is judged on. */
-interface TimedResult extends MeasuredResult {
+export interface TimedResult extends MeasuredResult {
   readonly time: HeadlineTime;
   readonly measurements: readonly [TimedMeasurement, ...TimedMeasurement[]];
 }
 
-/** Whether `result` and each of its measurements hold a time. */
-function isTimed(result: MeasuredResult): result is TimedResult {
+/**
+ * Whether `result` and each of its measurements hold a time.
+ *
+ * @param result - The measured contender.
+ * @returns `true` when the contest can judge it.
+ */
+export function isTimed(result: MeasuredResult): result is TimedResult {
   return result.time !== null && result.measurements.every(({ time }) => time !== null);
+}
+
+/** Orders two repetitions ascending; a contender's repetitions count from 1, so `null` never occurs. */
+function byRepetition(left: number | null, right: number | null): number {
+  return Number(left) - Number(right);
 }
 
 /** Two contenders of a contest, the signed-rank test of their repetitions, and whom it proves faster. */
@@ -202,23 +212,28 @@ interface Verdict {
  *
  * @param a - The contender in the denominator.
  * @param b - The contender in the numerator.
- * @returns One log ratio per repetition, in `b`'s order.
+ * @returns One log ratio per repetition, in repetition order.
  * @throws RangeError When a broken invariant has one contender run a repetition the other did not;
- *   the message names both contenders and the repetitions each ran alone.
+ *   the message names both contenders and the repetitions each ran alone, ascending.
  */
-function logRatios(a: TimedResult, b: TimedResult): number[] {
+export function logRatios(a: TimedResult, b: TimedResult): number[] {
   const medians = new Map(
     a.measurements.map(({ repetition, time }) => [repetition, time.stats.median]),
   );
   const differences: number[] = [];
   const onlyB: (number | null)[] = [];
-  for (const { repetition, time } of b.measurements) {
+  const inOrder = b.measurements.toSorted((left, right) =>
+    byRepetition(left.repetition, right.repetition),
+  );
+  for (const { repetition, time } of inOrder) {
     const median = medians.get(repetition);
     if (median === undefined) onlyB.push(repetition);
     else differences.push(Math.log(time.stats.median / median));
   }
   const ranByB = new Set(b.measurements.map(({ repetition }) => repetition));
-  const onlyA = [...medians.keys()].filter((repetition) => !ranByB.has(repetition));
+  const onlyA = [...medians.keys()]
+    .filter((repetition) => !ranByB.has(repetition))
+    .toSorted(byRepetition);
   if (onlyA.length > 0 || onlyB.length > 0) {
     throw new RangeError(
       `${a.id} and ${b.id} ran different repetitions: ${a.id} alone ran ${listed(onlyA)}; ` +

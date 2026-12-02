@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { contestOf, hodgesLehmann, holm, signedRankInterval, signedRankP } from "../src/judge.js";
+import {
+  contestOf,
+  hodgesLehmann,
+  holm,
+  isTimed,
+  logRatios as judgedLogRatios,
+  signedRankInterval,
+  signedRankP,
+  type TimedResult,
+} from "../src/judge.js";
 import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
 import { errorOf } from "./helpers/error-of.js";
 import { memoryOf, runtimeOf } from "./helpers/fake-children.js";
@@ -11,6 +20,7 @@ import {
   contenderOver,
   failedContender,
   nsPerCall,
+  type Process,
 } from "./helpers/report-results.js";
 
 /** Contender `key`, timed in repetition `i + 1` at `medians[i]`, its headline at `resolution` or `nsPerCall`'s default. */
@@ -45,6 +55,26 @@ function naming(key: string, repetitions: readonly number[]): RegExp {
     ].join("[^/]*"),
     "u",
   );
+}
+
+/** Contender `key` as the judge's timed result, measured in `processes` in the order given. */
+function timedResult(key: string, processes: readonly [Process, ...Process[]]): TimedResult {
+  const result = contenderOver("concat", key, processes);
+  if (!isTimed(result)) throw new RangeError("contenderOver times every process");
+  return result;
+}
+
+/** One process per `[repetition, median]` entry of `medianByRepetition`, in the order given. */
+function processesOf(
+  medianByRepetition: readonly [readonly [number, number], ...(readonly [number, number])[]],
+): [Process, ...Process[]] {
+  const [first, ...rest] = medianByRepetition.map(([repetition, median]) => ({
+    repetition,
+    order: 1,
+    median,
+  }));
+  if (first === undefined) throw new RangeError("a timed contender needs one repetition");
+  return [first, ...rest];
 }
 
 /** Contender `key`, measured in repetition 1 for its memory alone, `bytes` per call. */
@@ -469,6 +499,59 @@ describe("contestOf", () => {
         { id: "concat/loop", ratio: null, rank: null },
         { id: "concat/join", ratio: null, rank: null },
       ]);
+    });
+  });
+});
+
+describe("logRatios", () => {
+  it("returns ln(median_b / median_a) per repetition, in repetition order", () => {
+    const a = timedResult(
+      "a",
+      processesOf([
+        [2, 200],
+        [3, 400],
+        [1, 100],
+      ]),
+    );
+    const b = timedResult(
+      "b",
+      processesOf([
+        [3, 360],
+        [1, 110],
+        [2, 220],
+      ]),
+    );
+
+    const ratios = judgedLogRatios(a, b);
+
+    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
+  });
+
+  describe("when the contenders ran different repetitions", () => {
+    it("names each contender's lone repetitions in ascending order, whatever order they were measured in", () => {
+      const a = timedResult(
+        "a",
+        processesOf([
+          [9, 100],
+          [1, 100],
+          [2, 100],
+          [7, 100],
+        ]),
+      );
+      const b = timedResult(
+        "b",
+        processesOf([
+          [1, 200],
+          [8, 200],
+          [2, 200],
+          [6, 200],
+        ]),
+      );
+
+      const error = errorOf(() => judgedLogRatios(a, b));
+
+      expect(error).toHaveProperty("message", expect.stringMatching(naming("a", [7, 9])));
+      expect(error).toHaveProperty("message", expect.stringMatching(naming("b", [6, 8])));
     });
   });
 });

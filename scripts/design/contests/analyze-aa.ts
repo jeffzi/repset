@@ -154,7 +154,7 @@ function contestLines(report: Report, contest: Contest, level: number, window: n
   const { resolution, floor } = timerFloor(report, contest);
   const verdict = contest.pairs.map((pair) => verdictOf(pair, floor));
   const medians = timedContenders(report, contest).flatMap((result) =>
-    result.measurements.flatMap(({ time }) => (time === null ? [] : [time.stats.median])),
+    result.measurements.map(({ time }) => time.stats.median),
   );
   return [
     `${runtime} ${contest.name} (${ratios.length} repetitions, median a ${a.time.median} ns)`,

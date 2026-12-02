@@ -3,22 +3,18 @@
  * medians per repetition, the per-repetition log ratios the contest judges, how the scripts print
  * an estimate, and how each script's command line reads its reports.
  */
-import { hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
-import type {
-  CaseMeasurement,
-  Contest,
-  HeadlineTime,
-  MeasuredResult,
-  Report,
-} from "../../../src/report.js";
-import { listed, runCommand, signedPercent } from "../../../src/utils.js";
+import {
+  hodgesLehmann,
+  isTimed,
+  logRatios as judgedLogRatios,
+  signedRankInterval,
+  signedRankP,
+  type TimedResult,
+} from "../../../src/judge.js";
+import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
+import { runCommand, signedPercent } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT } from "./console-output.js";
-
-/** A contender's result that was measured and timed. */
-export interface TimedContender extends MeasuredResult {
-  readonly time: HeadlineTime;
-}
 
 /** A report, with the path it was read from. */
 export interface ReadReport {
@@ -38,17 +34,18 @@ function isTimedProcess(measurement: CaseMeasurement): measurement is TimedProce
 }
 
 /**
- * Lists the timed contenders of a contest.
+ * Selects the contenders a contest can judge: those that ran ok and timed every measurement.
  *
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
- * @returns The contest's results on its runtime that were measured and timed, in run order.
+ * @returns The contest's results on its runtime that ran ok and timed every measurement, in run
+ *   order.
  */
-export function timedContenders(report: Report, contest: Contest): TimedContender[] {
+export function timedContenders(report: Report, contest: Contest): TimedResult[] {
   return report.results.filter(
-    (result): result is TimedContender =>
+    (result): result is TimedResult =>
       result.status === "ok" &&
-      result.time !== null &&
+      isTimed(result) &&
       result.name === contest.name &&
       result.contender !== null &&
       result.runtime.name === contest.runtime.name,
@@ -56,7 +53,7 @@ export function timedContenders(report: Report, contest: Contest): TimedContende
 }
 
 /**
- * Finds one timed contender of a contest.
+ * Selects one contender the contest can judge, by case id.
  *
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
@@ -67,43 +64,13 @@ export function timedContender(
   report: Report,
   contest: Contest,
   id: string,
-): TimedContender | undefined {
+): TimedResult | undefined {
   return timedContenders(report, contest).find((result) => result.id === id);
 }
 
-function mediansByRepetition(result: TimedContender): Map<number, number> {
-  const medians = new Map<number, number>();
-  for (const measurement of result.measurements) {
-    if (isTimedProcess(measurement)) {
-      medians.set(measurement.repetition, measurement.time.stats.median);
-    }
-  }
-  return medians;
-}
-
-/** The `ln(numerator / denominator)` of each repetition both maps hold, in repetition order. */
-function logRatiosByRepetition(
-  denominators: ReadonlyMap<number, number>,
-  numerators: ReadonlyMap<number, number>,
-): number[] {
-  const ratios: number[] = [];
-  for (const [repetition, denominator] of [...denominators].toSorted(([x], [y]) => x - y)) {
-    const numerator = numerators.get(repetition);
-    if (numerator !== undefined) ratios.push(Math.log(numerator / denominator));
-  }
-  return ratios;
-}
-
-/** The repetitions of `ran` that `other` lacks, ascending. */
-function repetitionsAlone(
-  ran: ReadonlyMap<number, number>,
-  other: ReadonlyMap<number, number>,
-): number[] {
-  return [...ran.keys()].filter((repetition) => !other.has(repetition)).toSorted((x, y) => x - y);
-}
-
 /**
- * Reads the per-repetition `ln(median_b / median_a)` of two contenders' process medians.
+ * Reads the per-repetition `ln(median_b / median_a)` of two contenders' process medians, as the
+ * contest judges them.
  *
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
@@ -118,17 +85,7 @@ export function logRatios(report: Report, contest: Contest, a: string, b: string
   const denominator = timedContender(report, contest, a);
   const numerator = timedContender(report, contest, b);
   if (denominator === undefined || numerator === undefined) return null;
-  const denominators = mediansByRepetition(denominator);
-  const numerators = mediansByRepetition(numerator);
-  const onlyA = repetitionsAlone(denominators, numerators);
-  const onlyB = repetitionsAlone(numerators, denominators);
-  if (onlyA.length > 0 || onlyB.length > 0) {
-    throw new RangeError(
-      `${a} and ${b} ran different repetitions: ${a} alone ran ${listed(onlyA)}; ` +
-        `${b} alone ran ${listed(onlyB)}`,
-    );
-  }
-  return logRatiosByRepetition(denominators, numerators);
+  return judgedLogRatios(denominator, numerator);
 }
 
 /**
@@ -151,7 +108,12 @@ export function positionRatios(report: Report, contest: Contest): number[] {
       if (order === 2) second.set(measurement.repetition, measurement.time.stats.median);
     }
   }
-  return logRatiosByRepetition(first, second);
+  const ratios: number[] = [];
+  for (const [repetition, atFirst] of [...first].toSorted(([x], [y]) => x - y)) {
+    const atSecond = second.get(repetition);
+    if (atSecond !== undefined) ratios.push(Math.log(atSecond / atFirst));
+  }
+  return ratios;
 }
 
 /**

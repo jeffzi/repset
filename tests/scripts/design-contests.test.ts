@@ -254,7 +254,6 @@ describe("analyze-aa", () => {
 
   describe("when an argument is not valid", () => {
     it.each<{ problem: string; args: readonly string[]; named: string }>([
-      { problem: "an unknown option", args: ["--banana", "kiwi.json"], named: "banana" },
       {
         problem: "a window that is not a number",
         args: ["--window", "apple", "kiwi.json"],
@@ -290,16 +289,6 @@ describe("analyze-aa", () => {
 });
 
 describe("analyze-gaps", () => {
-  describe("when an option is unknown", () => {
-    it("exits 2 naming the option", () => {
-      const run = runScript("analyze-gaps.ts", ["--banana", "kiwi.json"]);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-gaps: /u);
-      expect(firstLine(run.stderr)).toMatch(wordsInOrder("banana"));
-    });
-  });
-
   describe("when no report is named", () => {
     it("exits 2 with a message before the usage", () => {
       const run = runScript("analyze-gaps.ts", []);

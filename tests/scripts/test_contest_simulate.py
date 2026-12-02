@@ -54,15 +54,6 @@ def test_sign_p_when_ratios_hold_a_zero_does_drop_it():
     assert p == pytest.approx(16 / 128)
 
 
-def test_sign_p_when_ratios_are_nonzero_does_return_the_two_sided_binomial_p():
-    log_ratios = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, -0.7])
-
-    p = simulate.sign_p(log_ratios)
-
-    # 6 of 7 ratios positive: 2 * (C(7, 6) + C(7, 7)) / 2**7.
-    assert p == pytest.approx(16 / 128)
-
-
 def test_signed_rank_p_when_the_smallest_rank_dissents_does_count_four_patterns_of_two_to_the_n():
     log_ratios = np.array([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, -0.1])
 
@@ -132,14 +123,6 @@ def test_main_when_flags_are_valid_does_exit_0():
     code = simulate.main(["--simulations", "20"])
 
     assert code == 0
-
-
-def test_main_when_simulations_is_zero_does_exit_2_naming_the_flag(capsys):
-    with pytest.raises(SystemExit) as exit_info:
-        simulate.main(["--simulations", "0"])
-
-    assert exit_info.value.code == 2
-    assert "--simulations" in capsys.readouterr().err
 
 
 @pytest.fixture

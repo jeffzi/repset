@@ -187,10 +187,13 @@ Node runs TypeScript files by stripping their types, but it does not map an impo
 
 ## Read a timing
 
-repset probes the clock's step when a process starts, and grows the calls per sample until a sample
-spans at least 200 steps. The clock's step is then at most 0.5 % of a sample.
+When a process starts, repset probes the timer's resolution, the smallest change the clock can show.
+It then grows the calls per sample until a sample spans at least 200 times that resolution, so one
+tick is at most 0.5 % of a sample.
 
-A case can fail before it gives a reading:
+### When a case fails
+
+A case can fail before it gives a reading. Two failures have a fix in how you write the body:
 
 - **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, so
   the engine most likely removed its work. Return the body's result, or make it depend on its input.
@@ -198,17 +201,19 @@ A case can fail before it gives a reading:
   faster through three timing attempts, or the calls per sample passed the cap set for the shortest
   body repset can time. Give the body more work per call.
 
-When you compare readings:
+### Compare readings
+
+Some readings need care when you compare them:
 
 - **On Node, `p99`, the 99th-percentile sample, includes a body's slow first samples.** The table
-  does not show it; the JSON report holds it at `measurements[].time.stats.p99`. Compare cases by
-  their median.
+  does not show it; [the JSON report](#read-the-json-report) holds it at
+  `measurements[].time.stats.p99`. Compare cases by their median.
 - **On Node, a body that walks thousands of objects depends on what its process ran first.** Compare
   such readings only with the same repset version on the same runtime.
 - **A body that allocates reads a lower mean in a process that timed it twice.** repset sometimes
   discards a timing attempt and times again; `measurements[].time.sampling.timingAttemptCount` in
-  the JSON report records how many attempts a process took. Compare such bodies by their median, or
-  compare means only between results with the same `timingAttemptCount`.
+  [the JSON report](#read-the-json-report) records how many attempts a process took. Compare such
+  bodies by their median, or compare means only between results with the same `timingAttemptCount`.
 - **Under Bun, a benchmark file's imports can move its readings**, even when their code never runs.
   Keep each benchmark file to the imports its cases need.
 
@@ -397,6 +402,10 @@ Each entry of `results` holds:
 - `time.resolution`, the timer's resolution per call, in nanoseconds: the largest across the case's
   measurements.
 - `measurements[]`, one entry per process, each with its own `time` and `memory`.
+- `measurements[].time.stats`, the per-call statistics of the timed samples in nanoseconds: `min`,
+  `p25`, `median`, `p75`, `p99`, `max`, `mean` and `sampleCount`.
+- `measurements[].time.sampling`, how the process took its samples: `timerResolutionNs`,
+  `callsPerSample`, `callsPerSampleFixed`, `warmupSampleCount`, `timingAttemptCount` and `timingMs`.
 
 Each entry of `contests` holds `repetitionCount`, `contenders[]` with each contender's `ratio` and
 `rank`, and `pairs[]`. Each pair names its contenders `a` and `b` and gives their `ratio`, its

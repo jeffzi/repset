@@ -12,9 +12,8 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
-import { runCommand, signedPercent } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
-import { CONSOLE_OUTPUT } from "./console-output.js";
+import { CONSOLE_OUTPUT, runCommand } from "./command.js";
 
 /** A report, with the path it was read from. */
 export interface ReadReport {
@@ -124,6 +123,17 @@ export function positionRatios(report: Report, contest: Contest): number[] {
  */
 export function percent(logRatio: number): string {
   return signedPercent(Math.exp(logRatio) - 1);
+}
+
+/**
+ * Prints a fraction as a signed percentage to two decimals.
+ *
+ * @param fraction - The fraction, as 0.05 for 5 %.
+ * @returns The percentage, `+` before zero or more and `-` before less.
+ */
+export function signedPercent(fraction: number): string {
+  const value = fraction * 100;
+  return `${value >= 0 ? "+" : ""}${value.toFixed(2)} %`;
 }
 
 /**

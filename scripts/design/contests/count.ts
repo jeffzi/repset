@@ -19,9 +19,9 @@ import { parseArgs } from "node:util";
 
 import { signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { countOption, runCommand, signedPercent } from "../../../src/utils.js";
 import { readRepsetRun } from "../../check-timing-accuracy.js";
-import { CONSOLE_OUTPUT } from "./console-output.js";
+import { CONSOLE_OUTPUT, countOption, runCommand } from "./command.js";
+import { signedPercent } from "./report.js";
 
 const USAGE = "usage: count.ts [--counts <a>,<b>] [--pairs <n>]";
 

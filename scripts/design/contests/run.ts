@@ -24,7 +24,7 @@ import { cpus, loadavg, release, type } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { countOption, thrownMessage } from "../../../src/utils.js";
+import { thrownMessage } from "../../../src/utils.js";
 import {
   CLI,
   cpuName,
@@ -33,6 +33,7 @@ import {
   throwSpawnError,
   TS_LOADER,
 } from "../../check-timing-accuracy.js";
+import { countOption } from "./command.js";
 
 /** How one repset run ended and what it printed, stderr then stdout. */
 export interface RepsetRun {

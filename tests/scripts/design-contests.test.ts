@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { analyzeAa, nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
 import { callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
-import { logRatios, positionRatios } from "../../scripts/design/contests/report.js";
+import { logRatios, positionRatios, signedPercent } from "../../scripts/design/contests/report.js";
 import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
 import { errorOf } from "../helpers/error-of.js";
 import { ROOT } from "../helpers/fixture-path.js";
@@ -448,5 +448,15 @@ describe("analyze-gaps", () => {
       expect(run.stderr).toMatch(/^analyze-gaps: [^\n]*\n$/u);
       expect(run.stderr).toMatch(wordsInOrder("node", CONTEST));
     });
+  });
+});
+
+describe("signedPercent", () => {
+  it.each([
+    { fraction: 0.05, printed: "+5.00 %" },
+    { fraction: 0, printed: "+0.00 %" },
+    { fraction: -0.125, printed: "-12.50 %" },
+  ])("prints $fraction as $printed", ({ fraction, printed }) => {
+    expect(signedPercent(fraction)).toBe(printed);
   });
 });

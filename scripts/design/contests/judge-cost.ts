@@ -17,8 +17,8 @@ import { parseArgs } from "node:util";
 import { signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { countOption, runCommand, thrownMessage } from "../../../src/utils.js";
-import { CONSOLE_OUTPUT } from "./console-output.js";
+import { thrownMessage } from "../../../src/utils.js";
+import { CONSOLE_OUTPUT, countOption, runCommand } from "./command.js";
 
 const USAGE = "usage: judge-cost.ts [--repetitions <n>,...] [--runs <k>]";
 

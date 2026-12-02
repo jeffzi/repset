@@ -23,7 +23,8 @@ import {
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
-import { countOption, property } from "../../../src/utils.js";
+import { property } from "../../../src/utils.js";
+import { countOption } from "./command.js";
 import {
   estimateLine,
   logRatios,

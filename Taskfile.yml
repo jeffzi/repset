@@ -28,6 +28,7 @@ tasks:
       - task: build
       # A partial coverage report would skew the quality check.
       - "{{.MISE}} npx vitest run {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--coverage{{end}}"
+      - "{{.MISE}} uv run --locked pytest tests/scripts/"
 
   build:
     desc: Compile src/ to dist/

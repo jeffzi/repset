@@ -1,0 +1,296 @@
+"""Loads repset JSON reports into the processes the contest statistics read.
+
+A contest's contenders `a` and `b` each run one process per repetition. This module keeps, per body,
+runtime and contender, each repetition's process median and its position in the repetition, and
+pairs the two contenders' processes of one repetition. The scripts beside it (`noise.py`,
+`pairing.py`, `order.py`, `estimate.py`) print the tables behind the records of
+`docs/design/contests.md` from those pairs.
+"""
+
+import argparse
+import json
+import math
+import sys
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NamedTuple
+
+REPORT_SCHEMA = 1
+
+
+class ReportError(Exception):
+    """A file that is not a readable repset report, or reports that hold nothing to analyze."""
+
+
+@dataclass(frozen=True, slots=True)
+class Process:
+    """One contender's process of a repetition: its median per call and its position in it."""
+
+    median: float
+    position: int
+
+
+@dataclass(frozen=True, slots=True)
+class Pair:
+    """The processes of contenders `a` and `b` in one repetition."""
+
+    a: Process
+    b: Process
+
+    @property
+    def log_ratio(self) -> float:
+        """The repetition's statistic, ln(median_b / median_a)."""
+        return math.log(self.b.median / self.a.median)
+
+    @property
+    def second_over_first(self) -> float:
+        """ln(median of the process that ran second / median of the one that ran first)."""
+        first, second = (self.a, self.b) if self.a.position < self.b.position else (self.b, self.a)
+        return math.log(second.median / first.median)
+
+
+class Cell(NamedTuple):
+    """The processes of one contender of one body on one runtime."""
+
+    body: str
+    runtime: str
+    contender: str
+
+
+class Repetition(NamedTuple):
+    """A repetition: the index of its report among those loaded, and its number in that report."""
+
+    report: int
+    number: int
+
+
+type Processes = dict[Cell, dict[Repetition, Process]]
+type Paired = dict[tuple[str, str], list[Pair]]
+
+
+def _results(path: Path) -> list[Any]:
+    try:
+        document = json.loads(path.read_text(encoding="utf8"))
+    except OSError as error:
+        raise ReportError(f"cannot read {path}: {error.strerror}") from error
+    except ValueError as error:
+        raise ReportError(f"{path} is not a repset report: it is not JSON") from error
+    if not (
+        isinstance(document, dict)
+        and document.get("schema") == REPORT_SCHEMA
+        and isinstance(document.get("results"), list)
+        and isinstance(document.get("contests"), list)
+    ):
+        raise ReportError(f"{path} is not a repset report")
+    return document["results"]
+
+
+def _body(result: Mapping[str, Any]) -> str:
+    params = result["params"]
+    if not params:
+        return result["name"]
+    return f"{result['name']} {json.dumps(params, sort_keys=True, separators=(',', ':'))}"
+
+
+def load(paths: Sequence[Path]) -> Processes:
+    """Reads the contest processes of `paths`.
+
+    Results that are not a contest's contender, and measurements with no repetition or no time
+    reading, are left out.
+
+    Args:
+        paths: The report files, read in order; a repetition is keyed by its report's index here.
+
+    Returns:
+        Per body, runtime and contender, each repetition's process.
+
+    Raises:
+        ReportError: A file cannot be read or is not a repset report.
+    """
+    cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
+    for index, path in enumerate(paths):
+        try:
+            for result in _results(path):
+                contender = result["contender"]
+                if contender is None:
+                    continue
+                cell = Cell(_body(result), result["runtime"]["name"], contender)
+                for measurement in result["measurements"]:
+                    time = measurement["time"]
+                    if measurement["repetition"] is None or time is None:
+                        continue
+                    repetition = Repetition(index, measurement["repetition"])
+                    cells[cell][repetition] = Process(
+                        time["stats"]["median"], measurement["orderInRepetition"]
+                    )
+        except (KeyError, TypeError) as error:
+            raise ReportError(f"{path} is not a repset report: a result lacks {error}") from error
+    return dict(cells)
+
+
+def pairs(cells: Processes) -> Paired:
+    """Pairs contender `a`'s and `b`'s processes of each repetition both ran.
+
+    Args:
+        cells: Processes as `load` returns them.
+
+    Returns:
+        Per (body, runtime), the pairs in repetition order; a body with no shared repetition is left
+        out.
+    """
+    paired: Paired = {}
+    for cell in sorted(cells):
+        if cell.contender != "a":
+            continue
+        a = cells[cell]
+        b = cells.get(cell._replace(contender="b"), {})
+        shared = sorted(a.keys() & b.keys())
+        if shared:
+            paired[cell.body, cell.runtime] = [Pair(a[r], b[r]) for r in shared]
+    return paired
+
+
+def by_runtime[T](values: Mapping[tuple[str, str], T]) -> dict[str, dict[str, T]]:
+    """Regroups values keyed by (body, runtime) as runtime, then body."""
+    grouped: dict[str, dict[str, T]] = defaultdict(dict)
+    for (body, runtime), value in values.items():
+        grouped[runtime][body] = value
+    return dict(grouped)
+
+
+def table(title: str, header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
+    """Formats `rows` under `header` in aligned columns, below `title`."""
+    lines = [list(header), *(list(row) for row in rows)]
+    widths = [max(len(line[column]) for line in lines) for column in range(len(header))]
+    body = [
+        "  ".join(text.ljust(width) for text, width in zip(line, widths, strict=True)).rstrip()
+        for line in lines
+    ]
+    return "\n".join([title, *body])
+
+
+def percent(value: float, digits: int = 2) -> str:
+    """Formats a fraction as a percentage.
+
+    Args:
+        value: The fraction; NaN formats as "n/a".
+        digits: The decimals shown.
+
+    Returns:
+        The percentage, such as "12.34 %", or "n/a".
+    """
+    return "n/a" if math.isnan(value) else f"{100 * value:.{digits}f} %"
+
+
+def fraction(text: str) -> float:
+    """An argument strictly between 0 and 1, for a level or a quantile.
+
+    Args:
+        text: The argument as given.
+
+    Returns:
+        The value.
+
+    Raises:
+        ArgumentTypeError: When the value is not strictly between 0 and 1.
+        ValueError: When `text` is not a number.
+    """
+    value = float(text)
+    if not 0 < value < 1:
+        raise argparse.ArgumentTypeError(f"{text} is not between 0 and 1")
+    return value
+
+
+def positive(text: str) -> float:
+    """An argument above 0.
+
+    Args:
+        text: The argument as given.
+
+    Returns:
+        The value.
+
+    Raises:
+        ArgumentTypeError: When the value is not above 0.
+        ValueError: When `text` is not a number.
+    """
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError(f"{text} is not above 0")
+    return value
+
+
+def count(text: str) -> int:
+    """An integer argument of 0 or more.
+
+    Args:
+        text: The argument as given.
+
+    Returns:
+        The value.
+
+    Raises:
+        ArgumentTypeError: When the value is below 0.
+        ValueError: When `text` is not an integer.
+    """
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(f"{text} is below 0")
+    return value
+
+
+def parser(doc: str | None) -> argparse.ArgumentParser:
+    """An argument parser taking one or more report paths, described by the first line of `doc`."""
+    result = argparse.ArgumentParser(description=doc.splitlines()[0] if doc else None)
+    result.add_argument(
+        "reports", nargs="+", type=Path, metavar="report", help="a repset JSON report"
+    )
+    return result
+
+
+def run(
+    arguments: argparse.ArgumentParser,
+    report: Callable[[argparse.Namespace], Iterable[str]],
+    argv: Sequence[str] | None,
+) -> int:
+    """Parses `argv`, then prints the tables `report` returns, separated by blank lines.
+
+    Args:
+        arguments: The script's parser; it exits 2 itself on bad arguments.
+        report: Builds the tables from the parsed arguments.
+        argv: The arguments, or `None` for the process's own.
+
+    Returns:
+        0 when every table printed, 2 when `report` raised `ReportError`, which goes to stderr.
+    """
+    options = arguments.parse_args(argv)
+    try:
+        tables = list(report(options))
+    except ReportError as error:
+        print(f"{arguments.prog}: error: {error}", file=sys.stderr)
+        return 2
+    print("\n\n".join(tables))
+    return 0
+
+
+def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
+    """Pairs the processes of `cells`, which `load` read from `paths`.
+
+    Args:
+        cells: Processes as `load` returns them.
+        paths: The report files they came from, named when no pair is found.
+
+    Returns:
+        Per (body, runtime), the pairs in repetition order.
+
+    Raises:
+        ReportError: No repetition holds both contenders a and b.
+    """
+    paired = pairs(cells)
+    if not paired:
+        raise ReportError(
+            f"no repetition holds both contenders a and b in {', '.join(map(str, paths))}"
+        )
+    return paired

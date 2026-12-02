@@ -30,20 +30,21 @@ of 14 bodies on the lightly loaded machine, and 4 of 13 on a CI runner, pairing 
 test has to see through by half or more. Where it did not help, the variance rose by at most 15 %,
 within the sampling error of 100 repetitions.
 
-These figures come from `noise.py` and `pairing.py` (see
-[how many repetitions](#8-the-default-the-fewest-repetitions-that-survive-one-dissent) for the A/A
-runs they read).
-
 **Tried instead.**
 
 - **A rank from one run, called past a noise floor per runtime.** No floor works for both quiet and
   noisy benchmarks. A floor of 14.2 % still ranks identical code 11 to 13 % of the time at an 8.9 %
   spread, and it finds only 7 to 11 % of real 10 % gaps at a 3 % spread. A floor of 5 % finds 94 to
-  95 % of those gaps, but ranks identical code 45 to 60 % of the time at the 8.9 % spread. These
-  rates come from `simulate.py`'s one-run table, under its normal and contaminated models.
+  95 % of those gaps, but ranks identical code 45 to 60 % of the time at the 8.9 % spread. Each
+  range spans the normal and contaminated models of [record 4](#4-an-exact-signed-rank-test)'s
+  simulation.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
   compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
+
+The figures in this record come from `uv run scripts/design/contests/noise.py` and `pairing.py`, run
+on each A/A report of [record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent)
+alone, and from `simulate.py` at its defaults.
 
 **Revisit when** a runtime's process-to-process spread drops under the gaps users care about.
 
@@ -57,7 +58,7 @@ equal, whatever effect a process's position has. That makes the signed-rank test
 order also works at any repetition count. Over the four A/A runs of
 [record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent), the process that ran
 second read on average 0.2 % faster than the first on Node and 0.3 % faster on Bun, and no body's 95
-% interval for its position effect excluded zero. These figures come from `order.py`.
+% interval for its position effect excluded zero.
 
 **Tried instead.**
 
@@ -65,6 +66,9 @@ second read on average 0.2 % faster than the first on Node and 0.3 % faster on B
 - **A Williams order**, which balances positions only over whole cycles of orders. For an odd number
   of contenders, a cycle takes twice as many repetitions as there are contenders, so the count
   cannot be chosen freely.
+
+The figures in this record come from `uv run scripts/design/contests/order.py`, run on the four A/A
+reports together.
 
 **Revisit when** a sweep finds a position effect larger than a percent.
 
@@ -92,7 +96,7 @@ repetitions; past that, the distribution is built from probabilities that round.
 
 **Why.** One slow process moves the statistic by at most its rank. That matters because slow
 processes are common: in the lightly loaded A/A run, Node's slowest process read 42 % slower than
-the median of its contender's processes (from `noise.py`).
+the median of its contender's processes.
 
 The power figures in this document come from a simulation, seeded with 7, that runs 2000 contests
 per figure. It draws each process's log median from a normal distribution scaled so that a
@@ -117,11 +121,11 @@ identical code 4 % and 5 % of the time.
   place of a p value. It has no guaranteed error rate.
 
 Exactness costs time as repetitions grow: on the M2 Max, judging one pair took 0.09 s at 200
-repetitions and 7.3 s at 800, the median of 5 runs each at a one-minute load of 1.2, from
-`node --import tsx scripts/design/contests/judge-cost.ts`.
+repetitions and 7.3 s at 800, the median of 5 runs each at a one-minute load of 1.2.
 
-The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
-defaults.
+The figures in this record come from `uv run scripts/design/contests/noise.py` on the lightly loaded
+A/A report, and from `node --import tsx scripts/design/contests/judge-cost.ts` and
+`uv run scripts/design/contests/simulate.py`, both at their defaults.
 
 **Revisit when** contests routinely run hundreds of repetitions.
 
@@ -186,7 +190,11 @@ of a pair whose interval excludes 1×.
 
 **Tried instead.** The median of the per-repetition ratios. Read in windows of 7 repetitions over
 the four A/A runs of [record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent), it
-pointed against the test in 44 of 770 windows (from `estimate.py`).
+pointed against the test in 44 of 770 windows. Over that record's 20 runs of contenders built apart,
+it pointed against the test in none of 120.
+
+The figures in this record come from `uv run scripts/design/contests/estimate.py`, run on each A/A
+report alone and on the 20 gap reports together.
 
 **Revisit when** the report gains a statistic other than each process's median.
 
@@ -239,14 +247,17 @@ An A/A contest pits two copies of one function against each other. In two of the
 [record 8](#8-the-default-the-fewest-repetitions-that-survive-one-dissent), both on Bun, the test
 passed and the floor kept the pair tied. In the first, a loop under heavy load, the test passed at p
 0.0025 on a gap under 0.001 %, against a floor of 0.62 %. In the second, a 100 µs body on the
-lightly loaded machine, it passed at p 0.039 on a gap of 0.023 %, against a floor of 0.034 %. Both
-come from `analyze-aa.ts`.
+lightly loaded machine, it passed at p 0.039 on a gap of 0.023 %, against a floor of 0.034 %.
 
 `floor.bench.ts` builds such a pair on purpose: one contender runs the same loop over 2 more values
 in 500. Run once at 20 repetitions on Node, at a one-minute load of 1.9, its contest proved a 0.22 %
-gap at p 0.00003, and the report tied it on the timer.
+gap at p 0.00003, under a floor of 0.54 %, and the report tied it on the timer.
 
 **Tried instead.** No floor. The 1.25 factor is gymrat's.
+
+The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts`, run
+on the A/A reports and on the `floor.bench.ts` report, which `run.ts` made with
+`--runtime node --contest-repetition-count 20`.
 
 **Revisit when** a runtime's clock step changes.
 
@@ -284,10 +295,6 @@ Three measurements back it:
   repetitions, at one-minute loads from 1.4 to 13.4. Its contests got the right verdict in 18 to 20
   of 20 runs, and never the wrong one.
 
-Each run went through `node --import tsx scripts/design/contests/run.ts`, which records the machine,
-the runtimes, the repset commit and the load beside each report. `analyze-aa.ts` reads the A/A
-reports and `analyze-gaps.ts` the gap reports.
-
 **Tried instead.**
 
 - **6 repetitions for two contenders.** At 6, the test can only reject when all six agree. In the
@@ -297,8 +304,13 @@ reports and `analyze-gaps.ts` the gap reports.
 - **12 repetitions,** gymrat's default, which is that tool's convention rather than a power
   calculation.
 
-The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
-defaults.
+The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts` on
+the A/A reports, `analyze-gaps.ts` on the 20 gap reports, and
+`uv run scripts/design/contests/simulate.py` at its defaults. Each report came from
+`node --import tsx scripts/design/contests/run.ts`, which records the machine, the runtimes, the
+repset commit and the load beside it: the A/A runs with
+`--runtime node,bun --contest-repetition-count 100`, two of them with `--load 8` and `--load 16`,
+and the gap runs with `--runs 20 --runtime node,bun`.
 
 **Revisit when** contests run mostly on noisy machines, or a false verdict shows up at the default.
 
@@ -313,11 +325,13 @@ can move its reading, and a count frozen in the first repetition would carry tha
 every repetition and hide it from the test.
 
 An earlier, unrecorded measurement had one body reading 14 % slower at 2 calls per sample than at 4.
-`count.ts` reran it on the `setup-per-call` body on Node, 12 pairs of processes at a one-minute load
-of 1.4 to 2.0: 4 calls per sample read 0.40 % slower than 2, at p 0.37. The rerun did not reproduce
-the 14 %.
+A rerun on the `setup-per-call` body on Node, 12 pairs of processes at a one-minute load of 1.4 to
+2.0: 4 calls per sample read 0.40 % slower than 2, at p 0.37. The rerun did not reproduce the 14 %.
 
 **Tried instead.** A count frozen from the first repetition.
+
+The figures in this record come from `node --import tsx scripts/design/contests/count.ts` at its
+defaults.
 
 **Revisit when** a runtime's readings stop depending on the calls per sample.
 

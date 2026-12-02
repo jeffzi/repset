@@ -82,13 +82,14 @@ explain how repset avoids both, and what that costs.
 ## Where the numbers come from
 
 The figures come from measurements run while repset was built, mostly on one Apple M2 Max with Node
-26 and Bun 1.4. Contests were also checked on a GitHub-hosted runner, and the timing gate was
-calibrated on GitHub's AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran
-in alternating back-to-back pairs, or with the order of the variants rotated each round. Apart from
-the runs meant to test noise, on a shared runner or under deliberate load, nothing else heavy on the
-central processing unit (CPU) ran alongside. The contest records are the exception: their runs could
-not keep the machine quiet, so each records its one-minute load, and the records state it. Every
-contest figure comes from a script under `scripts/design/contests/`, named in its record, with two
+26 and Bun 1.4. The contest records' runs used Node 26.13.1 and Bun 1.4.4, and their A/A contests
+also ran on a GitHub-hosted runner with an AMD EPYC 9V45. The timing gate was calibrated on GitHub's
+AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran in alternating
+back-to-back pairs, or with the order of the variants rotated each round. Apart from the runs meant
+to test noise, on a shared runner or under deliberate load, nothing else heavy on the central
+processing unit (CPU) ran alongside. The contest records are the exception: their runs could not
+keep the machine quiet, so each records its one-minute load, and the records state it. Every contest
+figure comes from a script under `scripts/design/contests/`, named in its record, with two
 exceptions: the worked example reads one run of `examples/compare.bench.ts`, and record 9 quotes an
 earlier, unrecorded 14 % only to say its rerun did not reproduce it.
 

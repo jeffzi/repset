@@ -6,6 +6,7 @@ import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Outcome } from "../src/children.js";
+import { countFrom } from "../src/command-line.js";
 import { formatTable } from "../src/table.js";
 import {
   blockWrites,
@@ -864,5 +865,17 @@ describe("main", () => {
         stderr.fail("EPIPE");
       }).not.toThrow();
     });
+  });
+});
+
+describe("countFrom", () => {
+  it.each([
+    { text: "1", least: undefined, expected: 1 },
+    { text: "0", least: undefined, expected: undefined },
+    { text: "0", least: 0, expected: 0 },
+  ])("reads $text at a least count of $least as $expected", ({ text, least, expected }) => {
+    const count = countFrom(text, least);
+
+    expect(count).toBe(expected);
   });
 });

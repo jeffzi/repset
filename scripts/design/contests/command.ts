@@ -2,21 +2,8 @@
  * Runs the contest scripts as commands: reads their counts, prints their lines and reports their
  * errors in one shape.
  */
+import { countFrom } from "../../../src/command-line.js";
 import { thrownMessage } from "../../../src/utils.js";
-
-/**
- * Reads a count of `least` or more from text.
- *
- * @param text - The text to read.
- * @param least - The smallest count accepted.
- * @returns The number when `text` is decimal digits naming a safe integer of `least` or more;
- *   otherwise `undefined`.
- */
-export function countFrom(text: string, least = 1): number | undefined {
-  if (!/^\d+$/u.test(text)) return undefined;
-  const value = Number(text);
-  return Number.isSafeInteger(value) && value >= least ? value : undefined;
-}
 
 /**
  * Reads a command-line option's count of `least` or more.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countFrom, runCommand } from "../../scripts/design/contests/command.js";
+import { runCommand } from "../../scripts/design/contests/command.js";
 
 /** Runs a `banana` command doing `work` on `args`, which it rejects unless empty, recording its output. */
 function bananaRun(work: () => readonly string[], args: readonly string[] = []) {
@@ -23,7 +23,7 @@ function bananaRun(work: () => readonly string[], args: readonly string[] = []) 
 }
 
 describe("runCommand", () => {
-  it("prints each line the work returns and returns 0", () => {
+  it("prints each line the work returns, returning 0", () => {
     const run = bananaRun(() => ["kiwi", "apple"]);
 
     expect(run).toStrictEqual({ status: 0, lines: ["kiwi", "apple"], errors: [] });
@@ -53,17 +53,5 @@ describe("runCommand", () => {
     });
 
     expect(run.errors).toStrictEqual(["banana: no kiwi"]);
-  });
-});
-
-describe("countFrom", () => {
-  it.each([
-    { text: "1", least: undefined, expected: 1 },
-    { text: "0", least: undefined, expected: undefined },
-    { text: "0", least: 0, expected: 0 },
-  ])("reads $text at a least count of $least as $expected", ({ text, least, expected }) => {
-    const count = countFrom(text, least);
-
-    expect(count).toBe(expected);
   });
 });

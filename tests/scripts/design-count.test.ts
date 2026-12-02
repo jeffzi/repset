@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+
+import { compareCounts } from "../../scripts/design/contests/count.js";
+
+// Each pair holds one process's median per call at the first count, then at the second. The
+// counts' medians per call are 100 and 150, while the median of the per-pair ratios is 1.1. Ranked
+// by log ratio the one slower pair holds rank 2 of 3 (p 0.75); ranked by raw difference it would
+// hold rank 3 (p 1).
+const PAIRS: readonly (readonly [number, number])[] = [
+  [100, 150],
+  [1000, 900],
+  [10, 11],
+];
+
+describe("compareCounts", () => {
+  it("returns each count's median per call and the second's gap relative to the first", () => {
+    const comparison = compareCounts(PAIRS);
+
+    expect({ medians: comparison.medians, gap: comparison.gap }).toStrictEqual({
+      medians: [100, 150],
+      gap: expect.closeTo(0.5, 12),
+    });
+  });
+
+  it("returns the exact signed-rank p of the per-pair log ratios", () => {
+    const comparison = compareCounts(PAIRS);
+
+    expect(comparison.p).toBeCloseTo(0.75, 12);
+  });
+});

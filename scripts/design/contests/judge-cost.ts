@@ -17,7 +17,8 @@ import { parseArgs } from "node:util";
 import { signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { countFrom, thrownMessage } from "../../../src/utils.js";
+import { countFrom, runCommand, thrownMessage } from "../../../src/utils.js";
+import { CONSOLE_OUTPUT } from "./console-output.js";
 
 const USAGE = "usage: judge-cost.ts [--repetitions <n>,...] [--runs <k>]";
 
@@ -129,22 +130,11 @@ function timeCounts(options: CostOptions): string[] {
  * @returns 0 once printed; 2 on bad arguments or when judging throws, each named on stderr.
  */
 function main(args: readonly string[]): 0 | 2 {
-  let options: CostOptions;
-  try {
-    options = parseOptions(args);
-  } catch (error) {
-    console.error(`judge-cost.ts: ${thrownMessage(error)}\n${USAGE}`);
-    return 2;
-  }
-  let lines: string[];
-  try {
-    lines = timeCounts(options);
-  } catch (error) {
-    console.error(`judge-cost.ts: ${thrownMessage(error)}`);
-    return 2;
-  }
-  for (const line of lines) console.log(line);
-  return 0;
+  return runCommand(
+    { name: "judge-cost.ts", usage: USAGE, parse: parseOptions, work: timeCounts },
+    args,
+    CONSOLE_OUTPUT,
+  );
 }
 
 if (import.meta.main) process.exitCode = main(process.argv.slice(2));

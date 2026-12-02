@@ -19,8 +19,9 @@ import { parseArgs } from "node:util";
 
 import { signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { countFrom, thrownMessage } from "../../../src/utils.js";
+import { countFrom, runCommand, signedPercent } from "../../../src/utils.js";
 import { readRepsetRun } from "../../check-timing-accuracy.js";
+import { CONSOLE_OUTPUT } from "./console-output.js";
 
 const USAGE = "usage: count.ts [--counts <a>,<b>] [--pairs <n>]";
 
@@ -151,13 +152,12 @@ function measurePairs(options: CountOptions): [number, number][] {
 function tableLines(options: CountOptions, comparison: CountComparison): string[] {
   const [first, second] = options.counts;
   const [atFirst, atSecond] = comparison.medians;
-  const gap = comparison.gap * 100;
   return [
     `# contests record 9: setup-per-call on Node, ${String(options.pairs)} pairs of processes`,
     "calls per sample  median ns per call",
     `${String(first).padStart(16)}  ${atFirst.toFixed(1).padStart(18)}`,
     `${String(second).padStart(16)}  ${atSecond.toFixed(1).padStart(18)}`,
-    `gap of ${String(second)} over ${String(first)}: ${gap >= 0 ? "+" : ""}${gap.toFixed(2)} %, ` +
+    `gap of ${String(second)} over ${String(first)}: ${signedPercent(comparison.gap)}, ` +
       `signed-rank p ${comparison.p.toPrecision(3)}`,
   ];
 }
@@ -169,22 +169,16 @@ function tableLines(options: CountOptions, comparison: CountComparison): string[
  * @returns 0 once printed; 2 on bad arguments or a failed run, each named on stderr.
  */
 function main(args: readonly string[]): 0 | 2 {
-  let options: CountOptions;
-  try {
-    options = parseOptions(args);
-  } catch (error) {
-    console.error(`count.ts: ${thrownMessage(error)}\n${USAGE}`);
-    return 2;
-  }
-  let pairs: [number, number][];
-  try {
-    pairs = measurePairs(options);
-  } catch (error) {
-    console.error(`count.ts: ${thrownMessage(error)}`);
-    return 2;
-  }
-  for (const line of tableLines(options, compareCounts(pairs))) console.log(line);
-  return 0;
+  return runCommand(
+    {
+      name: "count.ts",
+      usage: USAGE,
+      parse: parseOptions,
+      work: (options) => tableLines(options, compareCounts(measurePairs(options))),
+    },
+    args,
+    CONSOLE_OUTPUT,
+  );
 }
 
 if (import.meta.main) process.exitCode = main(process.argv.slice(2));

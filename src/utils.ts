@@ -184,6 +184,71 @@ export function countFrom(text: string): number | undefined {
   return Number.isSafeInteger(value) && value >= 1 ? value : undefined;
 }
 
+/**
+ * Prints a fraction as a signed percentage to two decimals.
+ *
+ * @param fraction - The fraction, as 0.05 for 5 %.
+ * @returns The percentage, `+` before zero or more and `-` before less.
+ */
+export function signedPercent(fraction: number): string {
+  const value = fraction * 100;
+  return `${value >= 0 ? "+" : ""}${value.toFixed(2)} %`;
+}
+
+/** A command that prints lines, as {@link runCommand} runs it. */
+export interface LineCommand<Options> {
+  /** The command's name, which starts every error unless the error's message already starts with it. */
+  readonly name: string;
+  /** The usage line, printed after the error when the arguments are not valid. */
+  readonly usage: string;
+  /** Turns the arguments into the options, throwing an error saying what is wrong with them. */
+  readonly parse: (args: readonly string[]) => Options;
+  /** Turns the options into the lines to print, throwing an error saying what went wrong. */
+  readonly work: (options: Options) => readonly string[];
+}
+
+/** Where a command prints: each line of its output, and its error text. */
+export interface CommandOutput {
+  readonly line: (text: string) => void;
+  readonly error: (text: string) => void;
+}
+
+/**
+ * Runs a command that prints lines: parses its arguments, then prints the lines its work returns.
+ *
+ * @param command - The command to run.
+ * @param args - The command's arguments.
+ * @param output - Where the lines and the error go.
+ * @returns 0 once every line is printed, or 2 after printing the error, `<name>: <message>`,
+ *   followed by the usage line when the arguments are not valid.
+ */
+export function runCommand<Options>(
+  command: LineCommand<Options>,
+  args: readonly string[],
+  output: CommandOutput,
+): 0 | 2 {
+  const named = (error: unknown): string => {
+    const message = thrownMessage(error);
+    return message.startsWith(`${command.name}: `) ? message : `${command.name}: ${message}`;
+  };
+  let options: Options;
+  try {
+    options = command.parse(args);
+  } catch (error) {
+    output.error(`${named(error)}\n${command.usage}`);
+    return 2;
+  }
+  let lines: readonly string[];
+  try {
+    lines = command.work(options);
+  } catch (error) {
+    output.error(named(error));
+    return 2;
+  }
+  for (const line of lines) output.line(line);
+  return 0;
+}
+
 /** How many distinct pairs `size` items form. */
 export function pairsOf(size: number): number {
   return (size * (size - 1)) / 2;

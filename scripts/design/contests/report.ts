@@ -11,8 +11,9 @@ import type {
   MeasuredResult,
   Report,
 } from "../../../src/report.js";
-import { listed, thrownMessage } from "../../../src/utils.js";
+import { listed, runCommand, signedPercent } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
+import { CONSOLE_OUTPUT } from "./console-output.js";
 
 /** A contender's result that was measured and timed. */
 export interface TimedContender extends MeasuredResult {
@@ -160,8 +161,7 @@ export function positionRatios(report: Report, contest: Contest): number[] {
  * @returns The percentage, with its sign.
  */
 export function percent(logRatio: number): string {
-  const value = (Math.exp(logRatio) - 1) * 100;
-  return `${value >= 0 ? "+" : ""}${value.toFixed(2)} %`;
+  return signedPercent(Math.exp(logRatio) - 1);
 }
 
 /**
@@ -223,27 +223,18 @@ export function runAnalysis<Options extends { readonly paths: readonly string[] 
   parse: (args: readonly string[]) => Options,
   analyze: (reports: readonly ReadReport[], options: Options) => readonly string[],
 ): 0 | 2 {
-  let options: Options;
-  try {
-    options = parse(process.argv.slice(2));
-  } catch (error) {
-    console.error(`${script}: ${thrownMessage(error)}\n${usage}`);
-    return 2;
-  }
-  let reports: ReadReport[];
-  try {
-    reports = options.paths.map((path) => ({ path, report: readReport(script, path) }));
-  } catch (error) {
-    console.error(thrownMessage(error));
-    return 2;
-  }
-  let lines: readonly string[];
-  try {
-    lines = analyze(reports, options);
-  } catch (error) {
-    console.error(`${script}: ${thrownMessage(error)}`);
-    return 2;
-  }
-  for (const line of lines) console.log(line);
-  return 0;
+  return runCommand(
+    {
+      name: script,
+      usage,
+      parse,
+      work: (options) =>
+        analyze(
+          options.paths.map((path) => ({ path, report: readReport(script, path) })),
+          options,
+        ),
+    },
+    process.argv.slice(2),
+    CONSOLE_OUTPUT,
+  );
 }

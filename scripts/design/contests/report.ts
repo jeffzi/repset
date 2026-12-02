@@ -211,10 +211,11 @@ export function estimateLine(ratios: readonly number[], level: number): string {
  * @param usage - The usage line, printed after the error when the arguments are not valid.
  * @param parse - Turns the arguments after the script's path into the options, throwing an error
  *   that says what is wrong when they are not valid.
- * @param analyze - Turns the reports, in the arguments' order, into the lines to print.
+ * @param analyze - Turns the reports, in the arguments' order, into the lines to print, throwing an
+ *   error that says what is wrong when it rejects them.
  * @returns 0 once printed, or 2 after printing to stderr what is wrong with the arguments and the
- *   usage, or the error naming a file that is not a readable repset report.
- * @throws Whatever `analyze` throws.
+ *   usage, the error naming a file that is not a readable repset report, or why `analyze` rejected
+ *   the reports.
  */
 export function runAnalysis<Options extends { readonly paths: readonly string[] }>(
   script: string,
@@ -236,6 +237,13 @@ export function runAnalysis<Options extends { readonly paths: readonly string[] 
     console.error(thrownMessage(error));
     return 2;
   }
-  for (const line of analyze(reports, options)) console.log(line);
+  let lines: readonly string[];
+  try {
+    lines = analyze(reports, options);
+  } catch (error) {
+    console.error(`${script}: ${thrownMessage(error)}`);
+    return 2;
+  }
+  for (const line of lines) console.log(line);
   return 0;
 }

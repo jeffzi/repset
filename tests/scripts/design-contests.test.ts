@@ -1,5 +1,4 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -7,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { analyzeAa, nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
 import { callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
 import { logRatios, positionRatios } from "../../scripts/design/contests/report.js";
-import type { Contest, ContestPair, MeasuredResult } from "../../src/report.js";
+import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
 import { errorOf } from "../helpers/error-of.js";
 import { ROOT } from "../helpers/fixture-path.js";
 import {
@@ -18,7 +17,7 @@ import {
   reportOf,
 } from "../helpers/report-results.js";
 import type { Process } from "../helpers/report-results.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
+import { temporaryProject } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
 const CONTEST = "apple";
@@ -224,6 +223,76 @@ function firstLine(text: string): string {
   return text.split("\n", 1)[0] ?? "";
 }
 
+/** The path of a fresh file `name` holding `value` as JSON. */
+function jsonFile(name: string, value: unknown): string {
+  return join(temporaryProject("design-contests-", { [name]: JSON.stringify(value) }), name);
+}
+
+/** The path of a fresh file holding `report` as JSON. */
+function reportFile(report: Report): string {
+  return jsonFile("kiwi.json", report);
+}
+
+/** A report of the contest between `first` and `second` over `repetitionCount` repetitions, judged by `pairs`. */
+function contestReport(
+  first: Result,
+  second: Result,
+  repetitionCount: number,
+  pairs: readonly ContestPair[] = [],
+): Report {
+  const contenders = [contender(first.id, 100), contender(second.id, 100)];
+  return reportOf([first, second], {
+    contests: [contest(CONTEST, repetitionCount, contenders, pairs)],
+  });
+}
+
+// Each script reads the contender keys of its own bench file.
+describe.each([
+  { script: "analyze-aa.ts", first: "a", second: "b" },
+  { script: "analyze-gaps.ts", first: "base", second: "slow" },
+])("$script", ({ script, first, second }) => {
+  const name = script.replace(/\.ts$/u, "");
+  const firstId = `${CONTEST}/${first}`;
+  const secondId = `${CONTEST}/${second}`;
+
+  describe("when the contenders ran different repetitions", () => {
+    it("exits 2 with one line naming each contender", () => {
+      const firstResult = contenderOver(CONTEST, first, firstAt([100, 200, 400]));
+      const secondResult = contenderOver(CONTEST, second, [
+        { repetition: 1, order: 2, median: 110 },
+        { repetition: 3, order: 2, median: 360 },
+        { repetition: 4, order: 2, median: 500 },
+      ]);
+      const path = reportFile(contestReport(firstResult, secondResult, 4));
+
+      const run = runScript(script, [path]);
+
+      expect(run.status).toBe(2);
+      expect(run.stderr).toMatch(new RegExp(String.raw`^${name}: [^\n]*\n$`, "u"));
+      expect(run.stderr).toMatch(wordsInOrder(firstId, secondId));
+    });
+  });
+
+  describe("when the report is good", () => {
+    it("exits 0 printing the contest", () => {
+      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
+      const firstResult = contenderOver(CONTEST, first, firstAt(medians));
+      const secondResult = contenderOver(
+        CONTEST,
+        second,
+        secondAt([110, 111, 112, 113, 114, 115, 116]),
+      );
+      const pair: ContestPair = { ...pairCalling(firstId), a: firstId, b: secondId };
+      const path = reportFile(contestReport(firstResult, secondResult, medians.length, [pair]));
+
+      const run = runScript(script, [path]);
+
+      expect(run.status).toBe(0);
+      expect(run.stdout).toMatch(wordsInOrder(CONTEST));
+    });
+  });
+});
+
 describe("analyze-aa", () => {
   it("names each report's path and seed in its header", () => {
     const report = reportOf([], { contests: [contestOf(7)], seed: 1234 });
@@ -245,8 +314,7 @@ describe("analyze-aa", () => {
 
   describe("when a file is not a repset report", () => {
     it("exits 2 naming the file", () => {
-      const path = join(temporaryDir("design-contests-"), "banana.json");
-      writeFileSync(path, JSON.stringify({ banana: 1 }));
+      const path = jsonFile("banana.json", { banana: 1 });
 
       const run = runScript("analyze-aa.ts", [path]);
 
@@ -298,6 +366,20 @@ describe("analyze-gaps", () => {
 
       expect(run.status).toBe(2);
       expect(firstLine(run.stderr)).toMatch(/^analyze-gaps: /u);
+    });
+  });
+
+  describe("when a cell has no shared repetition", () => {
+    it("exits 2 with one line naming the cell", () => {
+      const base = contenderOver(CONTEST, "base", firstAt([100]));
+      const slow = failedContender(CONTEST, "slow", []);
+      const path = reportFile(contestReport(base, slow, 1));
+
+      const run = runScript("analyze-gaps.ts", [path]);
+
+      expect(run.status).toBe(2);
+      expect(run.stderr).toMatch(/^analyze-gaps: [^\n]*\n$/u);
+      expect(run.stderr).toMatch(wordsInOrder("node", CONTEST));
     });
   });
 });

@@ -91,6 +91,9 @@ function cellsOf(reports: readonly ReadReport[]): Map<string, Cell> {
 }
 
 function cellLines(key: string, cell: Cell): string[] {
+  if (cell.ratios.length === 0) {
+    throw new RangeError(`${key}: no run has a repetition both contenders ran`);
+  }
   const { faster, slower, tie, failed } = cell.calls;
   const runs = faster + slower + tie;
   const center = hodgesLehmann(cell.ratios);

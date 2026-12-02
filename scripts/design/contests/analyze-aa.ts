@@ -88,10 +88,11 @@ export function nullWindows(
 }
 
 /**
- * Reads the timer's floor of an A/A contest, as the judge reads it for the pair of `a` and `b`.
+ * Reads the timer's floor of a two-contender contest, as the judge reads it for its pair.
  *
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
+ * @param ids - The ids of the pair's contenders `a` and `b`.
  * @returns `resolution`, the pair's timer resolution per call as a fraction of its time, and
  *   `floor`, the largest gap the contest ties on the timer.
  * @throws RangeError When `a` or `b` is not a timed contender of the contest.
@@ -99,9 +100,10 @@ export function nullWindows(
 export function timerFloor(
   report: Report,
   contest: Contest,
+  ids: { readonly a: string; readonly b: string },
 ): { readonly resolution: number; readonly floor: number } {
   const contender = (key: "a" | "b"): TimedResult => {
-    const id = `${contest.name}/${key}`;
+    const id = ids[key];
     const result = timedContender(report, contest, id);
     if (result === undefined) {
       throw new RangeError(`${contest.runtime.name} ${contest.name} has no timed contender ${id}`);
@@ -153,17 +155,28 @@ function verdictOf(pair: ContestPair, floor: number): string {
   return `${verdict} on timer, gap ${percentOf(gap, 3)} within the floor ${percentOf(floor, 3)}`;
 }
 
-/** The lines of one A/A contest, or one line saying a contender failed. */
+/**
+ * The ids of a two-contender contest's `a` and `b`, in id order: the bench files name their
+ * contenders so that order puts the baseline first (`a` before `b`, `base` before `slow`). The judge's
+ * own pair is no guide: it puts first the contender that ranks or reads faster.
+ */
+function pairIds(contest: Contest): { readonly a: string; readonly b: string } | undefined {
+  const [a, b, ...more] = contest.contenders.map(({ id }) => id).toSorted();
+  return a === undefined || b === undefined || more.length > 0 ? undefined : { a, b };
+}
+
+/** The lines of one two-contender contest, or one line saying a contender failed. */
 function contestLines(report: Report, contest: Contest, level: number, window: number): string[] {
   const runtime = contest.runtime.name;
-  const aId = `${contest.name}/a`;
-  const bId = `${contest.name}/b`;
-  const a = timedContender(report, contest, aId);
-  const ratios = logRatios(report, contest, aId, bId);
-  if (a === undefined || ratios === null) return [`${runtime} ${contest.name}: a contender failed`];
+  const ids = pairIds(contest);
+  const a = ids === undefined ? undefined : timedContender(report, contest, ids.a);
+  const ratios = ids === undefined ? null : logRatios(report, contest, ids.a, ids.b);
+  if (ids === undefined || a === undefined || ratios === null) {
+    return [`${runtime} ${contest.name}: a contender failed`];
+  }
   const [low, high] = signedRankInterval(ratios, level);
   const position = positionRatios(report, contest);
-  const { resolution, floor } = timerFloor(report, contest);
+  const { resolution, floor } = timerFloor(report, contest, ids);
   const verdict = contest.pairs.map((pair) => verdictOf(pair, floor));
   const medians = timedContenders(report, contest).flatMap((result) =>
     result.measurements.map(({ time }) => time.stats.median),

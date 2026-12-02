@@ -1,6 +1,6 @@
 """Loads repset JSON reports into the processes the contest statistics read.
 
-A contest's contenders `a` and `b` each run one process per repetition. This module keeps, per body,
+A two-contender contest's contenders each run one process per repetition. This module keeps, per body,
 runtime and contender, each repetition's process median and its position in the repetition, and
 pairs the two contenders' processes of one repetition. The scripts beside it (`noise.py`,
 `pairing.py`, `order.py`, `estimate.py`) print the tables behind the records of
@@ -304,31 +304,37 @@ def run(
 
 
 def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
-    """Pairs contender `a`'s and `b`'s processes of each repetition both ran in `cells`.
+    """Pairs the processes of each repetition both contenders of a two-contender body ran in `cells`.
+
+    A body's contenders pair in name order, so the first is `a` and the second `b`: the bench files
+    name them that way (`a` before `b`, `base` before `slow`).
 
     Args:
         cells: Processes as `load` returns them.
         paths: The report files they came from, named when no pair is found.
 
     Returns:
-        Per (body, runtime), the pairs in repetition order; a body with no shared repetition is left
-        out.
+        Per (body, runtime), the pairs in repetition order; a body with no shared repetition, or
+        with other than two contenders, is left out.
 
     Raises:
-        ReportError: No repetition holds both contenders a and b.
+        ReportError: No repetition holds both contenders of a two-contender body.
     """
-    paired: Paired = {}
+    contenders: defaultdict[tuple[str, str], list[str]] = defaultdict(list)
     for cell in sorted(cells):
-        if cell.contender != "a":
+        contenders[cell.body, cell.runtime].append(cell.contender)
+    paired: Paired = {}
+    for (body, runtime), names in contenders.items():
+        if len(names) != 2:
             continue
-        a = cells[cell]
-        b = cells.get(cell._replace(contender="b"), {})
+        a, b = (cells[Cell(body, runtime, name)] for name in names)
         shared = sorted(a.keys() & b.keys())
         if shared:
-            paired[cell.body, cell.runtime] = [Pair(a[r], b[r]) for r in shared]
+            paired[body, runtime] = [Pair(a[r], b[r]) for r in shared]
     if not paired:
         raise ReportError(
-            f"no repetition holds both contenders a and b in {', '.join(map(str, paths))}"
+            "no repetition holds both contenders of a two-contender body in"
+            f" {', '.join(map(str, paths))}"
         )
     return paired
 
@@ -344,7 +350,7 @@ def load_pairs(paths: Sequence[Path]) -> Paired:
 
     Raises:
         ReportError: A file cannot be read or is not a repset report, or no repetition holds both
-            contenders a and b.
+            contenders of a two-contender body.
     """
     return require_pairs(load(paths), paths)
 

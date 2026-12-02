@@ -176,7 +176,7 @@ describe("timerFloor", () => {
       const entry = contestOf(2);
       const report = reportOf([a, b], { contests: [entry] });
 
-      const floor = timerFloor(report, entry);
+      const floor = timerFloor(report, entry, { a: A, b: B });
 
       expect(floor.resolution).toBeCloseTo(0.03, 12);
       expect(floor.floor).toBeCloseTo(0.0375, 12);
@@ -188,7 +188,7 @@ describe("timerFloor", () => {
       const entry = contestOf(2);
       const report = reportOf([], { contests: [entry] });
 
-      const error = errorOf(() => timerFloor(report, entry));
+      const error = errorOf(() => timerFloor(report, entry, { a: A, b: B }));
 
       expect(error).toBeInstanceOf(RangeError);
     });
@@ -323,6 +323,32 @@ describe("analyze-aa", () => {
       const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
       const entry = contestOf(medians.length, [tied]);
       const report = reportOf([a, b], { contests: [entry] });
+
+      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+
+      expect(lines.some((line) => wordsInOrder("timer", "2.000").test(line))).toBe(true);
+    });
+  });
+
+  describe("when the contenders are not named a and b", () => {
+    it("reads its two contenders in id order", () => {
+      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
+      const base = contenderOver(CONTEST, "base", firstAt(medians));
+      const slow = contenderOver(CONTEST, "slow", secondAt(medians));
+      const tied: ContestPair = {
+        ...pairCalling(null),
+        a: `${CONTEST}/base`,
+        b: `${CONTEST}/slow`,
+        ratio: 1 / 1.02,
+        tie: "timer",
+      };
+      const entry = contest(
+        CONTEST,
+        medians.length,
+        [contender(`${CONTEST}/base`, 100), contender(`${CONTEST}/slow`, 100)],
+        [tied],
+      );
+      const report = reportOf([base, slow], { contests: [entry] });
 
       const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
 

@@ -85,3 +85,14 @@ def test_require_pairs_when_one_contender_missed_a_repetition_does_pair_only_sha
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
     assert paired == {("apple", "node"): [Pair(Process(12.0, 2), Process(13.0, 1))]}
+
+
+def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_name_order():
+    cells = {
+        Cell("apple", "node", "slow"): {Repetition(0, 1): Process(11.0, 1)},
+        Cell("apple", "node", "base"): {Repetition(0, 1): Process(10.0, 2)},
+    }
+
+    paired = reports.require_pairs(cells, [Path("kiwi.json")])
+
+    assert paired == {("apple", "node"): [Pair(Process(10.0, 2), Process(11.0, 1))]}

@@ -81,6 +81,9 @@ shared-state case at a calibrated count, the rule holds for the median sample of
 calibrated count reaches it only through warmup, and repset never checks it again. A fixed count
 runs as the user set it, so its samples span 200 clock steps only when the count is large enough.
 
+A sample that reads no clock change gives no span to scale the count by, so repset multiplies the
+count by 100 and tries again. The factor of 100 was never measured either.
+
 **Tried instead.** 100 clock steps, the rule in use before repset. No sweep of the count itself was
 run, so 200 is on the list of figures [not yet measured](README.md#not-yet-measured).
 

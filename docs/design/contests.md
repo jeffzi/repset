@@ -9,7 +9,8 @@ This document groups the records by topic:
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
 and some say when to measure the choice again. Terms such as sweep, p value, null distribution,
-family error rate and clock step are defined in the [glossary](README.md#glossary).
+family error rate, clock step, A/A contest and spread are defined in the
+[glossary](README.md#glossary).
 
 ## Scheduling
 
@@ -21,23 +22,24 @@ processes back to back. The contest then judges the repetitions together.
 **Why.** One process per contender cannot order two contenders. On a lightly loaded machine, two
 processes of identical code read up to 42 % apart on Node and 10 % on Bun; under heavy load, Bun's
 reached 185 %. How noisy a benchmark is also varies about 20 times from one benchmark to the next on
-that machine, and its body's size does not predict it: the rank correlation between size and noise
-was −0.11 on Node and +0.41 on Bun over seven bodies, and changed sign from one run to the next.
+that machine. Its body's size does not predict it. Over seven bodies, the rank correlation between
+size and noise was −0.11 on Node and +0.41 on Bun, and it changed sign from one run to the next.
 Repeating in fresh processes lets a test see through that noise.
 
 Running a repetition's processes back to back helps further: they share the machine's state. For 3
-of 14 bodies on the lightly loaded machine, and 4 of 13 on a CI runner, pairing cut the variance the
-test has to see through by half or more. Where it did not help, the variance rose by at most 15 %,
-within the sampling error of 100 repetitions.
+of 14 bodies on the lightly loaded machine, and 4 of 13 on a continuous integration (CI) runner,
+pairing cut the variance the test has to see through by half or more. Where it did not help, the
+variance rose by at most 15 %, within the sampling error of 100 repetitions.
 
 **Tried instead.**
 
 - **A rank from one run, called past a noise floor per runtime.** No floor works for both quiet and
   noisy benchmarks. A floor of 14.2 % still ranks identical code 11 to 13 % of the time at an 8.9 %
-  spread, and it finds only 7 to 11 % of real 10 % gaps at a 3 % spread. A floor of 5 % finds 94 to
-  95 % of those gaps, but ranks identical code 45 to 60 % of the time at the 8.9 % spread. Each
-  range spans the normal and contaminated models of [record 4](#4-an-exact-signed-rank-test)'s
-  simulation.
+  spread. It finds only 7 to 11 % of real 10 % gaps at a 3 % spread. A floor of 5 % finds 94 to 95 %
+  of those gaps, but ranks identical code 45 to 60 % of the time at the 8.9 % spread. Each range
+  spans the normal and contaminated models of [record 4](#4-an-exact-signed-rank-test)'s simulation.
+  The normal model draws each process's log median from a normal distribution. The contaminated
+  model also has 5 % of processes read 5 standard deviations of the normal part slow.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
   compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
@@ -141,9 +143,9 @@ question, so repset does not correct across contests.
 
 The simulation of [record 4](#4-an-exact-signed-rank-test) ran 4 contenders at 8 repetitions and a 3
 % spread. There, Holm over every pair made a false claim 5.2 % of the time under the normal model
-and 4.2 % under the contaminated one, within the half a point of sampling error that 2000 contests
-leave. It found 96 % and 93 % of real gaps. Without a correction, a false claim came 19.9 % and 18.0
-% of the time.
+and 4.2 % under the contaminated one. Both sit within the half a point of sampling error that 2000
+contests leave. It found 96 % and 93 % of real gaps. Without a correction, a false claim came 19.9 %
+and 18.0 % of the time.
 
 **Tried instead.**
 
@@ -283,11 +285,11 @@ suggestion, since more repetitions do not help.
 Three measurements back it:
 
 - **Identical contenders, 100 repetitions.** `aa.bench.ts` holds seven bodies, each a contest of two
-  identical contenders, run on Node and Bun. It ran four times: on the M2 Max lightly loaded (a
-  one-minute load of 1.8 at the start and 3.1 at the end), under 8 and under 16 busy worker
-  processes (a load of up to 53), and on a GitHub-hosted runner with an AMD EPYC 9V45. On the
-  runner, repset rejected Bun's allocating body as too little work to time, which left 55 contests.
-  None got a verdict. In two, the timer floor, not the test, kept the pair tied (see
+  identical contenders, run on Node and Bun. It ran four times. One run was on the M2 Max lightly
+  loaded (a one-minute load of 1.8 at the start and 3.1 at the end). Two were under 8 and under 16
+  busy worker processes (a load of up to 53). One was on a GitHub-hosted runner with an AMD EPYC
+  9V45. On the runner, repset rejected Bun's allocating body as too little work to time, which left
+  55 contests. None got a verdict. In two, the timer floor, not the test, kept the pair tied (see
   [record 7](#7-a-pair-within-125-clock-steps-per-call-is-tied)).
 - **The same runs, in windows of 7 repetitions.** The test passed in 7, 3, 4 and 8 windows of the
   196, 196, 196 and 182 each run held.
@@ -299,8 +301,8 @@ Three measurements back it:
 
 - **6 repetitions for two contenders.** At 6, the test can only reject when all six agree. In the
   simulation of [record 4](#4-an-exact-signed-rank-test), at a 3 % spread, the seventh lifts its
-  power on a 5 % gap from 74 % to 93 % under the normal model, and to 89 % under the contaminated
-  one.
+  power on a 5 % gap from 74 % to 93 % under the normal model. Under the contaminated model it lifts
+  it to 89 %.
 - **12 repetitions,** gymrat's default, which is that tool's convention rather than a power
   calculation.
 
@@ -309,13 +311,13 @@ the A/A reports, `analyze-gaps.ts` on the 20 gap reports, and
 `uv run scripts/design/contests/simulate.py` at its defaults: seed 7, 2000 contests per figure, and
 the normal and contaminated models of record 4. Each report came from
 `node --import tsx scripts/design/contests/run.ts`, which records the machine, the runtimes, the
-repset commit and the load beside it: the A/A runs with
-`--runtime node,bun --contest-repetition-count 100`, two of them with `--load 8` and `--load 16`,
-and the gap runs with `--runs 20 --runtime node,bun`.
+repset commit and the load beside it. The A/A runs used
+`--runtime node,bun --contest-repetition-count 100`, two of them with `--load 8` and `--load 16`.
+The gap runs used `--runs 20 --runtime node,bun`.
 
 **Revisit when** contests run mostly on noisy machines, or a false verdict shows up at the default.
 
-### 9. Each process settles its own count
+### 9. Each process settles its own calls per sample
 
 No calls-per-sample count carries across repetitions: each process settles its own. A count fixed
 with the `REPSET_CALLS_PER_SAMPLE` environment variable is the exception: every process runs it, and

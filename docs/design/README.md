@@ -6,7 +6,7 @@ some say when to measure the choice again.
 
 | Document                | What it covers                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------ |
-| [Timing](timing.md)     | How a child times one case, from the clock probe to the checks that keep it honest   |
+| [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest |
 | [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults    |
 | [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates, and what it promises |
 
@@ -33,11 +33,12 @@ below it to one number.
 2. **A timing attempt** is a run of samples, long enough to fill `minTime` (1000 ms by default) and
    `minSampleCount` (64 by default). For a [shared-state case](#shared-state-and-per-call-case) at a
    [calibrated count](#calibrated-and-fixed-count), repset keeps an attempt only when its median
-   sample spans at least 200 [clock steps](#clock-step). Otherwise it grows the count and times
-   again. Every other case keeps its first attempt.
-3. **A process** warms the body up, times attempts until one is kept, and reports that attempt's
-   median sample, as time per call. repset starts a fresh process for every case, so no case reads
-   after another.
+   sample spans at least 200 [clock steps](#clock-step). Otherwise, or when the attempt fills its
+   sample buffer, it grows the count and times again, up to three attempts; a third discarded
+   attempt fails the case in `calibration`. Every other case keeps its first attempt.
+3. **A process** warms the body up, times attempts until one is kept or the third is discarded, and
+   reports the kept attempt's median sample, as time per call. repset starts a fresh process for
+   every case, so no case reads after another.
 4. **A repetition** starts one fresh process per contender, back to back, in a random order. It
    yields one number per pair of contenders: the log ratio `ln(median_b / median_a)` of the two
    processes' medians.
@@ -65,7 +66,7 @@ flowchart TB
 
     contest -->|"over every repetition"| repetition
     repetition -->|"one fresh process per contender"| process
-    process -->|"until an attempt is kept"| attempt
+    process -->|"up to three attempts"| attempt
     attempt -->|"until minTime and minSampleCount"| sample
 ```
 
@@ -88,10 +89,10 @@ AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran in
 back-to-back pairs, or with the order of the variants rotated each round. Apart from the runs meant
 to test noise, on a shared runner or under deliberate load, nothing else heavy on the central
 processing unit (CPU) ran alongside. The contest records are the exception: their runs could not
-keep the machine quiet, so each records its one-minute load, and the records state it. Every contest
-figure comes from a script under `scripts/design/contests/`, named in its record, with two
-exceptions: the worked example reads one run of `examples/compare.bench.ts`, and record 9 quotes an
-earlier, unrecorded 14 % only to say its rerun did not reproduce it.
+keep the machine quiet, so each record states its one-minute load. Every contest figure comes from a
+script under `scripts/design/contests/`, named in its record. Two exceptions apply: the worked
+example reads one run of `examples/compare.bench.ts`, and record 9 quotes an earlier, unrecorded 14
+% only to say its rerun did not reproduce it.
 
 Two limits apply throughout:
 
@@ -149,6 +150,15 @@ counting those patterns.
 
 The probability that a contest makes at least one false claim across all its pairs. Holm's
 correction holds it at 0.05, however many pairs a contest has.
+
+### A/A contest
+
+An A/A contest pits two copies of one function against each other.
+
+### Spread
+
+The standard deviation of a repetition's log ratio. The simulation of
+[contests record 4](contests.md#4-an-exact-signed-rank-test) sets it to a stated value.
 
 ### Metric and compare, in gymrat
 
@@ -218,11 +228,6 @@ into.
 Code inside a `try`, `catch` or `finally` block. An engine can compile a loop differently when it
 sits inside one.
 
-### Minor and full collection
-
-A garbage collection frees memory the program no longer uses. A minor collection sweeps only the
-young generation and is quick. A full collection sweeps the whole heap.
-
 ### V8
 
 The JavaScript engine inside Node and Chrome. Bun runs a different engine, JavaScriptCore.
@@ -232,6 +237,11 @@ The JavaScript engine inside Node and Chrome. Bun runs a different engine, JavaS
 V8, the engine inside Node, splits its heap in two. New objects start in the young generation, which
 is small and collected often. Objects that survive collections move to the old generation, which is
 large and collected rarely.
+
+### Minor and full collection
+
+A garbage collection frees memory the program no longer uses. A minor collection sweeps only the
+young generation and is quick. A full collection sweeps the whole heap.
 
 ### Promotion
 
@@ -312,11 +322,13 @@ These figures and rules appear in a record with no measurement behind them. Each
 until a measurement backs it or replaces it.
 
 - [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the count of 200 clock steps was
-  never swept.
+  never swept, nor the factor of 100 that grows a count whose samples read no clock change.
 - [Timing #10](timing.md#10-the-collection-is-a-minor-one-then-a-full-one): no recorded measurement
   shows a body reading 2.3 times slower after a full collection alone.
 - [Timing #12](timing.md#12-the-body-runs-first-and-the-empty-run-has-loops-of-its-own): no recorded
   measurement shows the 78 % slowdown or the empty body reading six times slow.
+- [Timing #22](timing.md#22-top-level-await-is-allowed): no recorded measurement shows top-level
+  `await` moving no reading beyond normal noise.
 - [Contests #4](contests.md#4-an-exact-signed-rank-test): the contaminated model's share of slow
   processes, 5 %, and their shift, 5 standard deviations of the normal part, were never measured.
   `noise.py` reads a slow process's excess in standard deviations of the whole log median, a

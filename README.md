@@ -6,7 +6,7 @@ repset times synchronous JavaScript and TypeScript functions on Node and Bun.
 - [Install](#install)
 - [Write a benchmark](#write-a-benchmark)
 - [Run the benchmarks](#run-the-benchmarks)
-- [Read a timing](#read-a-timing)
+- [Read a timing, or fix a failed case](#read-a-timing-or-fix-a-failed-case)
 - [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
 - [Configure a project](#configure-a-project)
@@ -185,11 +185,11 @@ Node runs TypeScript files by stripping their types, but it does not map an impo
 `foo.ts`. If your benchmarks import TypeScript files that way, give Node a loader such as
 [tsx](https://github.com/privatenumber/tsx): `npx repset --node-import tsx`. Bun needs none.
 
-## Read a timing
+## Read a timing, or fix a failed case
 
 When a process starts, repset probes the timer's resolution, the smallest change the clock can show.
-It then grows the calls per sample until a sample spans at least 200 times that resolution, so one
-tick is at most 0.5 % of a sample.
+It then grows the calls per sample until a sample spans at least 200 times that resolution, so the
+timer's resolution is at most 0.5 % of a sample.
 
 ### When a case fails
 
@@ -197,9 +197,9 @@ A case can fail before it gives a reading. Two failures have a fix in how you wr
 
 - **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, so
   the engine most likely removed its work. Return the body's result, or make it depend on its input.
-- **`failed in calibration`.** repset could not settle the calls per sample: the body kept getting
-  faster through three timing attempts, or the calls per sample passed the cap set for the shortest
-  body repset can time. Give the body more work per call.
+- **`failed in calibration`.** repset could not settle the calls per sample. Either the body kept
+  getting faster through three timing attempts, or the calls per sample passed the cap set for the
+  shortest body repset can time. Give the body more work per call.
 
 ### Compare readings
 
@@ -208,8 +208,9 @@ Some readings need care when you compare them:
 - **On Node, `p99`, the 99th-percentile sample, includes a body's slow first samples.** The table
   does not show it; [the JSON report](#read-the-json-report) holds it at
   `measurements[].time.stats.p99`. Compare cases by their median.
-- **On Node, a body that walks thousands of objects depends on what its process ran first.** Compare
-  such readings only with the same repset version on the same runtime.
+- **On Node, the readings of a body that walks thousands of objects depend on which modules its
+  process loaded.** repset's own code can change those between versions, so compare such readings
+  only with the same repset version on the same runtime.
 - **A body that allocates reads a lower mean in a process that timed it twice.** repset sometimes
   discards a timing attempt and times again; `measurements[].time.sampling.timingAttemptCount` in
   [the JSON report](#read-the-json-report) records how many attempts a process took. Compare such
@@ -406,6 +407,13 @@ Each entry of `results` holds:
   `p25`, `median`, `p75`, `p99`, `max`, `mean` and `sampleCount`.
 - `measurements[].time.sampling`, how the process took its samples: `timerResolutionNs`,
   `callsPerSample`, `callsPerSampleFixed`, `warmupSampleCount`, `timingAttemptCount` and `timingMs`.
+- `measurements[].time.checks.ratioToEmptyBody`, the body's mean per call divided by an empty
+  function's. A case whose ratio is under 1.42 fails in `optimized-away`.
+- `measurements[].time.gc`, the garbage collections seen while the samples were timed:
+  `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
+  `nodeMajorCollectionCount`. It is `null` unless `--debug` is on, and on a runtime that delivers no
+  collection entries.
+- `measurements[].time.rawSamples`, always `null`.
 
 Each entry of `contests` holds `repetitionCount`, `contenders[]` with each contender's `ratio` and
 `rank`, and `pairs[]`. Each pair names its contenders `a` and `b` and gives their `ratio`, its

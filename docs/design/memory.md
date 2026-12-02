@@ -192,8 +192,8 @@ Instead, repset promises a band around the body's size.
   shows.
 - **The 0.2 % fraction.** The pass's worst clean reading was 0.098 % over its body's size, on a body
   allocating 49 200 bytes per call, at 512 calls per sample. 0.1 % would leave about a byte per call
-  of margin. The tails move with where a sample starts on its page, and a probe outside the pass,
-  which adds 4640 bytes of its own to each sample, read the same body up to 0.132 % over. 0.2 % is
+  of margin. The tails move with where a sample starts on its page. A probe outside the pass read
+  the same body up to 0.132 % over; that probe adds 4640 bytes of its own to each sample. 0.2 % is
   the next tenth of a percent above every reading recorded; no other fraction was measured.
 
 **Tried instead.**
@@ -255,10 +255,11 @@ that. A project that keeps allocation budgets asks for it with `--measure time,m
 A contest reads each contender's memory in its first repetition only. A contest measured for memory
 alone runs one repetition.
 
-**Why.** Repetitions exist to order timings, which vary from process to process. Read after timing,
-every body with a known size read the same bytes per call in every process, so one read is enough.
-Ranks and verdicts come from time only. A contest measured for memory alone runs once and judges
-nothing.
+**Why.** Repetitions exist to order timings, which vary from process to process. A test body with a
+known size has bytes per call known in advance, such as a body that allocates nothing or one 40-byte
+object. Read after timing, every such body read the same bytes per call in every process, so one
+read is enough. Ranks and verdicts come from time only. A contest measured for memory alone runs
+once and judges nothing.
 
 That agreement does not cover every body. After timing, a few larger benchmarks with no known size
 still varied across processes. One update step over a few thousand objects read from about 19 900 to

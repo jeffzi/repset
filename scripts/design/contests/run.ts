@@ -62,6 +62,7 @@ export interface SeriesInput {
   readonly runRepset: RunRepset;
   readonly startWorkers: (count: number) => Promise<Workers>;
   readonly print: (text: string) => void;
+  readonly printError: (text: string) => void;
 }
 
 /** What the arguments ask for. */
@@ -312,7 +313,7 @@ function runAll(series: Series, input: SeriesInput): 0 | 2 {
         code: ended.status,
         signal: ended.signal ?? null,
       });
-      input.print(`${run} failed: ${how}; see ${textPath}`);
+      input.printError(`${run} failed: ${how}; see ${textPath}`);
       return 2;
     }
   }
@@ -329,13 +330,13 @@ function runAll(series: Series, input: SeriesInput): 0 | 2 {
  */
 export async function runSeries(args: readonly string[], input: SeriesInput): Promise<0 | 2> {
   const report = (error: unknown): void => {
-    input.print(`${PROGRAM}: ${thrownMessage(error)}`);
+    input.printError(`${PROGRAM}: ${thrownMessage(error)}`);
   };
   let series: Series;
   try {
     series = parseSeries(args);
   } catch (error) {
-    input.print(`${PROGRAM}: ${thrownMessage(error)}\n${USAGE}`);
+    input.printError(`${PROGRAM}: ${thrownMessage(error)}\n${USAGE}`);
     return 2;
   }
   if (series.waitQuiet) await waitForQuiet(input.print);
@@ -471,6 +472,9 @@ if (import.meta.main) {
     startWorkers,
     print: (text) => {
       process.stdout.write(`${text}\n`);
+    },
+    printError: (text) => {
+      process.stderr.write(`${text}\n`);
     },
   });
 }

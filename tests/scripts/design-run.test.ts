@@ -26,6 +26,9 @@ bench("banana", () => {
 });
 `;
 
+/** Printers for a series whose output the test does not read. */
+const DISCARD_OUTPUT = { print: () => undefined, printError: () => undefined };
+
 /** A repset run that writes `{}` to the report path after `-o` and exits with `status`. */
 function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
   return (args) => {
@@ -34,6 +37,37 @@ function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
     if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
     writeFileSync(report, "{}");
     return { status, output: "" };
+  };
+}
+
+/** Runs a series of `args` with `runRepset`, returning its status and the texts it printed to each stream. */
+async function seriesStreams(
+  args: readonly string[],
+  runRepset: (args: readonly string[]) => RepsetRun,
+): Promise<{ status: number; stdout: string[]; stderr: string[] }> {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const status = await runSeries(args, {
+    runRepset,
+    startWorkers,
+    print: (text) => {
+      stdout.push(text);
+    },
+    printError: (text) => {
+      stderr.push(text);
+    },
+  });
+  return { status, stdout, stderr };
+}
+
+/** Whether any text printed to each stream matches `pattern`. */
+function mentionedOn(
+  series: { stdout: string[]; stderr: string[] },
+  pattern: RegExp,
+): { stderr: boolean; stdout: boolean } {
+  return {
+    stderr: series.stderr.some((text) => pattern.test(text)),
+    stdout: series.stdout.some((text) => pattern.test(text)),
   };
 }
 
@@ -64,7 +98,7 @@ describe("runSeries", () => {
     await runSeries(["contests/banana.bench.ts", "--out", out, "--runs", "3"], {
       runRepset: repsetExiting(0),
       startWorkers,
-      print: () => undefined,
+      ...DISCARD_OUTPUT,
     });
 
     expect(readdirSync(out).toSorted()).toStrictEqual([
@@ -75,6 +109,61 @@ describe("runSeries", () => {
       "banana-03.json",
       "banana-03.txt",
     ]);
+  });
+
+  describe("when every run succeeds", () => {
+    it("prints its progress to stdout and nothing to stderr", async () => {
+      const series = await seriesStreams(
+        ["banana.bench.ts", "--out", temporaryDir("design-run-")],
+        repsetExiting(0),
+      );
+
+      expect({
+        status: series.status,
+        progress: series.stdout.length > 0,
+        stderr: series.stderr,
+      }).toStrictEqual({ status: 0, progress: true, stderr: [] });
+    });
+  });
+
+  describe("when the arguments are not a series", () => {
+    it("prints the usage error to stderr, not stdout", async () => {
+      const series = await seriesStreams([], repsetExiting(0));
+
+      expect({
+        status: series.status,
+        stdout: series.stdout,
+        error: series.stderr.length > 0,
+      }).toStrictEqual({ status: 2, stdout: [], error: true });
+    });
+  });
+
+  describe("when a repset run throws", () => {
+    it("prints the thrown message to stderr, not stdout", async () => {
+      const thrown = wordsInOrder("kiwi");
+
+      const series = await seriesStreams(
+        ["banana.bench.ts", "--out", temporaryDir("design-run-")],
+        () => {
+          throw new Error("kiwi");
+        },
+      );
+
+      expect(mentionedOn(series, thrown)).toStrictEqual({ stderr: true, stdout: false });
+    });
+  });
+
+  describe("when a repset run exits with a failing status", () => {
+    it("prints the failed-run line naming that status to stderr, not stdout", async () => {
+      const failed = wordsInOrder(7);
+
+      const series = await seriesStreams(
+        ["banana.bench.ts", "--out", temporaryDir("design-run-")],
+        repsetExiting(7),
+      );
+
+      expect(mentionedOn(series, failed)).toStrictEqual({ stderr: true, stdout: false });
+    });
   });
 
   describe("when a count is above the largest safe integer", () => {
@@ -89,7 +178,7 @@ describe("runSeries", () => {
             throw new Error("banana");
           },
           startWorkers,
-          print: () => undefined,
+          ...DISCARD_OUTPUT,
         },
       );
 
@@ -138,7 +227,11 @@ describe("runSeries", () => {
 
       const status = await runSeries(
         ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--load", "2"],
-        { runRepset: repsetExiting(1), startWorkers: recordingWorkers, print: () => undefined },
+        {
+          runRepset: repsetExiting(1),
+          startWorkers: recordingWorkers,
+          ...DISCARD_OUTPUT,
+        },
       );
 
       expect({

@@ -6,8 +6,8 @@
  *
  *   node --import tsx scripts/design/contests/analyze-aa.ts [--cells <n>] [--window <n>] <report.json>...
  *
- * `--cells` is the joint family's size (default 6: three bodies on two runtimes); `--window` is the
- * default repetition count of a two-contender contest (default 7).
+ * `--cells` is the joint family's size (default: the report's own contests, one per body and
+ * runtime); `--window` is the default repetition count of a two-contender contest (default 7).
  */
 import { parseArgs } from "node:util";
 
@@ -36,8 +36,11 @@ const USAGE = "usage: analyze-aa.ts [--cells <n>] [--window <n>] <report.json>..
 /** The analysis's command-line arguments. */
 interface AaOptions {
   readonly paths: readonly string[];
-  /** The joint family's size, which sets the intervals' level `1 − ALPHA / cells`. */
-  readonly cells: number;
+  /**
+   * The joint family's size, which sets the intervals' level `1 − ALPHA / cells`; `undefined` takes
+   * each report's number of contests.
+   */
+  readonly cells?: number;
   /** The repetitions in one window of the null spread. */
   readonly window: number;
 }
@@ -173,12 +176,15 @@ function contestLines(report: Report, contest: Contest, level: number, window: n
  * @throws RangeError When a contest's repetitions are too few for an interval at its level.
  */
 export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
-  const level = 1 - ALPHA / options.cells;
-  return reports.flatMap(({ path, report }) => [
-    `# ${path}: seed ${String(report.options.seed)}, joint level 1 − ${ALPHA}/${options.cells}`,
-    `# failed results: ${report.results.filter((result) => result.status === "failed").length}`,
-    ...report.contests.flatMap((contest) => contestLines(report, contest, level, options.window)),
-  ]);
+  return reports.flatMap(({ path, report }) => {
+    const cells = options.cells ?? report.contests.length;
+    const level = 1 - ALPHA / cells;
+    return [
+      `# ${path}: seed ${String(report.options.seed)}, joint level 1 − ${ALPHA}/${cells}`,
+      `# failed results: ${report.results.filter((result) => result.status === "failed").length}`,
+      ...report.contests.flatMap((contest) => contestLines(report, contest, level, options.window)),
+    ];
+  });
 }
 
 /** A positive integer read from `text`, or `undefined` when it is not one. */
@@ -201,19 +207,26 @@ function parseAaArgs(args: readonly string[]): AaOptions | undefined {
       args: [...args],
       allowPositionals: true,
       options: {
-        cells: { type: "string", default: "6" },
+        cells: { type: "string" },
         window: { type: "string", default: "7" },
       },
     });
   } catch {
     return undefined;
   }
-  const cells = positiveInteger(parsed.values.cells);
+  const { cells: cellsText } = parsed.values;
+  const cells = cellsText === undefined ? undefined : positiveInteger(cellsText);
   const window = positiveInteger(parsed.values.window);
-  if (cells === undefined || window === undefined || parsed.positionals.length === 0) {
+  if (
+    (cellsText !== undefined && cells === undefined) ||
+    window === undefined ||
+    parsed.positionals.length === 0
+  ) {
     return undefined;
   }
-  return { paths: parsed.positionals, cells, window };
+  return cells === undefined
+    ? { paths: parsed.positionals, window }
+    : { paths: parsed.positionals, cells, window };
 }
 
 if (import.meta.main) {

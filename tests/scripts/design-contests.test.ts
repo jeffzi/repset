@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
+import { analyzeAa, nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
 import { callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
 import { logRatios, positionRatios } from "../../scripts/design/contests/report.js";
 import type {
@@ -268,6 +268,14 @@ describe("callOf", () => {
 });
 
 describe("analyze-aa", () => {
+  it("sets the joint level over the report's own contests when no cell count is given", () => {
+    const report = reportOf([], [contestOf(7), contestOf(7), contestOf(7)]);
+
+    const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+
+    expect(header).toBe("# kiwi.json: seed 1234, joint level 1 − 0.05/3");
+  });
+
   it("exits 2 naming a file that is not a repset report", () => {
     const path = join(temporaryDir("design-contests-"), "banana.json");
     writeFileSync(path, JSON.stringify({ banana: 1 }));

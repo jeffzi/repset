@@ -114,7 +114,7 @@ export interface Readers {
 }
 
 /** How a run ended: its exit status, and the signal that killed it, absent or `null` if none. */
-interface RunEnd {
+export interface RunEnd {
   readonly status: number | null;
   readonly signal?: NodeJS.Signals | null;
 }
@@ -370,16 +370,22 @@ export function baselineMedian(name: string, run: BaselineRun, request: OnceRequ
 }
 
 /**
- * Throws a spawn failure, such as a missing executable, as an error naming what could not start.
+ * Throws a spawn failure as an error naming what failed: a command that cannot start, such as a
+ * missing executable, or one `spawnSync` stopped because it printed more than its buffer holds.
  *
  * @param subject - What the spawn runs, as a sentence's subject.
  * @param error - The error `spawnSync` reported, if any.
- * @throws Error naming `subject` when `error` is set.
+ * @throws Error naming `subject` when `error` is set, saying the command printed past the buffer
+ *   when `error`'s code is `ENOBUFS`, and that it cannot start otherwise.
  */
 export function throwSpawnError(subject: string, error: Error | undefined): void {
-  if (error !== undefined) {
-    throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
+  if (error === undefined) return;
+  if (property(error, "code") === "ENOBUFS") {
+    throw new Error(`${subject} printed more than spawnSync's buffer holds and was stopped`, {
+      cause: error,
+    });
   }
+  throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
 }
 
 /**

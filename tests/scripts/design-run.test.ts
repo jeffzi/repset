@@ -40,6 +40,11 @@ function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
   };
 }
 
+/** Series arguments for banana.bench.ts into a fresh output directory, then `extra`. */
+function seriesArgs(...extra: string[]): string[] {
+  return ["banana.bench.ts", "--out", temporaryDir("design-run-"), ...extra];
+}
+
 /** Runs a series of `args` with `runRepset`, returning its status and the texts it printed to each stream. */
 async function seriesStreams(
   args: readonly string[],
@@ -113,10 +118,7 @@ describe("runSeries", () => {
 
   describe("when every run succeeds", () => {
     it("prints its progress to stdout and nothing to stderr", async () => {
-      const series = await seriesStreams(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-")],
-        repsetExiting(0),
-      );
+      const series = await seriesStreams(seriesArgs(), repsetExiting(0));
 
       expect({
         status: series.status,
@@ -142,12 +144,9 @@ describe("runSeries", () => {
     it("prints the thrown message to stderr, not stdout", async () => {
       const thrown = wordsInOrder("kiwi");
 
-      const series = await seriesStreams(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-")],
-        () => {
-          throw new Error("kiwi");
-        },
-      );
+      const series = await seriesStreams(seriesArgs(), () => {
+        throw new Error("kiwi");
+      });
 
       expect(mentionedOn(series, thrown)).toStrictEqual({ stderr: true, stdout: false });
     });
@@ -157,10 +156,7 @@ describe("runSeries", () => {
     it("prints the failed-run line naming that status to stderr, not stdout", async () => {
       const failed = wordsInOrder(7);
 
-      const series = await seriesStreams(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-")],
-        repsetExiting(7),
-      );
+      const series = await seriesStreams(seriesArgs(), repsetExiting(7));
 
       expect(mentionedOn(series, failed)).toStrictEqual({ stderr: true, stdout: false });
     });
@@ -170,13 +166,10 @@ describe("runSeries", () => {
     it("returns 2 without a run", async () => {
       const runs: (readonly string[])[] = [];
 
-      const { status } = await seriesStreams(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--runs", "9007199254740992"],
-        (args) => {
-          runs.push(args);
-          throw new Error("banana");
-        },
-      );
+      const { status } = await seriesStreams(seriesArgs("--runs", "9007199254740992"), (args) => {
+        runs.push(args);
+        throw new Error("banana");
+      });
 
       expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
     });
@@ -184,10 +177,7 @@ describe("runSeries", () => {
 
   describe("when the load is 0", () => {
     it("runs the series", async () => {
-      const series = await seriesStreams(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--load", "0"],
-        repsetExiting(0),
-      );
+      const series = await seriesStreams(seriesArgs("--load", "0"), repsetExiting(0));
 
       expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
         status: 0,
@@ -201,10 +191,7 @@ describe("runSeries", () => {
     { problem: "--runs has no value", runs: ["--runs"] },
   ])("when $problem", ({ runs }) => {
     it("returns 2 with a usage error naming --runs", async () => {
-      const series = await seriesStreams(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-"), ...runs],
-        repsetExiting(0),
-      );
+      const series = await seriesStreams(seriesArgs(...runs), repsetExiting(0));
 
       expect({
         status: series.status,
@@ -253,14 +240,11 @@ describe("runSeries", () => {
         return workers;
       };
 
-      const status = await runSeries(
-        ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--load", "2"],
-        {
-          runRepset: repsetExiting(1),
-          startWorkers: recordingWorkers,
-          ...DISCARD_OUTPUT,
-        },
-      );
+      const status = await runSeries(seriesArgs("--load", "2"), {
+        runRepset: repsetExiting(1),
+        startWorkers: recordingWorkers,
+        ...DISCARD_OUTPUT,
+      });
 
       expect({
         status,

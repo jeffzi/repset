@@ -30,15 +30,14 @@ import {
   cpuName,
   howRunEnded,
   repsetEnv,
+  type RunEnd,
   throwSpawnError,
   TS_LOADER,
 } from "../../check-timing-accuracy.js";
 import { countOption } from "./command.js";
 
 /** How one repset run ended and what it printed, stderr then stdout. */
-export interface RepsetRun {
-  readonly status: number | null;
-  readonly signal?: NodeJS.Signals | null;
+export interface RepsetRun extends RunEnd {
   readonly output: string;
 }
 
@@ -47,7 +46,7 @@ export interface RepsetRun {
  *
  * @param args - The arguments after `dist/cli.js`.
  * @returns How the run ended and what it printed.
- * @throws Error when the command cannot start.
+ * @throws Error when the command cannot start or prints more than its output buffer holds.
  */
 export type RunRepset = (args: readonly string[]) => RepsetRun;
 
@@ -259,7 +258,8 @@ interface RunTarget {
  * @param machine - The header lines naming the machine.
  * @param runRepset - Runs the built command.
  * @returns How repset ended.
- * @throws Error when repset cannot start, from `runRepset`.
+ * @throws Error when repset cannot start or prints more than its output buffer holds, from
+ *   `runRepset`.
  * @throws The filesystem error from writing the header file.
  */
 function runOnce(
@@ -304,7 +304,8 @@ function runOnce(
  * @param series - The series to run.
  * @param input - Runs repset and prints.
  * @returns 0 when every run exited 0, 2 otherwise.
- * @throws Error when repset cannot start, from `input.runRepset`.
+ * @throws Error when repset cannot start or prints more than its output buffer holds, from
+ *   `input.runRepset`.
  * @throws The filesystem error from creating the output directory or writing a header file.
  */
 function runAll(series: Series, input: SeriesInput): 0 | 2 {
@@ -456,7 +457,7 @@ export async function startWorkers(
  *
  * @param args - The arguments after `dist/cli.js`.
  * @returns How the run ended and its output, stderr then stdout.
- * @throws Error when the command cannot start.
+ * @throws Error when the command cannot start or prints more than its output buffer holds.
  */
 function runBuiltRepset(args: readonly string[]): RepsetRun {
   const run = spawnSync(process.execPath, [CLI, ...args], {

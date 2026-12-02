@@ -20,17 +20,14 @@ import { join, relative } from "node:path";
 import { OUTPUT_STDOUT } from "../../src/command-line.js";
 import { firstFailedResult, isReport, type Report } from "../../src/report.js";
 import { thrownMessage } from "../../src/utils.js";
-import { howRunEnded, repsetEnv, throwSpawnError } from "../check-timing-accuracy.js";
+import { howRunEnded, repsetEnv, type RunEnd, throwSpawnError } from "../check-timing-accuracy.js";
 import type { CountMode } from "../check-timing-accuracy/bodies.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
 
 /** How one child process ended and what it printed on stdout. */
-export interface ChildRun {
-  readonly status: number | null;
-  /** The signal that killed the run, if any. */
-  readonly signal?: NodeJS.Signals | null;
+export interface ChildRun extends RunEnd {
   readonly stdout: string;
 }
 
@@ -122,7 +119,8 @@ export function gateReport({ headCheckout, cwd, runRepset }: GateReportInput): R
  * @param args - The executable's arguments.
  * @param options - The working directory, and the complete environment the command runs with.
  * @returns How the run ended and what it printed on stdout.
- * @throws Error naming `subject` when the command cannot start.
+ * @throws Error naming `subject` when the command cannot start or prints more than its output
+ *   buffer holds.
  */
 export function spawnChild(
   subject: string,

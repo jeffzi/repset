@@ -334,18 +334,27 @@ def _group_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
     return reports.table(title, header, rows)
 
 
+type RejectionCell = tuple[float, int, float]
+
+
 def _rejection_table(
     options: argparse.Namespace,
     rng: np.random.Generator,
     title: str,
-    cells: Sequence[tuple[float, int, float]],
+    cells: Sequence[RejectionCell],
+    drawn: dict[RejectionCell, list[str]],
 ) -> str:
-    rows = [_rejection_row(options, rng, *cell) for cell in cells]
+    # A cell another record already drew keeps its row, so one case never reads two rates.
+    rows = [
+        drawn[cell] if cell in drawn else drawn.setdefault(cell, _rejection_row(options, rng, *cell))
+        for cell in cells
+    ]
     return reports.table(title, _REJECTION_HEADER, rows)
 
 
 def _report(options: argparse.Namespace) -> Iterator[str]:
     rng = np.random.default_rng(options.seed)
+    drawn: dict[RejectionCell, list[str]] = {}
     yield _floor_table(options, rng)
     yield _rejection_table(
         options,
@@ -356,6 +365,7 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
             (options.spread, options.repetitions, options.gap),
             (options.sign_spread, options.sign_repetitions, options.gap),
         ],
+        drawn,
     )
     yield _group_table(options, rng)
     yield _rejection_table(
@@ -366,6 +376,7 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
             (options.spread, options.fewer_repetitions, options.gap),
             (options.spread, options.repetitions, options.gap),
         ],
+        drawn,
     )
 
 

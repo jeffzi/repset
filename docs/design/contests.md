@@ -260,7 +260,7 @@ Three measurements back it:
 
 - **6 repetitions for two contenders.** At 6, the test can only reject when all six agree. In the
   simulation of [record 4](#4-an-exact-signed-rank-test), at a 3 % spread, the seventh lifts its
-  power on a 5 % gap from 74 % to 92 % under the normal model, and to 88 % under the contaminated
+  power on a 5 % gap from 74 % to 93 % under the normal model, and to 89 % under the contaminated
   one.
 - **12 repetitions,** gymrat's default, which is that tool's convention rather than a power
   calculation.

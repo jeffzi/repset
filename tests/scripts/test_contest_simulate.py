@@ -170,6 +170,21 @@ def test_main_when_flags_are_valid_does_exit_0():
     assert code == 0
 
 
+def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(
+    capsys: pytest.CaptureFixture[str],
+):
+    simulate.main(["--simulations", "40"])
+    tables = capsys.readouterr().out.split("\n\n")
+    record_4, record_8 = (
+        next(table for table in tables if table.startswith(f"Record {record}:")) for record in (4, 8)
+    )
+    shared = "3.0 %   7            5 %"
+
+    rows = [next(line for line in table.splitlines() if line.startswith(shared)) for table in (record_4, record_8)]
+
+    assert rows[0] == rows[1]
+
+
 @pytest.fixture
 def readings() -> Floats:
     """Log readings over 8 repetitions: contender 1 is fastest, then 2, then 0, every pair the same way in all of them."""

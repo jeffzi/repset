@@ -162,7 +162,7 @@ leave. It found 96 % and 93 % of real gaps. Without a correction, a false claim 
   the contest.
 
 The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
-defaults.
+defaults: seed 7, 2000 contests per figure, and the normal and contaminated models of record 4.
 
 **Revisit when** contests with many contenders become common and lose power to the correction.
 
@@ -306,7 +306,8 @@ Three measurements back it:
 
 The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts` on
 the A/A reports, `analyze-gaps.ts` on the 20 gap reports, and
-`uv run scripts/design/contests/simulate.py` at its defaults. Each report came from
+`uv run scripts/design/contests/simulate.py` at its defaults: seed 7, 2000 contests per figure, and
+the normal and contaminated models of record 4. Each report came from
 `node --import tsx scripts/design/contests/run.ts`, which records the machine, the runtimes, the
 repset commit and the load beside it: the A/A runs with
 `--runtime node,bun --contest-repetition-count 100`, two of them with `--load 8` and `--load 16`,

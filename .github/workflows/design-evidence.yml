@@ -1,0 +1,53 @@
+name: Design evidence
+
+# Runs the A/A contests on a shared runner, on Node and Bun at 100 repetitions, and keeps the run's
+# report and header as an artifact. Start it from the Actions tab, or push to the `design-evidence`
+# branch.
+on:
+  workflow_dispatch:
+  push:
+    branches: [design-evidence]
+
+# A superseded run's figures would describe a commit that is no longer the ref's head, so a later
+# start on the same ref cancels it.
+concurrency:
+  group: design-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  aa:
+    name: A/A contests
+    permissions:
+      contents: read
+    # 7 contests of 2 contenders, 100 repetitions on 2 runtimes: 2,800 measuring processes.
+    timeout-minutes: 240
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node bun aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      - name: A/A contests on Node and Bun
+        env:
+          OUT: ${{ runner.temp }}/design-evidence
+        run: >-
+          node --import tsx scripts/design/contests/run.ts scripts/design/contests/aa.bench.ts --out
+          "$OUT" --runtime node,bun --contest-repetition-count 100
+
+      - name: Upload the reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-aa
+          path: ${{ runner.temp }}/design-evidence
+          if-no-files-found: error

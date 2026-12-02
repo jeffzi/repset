@@ -13,6 +13,7 @@
 import { parseArgs } from "node:util";
 
 import {
+  fewestRepetitions,
   gapOf,
   hodgesLehmann,
   resolutionPerCall,
@@ -22,8 +23,8 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
+import { medianOf } from "../../../src/run.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
-import { property } from "../../../src/utils.js";
 import { countOption } from "./command.js";
 import {
   estimateLine,
@@ -42,7 +43,7 @@ import {
  * The fewest repetitions a window can hold for an interval at level `1 − ALPHA` to exist: the
  * smallest `n` with `2 · 2^-n ≤ ALPHA`.
  */
-const MIN_WINDOW = Math.ceil(Math.log2(2 / ALPHA));
+const MIN_WINDOW = fewestRepetitions(1);
 
 /** The repetitions repset runs for a two-contender contest that measures time and sets no count. */
 const DEFAULT_WINDOW = repetitionsOf(2, { measure: ["time"] });
@@ -56,7 +57,7 @@ interface AaOptions {
    * The joint family's size, which sets the intervals' level `1 − ALPHA / cells`; `undefined` takes
    * each report's number of contests.
    */
-  readonly cells?: number;
+  readonly cells?: number | undefined;
   /** The repetitions in one window of the null spread. */
   readonly window: number;
 }
@@ -68,6 +69,11 @@ function windowsOf(ratios: readonly number[], window: number): number[][] {
     windows.push(ratios.slice(start, start + window));
   }
   return windows;
+}
+
+/** How many of `windows` reach `p ≤ ALPHA`. */
+function reachingOf(windows: readonly (readonly number[])[]): number {
+  return windows.filter((slice) => signedRankP(slice) <= ALPHA).length;
 }
 
 /**
@@ -83,8 +89,7 @@ export function nullWindows(
   window: number,
 ): { readonly windows: number; readonly reaching: number } {
   const windows = windowsOf(ratios, window);
-  const reaching = windows.filter((slice) => signedRankP(slice) <= ALPHA).length;
-  return { windows: windows.length, reaching };
+  return { windows: windows.length, reaching: reachingOf(windows) };
 }
 
 /**
@@ -119,15 +124,13 @@ export function timerFloor(
 function windowSummary(ratios: readonly number[], window: number): string {
   const windows = windowsOf(ratios, window);
   const estimates = windows.map((slice) => hodgesLehmann(slice));
-  const widths = windows
-    .map((slice) => {
-      const [low, high] = signedRankInterval(slice, 1 - ALPHA);
-      return (high - low) / 2;
-    })
-    .toSorted((x, y) => x - y);
+  const widths = windows.map((slice) => {
+    const [low, high] = signedRankInterval(slice, 1 - ALPHA);
+    return (high - low) / 2;
+  });
   const sorted = estimates.toSorted((x, y) => x - y);
-  const middle = widths[Math.floor(widths.length / 2)] ?? Number.NaN;
-  const { reaching } = nullWindows(ratios, window);
+  const middle = widths.length === 0 ? Number.NaN : medianOf(widths);
+  const reaching = reachingOf(windows);
   return [
     `${estimates.length} windows of ${window}`,
     `estimate ${percent(sorted[0] ?? Number.NaN)} to ${percent(sorted.at(-1) ?? Number.NaN)}`,
@@ -147,10 +150,8 @@ function windowSummary(ratios: readonly number[], window: number): string {
  */
 function verdictOf(pair: ContestPair, floor: number): string {
   const verdict = `${pair.faster ?? "tie"} (p ${pair.p.toPrecision(3)})`;
-  // A report converted from the repetition-less format carries no `tie`.
-  const tie = property(pair, "tie");
-  if (tie === "repetitions") return `${verdict} on repetitions`;
-  if (tie !== "timer") return verdict;
+  if (pair.tie === "repetitions") return `${verdict} on repetitions`;
+  if (pair.tie !== "timer") return verdict;
   const gap = gapOf(Math.log(pair.ratio));
   return `${verdict} on timer, gap ${percentOf(gap, 3)} within the floor ${percentOf(floor, 3)}`;
 }
@@ -159,22 +160,44 @@ function verdictOf(pair: ContestPair, floor: number): string {
  * The ids of a two-contender contest's `a` and `b`, in id order: the bench files name their
  * contenders so that order puts the baseline first (`a` before `b`, `base` before `slow`). The judge's
  * own pair is no guide: it puts first the contender that ranks or reads faster.
+ *
+ * @param contest - The contest, on one runtime.
+ * @returns The ids of `a` and `b`, in id order.
+ * @throws RangeError naming the contest and its contender count when it does not have exactly two
+ *   contenders.
  */
-function pairIds(contest: Contest): { readonly a: string; readonly b: string } | undefined {
-  const [a, b, ...more] = contest.contenders.map(({ id }) => id).toSorted();
-  return a === undefined || b === undefined || more.length > 0 ? undefined : { a, b };
+function pairIds(contest: Contest): { readonly a: string; readonly b: string } {
+  const ids = contest.contenders.map(({ id }) => id).toSorted();
+  const [a, b] = ids;
+  if (a === undefined || b === undefined || ids.length > 2) {
+    throw new RangeError(
+      `${contest.runtime.name} ${contest.name} has ${ids.length} contenders, not the two of an A/A contest`,
+    );
+  }
+  return { a, b };
 }
 
-/** The lines of one two-contender contest, or one line saying a contender failed. */
+/**
+ * The lines of one two-contender contest, or one line saying a contender failed.
+ *
+ * @param report - The report holding the contest's results.
+ * @param contest - The contest, on one runtime.
+ * @param level - The intervals' level.
+ * @param window - The repetitions in one window of the null spread.
+ * @returns The contest's lines.
+ * @throws RangeError When the contest does not have exactly two contenders, its repetitions are too
+ *   few for an interval at `level`, or its two contenders ran different repetitions.
+ */
 function contestLines(report: Report, contest: Contest, level: number, window: number): string[] {
   const runtime = contest.runtime.name;
   const ids = pairIds(contest);
-  const a = ids === undefined ? undefined : timedContender(report, contest, ids.a);
-  const ratios = ids === undefined ? null : logRatios(report, contest, ids.a, ids.b);
-  if (ids === undefined || a === undefined || ratios === null) {
+  const a = timedContender(report, contest, ids.a);
+  const ratios = logRatios(report, contest, ids.a, ids.b);
+  if (a === undefined || ratios === null) {
     return [`${runtime} ${contest.name}: a contender failed`];
   }
   const [low, high] = signedRankInterval(ratios, level);
+  const includesZero = low <= 0 && high >= 0;
   const position = positionRatios(report, contest);
   const { resolution, floor } = timerFloor(report, contest, ids);
   const verdict = contest.pairs.map((pair) => verdictOf(pair, floor));
@@ -183,7 +206,7 @@ function contestLines(report: Report, contest: Contest, level: number, window: n
   );
   return [
     `${runtime} ${contest.name} (${ratios.length} repetitions, median a ${a.time.median} ns)`,
-    `  b/a: ${estimateLine(ratios, level)} — ${low <= 0 && high >= 0 ? "includes" : "EXCLUDES"} 0` +
+    `  b/a: ${estimateLine(ratios, level)} — ${includesZero ? "includes" : "EXCLUDES"} 0` +
       `; per-repetition sd ${percentOf(standardDeviation(ratios), 2)}` +
       `; command's verdict ${verdict.join(", ")}`,
     `  null spread: ${windowSummary(ratios, window)}`,
@@ -202,8 +225,8 @@ function contestLines(report: Report, contest: Contest, level: number, window: n
  * @param reports - The reports, each with the path it was read from.
  * @param options - The joint family's size and the null spread's window.
  * @returns Per report, its header lines, then each contest's lines.
- * @throws RangeError When a contest's repetitions are too few for an interval at its level, or its
- *   two contenders ran different repetitions.
+ * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
+ *   few for an interval at its level, or its two contenders ran different repetitions.
  */
 export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
   return reports.flatMap(({ path, report }) => {
@@ -245,11 +268,9 @@ function parseAaArgs(args: readonly string[]): AaOptions {
     );
   }
   if (parsed.positionals.length === 0) throw new Error("no report named");
-  return cells === undefined
-    ? { paths: parsed.positionals, window }
-    : { paths: parsed.positionals, cells, window };
+  return { paths: parsed.positionals, cells, window };
 }
 
 if (import.meta.main) {
-  process.exitCode = runAnalysis("analyze-aa", USAGE, parseAaArgs, analyzeAa);
+  process.exitCode = runAnalysis("analyze-aa.ts", USAGE, parseAaArgs, analyzeAa);
 }

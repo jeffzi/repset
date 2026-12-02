@@ -26,9 +26,12 @@ tasks:
       # Vitest's type check covers scripts/, which imports the built entry, and the children tests
       # start a child from dist/.
       - task: build
+      # pytest creates tests/scripts/__pycache__, which bumps that directory's mtime. Run it before
+      # vitest so the coverage report is the newest file under tests/, or the quality check calls
+      # the report stale.
+      - "{{.MISE}} uv run --locked pytest tests/scripts/"
       # A partial coverage report would skew the quality check.
       - "{{.MISE}} npx vitest run {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--coverage{{end}}"
-      - "{{.MISE}} uv run --locked pytest tests/scripts/"
 
   build:
     desc: Compile src/ to dist/

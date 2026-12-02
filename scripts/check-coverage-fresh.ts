@@ -33,8 +33,10 @@ function listInputs(dir: string, isInput: (name: string) => boolean): string[] {
  * report. A missing report passes.
  *
  * Every `__pycache__` directory under `tests/`, and every file below one, is not an input: the
- * Python test run writes that bytecode after Vitest writes the report, so counting it would fail
- * the first check after a Python test changes. The `.py` sources still count.
+ * Python test run writes that bytecode whenever its cache is missing or older than a test file, so
+ * a Python test run after Vitest's would call the report stale with no source changed. The `.py`
+ * sources still count. Creating a `__pycache__` directory still moves its parent's time, which is
+ * why `task test` runs the Python tests before Vitest.
  *
  * @param projectRoot - Directory holding `src/`, `tests/`, `vitest.config.ts` and `coverage/`.
  * @throws Error naming each stale input, or the filesystem error.

@@ -50,7 +50,15 @@ def variance_ratio(pairs: Sequence[Pair]) -> float:
 
 
 def within_correlation(pairs: Sequence[Pair]) -> float:
-    """The correlation of a repetition's two log medians, NaN when either reads constant."""
+    """The correlation of a repetition's two log medians.
+
+    Args:
+        pairs: One body's pairs on one runtime.
+
+    Returns:
+        Pearson's correlation between the two contenders' log medians, NaN when either reads
+        constant or fewer than two pairs are given.
+    """
     a, b = _log_medians(pairs)
     try:
         return statistics.correlation(a, b)
@@ -62,7 +70,7 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
     paired = reports.by_runtime(reports.load_pairs(options.reports))
     rows = []
     for runtime, bodies in sorted(paired.items()):
-        runtime_rows = [
+        rows += [
             [
                 runtime,
                 body,
@@ -70,12 +78,8 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
                 f"{variance_ratio(pairs):.2f}",
                 f"{within_correlation(pairs):+.2f}",
             ]
-            for body, pairs in sorted(bodies.items())
-            if len(pairs) >= reports.MIN_REPETITIONS
+            for body, pairs in sorted(reports.repeated(runtime, bodies).items())
         ]
-        if not runtime_rows:
-            raise reports.too_few_repetitions(runtime)
-        rows += runtime_rows
     header = [
         "runtime",
         "body",

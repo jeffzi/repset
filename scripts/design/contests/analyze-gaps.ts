@@ -55,10 +55,13 @@ export function callOf(pair: ContestPair | undefined, faster: string): GapCall {
   return pair.faster === faster ? "faster" : "slower";
 }
 
-/** The median absolute deviation, scaled by 1.4826 to estimate a normal sd. */
+/** A normal distribution's standard deviation per unit of its median absolute deviation. */
+const ROBUST_SD_PER_MAD = 1.4826;
+
+/** The median absolute deviation, scaled by {@link ROBUST_SD_PER_MAD} to estimate a normal sd. */
 function scaledMad(values: readonly number[]): number {
   const center = medianOf(values);
-  return 1.4826 * medianOf(values.map((value) => Math.abs(value - center)));
+  return ROBUST_SD_PER_MAD * medianOf(values.map((value) => Math.abs(value - center)));
 }
 
 /** Every contest of `reports`, by runtime and name, in the order first met. */
@@ -140,5 +143,5 @@ function parseGapsArgs(args: readonly string[]): { readonly paths: readonly stri
 }
 
 if (import.meta.main) {
-  process.exitCode = runAnalysis("analyze-gaps", USAGE, parseGapsArgs, analyzeGaps);
+  process.exitCode = runAnalysis("analyze-gaps.ts", USAGE, parseGapsArgs, analyzeGaps);
 }

@@ -26,6 +26,8 @@ from reports import Pair
 
 LEVEL = 0.95
 FLOOR_QUANTILE = 0.95
+# A t interval across bodies needs two or more of them.
+MIN_BODIES_FOR_INTERVAL = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +78,19 @@ def position_effect(pairs: Sequence[Pair], level: float = LEVEL) -> Effect:
 
 
 def one_run_floor(cells: Iterable[Sequence[Pair]], quantile: float = FLOOR_QUANTILE) -> float:
-    """The `quantile` of one pair's absolute gap from its cell's median ratio, over all `cells`."""
+    """The `quantile` of one pair's absolute gap from its cell's median ratio, over all `cells`.
+
+    Args:
+        cells: Each cell's pairs.
+        quantile: The quantile of the gaps to return.
+
+    Returns:
+        The quantile of |exp(ln(b / a) - median) - 1| over every pair of every cell.
+
+    Raises:
+        statistics.StatisticsError: A cell holds no pairs.
+        IndexError: `cells` holds no pair at all.
+    """
     gaps: list[float] = []
     for pairs in cells:
         ratios = [pair.log_ratio for pair in pairs]
@@ -104,16 +118,13 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
     for runtime, bodies in sorted(paired.items()):
         effects = {
             body: position_effect(pairs, options.level)
-            for body, pairs in sorted(bodies.items())
-            if len(pairs) >= reports.MIN_REPETITIONS
+            for body, pairs in sorted(reports.repeated(runtime, bodies).items())
         }
-        if not effects:
-            raise reports.too_few_repetitions(runtime)
         rows += [
             [runtime, body, str(len(bodies[body])), _interval(effect)]
             for body, effect in effects.items()
         ]
-        if len(effects) >= 2:
+        if len(effects) >= MIN_BODIES_FOR_INTERVAL:
             across = mean_interval([effect.mean for effect in effects.values()], options.level)
             rows.append([runtime, f"all {len(effects)} bodies", "", _interval(across)])
     header = [

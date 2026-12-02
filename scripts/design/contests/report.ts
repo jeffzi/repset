@@ -133,7 +133,7 @@ export function percent(logRatio: number): string {
  */
 export function signedPercent(fraction: number): string {
   const value = fraction * 100;
-  return `${value >= 0 ? "+" : ""}${value.toFixed(2)} %`;
+  return `${value >= 0 ? "+" : ""}${percentOf(fraction, 2)}`;
 }
 
 /**
@@ -171,7 +171,7 @@ export function estimateLine(ratios: readonly number[], level: number): string {
   const [low, high] = signedRankInterval(ratios, level);
   return (
     `${percent(hodgesLehmann(ratios))}, interval ${percent(low)} to ${percent(high)}` +
-    ` (${(level * 100).toFixed(2)} %), p ${signedRankP(ratios).toPrecision(3)}, n ${ratios.length}`
+    ` (${percentOf(level, 2)}), p ${signedRankP(ratios).toPrecision(3)}, n ${ratios.length}`
   );
 }
 

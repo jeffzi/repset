@@ -25,6 +25,9 @@ const USAGE = "usage: judge-cost.ts [--repetitions <n>,...] [--runs <k>]";
 /** The interval's level in a contest of two contenders, whose family holds one pair. */
 const LEVEL = 1 - ALPHA;
 
+const REPETITIONS_LABEL = "repetitions";
+const MEDIAN_LABEL = "median s per pair";
+
 interface CostOptions {
   readonly repetitions: readonly number[];
   readonly runs: number;
@@ -90,7 +93,7 @@ function timeCounts(options: CostOptions): string[] {
   const lines = [
     `# contests record 4: judging one pair at level ${String(LEVEL)}, ` +
       `median of ${String(options.runs)} runs`,
-    "repetitions  median s per pair",
+    `${REPETITIONS_LABEL}  ${MEDIAN_LABEL}`,
   ];
   for (const repetitions of options.repetitions) {
     let seconds: number;
@@ -101,7 +104,10 @@ function timeCounts(options: CostOptions): string[] {
         cause: error,
       });
     }
-    lines.push(`${String(repetitions).padStart(11)}  ${seconds.toFixed(4).padStart(17)}`);
+    lines.push(
+      `${String(repetitions).padStart(REPETITIONS_LABEL.length)}  ` +
+        seconds.toFixed(4).padStart(MEDIAN_LABEL.length),
+    );
   }
   return lines;
 }

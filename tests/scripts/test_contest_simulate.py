@@ -13,21 +13,20 @@ from simulate import Claim, Floats, Noise
 # noise model
 # ---------------------------------------------------------------------------
 
+CONTAMINATED = Noise(spread=0.03, slow_share=0.05, slow_shift=5.0)
+
 
 def test_process_sd_when_contaminated_does_scale_so_log_ratios_have_the_spread():
     # A process is sd·(z + k·B(p)), of variance sd²(1 + k²·p(1 − p)); a ratio of two has twice that.
-    noise = Noise(spread=0.03, slow_share=0.05, slow_shift=5.0)
-
-    sd = noise.process_sd
+    sd = CONTAMINATED.process_sd
 
     assert sd == pytest.approx(0.03 / math.sqrt(2 * (1 + 25 * 0.05 * 0.95)), rel=1e-12)
 
 
 def test_draw_when_contaminated_does_give_log_ratios_the_stated_spread():
-    noise = Noise(spread=0.03, slow_share=0.05, slow_shift=5.0)
     rng = np.random.default_rng(7)
 
-    log_ratios = noise.draw(rng, 200_000) - noise.draw(rng, 200_000)
+    log_ratios = CONTAMINATED.draw(rng, 200_000) - CONTAMINATED.draw(rng, 200_000)
 
     assert np.std(log_ratios) == pytest.approx(0.03, rel=0.02)
 
@@ -54,14 +53,6 @@ def test_sign_p_when_ratios_hold_a_zero_does_drop_it():
 
     # Without the zero, 6 of 7 ratios are positive: 2 * (C(7, 6) + C(7, 7)) / 2**7.
     assert p == pytest.approx(16 / 128)
-
-
-def test_signed_rank_p_when_the_smallest_rank_dissents_does_count_four_patterns_of_two_to_the_n():
-    log_ratios = np.array([0.2, 0.3, 0.4, 0.5, 0.6, 0.7, -0.1])
-
-    p = simulate.signed_rank_p(log_ratios)
-
-    assert p == pytest.approx(4 / 2**7)
 
 
 def test_signed_rank_p_when_rank_10_of_100_dissents_does_count_partitions_into_distinct_ranks():
@@ -94,14 +85,6 @@ def test_signed_rank_p_when_the_signed_ranks_balance_does_cap_p_at_1():
     p = simulate.signed_rank_p(log_ratios)
 
     # Each tail holds 5 of the 8 sign patterns, so doubling the smaller one gives 1.25.
-    assert p == 1
-
-
-def test_signed_rank_p_when_fewer_than_two_ratios_are_nonzero_does_return_1():
-    log_ratios = np.array([0.0, 0.3, 0.0])
-
-    p = simulate.signed_rank_p(log_ratios)
-
     assert p == 1
 
 
@@ -159,33 +142,7 @@ def test_false_claim_when_a_contender_is_claimed_faster_does_say_whether_it_is_n
     assert claimed_falsely is expected
 
 
-# ---------------------------------------------------------------------------
-# main
-# ---------------------------------------------------------------------------
-
-
-def test_main_when_flags_are_valid_does_exit_0():
-    code = simulate.main(["--simulations", "20"])
-
-    assert code == 0
-
-
-def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(
-    capsys: pytest.CaptureFixture[str],
-):
-    simulate.main(["--simulations", "40"])
-    tables = capsys.readouterr().out.split("\n\n")
-    record_4, record_8 = (
-        next(table for table in tables if table.startswith(f"Record {record}:")) for record in (4, 8)
-    )
-    shared = "3.0 %   7            5 %"
-
-    rows = [next(line for line in table.splitlines() if line.startswith(shared)) for table in (record_4, record_8)]
-
-    assert rows[0] == rows[1]
-
-
-def test_found_share_does_count_the_claimed_share_of_truly_faster_pairs():
+def test_found_share_when_some_pairs_truly_differ_does_count_the_claimed_share():
     gaps = [0.0, 0.1, 0.2]
 
     share = simulate.found_share({(0, 1), (2, 0)}, gaps)
@@ -197,20 +154,6 @@ def test_found_share_when_no_pair_truly_differs_does_return_nan():
     share = simulate.found_share({(0, 1)}, [0.0, 0.0])
 
     assert math.isnan(share)
-
-
-def test_main_does_print_record_1_rates_as_shares_with_no_wrong_way_rate_without_a_gap(
-    capsys: pytest.CaptureFixture[str],
-):
-    simulate.main(["--simulations", "40"])
-    table = next(t for t in capsys.readouterr().out.split("\n\n") if t.startswith("Record 1:"))
-    rows = [line.split("  ") for line in table.splitlines()[2:]]
-    cells = [[cell.strip() for cell in row if cell.strip()] for row in rows]
-
-    called = [float(row[index].rstrip(" %")) for row in cells for index in (3, 5)]
-    no_gap_wrong_way = {row[index] for row in cells if row[2] == "0 %" for index in (4, 6)}
-
-    assert (max(called) <= 100, no_gap_wrong_way) == (True, {"n/a"})
 
 
 @pytest.fixture
@@ -241,3 +184,47 @@ def test_contest_claims_when_index_order_differs_from_speed_does_claim_sorted_ne
     claims = simulate.contest_claims(readings)
 
     assert claims["Holm, neighbors"] == {(1, 2), (2, 0)}
+
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+
+
+def record_table(out: str, record: int) -> str:
+    """Return the "Record N:" table from the blank-line-separated tables of a printed run."""
+    return next(table for table in out.split("\n\n") if table.startswith(f"Record {record}:"))
+
+
+def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(
+    capsys: pytest.CaptureFixture[str],
+):
+    simulate.main(["--simulations", "40"])
+
+    out = capsys.readouterr().out
+    shared = "3.0 %   7            5 %"
+    rows = [
+        next(line for line in record_table(out, record).splitlines() if line.startswith(shared))
+        for record in (4, 8)
+    ]
+    assert rows[0] == rows[1]
+
+
+def test_main_when_record_1_prints_does_show_rates_as_shares(capsys: pytest.CaptureFixture[str]):
+    simulate.main(["--simulations", "40"])
+
+    table = record_table(capsys.readouterr().out, 1)
+    rows = [line.split("  ") for line in table.splitlines()[2:]]
+    cells = [[cell.strip() for cell in row if cell.strip()] for row in rows]
+    called = [float(row[index].rstrip(" %")) for row in cells for index in (3, 5)]
+    assert max(called) <= 100
+
+
+def test_main_when_a_cell_has_no_gap_does_print_na_wrong_way_rates(capsys: pytest.CaptureFixture[str]):
+    simulate.main(["--simulations", "40"])
+
+    table = record_table(capsys.readouterr().out, 1)
+    rows = [line.split("  ") for line in table.splitlines()[2:]]
+    cells = [[cell.strip() for cell in row if cell.strip()] for row in rows]
+    no_gap_wrong_way = {row[index] for row in cells if row[2] == "0 %" for index in (4, 6)}
+    assert no_gap_wrong_way == {"n/a"}

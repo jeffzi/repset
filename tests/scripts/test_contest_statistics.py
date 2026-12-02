@@ -8,7 +8,6 @@ import estimate
 import noise
 import order
 import pairing
-import reports
 from conftest import ContenderResult, ReportFile
 from reports import Pair, Process
 
@@ -17,6 +16,9 @@ type RuntimesReport = Callable[[dict[tuple[str, str], int]], Path]
 
 # One cell of seven process medians whose slowest sits 0.2 above a spread of 0.01.
 SLOW_CELL = [100.0 * math.exp(x) for x in (-0.2, -0.01, 0.0, 0.0, 0.01, 0.01, 0.2)]
+
+# Scales a median absolute deviation to the standard deviation of a normal distribution.
+ROBUST_SD_PER_MAD = 1.4826
 
 
 def _pair(a: float, b: float, *, b_first: bool = False) -> Pair:
@@ -132,7 +134,7 @@ def test_slow_shape_when_one_process_is_slow_does_count_it_in_robust_deviations(
     shape = noise.slow_shape(cells)
 
     assert shape.share == pytest.approx(1 / 7)
-    assert shape.excess == pytest.approx(0.2 / (1.4826 * 0.01))
+    assert shape.excess == pytest.approx(0.2 / (ROBUST_SD_PER_MAD * 0.01))
 
 
 def test_slow_shape_when_a_cell_has_no_spread_does_leave_it_out():
@@ -197,8 +199,10 @@ def test_main_when_a_runtime_has_no_body_with_two_repetitions_does_exit_2_naming
 
     code = pairing.main([str(path)])
 
+    err = capsys.readouterr().err
     assert code == 2
-    assert str(reports.too_few_repetitions("bun")) in capsys.readouterr().err
+    assert "bun" in err
+    assert "node" not in err
 
 
 def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each_such_body(

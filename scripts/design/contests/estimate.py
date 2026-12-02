@@ -34,7 +34,7 @@ class Count:
 
 
 def signed_rank_statistic(log_ratios: Sequence[float] | NDArray[np.float64]) -> float:
-    """The signed-rank statistic of `log_ratios`.
+    """Sums the signs of `log_ratios`, each weighted by the rank of its magnitude.
 
     Args:
         log_ratios: The log ratios; zeros are dropped.

@@ -199,7 +199,16 @@ def false_claim(claims: Iterable[Claim], gaps: Sequence[float]) -> bool:
 
 
 def found_share(claims: set[Claim], gaps: Sequence[float]) -> float:
-    """The share of truly (faster, slower) pairs among `claims`, NaN when no pair truly differs."""
+    """The share of truly (faster, slower) pairs among `claims`.
+
+    Args:
+        claims: The (faster, slower) claims a rule makes.
+        gaps: Each contender's true gap; a lower gap is faster.
+
+    Returns:
+        The share of the truly (faster, slower) pairs that `claims` holds, NaN when no pair truly
+        differs.
+    """
     real = [(f, s) for f in range(len(gaps)) for s in range(len(gaps)) if gaps[f] < gaps[s]]
     return sum(pair in claims for pair in real) / len(real) if real else math.nan
 
@@ -313,18 +322,18 @@ def _group_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
     for (model, noise), (shape, gaps) in itertools.product(
         _models(options, options.spread).items(), shapes.items()
     ):
-        false = dict.fromkeys(RULES, 0)
-        found = dict.fromkeys(RULES, 0.0)
+        false_claims = dict.fromkeys(RULES, 0)
+        found_shares = dict.fromkeys(RULES, 0.0)
         for _ in range(options.simulations):
             readings = noise.draw(rng, (options.group_repetitions, len(gaps))) + np.log1p(gaps)
             for rule, claims in contest_claims(readings).items():
-                false[rule] += false_claim(claims, gaps)
-                found[rule] += found_share(claims, gaps)
+                false_claims[rule] += false_claim(claims, gaps)
+                found_shares[rule] += found_share(claims, gaps)
         row = [model, shape]
         for rule in RULES:
             row += [
-                reports.percent(false[rule] / options.simulations, 1),
-                reports.percent(found[rule] / options.simulations, 0),
+                reports.percent(false_claims[rule] / options.simulations, 1),
+                reports.percent(found_shares[rule] / options.simulations, 0),
             ]
         rows.append(row)
     header = ["model", "gaps"] + [
@@ -348,10 +357,10 @@ def _rejection_table(
     drawn: dict[RejectionCell, list[str]],
 ) -> str:
     # A cell another record already drew keeps its row, so one case never reads two rates.
-    rows = [
-        drawn[cell] if cell in drawn else drawn.setdefault(cell, _rejection_row(options, rng, *cell))
-        for cell in cells
-    ]
+    for cell in cells:
+        if cell not in drawn:
+            drawn[cell] = _rejection_row(options, rng, *cell)
+    rows = [drawn[cell] for cell in cells]
     return reports.table(title, _REJECTION_HEADER, rows)
 
 

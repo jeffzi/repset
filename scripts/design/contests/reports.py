@@ -15,10 +15,9 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 REPORT_SCHEMA = 1
-# The default contest of two contenders runs 7 repetitions.
 DEFAULT_REPETITIONS = 7
 # A spread or an effect over a body's repetitions needs two or more of them.
 MIN_REPETITIONS = 2
@@ -55,7 +54,8 @@ class Pair:
         return math.log(second.median / first.median)
 
 
-class Cell(NamedTuple):
+@dataclass(frozen=True, slots=True, order=True)
+class Cell:
     """The processes of one contender of one body on one runtime."""
 
     body: str
@@ -63,7 +63,8 @@ class Cell(NamedTuple):
     contender: str
 
 
-class Repetition(NamedTuple):
+@dataclass(frozen=True, slots=True, order=True)
+class Repetition:
     """A repetition: the index of its report among those loaded, and its number in that report."""
 
     report: int
@@ -136,8 +137,10 @@ def load(paths: Sequence[Path]) -> Processes:
             for result in results:
                 for cell, repetition, process in _processes(result, index):
                     cells[cell][repetition] = process
-        except (KeyError, TypeError) as error:
+        except KeyError as error:
             raise ReportError(f"{path} is not a repset report: a result lacks {error}") from error
+        except TypeError as error:
+            raise ReportError(f"{path} is not a repset report: a result holds a value of the wrong type ({error})") from error
     return dict(cells)
 
 
@@ -365,3 +368,22 @@ def too_few_repetitions(runtime: str) -> ReportError:
         The error, for the caller to raise.
     """
     return ReportError(f"no body on {runtime} ran two or more repetitions of both contenders")
+
+
+def repeated(runtime: str, bodies: Mapping[str, Sequence[Pair]]) -> dict[str, Sequence[Pair]]:
+    """The bodies of one runtime that ran enough repetitions of both contenders.
+
+    Args:
+        runtime: The runtime the error names.
+        bodies: Each body's pairs on that runtime.
+
+    Returns:
+        The bodies with `MIN_REPETITIONS` or more pairs, in the order given.
+
+    Raises:
+        ReportError: No body has `MIN_REPETITIONS` or more pairs.
+    """
+    kept = {body: pairs for body, pairs in bodies.items() if len(pairs) >= MIN_REPETITIONS}
+    if not kept:
+        raise too_few_repetitions(runtime)
+    return kept

@@ -36,6 +36,20 @@ def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
     }
 
 
+
+def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_without_calling_it_missing(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    result = {**contender_result("apple", "a", [(1, 1, 10.0)]), "measurements": None}
+    path = report_file([result])
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+    assert "lacks" not in str(error_info.value)
+
+
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
@@ -54,10 +68,10 @@ def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(tmp_path: Pa
 @pytest.mark.parametrize(
     ("script", "flag", "value"),
     [
-        (noise, "--threshold", "0"),
-        (estimate, "--window", "-1"),
-        (order, "--level", "1"),
-        (order, "--level", "0"),
+        pytest.param(noise, "--threshold", "0", id="noise-threshold-0"),
+        pytest.param(estimate, "--window", "-1", id="estimate-window-negative"),
+        pytest.param(order, "--level", "1", id="order-level-1"),
+        pytest.param(order, "--level", "0", id="order-level-0"),
     ],
 )
 def test_main_when_a_flag_is_out_of_range_does_exit_2(

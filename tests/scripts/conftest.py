@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-type ContenderResult = Callable[[str, str | None, list[tuple[int | None, int | None, float]]], dict[str, object]]
+type ProcessRow = tuple[int | None, int | None, float]
+type ContenderResult = Callable[[str, str | None, list[ProcessRow]], dict[str, object]]
 type ReportFile = Callable[[list[dict[str, object]]], Path]
 
 
@@ -12,7 +13,7 @@ type ReportFile = Callable[[list[dict[str, object]]], Path]
 def contender_result() -> ContenderResult:
     """Builds a result of `body` on Node, one measurement per (repetition, order, median); None marks a plain case."""
 
-    def build(body: str, side: str | None, processes: list[tuple[int | None, int | None, float]]) -> dict[str, object]:
+    def build(body: str, side: str | None, processes: list[ProcessRow]) -> dict[str, object]:
         return {
             "name": body,
             "contender": side,

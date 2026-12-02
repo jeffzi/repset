@@ -32,23 +32,34 @@ describe("compareCounts", () => {
   });
 });
 
+/** Builds a measure that records each count it runs and returns the count times 100 plus its call number. */
+function recordingMeasure() {
+  const calls: number[] = [];
+  const measure = (_name: string, count: number): number => {
+    calls.push(count);
+    return count * 100 + calls.length;
+  };
+  return { calls, measure };
+}
+
 describe("measurePairs", () => {
-  it("alternates which count runs first and keeps each pair in count order", () => {
-    const calls: number[] = [];
-    const measure = (_name: string, count: number): number => {
-      calls.push(count);
-      return count * 100 + calls.length;
-    };
+  it("alternates which count runs first", () => {
+    const { calls, measure } = recordingMeasure();
+
+    measurePairs({ counts: [2, 4], pairs: 3 }, measure);
+
+    expect(calls).toStrictEqual([2, 4, 4, 2, 2, 4]);
+  });
+
+  it("keeps each pair in count order", () => {
+    const { measure } = recordingMeasure();
 
     const pairs = measurePairs({ counts: [2, 4], pairs: 3 }, measure);
 
-    expect({ calls, pairs }).toStrictEqual({
-      calls: [2, 4, 4, 2, 2, 4],
-      pairs: [
-        [201, 402],
-        [204, 403],
-        [205, 406],
-      ],
-    });
+    expect(pairs).toStrictEqual([
+      [201, 402],
+      [204, 403],
+      [205, 406],
+    ]);
   });
 });

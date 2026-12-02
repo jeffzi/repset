@@ -25,6 +25,9 @@ import { signedPercent } from "./report.js";
 
 const USAGE = "usage: count.ts [--counts <a>,<b>] [--pairs <n>]";
 
+const COUNT_LABEL = "calls per sample";
+const MEDIAN_LABEL = "median ns per call";
+
 const BENCH_FILE = join("scripts", "design", "contests", "count.bench.ts");
 
 interface CountComparison {
@@ -141,9 +144,11 @@ function tableLines(options: CountOptions, comparison: CountComparison): string[
   const [atFirst, atSecond] = comparison.medians;
   return [
     `# contests record 9: setup-per-call on Node, ${String(options.pairs)} pairs of processes`,
-    "calls per sample  median ns per call",
-    `${String(first).padStart(16)}  ${atFirst.toFixed(1).padStart(18)}`,
-    `${String(second).padStart(16)}  ${atSecond.toFixed(1).padStart(18)}`,
+    `${COUNT_LABEL}  ${MEDIAN_LABEL}`,
+    `${String(first).padStart(COUNT_LABEL.length)}  ` +
+      atFirst.toFixed(1).padStart(MEDIAN_LABEL.length),
+    `${String(second).padStart(COUNT_LABEL.length)}  ` +
+      atSecond.toFixed(1).padStart(MEDIAN_LABEL.length),
     `gap of ${String(second)} over ${String(first)}: ${signedPercent(comparison.gap)}, ` +
       `signed-rank p ${comparison.p.toPrecision(3)}`,
   ];

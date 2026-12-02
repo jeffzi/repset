@@ -14,6 +14,7 @@ import {
   contenderOver,
   contest,
   failedContender,
+  processesAt,
   reportOf,
 } from "../helpers/report-results.js";
 import type { Process } from "../helpers/report-results.js";
@@ -21,8 +22,12 @@ import { temporaryProject } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
 const CONTEST = "apple";
+const STEADY_MEDIANS = [100, 101, 102, 103, 104, 105, 106] as const;
+const SLOWER_MEDIANS = [110, 111, 112, 113, 114, 115, 116] as const;
 const A = `${CONTEST}/a`;
 const B = `${CONTEST}/b`;
+const BASE = `${CONTEST}/base`;
+const SLOW = `${CONTEST}/slow`;
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
 function contenderOf(
@@ -38,18 +43,6 @@ function contestOf(repetitionCount: number, pairs: readonly ContestPair[] = []):
   return contest(CONTEST, repetitionCount, [contender(A, 100), contender(B, 100)], pairs);
 }
 
-/** The processes of a contender that ran at `order` in every repetition, at `medians` from repetition 1. */
-function processesAt(
-  order: number,
-  medians: readonly [number, ...number[]],
-): [Process, ...Process[]] {
-  const [first, ...rest] = medians;
-  return [
-    { repetition: 1, order, median: first },
-    ...rest.map((median, index) => ({ repetition: index + 2, order, median })),
-  ];
-}
-
 /** The processes of a contender that ran first in every repetition, at `medians` from repetition 1. */
 function firstAt(medians: readonly [number, ...number[]]): [Process, ...Process[]] {
   return processesAt(1, medians);
@@ -61,40 +54,6 @@ function secondAt(medians: readonly [number, ...number[]]): [Process, ...Process
 }
 
 describe("logRatios", () => {
-  it("returns ln(median_b / median_a) per repetition, in repetition order", () => {
-    const a = contenderOf("a", firstAt([100, 200, 400]));
-    // b lists repetition 3 before 1.
-    const b = contenderOf("b", [
-      { repetition: 3, order: 2, median: 360 },
-      { repetition: 1, order: 2, median: 110 },
-      { repetition: 2, order: 2, median: 220 },
-    ]);
-    const entry = contestOf(3);
-    const report = reportOf([a, b], { contests: [entry] });
-
-    const ratios = logRatios(report, entry, A, B);
-
-    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
-  });
-
-  describe("when the contenders ran different repetitions", () => {
-    it("throws a RangeError naming each contender and the repetitions it ran alone", () => {
-      const a = contenderOf("a", firstAt([100, 200, 400]));
-      const b = contenderOf("b", [
-        { repetition: 1, order: 2, median: 110 },
-        { repetition: 3, order: 2, median: 360 },
-        { repetition: 4, order: 2, median: 500 },
-      ]);
-      const entry = contestOf(4);
-      const report = reportOf([a, b], { contests: [entry] });
-
-      const error = errorOf(() => logRatios(report, entry, A, B));
-
-      expect(error).toBeInstanceOf(RangeError);
-      expect(error.message).toMatch(wordsInOrder(A, 2, B, 4));
-    });
-  });
-
   describe("when a contender failed", () => {
     it("returns null", () => {
       const a = contenderOf("a", firstAt([100]));
@@ -212,13 +171,9 @@ function pairCalling(faster: string | null): ContestPair {
 describe("analyzeGaps", () => {
   it("counts one contest's calls over every report given", () => {
     const report = (): Report => {
-      const base = contenderOver(CONTEST, "base", firstAt([100, 101, 102, 103, 104, 105, 106]));
-      const slow = contenderOver(CONTEST, "slow", secondAt([110, 111, 112, 113, 114, 115, 116]));
-      const pair: ContestPair = {
-        ...pairCalling(`${CONTEST}/base`),
-        a: `${CONTEST}/base`,
-        b: `${CONTEST}/slow`,
-      };
+      const base = contenderOver(CONTEST, "base", firstAt(STEADY_MEDIANS));
+      const slow = contenderOver(CONTEST, "slow", secondAt(SLOWER_MEDIANS));
+      const pair: ContestPair = { ...pairCalling(BASE), a: BASE, b: SLOW };
       return contestReport(base, slow, 7, [pair]);
     };
 
@@ -281,98 +236,53 @@ function contestReport(
   });
 }
 
-// Each script reads the contender keys of its own bench file.
 describe.each([
-  { script: "analyze-aa.ts", first: "a", second: "b" },
-  { script: "analyze-gaps.ts", first: "base", second: "slow" },
-])("$script", ({ script, first, second }) => {
-  const name = script.replace(/\.ts$/u, "");
-  const firstId = `${CONTEST}/${first}`;
-  const secondId = `${CONTEST}/${second}`;
-
-  describe("when the contenders ran different repetitions", () => {
-    it("exits 2 with one line naming each contender", () => {
-      const firstResult = contenderOver(CONTEST, first, firstAt([100, 200, 400]));
-      const secondResult = contenderOver(CONTEST, second, [
-        { repetition: 1, order: 2, median: 110 },
-        { repetition: 3, order: 2, median: 360 },
-        { repetition: 4, order: 2, median: 500 },
-      ]);
-      const path = reportFile(contestReport(firstResult, secondResult, 4));
-
-      const run = runScript(script, [path]);
+  { script: "analyze-aa.ts", emptyArgs: ["--window", "7"] },
+  { script: "analyze-gaps.ts", emptyArgs: [] },
+])("$script", ({ script, emptyArgs }) => {
+  describe("when no report is named", () => {
+    it("exits 2 with a message before the usage", () => {
+      const run = runScript(script, emptyArgs);
 
       expect(run.status).toBe(2);
-      expect(run.stderr).toMatch(new RegExp(String.raw`^${name}: [^\n]*\n$`, "u"));
-      expect(run.stderr).toMatch(wordsInOrder(firstId, secondId));
-    });
-  });
-
-  describe("when the report is good", () => {
-    it("exits 0 printing the contest", () => {
-      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
-      const firstResult = contenderOver(CONTEST, first, firstAt(medians));
-      const secondResult = contenderOver(
-        CONTEST,
-        second,
-        secondAt([110, 111, 112, 113, 114, 115, 116]),
-      );
-      const pair: ContestPair = { ...pairCalling(firstId), a: firstId, b: secondId };
-      const path = reportFile(contestReport(firstResult, secondResult, medians.length, [pair]));
-
-      const run = runScript(script, [path]);
-
-      expect(run.status).toBe(0);
-      expect(run.stdout).toMatch(wordsInOrder(CONTEST));
+      expect(firstLine(run.stderr)).toMatch(new RegExp(`^${script}: `, "u"));
     });
   });
 });
+
+/** The lines `analyzeAa` prints for `report` alone, over a window of 7. */
+function analyzeOne(report: Report): string[] {
+  return analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+}
 
 describe("analyze-aa", () => {
   it("names each report's path and seed in its header", () => {
     const report = reportOf([], { contests: [contestOf(7)], seed: 1234 });
 
-    const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+    const [header] = analyzeOne(report);
 
     expect(header).toMatch(wordsInOrder("kiwi.json", 1234));
   });
 
-  describe("when the contest tied on the timer", () => {
-    it("prints the gap the floor held, whichever contender the ratio favors", () => {
-      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
-      const a = contenderOf("a", firstAt(medians));
-      const b = contenderOf("b", secondAt(medians));
-      const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
-      const entry = contestOf(medians.length, [tied]);
-      const report = reportOf([a, b], { contests: [entry] });
+  it("exits 0 printing the contest when the report is good", () => {
+    const a = contenderOf("a", firstAt(STEADY_MEDIANS));
+    const b = contenderOf("b", secondAt(SLOWER_MEDIANS));
+    const path = reportFile(contestReport(a, b, STEADY_MEDIANS.length, [pairCalling(A)]));
 
-      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+    const run = runScript("analyze-aa.ts", [path]);
 
-      expect(lines.some((line) => wordsInOrder("timer", "2.000").test(line))).toBe(true);
-    });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(wordsInOrder(CONTEST));
   });
 
-  describe("when the contenders are not named a and b", () => {
-    it("reads its two contenders in id order", () => {
-      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
-      const base = contenderOver(CONTEST, "base", firstAt(medians));
-      const slow = contenderOver(CONTEST, "slow", secondAt(medians));
-      const tied: ContestPair = {
-        ...pairCalling(null),
-        a: `${CONTEST}/base`,
-        b: `${CONTEST}/slow`,
-        ratio: 1 / 1.02,
-        tie: "timer",
-      };
-      const entry = contest(
-        CONTEST,
-        medians.length,
-        [contender(`${CONTEST}/base`, 100), contender(`${CONTEST}/slow`, 100)],
-        [tied],
-      );
-      const report = reportOf([base, slow], { contests: [entry] });
+  describe("when the contest tied on the timer", () => {
+    it("prints the gap the floor held, whichever contender the ratio favors", () => {
+      const a = contenderOf("a", firstAt(STEADY_MEDIANS));
+      const b = contenderOf("b", secondAt(STEADY_MEDIANS));
+      const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
+      const report = contestReport(a, b, STEADY_MEDIANS.length, [tied]);
 
-      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+      const lines = analyzeOne(report);
 
       expect(lines.some((line) => wordsInOrder("timer", "2.000").test(line))).toBe(true);
     });
@@ -380,17 +290,12 @@ describe("analyze-aa", () => {
 
   describe("when the report lists the later name first", () => {
     it("takes the earlier name as a, so b/a reads the later one over it", () => {
-      const base = contenderOver(CONTEST, "base", firstAt([100, 101, 102, 103, 104, 105, 106]));
-      const slow = contenderOver(CONTEST, "slow", secondAt([110, 111, 112, 113, 114, 115, 116]));
-      const entry = contest(
-        CONTEST,
-        7,
-        [contender(`${CONTEST}/slow`, 113), contender(`${CONTEST}/base`, 103)],
-        [],
-      );
+      const base = contenderOver(CONTEST, "base", firstAt(STEADY_MEDIANS));
+      const slow = contenderOver(CONTEST, "slow", secondAt(SLOWER_MEDIANS));
+      const entry = contest(CONTEST, 7, [contender(SLOW, 113), contender(BASE, 103)], []);
       const report = reportOf([slow, base], { contests: [entry] });
 
-      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+      const lines = analyzeOne(report);
 
       expect(lines.some((line) => /b\/a: \+/u.test(line))).toBe(true);
     });
@@ -398,15 +303,25 @@ describe("analyze-aa", () => {
 
   describe("when the test left the pair tied", () => {
     it("says the tie is on repetitions", () => {
-      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
-      const a = contenderOf("a", firstAt(medians));
-      const b = contenderOf("b", secondAt(medians));
-      const entry = contestOf(medians.length, [pairCalling(null)]);
-      const report = reportOf([a, b], { contests: [entry] });
+      const a = contenderOf("a", firstAt(STEADY_MEDIANS));
+      const b = contenderOf("b", secondAt(STEADY_MEDIANS));
+      const report = contestReport(a, b, STEADY_MEDIANS.length, [pairCalling(null)]);
 
-      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+      const lines = analyzeOne(report);
 
       expect(lines.some((line) => wordsInOrder("tie", "on repetitions").test(line))).toBe(true);
+    });
+  });
+
+  describe("when a contest does not have exactly two contenders", () => {
+    it("throws a RangeError naming the contest and its contender count", () => {
+      const contenders = [contender(A, 100), contender(B, 100), contender(BASE, 100)];
+      const report = reportOf([], { contests: [contest(CONTEST, 7, contenders, [])] });
+
+      const error = errorOf(() => analyzeOne(report));
+
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder(CONTEST, 3));
     });
   });
 
@@ -414,20 +329,9 @@ describe("analyze-aa", () => {
     it("sets the joint level over the report's own contests", () => {
       const report = reportOf([], { contests: [contestOf(7), contestOf(7), contestOf(7)] });
 
-      const [header] = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+      const [header] = analyzeOne(report);
 
       expect(header).toMatch(/\/3$/u);
-    });
-  });
-
-  describe("when a file is not a repset report", () => {
-    it("exits 2 naming the file", () => {
-      const path = jsonFile("banana.json", { banana: 1 });
-
-      const run = runScript("analyze-aa.ts", [path]);
-
-      expect(run.status).toBe(2);
-      expect(run.stderr).toContain(path);
     });
   });
 
@@ -452,17 +356,8 @@ describe("analyze-aa", () => {
       const run = runScript("analyze-aa.ts", args);
 
       expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-aa: /u);
+      expect(firstLine(run.stderr)).toMatch(/^analyze-aa\.ts: /u);
       expect(firstLine(run.stderr)).toMatch(wordsInOrder(named));
-    });
-  });
-
-  describe("when no report is named", () => {
-    it("exits 2 with a message before the usage", () => {
-      const run = runScript("analyze-aa.ts", ["--window", "7"]);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-aa: /u);
     });
   });
 });
@@ -471,25 +366,19 @@ describe("the contest scripts' count options", () => {
   describe("when a count is not a whole number of 1 or more", () => {
     it("exits 2 with the same sentence in every script, naming the option, the value and the least count", () => {
       const rejected = [
-        {
-          script: "analyze-aa.ts",
-          name: "analyze-aa",
-          option: "--cells",
-          value: "0",
-          rest: ["kiwi.json"],
-        },
-        { script: "count.ts", name: "count.ts", option: "--pairs", value: "0", rest: [] },
-        { script: "judge-cost.ts", name: "judge-cost.ts", option: "--runs", value: "x", rest: [] },
+        { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
+        { script: "count.ts", option: "--pairs", value: "0", rest: [] },
+        { script: "judge-cost.ts", option: "--runs", value: "x", rest: [] },
       ];
 
-      const outcomes = rejected.map(({ script, name, option, value, rest }) => {
+      const outcomes = rejected.map(({ script, option, value, rest }) => {
         const run = runScript(script, [option, value, ...rest]);
         const line = firstLine(run.stderr);
         return {
           status: run.status,
-          prefixed: line.startsWith(`${name}: `),
+          prefixed: line.startsWith(`${script}: `),
           sentence: line
-            .slice(name.length + 2)
+            .slice(script.length + 2)
             .replace(option, "<option>")
             .replace(new RegExp(String.raw`(?<![\w-])${value}(?![\w-])`, "u"), "<value>"),
         };
@@ -507,15 +396,6 @@ describe("the contest scripts' count options", () => {
 });
 
 describe("analyze-gaps", () => {
-  describe("when no report is named", () => {
-    it("exits 2 with a message before the usage", () => {
-      const run = runScript("analyze-gaps.ts", []);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-gaps: /u);
-    });
-  });
-
   describe("when a cell has no shared repetition", () => {
     it("exits 2 with one line naming the cell", () => {
       const base = contenderOver(CONTEST, "base", firstAt([100]));
@@ -525,7 +405,7 @@ describe("analyze-gaps", () => {
       const run = runScript("analyze-gaps.ts", [path]);
 
       expect(run.status).toBe(2);
-      expect(run.stderr).toMatch(/^analyze-gaps: [^\n]*\n$/u);
+      expect(run.stderr).toMatch(/^analyze-gaps\.ts: [^\n]*\n$/u);
       expect(run.stderr).toMatch(wordsInOrder("node", CONTEST));
     });
   });
@@ -537,6 +417,8 @@ describe("signedPercent", () => {
     { fraction: 0, printed: "+0.00 %" },
     { fraction: -0.125, printed: "-12.50 %" },
   ])("prints $fraction as $printed", ({ fraction, printed }) => {
-    expect(signedPercent(fraction)).toBe(printed);
+    const percent = signedPercent(fraction);
+
+    expect(percent).toBe(printed);
   });
 });

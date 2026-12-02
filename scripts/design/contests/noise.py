@@ -51,7 +51,17 @@ class SlowShape:
 
 
 def largest_gap(pairs: Iterable[Pair]) -> float:
-    """The largest gap between a repetition's two processes, as exp(|ln(b / a)|) - 1."""
+    """The largest gap between a repetition's two processes.
+
+    Args:
+        pairs: The pairs to compare, one or more.
+
+    Returns:
+        The largest exp(|ln(b / a)|) - 1 over `pairs`.
+
+    Raises:
+        ValueError: `pairs` is empty.
+    """
     return max(math.expm1(abs(pair.log_ratio)) for pair in pairs)
 
 
@@ -107,7 +117,17 @@ def _log_residuals(medians: Sequence[float]) -> list[float]:
 
 
 def slowest(cells: Iterable[Sequence[float]]) -> float:
-    """The largest ln(process median / its cell's median) over every cell's process medians."""
+    """The largest ln(process median / its cell's median) over every cell's process medians.
+
+    Args:
+        cells: Each cell's process medians.
+
+    Returns:
+        The largest ln(process median / its cell's median).
+
+    Raises:
+        ValueError: `cells` is empty, or a cell holds no medians.
+    """
     return max(max(_log_residuals(medians)) for medians in cells)
 
 
@@ -141,12 +161,14 @@ def slow_shape(cells: Iterable[Sequence[float]], threshold: float = SLOW_THRESHO
     return SlowShape(share, excess)
 
 
+def _figure(value: float, spec: str) -> str:
+    return "n/a" if math.isnan(value) else format(value, spec)
+
+
 def _noise_table(paired: Mapping[str, Mapping[str, Sequence[Pair]]]) -> str:
     rows = []
     for runtime, bodies in sorted(paired.items()):
-        spreads = body_spreads(bodies)
-        if not spreads:
-            raise reports.too_few_repetitions(runtime)
+        spreads = body_spreads(reports.repeated(runtime, bodies))
         quietest = min(spreads, key=spreads.__getitem__)
         noisiest = max(spreads, key=spreads.__getitem__)
         rho = size_order(bodies)
@@ -160,7 +182,7 @@ def _noise_table(paired: Mapping[str, Mapping[str, Sequence[Pair]]]) -> str:
                 f"{quietest} {reports.percent(spreads[quietest], 1)}",
                 f"{noisiest} {reports.percent(spreads[noisiest], 1)}",
                 f"{spread_ratio(spreads):.0f}x",
-                "n/a" if math.isnan(rho) else f"{rho:+.2f}",
+                _figure(rho, "+.2f"),
             ]
         )
     header = [
@@ -195,7 +217,7 @@ def _slow_table(cells: Mapping[str, Sequence[Sequence[float]]], threshold: float
                 str(sum(len(cell) for cell in medians)),
                 reports.percent(slowest(medians)),
                 reports.percent(shape.share, 1),
-                "n/a" if math.isnan(shape.excess) else f"{shape.excess:.1f}",
+                _figure(shape.excess, ".1f"),
             ]
         )
     header = [

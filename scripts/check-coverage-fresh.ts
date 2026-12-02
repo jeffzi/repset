@@ -3,9 +3,14 @@ import { join, relative, sep } from "node:path";
 
 const COVERAGE_REPORT = "coverage/coverage-final.json";
 const VITEST_CONFIG = "vitest.config.ts";
+const PYTHON_CACHE = "__pycache__";
 
 function isSourceFile(name: string): boolean {
   return name.endsWith(".ts") && !name.endsWith(".d.ts");
+}
+
+function isInPythonCache(root: string, path: string): boolean {
+  return relative(root, path).split(sep).includes(PYTHON_CACHE);
 }
 
 /**
@@ -27,6 +32,10 @@ function listInputs(dir: string, isInput: (name: string) => boolean): string[] {
  * file under `tests/` (fixtures included), or `vitest.config.ts` is newer than the coverage
  * report. A missing report passes.
  *
+ * Every `__pycache__` directory under `tests/`, and every file below one, is not an input: the
+ * Python test run writes that bytecode after Vitest writes the report, so counting it would fail
+ * the first check after a Python test changes. The `.py` sources still count.
+ *
  * @param projectRoot - Directory holding `src/`, `tests/`, `vitest.config.ts` and `coverage/`.
  * @throws Error naming each stale input, or the filesystem error.
  */
@@ -38,7 +47,9 @@ export function checkCoverageFresh(projectRoot: string): void {
 
   const inputs = [
     ...listInputs(join(projectRoot, "src"), isSourceFile),
-    ...listInputs(join(projectRoot, "tests"), () => true),
+    ...listInputs(join(projectRoot, "tests"), () => true).filter(
+      (path) => !isInPythonCache(projectRoot, path),
+    ),
     join(projectRoot, VITEST_CONFIG),
   ];
   const stale = inputs

@@ -10,6 +10,7 @@
     "luamark",
     "mitata",
     "pmndrs",
+    "pycache",
     "repset",
     "scipy",
     "smol",

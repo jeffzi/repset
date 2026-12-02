@@ -37,16 +37,14 @@ import math
 import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from functools import cache
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy import stats
 
-import estimate
 import reports
 
-LEVEL = 0.05
+ALPHA = 0.05
 SEED = 7
 SIMULATIONS = 2000
 # SLOW_SHARE and SLOW_SHIFT are provisional: never measured. Do not set them from noise.py's
@@ -67,8 +65,6 @@ FLOOR_GAP = 0.10
 CONTENDERS = 4
 GROUP_REPETITIONS = 8
 STEP = 0.05
-# Tied ranks sum to halves; the tolerance keeps a pattern equal to the observed one counted.
-RANK_TIE_TOLERANCE = 1e-9
 NO_CORRECTION = "none"
 HOLM_EVERY_PAIR = "Holm, every pair"
 HOLM_NEIGHBORS = "Holm, neighbors"
@@ -119,13 +115,23 @@ def draw_log_ratios(
     return b - a
 
 
-@cache
-def _sign_patterns(n: int) -> Floats:
-    return np.array(list(itertools.product((1.0, -1.0), repeat=n)))
+def _null_distribution(weights: NDArray[np.int64]) -> Floats:
+    mass = np.ones(1)
+    for weight in weights:
+        share = mass / 2
+        mass = np.zeros(len(share) + weight)
+        mass[: len(share)] = share
+        mass[weight:] += share
+    return mass
 
 
 def signed_rank_p(log_ratios: Floats) -> float:
-    """The exact two-sided signed-rank p over every sign pattern.
+    """The exact two-sided signed-rank p, as repset's judge computes it.
+
+    Equal magnitudes share their average rank. Every rank is doubled so those averages stay
+    integers, and the null distribution of the positive ranks' sum is built over the doubled ranks
+    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Each tail is
+    summed in ascending order, as the judge sums it, so the two return the same float.
 
     Args:
         log_ratios: The log ratios; zeros are dropped.
@@ -136,10 +142,12 @@ def signed_rank_p(log_ratios: Floats) -> float:
     nonzero = log_ratios[log_ratios != 0]
     if len(nonzero) < 2:
         return 1.0
-    ranks = stats.rankdata(np.abs(nonzero))
-    observed = abs(estimate.signed_rank_statistic(nonzero))
-    null = np.abs(_sign_patterns(len(nonzero)) @ ranks)
-    return float(np.mean(null >= observed - RANK_TIE_TOLERANCE))
+    ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
+    observed = int(ranks[nonzero > 0].sum())
+    mass = _null_distribution(ranks)
+    lower = np.cumsum(mass[: observed + 1])[-1]
+    upper = np.cumsum(mass[observed:])[-1]
+    return float(min(1.0, 2 * min(lower, upper)))
 
 
 def sign_p(log_ratios: Floats) -> float:
@@ -166,11 +174,20 @@ def floor_calls(log_ratios: Floats, floor: float) -> FloorCalls:
     )
 
 
-def holm_rejects(p_values: Sequence[float], level: float = LEVEL) -> list[bool]:
-    """Holm's step-down: rejects the smallest p values in turn until one misses its threshold."""
+def holm_rejects(p_values: Sequence[float], alpha: float = ALPHA) -> list[bool]:
+    """Holm's step-down: rejects the smallest p values in turn until one misses its threshold.
+
+    Args:
+        p_values: One p value per hypothesis.
+        alpha: The familywise significance level; the smallest p is held to alpha / n, the next to
+            alpha / (n - 1), and so on.
+
+    Returns:
+        One flag per entry of `p_values`, in the same order: True where that hypothesis is rejected.
+    """
     rejects = [False] * len(p_values)
     for step, index in enumerate(sorted(range(len(p_values)), key=p_values.__getitem__)):
-        if p_values[index] > level / (len(p_values) - step):
+        if p_values[index] > alpha / (len(p_values) - step):
             break
         rejects[index] = True
     return rejects
@@ -211,7 +228,7 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
     neighbors = [(int(a), int(b)) for a, b in itertools.pairwise(order)]
     p_neighbors = [signed_rank_p(_ratios(readings, a, b)) for a, b in neighbors]
     return {
-        NO_CORRECTION: _claims(readings, every, [p < LEVEL for p in p_every]),
+        NO_CORRECTION: _claims(readings, every, [p < ALPHA for p in p_every]),
         HOLM_EVERY_PAIR: _claims(readings, every, holm_rejects(p_every)),
         HOLM_NEIGHBORS: _claims(readings, neighbors, holm_rejects(p_neighbors)),
     }
@@ -230,8 +247,8 @@ def _rejection_row(
     row = [reports.percent(spread, 1), str(n), reports.percent(gap, 0)]
     for noise in _models(options, spread).values():
         draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
-        rank = np.mean([signed_rank_p(d) < LEVEL for d in draws])
-        sign = np.mean([sign_p(d) < LEVEL for d in draws])
+        rank = np.mean([signed_rank_p(d) < ALPHA for d in draws])
+        sign = np.mean([sign_p(d) < ALPHA for d in draws])
         row += [reports.percent(float(rank), 0), reports.percent(float(sign), 0)]
     return row
 

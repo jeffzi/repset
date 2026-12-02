@@ -1,4 +1,6 @@
+import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -62,6 +64,47 @@ def test_signed_rank_p_when_the_smallest_rank_dissents_does_count_four_patterns_
     assert p == pytest.approx(4 / 2**7)
 
 
+def test_signed_rank_p_when_rank_10_of_100_dissents_does_count_partitions_into_distinct_ranks():
+    log_ratios = 0.01 * np.arange(1, 101)
+    log_ratios[9] *= -1
+
+    p = simulate.signed_rank_p(log_ratios)
+
+    # The negative ranks sum to at most 10 in 43 patterns, the partitions of 0 to 10 into distinct parts.
+    assert p == 2 * 43 / 2**100
+
+
+SIGNED_RANK_CASES = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "signed-rank.json").read_text(encoding="utf8")
+)["cases"]
+
+
+@pytest.mark.parametrize("case", [pytest.param(case, id=case["name"]) for case in SIGNED_RANK_CASES])
+def test_signed_rank_p_when_given_a_fixture_case_does_return_the_judge_p(case: dict[str, object]):
+    log_ratios = np.array(case["differences"])
+
+    p = simulate.signed_rank_p(log_ratios)
+
+    assert p == case["p"]
+
+
+def test_signed_rank_p_when_the_signed_ranks_balance_does_cap_p_at_1():
+    log_ratios = np.array([0.01, 0.02, -0.03])
+
+    p = simulate.signed_rank_p(log_ratios)
+
+    # Each tail holds 5 of the 8 sign patterns, so doubling the smaller one gives 1.25.
+    assert p == 1
+
+
+def test_signed_rank_p_when_fewer_than_two_ratios_are_nonzero_does_return_1():
+    log_ratios = np.array([0.0, 0.3, 0.0])
+
+    p = simulate.signed_rank_p(log_ratios)
+
+    assert p == 1
+
+
 # ---------------------------------------------------------------------------
 # one-run floor
 # ---------------------------------------------------------------------------
@@ -93,7 +136,7 @@ def test_floor_calls_when_ratios_straddle_the_floor_does_count_wrong_way_calls(s
 def test_holm_rejects_when_a_step_fails_does_stop_there():
     p_values = [0.04, 0.01, 0.03]
 
-    rejects = simulate.holm_rejects(p_values, level=0.05)
+    rejects = simulate.holm_rejects(p_values, alpha=0.05)
 
     assert rejects == [False, True, False]
 

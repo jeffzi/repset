@@ -5,7 +5,8 @@
  *
  * A measuring child loads this module beside the benchmark, so it imports only the `measure`
  * modules, `bench`, `child-protocol`, `result-fd`, the generic helpers in `utils` and Node builtins:
- * under Bun, module code a child loads slows the timed calls even when it never runs.
+ * under Bun, module code a child loads moves the timed calls, in either direction, even when it never
+ * runs.
  */
 import { existsSync, realpathSync, writeSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -174,6 +175,9 @@ async function withSelectedCase<T>(
 // cancels the bytes the pass itself allocates per sample. Nothing between a sample's two readings
 // may allocate: the readings go into a buffer allocated before the first sample, per-call states
 // are built before the first reading, and the calls run in an indexed loop.
+//
+// Why each rule and constant of the pass is what it is, and when to measure it again:
+// `docs/design/memory.md`.
 
 /** The calls per sample the pass starts at, before any halving. */
 const PASS_CALLS = 64;

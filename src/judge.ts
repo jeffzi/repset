@@ -2,6 +2,9 @@
  * Contest judgment: the entry of a contest, its contenders ranked and paired by the signed-rank
  * test on their timed repetitions, and the statistics it runs on: the exact signed-rank test, its
  * Hodges–Lehmann estimate and interval, and Holm's correction.
+ *
+ * Why each rule and constant here is what it is, and when to measure it again:
+ * `docs/design/contests.md`.
  */
 import type { MeasuredTime } from "./child-protocol.js";
 import type {

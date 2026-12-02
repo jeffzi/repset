@@ -9,7 +9,7 @@
  *
  * A measuring child loads this module beside the benchmark, so it imports only the `measure`
  * modules, the generic helpers in `utils` and nothing else: under Bun, module code a child loads
- * slows the timed calls even when it never runs.
+ * moves the timed calls, in either direction, even when it never runs.
  */
 import type { Case } from "./measure/measure.js";
 import { describe, isRecord } from "./utils.js";

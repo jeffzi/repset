@@ -198,6 +198,12 @@ def false_claim(claims: Iterable[Claim], gaps: Sequence[float]) -> bool:
     return any(gaps[faster] >= gaps[slower] for faster, slower in claims)
 
 
+def found_share(claims: set[Claim], gaps: Sequence[float]) -> float:
+    """The share of truly (faster, slower) pairs among `claims`, NaN when no pair truly differs."""
+    real = [(f, s) for f in range(len(gaps)) for s in range(len(gaps)) if gaps[f] < gaps[s]]
+    return sum(pair in claims for pair in real) / len(real) if real else math.nan
+
+
 def _ratios(readings: Floats, a: int, b: int) -> Floats:
     return readings[:, b] - readings[:, a]
 
@@ -307,21 +313,18 @@ def _group_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
     for (model, noise), (shape, gaps) in itertools.product(
         _models(options, options.spread).items(), shapes.items()
     ):
-        real = [(f, s) for f in range(len(gaps)) for s in range(len(gaps)) if gaps[f] < gaps[s]]
         false = dict.fromkeys(RULES, 0)
         found = dict.fromkeys(RULES, 0.0)
         for _ in range(options.simulations):
             readings = noise.draw(rng, (options.group_repetitions, len(gaps))) + np.log1p(gaps)
             for rule, claims in contest_claims(readings).items():
                 false[rule] += false_claim(claims, gaps)
-                if real:
-                    found[rule] += sum(pair in claims for pair in real) / len(real)
+                found[rule] += found_share(claims, gaps)
         row = [model, shape]
         for rule in RULES:
-            share = found[rule] / options.simulations if real else math.nan
             row += [
                 reports.percent(false[rule] / options.simulations, 1),
-                reports.percent(share, 0),
+                reports.percent(found[rule] / options.simulations, 0),
             ]
         rows.append(row)
     header = ["model", "gaps"] + [

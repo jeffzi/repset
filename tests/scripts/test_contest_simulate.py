@@ -185,6 +185,34 @@ def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(
     assert rows[0] == rows[1]
 
 
+def test_found_share_does_count_the_claimed_share_of_truly_faster_pairs():
+    gaps = [0.0, 0.1, 0.2]
+
+    share = simulate.found_share({(0, 1), (2, 0)}, gaps)
+
+    assert share == pytest.approx(1 / 3)
+
+
+def test_found_share_when_no_pair_truly_differs_does_return_nan():
+    share = simulate.found_share({(0, 1)}, [0.0, 0.0])
+
+    assert math.isnan(share)
+
+
+def test_main_does_print_record_1_rates_as_shares_with_no_wrong_way_rate_without_a_gap(
+    capsys: pytest.CaptureFixture[str],
+):
+    simulate.main(["--simulations", "40"])
+    table = next(t for t in capsys.readouterr().out.split("\n\n") if t.startswith("Record 1:"))
+    rows = [line.split("  ") for line in table.splitlines()[2:]]
+    cells = [[cell.strip() for cell in row if cell.strip()] for row in rows]
+
+    called = [float(row[index].rstrip(" %")) for row in cells for index in (3, 5)]
+    no_gap_wrong_way = {row[index] for row in cells if row[2] == "0 %" for index in (4, 6)}
+
+    assert (max(called) <= 100, no_gap_wrong_way) == (True, {"n/a"})
+
+
 @pytest.fixture
 def readings() -> Floats:
     """Log readings over 8 repetitions: contender 1 is fastest, then 2, then 0, every pair the same way in all of them."""

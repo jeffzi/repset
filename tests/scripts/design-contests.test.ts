@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { analyzeAa, nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
-import { callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
+import { analyzeGaps, callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
 import { logRatios, positionRatios, signedPercent } from "../../scripts/design/contests/report.js";
 import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
 import { errorOf } from "../helpers/error-of.js";
@@ -209,6 +209,28 @@ function pairCalling(faster: string | null): ContestPair {
   };
 }
 
+describe("analyzeGaps", () => {
+  it("counts one contest's calls over every report given", () => {
+    const report = (): Report => {
+      const base = contenderOver(CONTEST, "base", firstAt([100, 101, 102, 103, 104, 105, 106]));
+      const slow = contenderOver(CONTEST, "slow", secondAt([110, 111, 112, 113, 114, 115, 116]));
+      const pair: ContestPair = {
+        ...pairCalling(`${CONTEST}/base`),
+        a: `${CONTEST}/base`,
+        b: `${CONTEST}/slow`,
+      };
+      return contestReport(base, slow, 7, [pair]);
+    };
+
+    const lines = analyzeGaps([
+      { path: "kiwi.json", report: report() },
+      { path: "plum.json", report: report() },
+    ]);
+
+    expect(lines.some((line) => wordsInOrder(CONTEST, "faster 2/2").test(line))).toBe(true);
+  });
+});
+
 describe("callOf", () => {
   it.each<{ contest: string; pair: ContestPair | undefined; call: GapCall }>([
     { contest: "calling the faster contender", pair: pairCalling(A), call: "faster" },
@@ -353,6 +375,38 @@ describe("analyze-aa", () => {
       const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
 
       expect(lines.some((line) => wordsInOrder("timer", "2.000").test(line))).toBe(true);
+    });
+  });
+
+  describe("when the report lists the later name first", () => {
+    it("takes the earlier name as a, so b/a reads the later one over it", () => {
+      const base = contenderOver(CONTEST, "base", firstAt([100, 101, 102, 103, 104, 105, 106]));
+      const slow = contenderOver(CONTEST, "slow", secondAt([110, 111, 112, 113, 114, 115, 116]));
+      const entry = contest(
+        CONTEST,
+        7,
+        [contender(`${CONTEST}/slow`, 113), contender(`${CONTEST}/base`, 103)],
+        [],
+      );
+      const report = reportOf([slow, base], { contests: [entry] });
+
+      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+
+      expect(lines.some((line) => /b\/a: \+/u.test(line))).toBe(true);
+    });
+  });
+
+  describe("when the test left the pair tied", () => {
+    it("says the tie is on repetitions", () => {
+      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
+      const a = contenderOf("a", firstAt(medians));
+      const b = contenderOf("b", secondAt(medians));
+      const entry = contestOf(medians.length, [pairCalling(null)]);
+      const report = reportOf([a, b], { contests: [entry] });
+
+      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+
+      expect(lines.some((line) => wordsInOrder("tie", "on repetitions").test(line))).toBe(true);
     });
   });
 

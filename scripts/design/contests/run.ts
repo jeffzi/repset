@@ -197,16 +197,29 @@ function oneMinuteLoad(): string {
   return currentLoad().toFixed(2);
 }
 
+/** What {@link waitForQuiet} reads the load and the time from, and how it waits. */
+interface QuietClock {
+  readonly load: () => number;
+  readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<unknown>;
+}
+
+const SYSTEM_CLOCK: QuietClock = { load: currentLoad, now: Date.now, sleep };
+
 /**
  * Waits until the one-minute load reads under {@link QUIET_LOAD} or {@link QUIET_WAIT_MS} pass.
  *
  * @param print - Where the wait is announced.
+ * @param clock - Where the load and the time come from, and how a poll waits.
  */
-async function waitForQuiet(print: (text: string) => void): Promise<void> {
-  const deadline = Date.now() + QUIET_WAIT_MS;
-  while (currentLoad() >= QUIET_LOAD && Date.now() < deadline) {
-    print(`waiting for a quiet machine: one-minute load ${oneMinuteLoad()}`);
-    await sleep(LOAD_POLL_MS);
+export async function waitForQuiet(
+  print: (text: string) => void,
+  clock: QuietClock = SYSTEM_CLOCK,
+): Promise<void> {
+  const deadline = clock.now() + QUIET_WAIT_MS;
+  for (let load = clock.load(); load >= QUIET_LOAD && clock.now() < deadline; load = clock.load()) {
+    print(`waiting for a quiet machine: one-minute load ${load.toFixed(2)}`);
+    await clock.sleep(LOAD_POLL_MS);
   }
 }
 

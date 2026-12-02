@@ -113,17 +113,21 @@ function medianAt(name: string, count: number): number {
  * Runs every pair of the series, each count once per pair, the order alternating between pairs.
  *
  * @param options - The counts and the number of pairs.
+ * @param measure - Reads one process's median per call at a count, given the run's name.
  * @returns Each pair's medians per call, at the first count then at the second.
- * @throws Error naming the run, from {@link medianAt}, at the first run that fails.
+ * @throws Error naming the run, from `measure`, at the first run that fails.
  */
-function measurePairs(options: CountOptions): [number, number][] {
+export function measurePairs(
+  options: CountOptions,
+  measure: (name: string, count: number) => number = medianAt,
+): [number, number][] {
   const [first, second] = options.counts;
   const pairs: [number, number][] = [];
   for (let index = 1; index <= options.pairs; index++) {
     const firstRunsFirst = index % 2 === 1;
     const [early, late] = firstRunsFirst ? [first, second] : [second, first];
     const at = (count: number): number =>
-      medianAt(`pair ${String(index)} at ${String(count)} calls per sample`, count);
+      measure(`pair ${String(index)} at ${String(count)} calls per sample`, count);
     const earlyMedian = at(early);
     const lateMedian = at(late);
     pairs.push(firstRunsFirst ? [earlyMedian, lateMedian] : [lateMedian, earlyMedian]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { compareCounts } from "../../scripts/design/contests/count.js";
+import { compareCounts, measurePairs } from "../../scripts/design/contests/count.js";
 
 // Each pair holds one process's median per call at the first count, then at the second. The
 // counts' medians per call are 100 and 150, while the median of the per-pair ratios is 1.1. Ranked
@@ -29,5 +29,26 @@ describe("compareCounts", () => {
     const comparison = compareCounts(PAIRS);
 
     expect(comparison.p).toBeCloseTo(0.75, 12);
+  });
+});
+
+describe("measurePairs", () => {
+  it("alternates which count runs first and keeps each pair in count order", () => {
+    const calls: number[] = [];
+    const measure = (_name: string, count: number): number => {
+      calls.push(count);
+      return count * 100 + calls.length;
+    };
+
+    const pairs = measurePairs({ counts: [2, 4], pairs: 3 }, measure);
+
+    expect({ calls, pairs }).toStrictEqual({
+      calls: [2, 4, 4, 2, 2, 4],
+      pairs: [
+        [201, 402],
+        [204, 403],
+        [205, 406],
+      ],
+    });
   });
 });

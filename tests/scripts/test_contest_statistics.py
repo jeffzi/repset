@@ -160,6 +160,14 @@ def test_variance_ratio_when_repetitions_share_noise_does_compare_with_cross_rep
     assert ratio == pytest.approx(0.1)
 
 
+def test_within_correlation_when_one_contender_reads_constant_does_return_nan():
+    pairs = [_pair(1.0, math.exp(0.0)), _pair(1.0, math.exp(1.0)), _pair(1.0, math.exp(2.0))]
+
+    correlation = pairing.within_correlation(pairs)
+
+    assert math.isnan(correlation)
+
+
 @pytest.fixture
 def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) -> RuntimesReport:
     """Writes a report of one contest per (runtime, body), each holding that many paired repetitions."""

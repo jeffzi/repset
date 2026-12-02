@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { runSeries, startWorkers } from "../../scripts/design/contests/run.js";
+import { runSeries, startWorkers, waitForQuiet } from "../../scripts/design/contests/run.js";
 import type { RepsetRun, Workers } from "../../scripts/design/contests/run.js";
 import { ROOT } from "../helpers/fixture-path.js";
 import { reportAt } from "../helpers/report-file.js";
@@ -299,5 +299,42 @@ describe("startWorkers", () => {
         alive: spawned.filter((child) => child.pid !== undefined && isAlive(child.pid)).length,
       }).toStrictEqual({ spawned: 2, alive: 0 });
     });
+  });
+});
+
+/** A clock reading `loads` in turn, the last one forever, each sleep moving it on by its length. */
+function fakeClock(loads: readonly number[]) {
+  let now = 0;
+  let reads = 0;
+  const sleeps: number[] = [];
+  return {
+    sleeps,
+    clock: {
+      load: () => loads[Math.min(reads++, loads.length - 1)] ?? 0,
+      now: () => now,
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+        now += ms;
+        await Promise.resolve();
+      },
+    },
+  };
+}
+
+describe("waitForQuiet", () => {
+  it("waits until the one-minute load reads under 2", async () => {
+    const { clock, sleeps } = fakeClock([3, 2, 1.9]);
+
+    await waitForQuiet(() => {}, clock);
+
+    expect(sleeps).toHaveLength(2);
+  });
+
+  it("stops waiting once 20 minutes have passed", async () => {
+    const { clock, sleeps } = fakeClock([5]);
+
+    await waitForQuiet(() => {}, clock);
+
+    expect(sleeps.reduce((total, ms) => total + ms, 0)).toBe(20 * 60 * 1000);
   });
 });

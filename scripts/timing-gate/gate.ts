@@ -27,7 +27,8 @@ import { join } from "node:path";
 
 import { howItEnded } from "../../src/children.js";
 import { isRecord, property, thrownMessage } from "../../src/utils.js";
-import { type ChildRun, HEAD_CHECKOUT_VAR, runEnded, spawnChild } from "./run.js";
+import { howRunEnded } from "../check-timing-accuracy.js";
+import { type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
 
 /** Runs gymrat with `args`, adding `env` to the inherited environment. */
 export type RunGymrat = (
@@ -101,7 +102,7 @@ function notADocument(name: string, cause?: unknown): Error {
  */
 function compareMetrics(name: string, run: ChildRun): Record<string, unknown> {
   if (run.status !== GATE_TRIPPED) {
-    throw new Error(runEnded(name, run));
+    throw new Error(howRunEnded(name, run));
   }
   let parsed: unknown;
   try {

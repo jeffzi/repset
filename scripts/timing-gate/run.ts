@@ -17,11 +17,10 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { howItEnded } from "../../src/children.js";
 import { OUTPUT_STDOUT } from "../../src/command-line.js";
 import { firstFailedResult, isReport, type Report } from "../../src/report.js";
 import { thrownMessage } from "../../src/utils.js";
-import { repsetEnv, throwSpawnError } from "../check-timing-accuracy.js";
+import { howRunEnded, repsetEnv, throwSpawnError } from "../check-timing-accuracy.js";
 import type { CountMode } from "../check-timing-accuracy/bodies.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
@@ -52,17 +51,6 @@ const BENCH_FILE = join("scripts", "timing-gate", "gate.bench.ts");
 /** The bench file and everything it imports, relative to a checkout's root, `repset` aside. */
 const GATE_FILES = [BENCH_FILE, join("scripts", "check-timing-accuracy", "bodies.ts")];
 
-/**
- * Says how a child run ended, as a sentence.
- *
- * @param subject - What ran, as a sentence's subject.
- * @param run - How the run ended.
- * @returns The sentence naming `subject` and the run's exit status or signal.
- */
-export function runEnded(subject: string, run: ChildRun): string {
-  return howItEnded(subject, { kind: "exit", code: run.status, signal: run.signal ?? null });
-}
-
 /** The subject naming the repset run of `countMode` in a sentence. */
 function runSubject(countMode: CountMode): string {
   return `the ${countMode} run`;
@@ -81,7 +69,7 @@ function runSubject(countMode: CountMode): string {
  */
 function runReport(countMode: CountMode, run: ChildRun): Report {
   const name = runSubject(countMode);
-  if (run.status !== 0) throw new Error(runEnded(name, run));
+  if (run.status !== 0) throw new Error(howRunEnded(name, run));
   let parsed: unknown;
   try {
     parsed = JSON.parse(run.stdout);

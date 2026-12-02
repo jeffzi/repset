@@ -169,7 +169,7 @@ export function holm(pValues: readonly number[]): number[] {
 }
 
 /** How many timer resolutions per call a pair's ratio must clear past 1 to tell its contenders apart. */
-export const RESOLUTIONS = 1.25;
+const RESOLUTIONS = 1.25;
 
 /** A measurement that timed its case. */
 interface TimedMeasurement extends CaseMeasurement {
@@ -248,9 +248,36 @@ function ratioOf(differences: readonly number[]): number {
   return Math.exp(hodgesLehmann(differences));
 }
 
-/** The larger of both contenders' timer resolutions per call, over the smaller median. */
-function resolutionPerCall(a: TimedResult, b: TimedResult): number {
+/**
+ * Reads a pair's timer resolution per call, as a fraction of its time.
+ *
+ * @param a - One contender of the pair.
+ * @param b - The other contender.
+ * @returns The larger of both contenders' timer resolutions per call, over the smaller median.
+ */
+export function resolutionPerCall(a: TimedResult, b: TimedResult): number {
   return Math.max(a.time.resolution, b.time.resolution) / Math.min(a.time.median, b.time.median);
+}
+
+/**
+ * Reads a pair's timer floor: the largest gap the contest ties on the timer.
+ *
+ * @param a - One contender of the pair.
+ * @param b - The other contender.
+ * @returns `RESOLUTIONS` times the pair's timer resolution per call, as a fraction.
+ */
+export function timerFloor(a: TimedResult, b: TimedResult): number {
+  return RESOLUTIONS * resolutionPerCall(a, b);
+}
+
+/**
+ * Reads the gap a log ratio stands for, whichever contender is faster.
+ *
+ * @param logRatio - The log ratio, `ln(b / a)`.
+ * @returns `max(ratio, 1 / ratio) − 1`, as a fraction.
+ */
+export function gapOf(logRatio: number): number {
+  return Math.exp(Math.abs(logRatio)) - 1;
 }
 
 /** Why a pair has no verdict, or `null` when it is proven; see `ContestPair.tie`. */
@@ -261,7 +288,7 @@ function tieOf(
   b: TimedResult,
 ): ContestPair["tie"] {
   if (pAdjusted > ALPHA) return "repetitions";
-  const withinTimer = Math.exp(Math.abs(estimate)) - 1 <= RESOLUTIONS * resolutionPerCall(a, b);
+  const withinTimer = gapOf(estimate) <= timerFloor(a, b);
   return withinTimer ? "timer" : null;
 }
 

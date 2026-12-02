@@ -12,7 +12,15 @@
  */
 import { parseArgs } from "node:util";
 
-import { hodgesLehmann, RESOLUTIONS, signedRankInterval, signedRankP } from "../../../src/judge.js";
+import {
+  gapOf,
+  hodgesLehmann,
+  resolutionPerCall,
+  signedRankInterval,
+  signedRankP,
+  timerFloor as judgedFloor,
+  type TimedResult,
+} from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
 import { countOption, property } from "../../../src/utils.js";
@@ -79,26 +87,29 @@ export function nullWindows(
 }
 
 /**
- * Reads the timer's floor of a contest from its contenders' processes.
+ * Reads the timer's floor of an A/A contest, as the judge reads it for the pair of `a` and `b`.
  *
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
- * @returns `resolution`, the largest timer resolution per call among the timed contenders over the
- *   smallest of their medians, and `floor`, 1.25 times it: the largest gap the contest ties on the
- *   timer.
- * @throws RangeError When the contest has no timed contender.
+ * @returns `resolution`, the pair's timer resolution per call as a fraction of its time, and
+ *   `floor`, the largest gap the contest ties on the timer.
+ * @throws RangeError When `a` or `b` is not a timed contender of the contest.
  */
 export function timerFloor(
   report: Report,
   contest: Contest,
 ): { readonly resolution: number; readonly floor: number } {
-  const contenders = timedContenders(report, contest);
-  if (contenders.length === 0) {
-    throw new RangeError(`${contest.runtime.name} ${contest.name} has no timed contender`);
-  }
-  const perCall = Math.max(...contenders.map((result) => result.time.resolution));
-  const resolution = perCall / Math.min(...contenders.map((result) => result.time.median));
-  return { resolution, floor: RESOLUTIONS * resolution };
+  const contender = (key: "a" | "b"): TimedResult => {
+    const id = `${contest.name}/${key}`;
+    const result = timedContender(report, contest, id);
+    if (result === undefined) {
+      throw new RangeError(`${contest.runtime.name} ${contest.name} has no timed contender ${id}`);
+    }
+    return result;
+  };
+  const a = contender("a");
+  const b = contender("b");
+  return { resolution: resolutionPerCall(a, b), floor: judgedFloor(a, b) };
 }
 
 /** The estimates, 95 % intervals and p values of disjoint windows of `window` repetitions. */
@@ -137,7 +148,7 @@ function verdictOf(pair: ContestPair, floor: number): string {
   const tie = property(pair, "tie");
   if (tie === "repetitions") return `${verdict} on repetitions`;
   if (tie !== "timer") return verdict;
-  const gap = Math.exp(Math.abs(Math.log(pair.ratio))) - 1;
+  const gap = gapOf(Math.log(pair.ratio));
   return `${verdict} on timer, gap ${percentOf(gap, 3)} within the floor ${percentOf(floor, 3)}`;
 }
 

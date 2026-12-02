@@ -315,6 +315,21 @@ describe("analyze-aa", () => {
     expect(header).toMatch(wordsInOrder("kiwi.json", 1234));
   });
 
+  describe("when the contest tied on the timer", () => {
+    it("prints the gap the floor held, whichever contender the ratio favors", () => {
+      const medians = [100, 101, 102, 103, 104, 105, 106] as const;
+      const a = contenderOf("a", firstAt(medians));
+      const b = contenderOf("b", secondAt(medians));
+      const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
+      const entry = contestOf(medians.length, [tied]);
+      const report = reportOf([a, b], { contests: [entry] });
+
+      const lines = analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
+
+      expect(lines.some((line) => wordsInOrder("timer", "2.000").test(line))).toBe(true);
+    });
+  });
+
   describe("when no cell count is given", () => {
     it("sets the joint level over the report's own contests", () => {
       const report = reportOf([], { contests: [contestOf(7), contestOf(7), contestOf(7)] });

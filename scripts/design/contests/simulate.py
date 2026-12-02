@@ -424,7 +424,7 @@ def _parser() -> argparse.ArgumentParser:
             "--high-floor",
             reports.fraction,
             HIGH_FLOOR,
-            "higher floor of record 1, the one-run floor order.py prints",
+            "higher floor of record 1",
         ),
         ("--noisy-spread", reports.positive, NOISY_SPREAD, "noisy spread of record 1"),
         ("--floor-gap", reports.positive, FLOOR_GAP, "gap of record 1"),

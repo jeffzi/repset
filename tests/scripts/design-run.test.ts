@@ -170,19 +170,47 @@ describe("runSeries", () => {
     it("returns 2 without a run", async () => {
       const runs: (readonly string[])[] = [];
 
-      const status = await runSeries(
+      const { status } = await seriesStreams(
         ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--runs", "9007199254740992"],
-        {
-          runRepset: (args) => {
-            runs.push(args);
-            throw new Error("banana");
-          },
-          startWorkers,
-          ...DISCARD_OUTPUT,
+        (args) => {
+          runs.push(args);
+          throw new Error("banana");
         },
       );
 
       expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
+    });
+  });
+
+  describe("when the load is 0", () => {
+    it("runs the series", async () => {
+      const series = await seriesStreams(
+        ["banana.bench.ts", "--out", temporaryDir("design-run-"), "--load", "0"],
+        repsetExiting(0),
+      );
+
+      expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
+        status: 0,
+        stderr: [],
+      });
+    });
+  });
+
+  describe.each([
+    { problem: "the run count is 0", runs: ["--runs", "0"] },
+    { problem: "--runs has no value", runs: ["--runs"] },
+  ])("when $problem", ({ runs }) => {
+    it("returns 2 with a usage error naming --runs", async () => {
+      const series = await seriesStreams(
+        ["banana.bench.ts", "--out", temporaryDir("design-run-"), ...runs],
+        repsetExiting(0),
+      );
+
+      expect({
+        status: series.status,
+        stdout: series.stdout,
+        named: series.stderr.some((text) => /^run\.ts: .*--runs\b.*\nusage: /su.test(text)),
+      }).toStrictEqual({ status: 2, stdout: [], named: true });
     });
   });
 

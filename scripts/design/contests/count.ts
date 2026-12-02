@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 
 import { signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { countFrom, runCommand, signedPercent } from "../../../src/utils.js";
+import { countOption, runCommand, signedPercent } from "../../../src/utils.js";
 import { readRepsetRun } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "./console-output.js";
 
@@ -60,23 +60,6 @@ export function compareCounts(pairs: readonly (readonly [number, number])[]): Co
 }
 
 /**
- * Reads a whole number of 1 or more.
- *
- * @param option - The option the value belongs to, which the error names.
- * @param text - The value.
- * @returns The number.
- * @throws Error naming `option` when `text` is not decimal digits naming a safe integer of 1 or
- *   more.
- */
-function wholeNumber(option: string, text: string): number {
-  const value = countFrom(text);
-  if (value === undefined) {
-    throw new Error(`${option} needs whole numbers of 1 or more, got ${text}`);
-  }
-  return value;
-}
-
-/**
  * Reads the counts and the number of pairs the arguments ask for.
  *
  * @param args - The command's arguments.
@@ -94,12 +77,12 @@ function parseOptions(args: readonly string[]): CountOptions {
       pairs: { type: "string", default: "12" },
     },
   });
-  const counts = values.counts.split(",").map((text) => wholeNumber("--counts", text));
+  const counts = values.counts.split(",").map((text) => countOption("--counts", text));
   const [first, second] = counts;
   if (counts.length !== 2 || first === undefined || second === undefined || first === second) {
     throw new Error(`--counts needs two different counts, got ${values.counts}`);
   }
-  return { counts: [first, second], pairs: wholeNumber("--pairs", values.pairs) };
+  return { counts: [first, second], pairs: countOption("--pairs", values.pairs) };
 }
 
 /**

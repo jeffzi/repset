@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 import { hodgesLehmann, RESOLUTIONS, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
-import { countFrom, property } from "../../../src/utils.js";
+import { countOption, property } from "../../../src/utils.js";
 import {
   estimateLine,
   logRatios,
@@ -193,23 +193,6 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
 }
 
 /**
- * Reads a whole number of 1 or more.
- *
- * @param option - The option the value belongs to, which the error names.
- * @param text - The value.
- * @returns The number.
- * @throws Error naming `option` and `text` when `text` is not decimal digits naming a safe integer
- *   of 1 or more.
- */
-function wholeNumber(option: string, text: string): number {
-  const value = countFrom(text);
-  if (value === undefined) {
-    throw new Error(`${option} needs a whole number of 1 or more, got ${text}`);
-  }
-  return value;
-}
-
-/**
  * Parses the command's arguments.
  *
  * @param args - The arguments after the script's path.
@@ -228,8 +211,8 @@ function parseAaArgs(args: readonly string[]): AaOptions {
     },
   });
   const { cells: cellsText } = parsed.values;
-  const cells = cellsText === undefined ? undefined : wholeNumber("--cells", cellsText);
-  const window = wholeNumber("--window", parsed.values.window);
+  const cells = cellsText === undefined ? undefined : countOption("--cells", cellsText);
+  const window = countOption("--window", parsed.values.window);
   if (window < MIN_WINDOW) {
     throw new Error(
       `--window needs ${MIN_WINDOW} or more for an interval at ${percentOf(1 - ALPHA, 0)}, ` +

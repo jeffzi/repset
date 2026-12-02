@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import { signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { countFrom, runCommand, thrownMessage } from "../../../src/utils.js";
+import { countOption, runCommand, thrownMessage } from "../../../src/utils.js";
 import { CONSOLE_OUTPUT } from "./console-output.js";
 
 const USAGE = "usage: judge-cost.ts [--repetitions <n>,...] [--runs <k>]";
@@ -28,23 +28,6 @@ const LEVEL = 1 - ALPHA;
 interface CostOptions {
   readonly repetitions: readonly number[];
   readonly runs: number;
-}
-
-/**
- * Reads a count of 1 or more.
- *
- * @param option - The option the value belongs to, which the error names.
- * @param text - The value.
- * @returns The count.
- * @throws Error naming `option` when `text` is not decimal digits naming a safe integer of 1 or
- *   more.
- */
-function countOf(option: string, text: string): number {
-  const count = countFrom(text);
-  if (count === undefined) {
-    throw new Error(`${option} takes counts of 1 or more, got ${text}`);
-  }
-  return count;
 }
 
 /**
@@ -65,8 +48,8 @@ function parseOptions(args: readonly string[]): CostOptions {
     },
   });
   return {
-    repetitions: values.repetitions.split(",").map((text) => countOf("--repetitions", text)),
-    runs: countOf("--runs", values.runs),
+    repetitions: values.repetitions.split(",").map((text) => countOption("--repetitions", text)),
+    runs: countOption("--runs", values.runs),
   };
 }
 

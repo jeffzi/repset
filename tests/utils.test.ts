@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  countFrom,
   describe as describeValue,
   errorStack,
   isRecord,
@@ -266,6 +267,18 @@ describe("runCommand", () => {
     });
 
     expect(run.errors).toStrictEqual(["banana: no kiwi"]);
+  });
+});
+
+describe("countFrom", () => {
+  it.each([
+    { text: "1", least: undefined, expected: 1 },
+    { text: "0", least: undefined, expected: undefined },
+    { text: "0", least: 0, expected: 0 },
+  ])("reads $text at a least count of $least as $expected", ({ text, least, expected }) => {
+    const count = countFrom(text, least);
+
+    expect(count).toBe(expected);
   });
 });
 

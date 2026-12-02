@@ -359,6 +359,45 @@ describe("analyze-aa", () => {
   });
 });
 
+describe("the contest scripts' count options", () => {
+  describe("when a count is not a whole number of 1 or more", () => {
+    it("exits 2 with the same sentence in every script, naming the option, the value and the least count", () => {
+      const rejected = [
+        {
+          script: "analyze-aa.ts",
+          name: "analyze-aa",
+          option: "--cells",
+          value: "0",
+          rest: ["kiwi.json"],
+        },
+        { script: "count.ts", name: "count.ts", option: "--pairs", value: "0", rest: [] },
+        { script: "judge-cost.ts", name: "judge-cost.ts", option: "--runs", value: "x", rest: [] },
+      ];
+
+      const outcomes = rejected.map(({ script, name, option, value, rest }) => {
+        const run = runScript(script, [option, value, ...rest]);
+        const line = firstLine(run.stderr);
+        return {
+          status: run.status,
+          prefixed: line.startsWith(`${name}: `),
+          sentence: line
+            .slice(name.length + 2)
+            .replace(option, "<option>")
+            .replace(new RegExp(String.raw`(?<![\w-])${value}(?![\w-])`, "u"), "<value>"),
+        };
+      });
+
+      const [first] = outcomes;
+      expect(first?.sentence).toContain("<option>");
+      expect(first?.sentence).toContain("<value>");
+      expect(first?.sentence).toMatch(wordsInOrder(1));
+      expect(outcomes).toStrictEqual(
+        rejected.map(() => ({ status: 2, prefixed: true, sentence: first?.sentence })),
+      );
+    });
+  });
+});
+
 describe("analyze-gaps", () => {
   describe("when no report is named", () => {
     it("exits 2 with a message before the usage", () => {

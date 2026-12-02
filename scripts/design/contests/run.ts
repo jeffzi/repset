@@ -24,7 +24,7 @@ import { cpus, loadavg, release, type } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { thrownMessage } from "../../../src/utils.js";
+import { countOption, thrownMessage } from "../../../src/utils.js";
 import {
   CLI,
   cpuName,
@@ -118,8 +118,8 @@ interface SplitOptions {
  * @param fallback - The count when the option is not given.
  * @param least - The smallest count allowed.
  * @returns The count.
- * @throws UsageError when the option is given without a value, or with one that is not a whole
- *   number from `least` to `Number.MAX_SAFE_INTEGER`.
+ * @throws UsageError when the option is given without a value, or with one that is not decimal
+ *   digits naming a safe integer of `least` or more.
  */
 function countOf(
   option: string,
@@ -129,18 +129,12 @@ function countOf(
 ): number {
   if (!values.has(option)) return fallback;
   const value = values.get(option);
-  if (
-    value === undefined ||
-    !/^\d+$/u.test(value) ||
-    !Number.isSafeInteger(Number(value)) ||
-    Number(value) < least
-  ) {
-    throw new UsageError(
-      `${option} needs a whole number from ${String(least)} to ${String(Number.MAX_SAFE_INTEGER)}, ` +
-        `got ${value ?? "nothing"}`,
-    );
+  if (value === undefined) throw new UsageError(`${option} needs a value`);
+  try {
+    return countOption(option, value, least);
+  } catch (error) {
+    throw new UsageError(thrownMessage(error), { cause: error });
   }
-  return Number(value);
 }
 
 /**

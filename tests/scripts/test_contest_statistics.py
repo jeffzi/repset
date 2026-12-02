@@ -8,10 +8,12 @@ import estimate
 import noise
 import order
 import pairing
+import reports
 from conftest import ContenderResult, ReportFile
 from reports import Pair, Process
 
 type BodiesReport = Callable[[dict[str, tuple[list[float], list[float]]]], Path]
+type RuntimesReport = Callable[[dict[tuple[str, str], int]], Path]
 
 # One cell of seven process medians whose slowest sits 0.2 above a spread of 0.01.
 SLOW_CELL = [100.0 * math.exp(x) for x in (-0.2, -0.01, 0.0, 0.0, 0.01, 0.01, 0.2)]
@@ -156,6 +158,51 @@ def test_variance_ratio_when_repetitions_share_noise_does_compare_with_cross_rep
     ratio = pairing.variance_ratio(pairs)
 
     assert ratio == pytest.approx(0.1)
+
+
+@pytest.fixture
+def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) -> RuntimesReport:
+    """Writes a report of one contest per (runtime, body), each holding that many paired repetitions."""
+
+    def write(repetitions: dict[tuple[str, str], int]) -> Path:
+        results = [
+            {
+                **contender_result(
+                    body,
+                    side,
+                    [(index + 1, order, 100.0 * math.exp(0.1 * index * (order - 1))) for index in range(count)],
+                ),
+                "runtime": {"name": runtime, "version": "1.0.0"},
+            }
+            for (runtime, body), count in repetitions.items()
+            for side, order in (("a", 1), ("b", 2))
+        ]
+        return report_file(results)
+
+    return write
+
+
+def test_main_when_a_runtime_has_no_body_with_two_repetitions_does_exit_2_naming_it(
+    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
+):
+    path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 1, ("bun", "kiwi"): 1})
+
+    code = pairing.main([str(path)])
+
+    assert code == 2
+    assert str(reports.too_few_repetitions("bun")) in capsys.readouterr().err
+
+
+def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each_such_body(
+    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
+):
+    path = runtimes_report({("node", "apple"): 3, ("node", "kiwi"): 1, ("bun", "apple"): 2})
+
+    code = pairing.main([str(path)])
+
+    rows = [line.split()[:2] for line in capsys.readouterr().out.splitlines() if line.startswith(("node ", "bun "))]
+    assert code == 0
+    assert sorted(rows) == [["bun", "apple"], ["node", "apple"]]
 
 
 # ---------------------------------------------------------------------------

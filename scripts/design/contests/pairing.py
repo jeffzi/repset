@@ -15,7 +15,7 @@ import sys
 from collections.abc import Iterator, Sequence
 
 import reports
-from reports import Pair, ReportError
+from reports import Pair
 
 
 def _log_medians(pairs: Sequence[Pair]) -> tuple[list[float], list[float]]:
@@ -60,20 +60,22 @@ def within_correlation(pairs: Sequence[Pair]) -> float:
 
 def _report(options: argparse.Namespace) -> Iterator[str]:
     paired = reports.by_runtime(reports.load_pairs(options.reports))
-    rows = [
-        [
-            runtime,
-            body,
-            str(len(pairs)),
-            f"{variance_ratio(pairs):.2f}",
-            f"{within_correlation(pairs):+.2f}",
+    rows = []
+    for runtime, bodies in sorted(paired.items()):
+        runtime_rows = [
+            [
+                runtime,
+                body,
+                str(len(pairs)),
+                f"{variance_ratio(pairs):.2f}",
+                f"{within_correlation(pairs):+.2f}",
+            ]
+            for body, pairs in sorted(bodies.items())
+            if len(pairs) >= reports.MIN_REPETITIONS
         ]
-        for runtime, bodies in sorted(paired.items())
-        for body, pairs in sorted(bodies.items())
-        if len(pairs) >= reports.MIN_REPETITIONS
-    ]
-    if not rows:
-        raise ReportError("no body ran two or more repetitions of both contenders")
+        if not runtime_rows:
+            raise reports.too_few_repetitions(runtime)
+        rows += runtime_rows
     header = [
         "runtime",
         "body",

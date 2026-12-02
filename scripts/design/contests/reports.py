@@ -141,28 +141,6 @@ def load(paths: Sequence[Path]) -> Processes:
     return dict(cells)
 
 
-def pairs(cells: Processes) -> Paired:
-    """Pairs contender `a`'s and `b`'s processes of each repetition both ran.
-
-    Args:
-        cells: Processes as `load` returns them.
-
-    Returns:
-        Per (body, runtime), the pairs in repetition order; a body with no shared repetition is left
-        out.
-    """
-    paired: Paired = {}
-    for cell in sorted(cells):
-        if cell.contender != "a":
-            continue
-        a = cells[cell]
-        b = cells.get(cell._replace(contender="b"), {})
-        shared = sorted(a.keys() & b.keys())
-        if shared:
-            paired[cell.body, cell.runtime] = [Pair(a[r], b[r]) for r in shared]
-    return paired
-
-
 def by_runtime[T](values: Mapping[tuple[str, str], T]) -> dict[str, dict[str, T]]:
     """Regroups values keyed by (body, runtime) as runtime, then body."""
     grouped: dict[str, dict[str, T]] = defaultdict(dict)
@@ -326,19 +304,28 @@ def run(
 
 
 def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
-    """Pairs the processes of `cells`, which `load` read from `paths`.
+    """Pairs contender `a`'s and `b`'s processes of each repetition both ran in `cells`.
 
     Args:
         cells: Processes as `load` returns them.
         paths: The report files they came from, named when no pair is found.
 
     Returns:
-        Per (body, runtime), the pairs in repetition order.
+        Per (body, runtime), the pairs in repetition order; a body with no shared repetition is left
+        out.
 
     Raises:
         ReportError: No repetition holds both contenders a and b.
     """
-    paired = pairs(cells)
+    paired: Paired = {}
+    for cell in sorted(cells):
+        if cell.contender != "a":
+            continue
+        a = cells[cell]
+        b = cells.get(cell._replace(contender="b"), {})
+        shared = sorted(a.keys() & b.keys())
+        if shared:
+            paired[cell.body, cell.runtime] = [Pair(a[r], b[r]) for r in shared]
     if not paired:
         raise ReportError(
             f"no repetition holds both contenders a and b in {', '.join(map(str, paths))}"

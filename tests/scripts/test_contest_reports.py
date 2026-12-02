@@ -72,16 +72,16 @@ def test_main_when_a_flag_is_out_of_range_does_exit_2(
 
 
 # ---------------------------------------------------------------------------
-# pairs
+# require_pairs
 # ---------------------------------------------------------------------------
 
 
-def test_pairs_when_one_contender_missed_a_repetition_does_pair_only_shared_repetitions():
+def test_require_pairs_when_one_contender_missed_a_repetition_does_pair_only_shared_repetitions():
     cells = {
         Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0, 1), Repetition(0, 2): Process(12.0, 2)},
         Cell("apple", "node", "b"): {Repetition(0, 2): Process(13.0, 1)},
     }
 
-    paired = reports.pairs(cells)
+    paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
     assert paired == {("apple", "node"): [Pair(Process(12.0, 2), Process(13.0, 1))]}

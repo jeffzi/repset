@@ -37,7 +37,7 @@
  * the check is a measurement, and a second process would move both readings.
  */
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -52,12 +52,11 @@ import { DEFAULT_TIMEOUT } from "../src/options.js";
 import {
   type FailedResult,
   firstFailedResult,
-  isReport,
   type MeasuredResult,
   type Report,
 } from "../src/report.js";
 import { RESULT_FD } from "../src/result-fd.js";
-import { property, thrownMessage } from "../src/utils.js";
+import { property } from "../src/utils.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
@@ -79,6 +78,7 @@ import {
   type Pairs,
   type ScenarioVerdict,
 } from "./check-timing-accuracy/verdict.js";
+import { readReport } from "./read-report.js";
 
 // ---------------------------------------------------------------------------
 // Scenarios, readings and constants
@@ -200,28 +200,6 @@ function failedResult(name: string, reportPath: string): FailedResult | undefine
     return undefined;
   }
   return firstFailedResult(report);
-}
-
-/**
- * Reads the report one run of the repset command wrote.
- *
- * @param name - What the run read, which every error names first.
- * @param reportPath - The file the command wrote its report to.
- * @returns The report.
- * @throws Error naming `name` and `reportPath` when the file is missing, unreadable, not JSON, or
- *   not a report.
- */
-function readReport(name: string, reportPath: string): Report {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(reportPath, "utf8"));
-  } catch (error) {
-    throw new Error(`${name}: cannot read the report ${reportPath}: ${thrownMessage(error)}`, {
-      cause: error,
-    });
-  }
-  if (!isReport(parsed)) throw new Error(`${name}: ${reportPath} is not a report`);
-  return parsed;
 }
 
 function caseFailure(name: string, failed: FailedResult): string {

@@ -1,0 +1,403 @@
+"""Prints how often the contest tests find gaps and make false claims, by simulation.
+
+The noise model draws each process's log median independently. The two processes of a repetition
+also share some noise, but that shared term is the same in both and cancels in the log ratio
+ln(b / a), so the model leaves it out. A process's log median is
+
+    sd × (z + k × slow),
+
+with z standard normal and `slow` 1 for a share p of processes (`--slow-share`) and 0 otherwise, so
+a slow process reads k (`--slow-shift`) of the normal part's standard deviation sd slower. Without
+contamination, p = 0. One process's variance is sd² × (1 + k² × p × (1 - p)) and a log ratio's
+is twice that, so sd = s / sqrt(2 × (1 + k² × p × (1 - p))) gives a repetition's log ratio the
+standard deviation s, its spread, with or without contamination. Both processes of a repetition
+draw from the same distribution, so the log ratio stays symmetric; contender b's reading is then
+multiplied by 1 + gap. Every table shows the normal model beside the contaminated one, and every
+test runs at a two-sided level of 0.05.
+
+Four tables:
+
+- **Record 1**: one process per contender, a rank called when the two readings differ by more than
+  a floor, |ln(b / a)| > ln(1 + floor). How often a rank is called, and called with b, the slower
+  contender, as the faster, at a quiet and a noisy spread, with and without a gap.
+- **Record 4**: how often the exact signed-rank test and the sign test reject, for identical
+  contenders and for a gap, and the sign test at its own spread and repetition count.
+- **Record 5**: a contest of several contenders, the first identical and then staggered by a step.
+  How often any "X is faster than Y" claim is false, and the share of real gaps claimed, with no
+  correction, with Holm over every pair, and with Holm over neighbors after sorting by median.
+- **Record 8**: the signed-rank and sign tests' rejection rates at the default repetition count and
+  at a smaller one.
+
+Usage: uv run --locked scripts/design/contests/simulate.py [--seed 7] [--simulations 2000] [...]
+"""
+
+import argparse
+import itertools
+import math
+import sys
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from functools import cache
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy import stats
+
+import estimate
+import reports
+
+LEVEL = 0.05
+SEED = 7
+SIMULATIONS = 2000
+# Provisional until noise.py's slow-process shape sets them.
+SLOW_SHARE = 0.05
+SLOW_SHIFT = 5.0
+SPREAD = 0.03
+GAP = 0.05
+REPETITIONS = 7
+FEWER_REPETITIONS = 6
+SIGN_SPREAD = 0.06
+SIGN_REPETITIONS = 8
+LOW_FLOOR = 0.05
+HIGH_FLOOR = 0.142
+NOISY_SPREAD = 0.089
+FLOOR_GAP = 0.10
+CONTENDERS = 4
+GROUP_REPETITIONS = 8
+STEP = 0.05
+
+type Floats = NDArray[np.float64]
+type Claim = tuple[int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Noise:
+    """The noise of one process's log median, scaled so a repetition's log ratio has SD `spread`.
+
+    `slow_share` of processes read `slow_shift` standard deviations of the normal part slower.
+    """
+
+    spread: float
+    slow_share: float = 0.0
+    slow_shift: float = 0.0
+
+    @property
+    def process_sd(self) -> float:
+        """The standard deviation of the normal part of one process's log median."""
+        contamination = self.slow_shift**2 * self.slow_share * (1 - self.slow_share)
+        return self.spread / math.sqrt(2 * (1 + contamination))
+
+    def draw(self, rng: np.random.Generator, size: int | tuple[int, ...]) -> Floats:
+        """Draws independent processes' log medians, centered on the normal part."""
+        normal = rng.standard_normal(size)
+        slow = rng.random(size) < self.slow_share
+        return self.process_sd * (normal + self.slow_shift * slow)
+
+
+@dataclass(frozen=True, slots=True)
+class FloorCalls:
+    """How many log ratios called a rank past a floor, and how many called b the faster."""
+
+    called: int
+    wrong_way: int
+
+
+def log_ratios(
+    rng: np.random.Generator, noise: Noise, gap: float, size: int | tuple[int, ...]
+) -> Floats:
+    """Draws ln(b / a) for repetitions whose contender b is `gap` slower than a."""
+    a = noise.draw(rng, size)
+    b = noise.draw(rng, size) + math.log1p(gap)
+    return b - a
+
+
+@cache
+def _sign_patterns(n: int) -> Floats:
+    return np.array(list(itertools.product((1.0, -1.0), repeat=n)))
+
+
+def signed_rank_p(log_ratios: Floats) -> float:
+    """The exact two-sided signed-rank p over every sign pattern, zeros dropped; 1 below two."""
+    nonzero = log_ratios[log_ratios != 0]
+    if len(nonzero) < 2:
+        return 1.0
+    ranks = stats.rankdata(np.abs(nonzero))
+    observed = abs(estimate.signed_rank_statistic(nonzero))
+    null = np.abs(_sign_patterns(len(nonzero)) @ ranks)
+    # Tied ranks sum to halves; the tolerance keeps a pattern equal to the observed one counted.
+    return float(np.mean(null >= observed - 1e-9))
+
+
+def sign_p(log_ratios: Floats) -> float:
+    """The exact two-sided sign-test p, zeros dropped; 1 when every ratio is zero."""
+    nonzero = log_ratios[log_ratios != 0]
+    if len(nonzero) == 0:
+        return 1.0
+    return float(stats.binomtest(int(np.sum(nonzero > 0)), len(nonzero)).pvalue)
+
+
+def floor_calls(log_ratios: Floats, floor: float) -> FloorCalls:
+    """Counts the one-run ranks called past `floor`, and those calling b, the slower, faster."""
+    threshold = math.log1p(floor)
+    return FloorCalls(
+        called=int(np.sum(np.abs(log_ratios) > threshold)),
+        wrong_way=int(np.sum(log_ratios < -threshold)),
+    )
+
+
+def holm_rejects(p_values: Sequence[float], level: float = LEVEL) -> list[bool]:
+    """Holm's step-down: rejects the smallest p values in turn until one misses its threshold."""
+    rejects = [False] * len(p_values)
+    for step, index in enumerate(sorted(range(len(p_values)), key=p_values.__getitem__)):
+        if p_values[index] > level / (len(p_values) - step):
+            break
+        rejects[index] = True
+    return rejects
+
+
+def false_claim(claims: Iterable[Claim], gaps: Sequence[float]) -> bool:
+    """Whether any (faster, slower) claim names a faster contender that is not truly faster."""
+    return any(gaps[faster] >= gaps[slower] for faster, slower in claims)
+
+
+def _claims(readings: Floats, pairs: Sequence[Claim], rejects: Sequence[bool]) -> set[Claim]:
+    claims: set[Claim] = set()
+    for (a, b), reject in zip(pairs, rejects, strict=True):
+        if reject:
+            slower_b = np.median(readings[:, b] - readings[:, a]) > 0
+            claims.add((a, b) if slower_b else (b, a))
+    return claims
+
+
+def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
+    """The claims of one simulated contest, per rule.
+
+    Args:
+        readings: Log readings, one row per repetition and one column per contender.
+
+    Returns:
+        The (faster, slower) claims each rule makes, keyed by rule: "none", "Holm, every pair" and
+        "Holm, neighbors".
+    """
+    contenders = readings.shape[1]
+    every = list(itertools.combinations(range(contenders), 2))
+    p_every = [signed_rank_p(readings[:, b] - readings[:, a]) for a, b in every]
+    order = np.argsort(np.median(readings, axis=0))
+    neighbors = [(int(a), int(b)) for a, b in itertools.pairwise(order)]
+    p_neighbors = [signed_rank_p(readings[:, b] - readings[:, a]) for a, b in neighbors]
+    return {
+        "none": _claims(readings, every, [p < LEVEL for p in p_every]),
+        "Holm, every pair": _claims(readings, every, holm_rejects(p_every)),
+        "Holm, neighbors": _claims(readings, neighbors, holm_rejects(p_neighbors)),
+    }
+
+
+def _models(options: argparse.Namespace, spread: float) -> dict[str, Noise]:
+    return {
+        "normal": Noise(spread),
+        "contaminated": Noise(spread, options.slow_share, options.slow_shift),
+    }
+
+
+def _rejection_row(
+    options: argparse.Namespace, rng: np.random.Generator, spread: float, n: int, gap: float
+) -> list[str]:
+    row = [reports.percent(spread, 1), str(n), reports.percent(gap, 0)]
+    for noise in _models(options, spread).values():
+        draws = log_ratios(rng, noise, gap, (options.simulations, n))
+        rank = np.mean([signed_rank_p(d) < LEVEL for d in draws])
+        sign = np.mean([sign_p(d) < LEVEL for d in draws])
+        row += [reports.percent(float(rank), 0), reports.percent(float(sign), 0)]
+    return row
+
+
+_REJECTION_HEADER = [
+    "spread",
+    "repetitions",
+    "gap",
+    "signed rank, normal",
+    "sign, normal",
+    "signed rank, contaminated",
+    "sign, contaminated",
+]
+
+
+def _floor_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
+    rows = []
+    for floor in (options.low_floor, options.high_floor):
+        for spread in (options.spread, options.noisy_spread):
+            for gap in (0.0, options.floor_gap):
+                row = [
+                    reports.percent(floor, 1),
+                    reports.percent(spread, 1),
+                    reports.percent(gap, 0),
+                ]
+                for noise in _models(options, spread).values():
+                    calls = floor_calls(log_ratios(rng, noise, gap, options.simulations), floor)
+                    wrong_way = calls.wrong_way / options.simulations if gap > 0 else math.nan
+                    row += [
+                        reports.percent(calls.called / options.simulations, 0),
+                        reports.percent(wrong_way, 1),
+                    ]
+                rows.append(row)
+    header = [
+        "floor",
+        "spread",
+        "gap",
+        "called, normal",
+        "wrong way, normal",
+        "called, contaminated",
+        "wrong way, contaminated",
+    ]
+    return reports.table("Record 1: a rank from one run, called past a floor", header, rows)
+
+
+def _group_table(options: argparse.Namespace, rng: np.random.Generator) -> str:
+    rules = ("none", "Holm, every pair", "Holm, neighbors")
+    shapes = {
+        "identical": [0.0] * options.contenders,
+        f"staggered by {reports.percent(options.step, 0)}": [
+            index * options.step for index in range(options.contenders)
+        ],
+    }
+    rows = []
+    for model, noise in _models(options, options.spread).items():
+        for shape, gaps in shapes.items():
+            real = [(f, s) for f in range(len(gaps)) for s in range(len(gaps)) if gaps[f] < gaps[s]]
+            false = dict.fromkeys(rules, 0)
+            found = dict.fromkeys(rules, 0.0)
+            for _ in range(options.simulations):
+                readings = noise.draw(rng, (options.group_repetitions, len(gaps))) + np.log1p(gaps)
+                for rule, claims in contest_claims(readings).items():
+                    false[rule] += false_claim(claims, gaps)
+                    if real:
+                        found[rule] += sum(pair in claims for pair in real) / len(real)
+            row = [model, shape]
+            for rule in rules:
+                share = found[rule] / options.simulations if real else math.nan
+                row += [
+                    reports.percent(false[rule] / options.simulations, 1),
+                    reports.percent(share, 0),
+                ]
+            rows.append(row)
+    header = ["model", "gaps"] + [
+        f"{column}, {rule}" for rule in rules for column in ("false", "found")
+    ]
+    title = (
+        f"Record 5: {options.contenders} contenders at {options.group_repetitions} repetitions"
+        f" and a {reports.percent(options.spread, 1)} spread"
+    )
+    return reports.table(title, header, rows)
+
+
+def _rejection_table(
+    options: argparse.Namespace,
+    rng: np.random.Generator,
+    title: str,
+    cells: Sequence[tuple[float, int, float]],
+) -> str:
+    rows = [_rejection_row(options, rng, *cell) for cell in cells]
+    return reports.table(title, _REJECTION_HEADER, rows)
+
+
+def _report(options: argparse.Namespace) -> Iterator[str]:
+    rng = np.random.default_rng(options.seed)
+    yield _floor_table(options, rng)
+    yield _rejection_table(
+        options,
+        rng,
+        "Record 4: rejection rates of the signed-rank and sign tests",
+        [
+            (options.spread, options.repetitions, 0.0),
+            (options.spread, options.repetitions, options.gap),
+            (options.sign_spread, options.sign_repetitions, options.gap),
+        ],
+    )
+    yield _group_table(options, rng)
+    yield _rejection_table(
+        options,
+        rng,
+        "Record 8: rejection rates at the default repetition count and a smaller one",
+        [
+            (options.spread, options.fewer_repetitions, options.gap),
+            (options.spread, options.repetitions, options.gap),
+        ],
+    )
+
+
+def whole(text: str) -> int:
+    """An integer argument of 1 or more.
+
+    Args:
+        text: The argument as given.
+
+    Returns:
+        The value.
+
+    Raises:
+        ArgumentTypeError: When the value is below 1.
+        ValueError: When `text` is not an integer.
+    """
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text} is below 1")
+    return value
+
+
+def _parser() -> argparse.ArgumentParser:
+    arguments = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    flags: list[tuple[str, Callable[[str], object], object, str]] = [
+        ("--seed", reports.count, SEED, "seed of the random generator"),
+        ("--simulations", whole, SIMULATIONS, "simulated contests per table cell"),
+        (
+            "--slow-share",
+            reports.fraction,
+            SLOW_SHARE,
+            "share of slow processes; provisional until set from noise.py's slow-process shape",
+        ),
+        (
+            "--slow-shift",
+            reports.positive,
+            SLOW_SHIFT,
+            "a slow process's shift in normal-part SDs; provisional until set from noise.py's slow-process shape",
+        ),
+        ("--spread", reports.positive, SPREAD, "spread of a repetition's log ratio"),
+        ("--gap", reports.positive, GAP, "gap the tests of records 4 and 8 look for"),
+        ("--repetitions", whole, REPETITIONS, "repetitions of records 4 and 8"),
+        ("--fewer-repetitions", whole, FEWER_REPETITIONS, "the smaller count of record 8"),
+        ("--sign-spread", reports.positive, SIGN_SPREAD, "spread of record 4's sign-test row"),
+        ("--sign-repetitions", whole, SIGN_REPETITIONS, "repetitions of record 4's sign-test row"),
+        ("--low-floor", reports.fraction, LOW_FLOOR, "lower floor of record 1"),
+        (
+            "--high-floor",
+            reports.fraction,
+            HIGH_FLOOR,
+            "higher floor of record 1, the one-run floor order.py prints",
+        ),
+        ("--noisy-spread", reports.positive, NOISY_SPREAD, "noisy spread of record 1"),
+        ("--floor-gap", reports.positive, FLOOR_GAP, "gap of record 1"),
+        ("--contenders", whole, CONTENDERS, "contenders of record 5"),
+        ("--group-repetitions", whole, GROUP_REPETITIONS, "repetitions of record 5"),
+        ("--step", reports.positive, STEP, "gap between neighboring contenders of record 5"),
+    ]
+    for flag, kind, default, text in flags:
+        arguments.add_argument(
+            flag, type=kind, default=default, help=f"{text} (default: %(default)s)"
+        )
+    return arguments
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Prints the tables of records 1, 4, 5 and 8.
+
+    Args:
+        argv: The command's arguments, or `None` for the process's own.
+
+    Returns:
+        0 on success; argparse exits 2 itself on bad arguments.
+    """
+    return reports.run(_parser(), _report, argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

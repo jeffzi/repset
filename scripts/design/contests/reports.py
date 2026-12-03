@@ -17,6 +17,7 @@ import sys
 import zlib
 from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -137,14 +138,76 @@ def read_results(path: Path) -> list[Any]:
     return document["results"]
 
 
-def _whole(measurement: Mapping[str, Any], field: str) -> int:
-    value = measurement[field]
+@contextmanager
+def fields_of(path: Path) -> Iterator[None]:
+    """Reads the fields of the report at `path`, naming the file when one is missing or malformed.
+
+    Args:
+        path: The report file whose fields the block reads.
+
+    Raises:
+        ReportError: The block raised `KeyError` for a field a result lacks, or `TypeError` or
+            `ValueError` for a field of the wrong type or out of range.
+    """
+    try:
+        yield
+    except KeyError as error:
+        raise _not_a_report(path, f"a result lacks {error}") from error
+    except (TypeError, ValueError) as error:
+        raise _not_a_report(path, f"{error}") from error
+
+
+def whole(value: Any, field: str) -> int:
+    """Checks that a measurement's field is a whole number.
+
+    Args:
+        value: The field's value as the report holds it.
+        field: The field's name, which the error names.
+
+    Returns:
+        `value`.
+
+    Raises:
+        ValueError: `value` is not an integer; a boolean is not one.
+    """
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"a measurement's {field} {value!r} is not a whole number")
     return value
 
 
-def _above_zero(value: Any, field: str) -> float:
+def finite(value: Any, name: str) -> float:
+    """Checks that a value is a finite number.
+
+    Args:
+        value: The value as the report holds it.
+        name: What the value is, which the error names.
+
+    Returns:
+        `value` as a float.
+
+    Raises:
+        ValueError: `value` is not an integer or a float, or is not finite; a boolean is not a
+            number.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name} {value!r} is not a finite number")
+    return float(value)
+
+
+def above_zero(value: Any, field: str) -> float:
+    """Checks that a measurement's field is a finite number above 0.
+
+    Args:
+        value: The field's value as the report holds it.
+        field: The field's name, which the error names.
+
+    Returns:
+        `value`.
+
+    Raises:
+        ValueError: `value` is not an integer or a float, is not finite, or is not above 0; a
+            boolean is not a number.
+    """
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
     if not (is_number and math.isfinite(value) and value > 0):
         raise ValueError(f"a measurement's {field} {value!r} is not a finite number above 0")
@@ -152,7 +215,7 @@ def _above_zero(value: Any, field: str) -> float:
 
 
 def _median(time: Mapping[str, Any]) -> float:
-    return _above_zero(time["stats"]["median"], "median")
+    return above_zero(time["stats"]["median"], "median")
 
 
 def _body(result: Mapping[str, Any]) -> str:
@@ -174,8 +237,8 @@ def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Re
             continue
         yield (
             cell,
-            Repetition(index, _whole(measurement, "repetition")),
-            Process(_median(time), _whole(measurement, "orderInRepetition")),
+            Repetition(index, whole(measurement["repetition"], "repetition")),
+            Process(_median(time), whole(measurement["orderInRepetition"], "orderInRepetition")),
         )
 
 
@@ -230,9 +293,9 @@ def _sampled(
             yield (
                 cell,
                 SampledProcess(
-                    _whole(sampling, "callsPerSample"),
+                    whole(sampling["callsPerSample"], "callsPerSample"),
                     process.median,
-                    _above_zero(sampling["timerResolutionNs"], "timerResolutionNs"),
+                    above_zero(sampling["timerResolutionNs"], "timerResolutionNs"),
                 ),
             )
 

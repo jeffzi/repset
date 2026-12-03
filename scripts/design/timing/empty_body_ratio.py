@@ -129,16 +129,10 @@ type Location = tuple[str, str]
 type CellKey = tuple[str, str, str]
 
 
-def _finite(value: Any, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f"{name} {value!r} is not a finite number")
-    return float(value)
-
-
 def _side(value: Any, name: str) -> Side:
     if not isinstance(value, dict):
         raise ValueError(f"{name} {value!r} is not a side")
-    numbers = {key: _finite(value[key], f"{name}.{key}") for key in SIDE_FIELDS}
+    numbers = {key: reports.finite(value[key], f"{name}.{key}") for key in SIDE_FIELDS}
     calls = value["callsPerSample"]
     if isinstance(calls, bool) or not isinstance(calls, int):
         raise ValueError(f"{name}.callsPerSample {calls!r} is not a whole number")
@@ -155,7 +149,7 @@ def _reading(line: Mapping[str, Any]) -> Reading | None:
         if not isinstance(line["error"], str) or any(side is not None for side in sides):
             raise ValueError("a failed line holds a reading")
         return None
-    _finite(line["clockStepNs"], "clockStepNs")
+    reports.finite(line["clockStepNs"], "clockStepNs")
     return Reading(_side(line["measured"], "measured"), _side(line["empty"], "empty"))
 
 
@@ -361,7 +355,7 @@ def _checked(result: Mapping[str, Any], cell: CheckedCell) -> None:
         cell.processes += 1
         time = measurement["time"]
         if time is not None:
-            cell.ratios.append(_finite(time["checks"]["ratioToEmptyBody"], "ratioToEmptyBody"))
+            cell.ratios.append(reports.finite(time["checks"]["ratioToEmptyBody"], "ratioToEmptyBody"))
     if result["status"] == "failed" and result["error"]["phase"] == OPTIMIZED_AWAY:
         cell.optimized_away += 1
 
@@ -377,18 +371,14 @@ def load_checks(paths: Sequence[Path]) -> dict[Key, CheckedCell]:
 
     Raises:
         ReportError: A file cannot be read, is not a repset report, is the report of an
-            interrupted run, or holds a result that lacks a field or a ratio that is not a finite
-            number.
+            interrupted run, or holds a result that lacks a field or holds a field of the wrong type
+            or out of range, a ratio that is not a finite number among them.
     """
     cells: defaultdict[Key, CheckedCell] = defaultdict(CheckedCell)
     for path in paths:
-        try:
+        with reports.fields_of(path):
             for result in reports.read_results(path):
                 _checked(result, cells[result["runtime"]["name"], result["name"]])
-        except KeyError as error:
-            raise reports.ReportError(f"{path} is not a repset report: a result lacks {error}") from error
-        except (TypeError, ValueError) as error:
-            raise reports.ReportError(f"{path} is not a repset report: {error}") from error
     return dict(cells)
 
 
@@ -792,8 +782,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns:
         0 on success; 2 when a directory, kept file or report cannot be read, when a kept file is
         not valid JSON lines or has a line that lacks a field or holds a value of the wrong type, or
-        when a file passed with `--reports` is not a repset report or is the report of an
-        interrupted run, or when the confirmation table is named without `--decision`. The error
+        when a file passed with `--reports` is not a repset report, is the report of an interrupted
+        run or holds a result with a field of the wrong type, or when the confirmation table is named without `--decision`. The error
         goes to stderr.
 
     Raises:

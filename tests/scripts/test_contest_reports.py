@@ -107,6 +107,27 @@ def test_load_when_a_gz_file_is_not_gzip_does_raise_naming_the_path(
     assert str(path) in str(error_info.value)
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(b"banana", id="not-json"),
+        pytest.param(b"\xff\xfe", id="not-utf8"),
+    ],
+)
+def test_read_report_when_file_cannot_be_read_or_decoded_does_raise_naming_the_path(
+    tmp_path: Path, content: bytes | None
+):
+    path = tmp_path / "banana.json"
+    if content is not None:
+        path.write_bytes(content)
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.read_report(path)
+
+    assert str(path) in str(error_info.value)
+
+
 def test_load_when_a_contender_failed_does_drop_its_processes(
     contender_result: ContenderResult, report_file: ReportFile
 ):

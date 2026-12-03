@@ -121,6 +121,22 @@ def read_results(path: Path) -> list[Any]:
         ReportError: The file cannot be read, is not a repset report, or is the report of an
             interrupted run.
     """
+    return read_report(path)["results"]
+
+
+def read_report(path: Path) -> dict[str, Any]:
+    """Reads the report at `path`, for a script that reads more of it than its `results`.
+
+    Args:
+        path: The report file; a path ending in `.gz` is read as a gzipped report.
+
+    Returns:
+        The report, as its JSON holds it.
+
+    Raises:
+        ReportError: The file cannot be read, is not a repset report, or is the report of an
+            interrupted run.
+    """
     content = _read(path)
     try:
         document = json.loads(content.decode("utf8"))
@@ -135,7 +151,7 @@ def read_results(path: Path) -> list[Any]:
         raise _not_a_report(path)
     if document.get("interrupted"):
         raise ReportError(f"{path} is an interrupted run: the stop signal ended it before every case ran")
-    return document["results"]
+    return document
 
 
 @contextmanager

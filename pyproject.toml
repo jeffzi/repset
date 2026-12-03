@@ -18,5 +18,5 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["scripts/design/contests", "scripts/design/timing"]
+pythonpath = ["scripts/design/contests", "scripts/design/memory", "scripts/design/timing"]
 testpaths = ["tests/scripts"]

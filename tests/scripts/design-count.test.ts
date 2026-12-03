@@ -651,6 +651,25 @@ describe("runCount", () => {
     });
   });
 
+  it.each([
+    { how: "no quiet wait", extra: [], says: ["rounds", "no quiet wait", "none rejected"] },
+    { how: "--wait-quiet", extra: ["--wait-quiet"], says: ["rounds", "rejected when", "2.00"] },
+    {
+      how: "--wait-quiet --allow-loaded",
+      extra: ["--wait-quiet", "--allow-loaded"],
+      says: ["rounds", "none rejected", "allow-loaded"],
+    },
+  ])(
+    "says in the header how rounds are judged by their end load, given $how",
+    async ({ extra, says }) => {
+      const run = await loadedCount([QUIET], extra);
+
+      expect(headerLines(run.out).filter((line) => wordsInOrder(...says).test(line))).toHaveLength(
+        1,
+      );
+    },
+  );
+
   describe("with --wait-quiet and --allow-loaded", () => {
     it("rejects no round that ends with the load at 5.00", async () => {
       const run = await loadedCount([5], ["--wait-quiet", "--allow-loaded"]);

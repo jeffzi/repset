@@ -1,0 +1,208 @@
+/**
+ * What the probes that take one reading per fresh process share, `measure-empty-body-ratio.ts` and
+ * `timing-loop-variants.ts`: reading `--runtime`, starting a child on a runtime with repset's child
+ * flags, reading what a child wrote to its reading file, and keeping one JSON line per process in
+ * `<name>.jsonl` files, each accepted round marked by its `round-NN.json`. A line whose round keeps
+ * no marker moves to `rejected/`, and no kept line names an absolute path.
+ */
+import { spawn } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, sep } from "node:path";
+
+import { childRuntimeFlags } from "../../../src/children.js";
+import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { property, quotedList } from "../../../src/utils.js";
+import { howRunEnded, type RunEnd, TS_LOADER } from "../../check-timing-accuracy.js";
+import { REJECTED_DIR } from "../contests/accepted-runs.js";
+import { roundsIn } from "../contests/round-series.js";
+
+/** An accepted round's marker file: its round. */
+export const ROUND_FILE = /^round-(\d+)\.json$/u;
+
+/** Where a process writes its reading in the directory, removed once the reading is kept. */
+export const READING_FILE = "reading.json";
+
+/** A file of kept lines, by its extension: rejected rounds' lines leave every file that matches. */
+const LINES_FILE = /\.jsonl$/u;
+
+const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
+
+/** The repository and the directory, each absolute, whose paths an error loses. */
+export interface Places {
+  readonly root: string;
+  readonly dir: string;
+}
+
+/** Whether `name` is a runtime repset runs on. */
+export function isRuntime(name: string): name is Runtime {
+  return RUNTIME_NAMES.has(name);
+}
+
+/** The marker file of an accepted round. */
+export function roundFile(round: number): string {
+  return `round-${String(round).padStart(2, "0")}.json`;
+}
+
+/**
+ * Reads the runtimes `--runtime` lists.
+ *
+ * @param text - The option's value, runtimes separated by commas.
+ * @returns The runtimes, in the order given.
+ * @throws Error naming `--runtime` when it names a runtime twice or one not known.
+ */
+export function runtimesOf(text: string): Runtime[] {
+  const names = text.split(",");
+  const unknown = names.filter((name) => !isRuntime(name));
+  if (unknown.length > 0) {
+    throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${unknown.join(", ")}`);
+  }
+  if (new Set(names).size !== names.length) throw new Error(`--runtime names one twice: ${text}`);
+  return names.filter((name) => isRuntime(name));
+}
+
+/**
+ * Cuts each absolute path under the repository or the directory out of a text.
+ *
+ * @param text - The text, such as a body's error.
+ * @param places - The repository and the directory, each absolute.
+ * @returns The text, the directory written `<out>` and a path under the repository relative to it.
+ */
+function relativeIn(text: string, places: Places): string {
+  return text
+    .replaceAll(places.dir, "<out>")
+    .replaceAll(`${places.root}${sep}`, "")
+    .replaceAll(places.root, ".");
+}
+
+/** What a process wrote to its reading file, parsed; `undefined` when it wrote no JSON there. */
+export function writtenAt(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a process exited 0 on its own. */
+export function exitedCleanly(end: RunEnd): boolean {
+  return end.status === 0 && (end.signal ?? null) === null;
+}
+
+/**
+ * Names why a process left no reading.
+ *
+ * @param written - What it wrote to its reading file, parsed.
+ * @param end - How it ended.
+ * @param places - The repository and the directory, each absolute, cut out of the error.
+ * @returns The error it wrote, else how it ended.
+ */
+export function errorOf(written: unknown, end: RunEnd, places: Places): string {
+  const error = property(written, "error");
+  if (typeof error === "string") return relativeIn(error, places);
+  return exitedCleanly(end)
+    ? "the process exited 0 without a reading"
+    : howRunEnded("the process", end);
+}
+
+/** The lines of the kept file at `path`, without its blank ones. */
+export function nonEmptyLines(path: string): string[] {
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter((line) => line !== "");
+}
+
+/**
+ * Names each failed process among the kept lines.
+ *
+ * @param lines - Every kept line of a series.
+ * @param nameOf - Names the process a line keeps.
+ * @returns One `<process name>: <error>` per line that holds an error, in round order; lines of one
+ *   round stay in the order given.
+ */
+export function failuresIn<Line extends { readonly round: number; readonly error: string | null }>(
+  lines: readonly Line[],
+  nameOf: (line: Line) => string,
+): string[] {
+  return lines
+    .filter(({ error }) => error !== null)
+    .toSorted((left, right) => left.round - right.round)
+    .map((line) => `${nameOf(line)}: ${String(line.error)}`);
+}
+
+/** The rounds `dir` keeps as accepted, by their marker files. */
+export function acceptedRounds(dir: string): Set<number> {
+  return new Set(roundsIn(dir, ROUND_FILE));
+}
+
+/**
+ * Marks a round as accepted, once every one of its processes kept its line.
+ *
+ * @param dir - The directory that keeps the lines.
+ * @param round - The round.
+ * @param processes - How many processes the round ran.
+ * @throws The filesystem error from writing the marker.
+ */
+export function markRound(dir: string, round: number, processes: number): void {
+  writeFileSync(join(dir, roundFile(round)), `${JSON.stringify({ round, processes })}\n`);
+}
+
+/**
+ * Moves from every kept file the lines of rounds `dir` does not keep as accepted to the end of the
+ * file of the same name under `rejected/`. A line is appended there before it leaves the kept file,
+ * so one cut short between the two steps is kept twice rather than lost.
+ *
+ * @param dir - The directory that keeps the lines.
+ * @throws SyntaxError When a kept line is not JSON.
+ * @throws The filesystem error from reading or writing a kept file or the rejected directory.
+ */
+export function setAsideUnaccepted(dir: string): void {
+  if (!existsSync(dir)) return;
+  const accepted = acceptedRounds(dir);
+  for (const name of readdirSync(dir).filter((file) => LINES_FILE.test(file))) {
+    const path = join(dir, name);
+    const kept: string[] = [];
+    const aside: string[] = [];
+    for (const line of nonEmptyLines(path)) {
+      const round = Number(property(JSON.parse(line), "round"));
+      (accepted.has(round) ? kept : aside).push(line);
+    }
+    if (aside.length === 0) continue;
+    mkdirSync(join(dir, REJECTED_DIR), { recursive: true });
+    appendFileSync(join(dir, REJECTED_DIR, name), `${aside.join("\n")}\n`);
+    if (kept.length === 0) rmSync(path);
+    else writeFileSync(path, `${kept.join("\n")}\n`);
+  }
+}
+
+/**
+ * Runs a child on the runtime's executable, with the flags repset's children start with, and `tsx`
+ * as the module a Node child imports first.
+ *
+ * @param runtime - The runtime the child runs on.
+ * @param args - The script the child runs, then its arguments.
+ * @param name - The process's name, which an error that it cannot start carries.
+ * @returns How the child ended, once it ends; the event loop runs meanwhile, so a signal is heard.
+ * @throws Error naming the process when it cannot start.
+ */
+export function runChild(runtime: Runtime, args: readonly string[], name: string): Promise<RunEnd> {
+  const executable = runtime === "node" ? process.execPath : runtime;
+  const child = spawn(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], {
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  return new Promise((resolveEnd, reject) => {
+    child.once("error", (error) => {
+      reject(new Error(`${name} cannot start: ${error.message}`, { cause: error }));
+    });
+    child.once("close", (status, signal) => {
+      resolveEnd({ status, signal });
+    });
+  });
+}

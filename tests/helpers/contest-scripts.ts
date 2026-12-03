@@ -96,3 +96,12 @@ export function cellAt(
   const row = rows.find((cells) => keys.every((key, index) => cells[index] === key));
   return row?.[header.indexOf(column)];
 }
+
+/** The lines of the table under the `#` heading that names `title`. */
+export function tableOf(lines: readonly string[], title: string): string[] {
+  const start = lines.findIndex((line) => line.startsWith("#") && line.includes(title));
+  if (start === -1) throw new Error(`no table headed ${title}`);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith("#"));
+  return end === -1 ? rest : rest.slice(0, end);
+}

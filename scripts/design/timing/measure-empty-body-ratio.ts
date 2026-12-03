@@ -44,32 +44,33 @@
  * short of the rounds asked, a process that cannot start, or, once printed, when a kept process
  * failed, naming each.
  */
-import { spawn } from "node:child_process";
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { appendFileSync, readdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { childRuntimeFlags } from "../../../src/children.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { aligned, property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, TS_LOADER } from "../../check-timing-accuracy.js";
-import { REJECTED_DIR } from "../contests/accepted-runs.js";
+import { aligned, property } from "../../../src/utils.js";
+import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
+import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import {
-  type RoundScript,
-  roundsIn,
-  runRounds,
-  type RoundsInput,
-} from "../contests/round-series.js";
+  acceptedRounds,
+  errorOf,
+  exitedCleanly,
+  failuresIn,
+  isRuntime,
+  markRound,
+  nonEmptyLines,
+  type Places,
+  READING_FILE,
+  ROUND_FILE,
+  roundFile,
+  runChild,
+  runtimesOf,
+  setAsideUnaccepted,
+  writtenAt,
+} from "./process-rounds.js";
 
 const PROGRAM = "measure-empty-body-ratio.ts";
 
@@ -103,16 +104,8 @@ const TABLES = ["processes", "rejected"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
-
-/** An accepted round's marker file: its round. */
-const ROUND_FILE = /^round-(\d+)\.json$/u;
-
 /** A kept file's name: the runtime in the first capture group, the body in the second. */
 const KEPT_FILE = /^(node|bun)-(.+)\.jsonl$/u;
-
-/** Where a process writes its reading in the directory, removed once the reading is kept. */
-const READING_FILE = "reading.json";
 
 const SIDE_FIELDS = ["min", "p25", "median", "p75", "mean", "sd", "callsPerSample"] as const;
 
@@ -157,20 +150,6 @@ interface KeptLine {
   readonly error: string | null;
 }
 
-/** The repository and the directory, each absolute, whose paths an error loses. */
-interface Places {
-  readonly root: string;
-  readonly dir: string;
-}
-
-function isRuntime(name: string): name is Runtime {
-  return RUNTIME_NAMES.has(name);
-}
-
-function roundFile(round: number): string {
-  return `round-${String(round).padStart(2, "0")}.json`;
-}
-
 function keptFile(runtime: Runtime, body: string): string {
   return `${runtime}-${body}.jsonl`;
 }
@@ -187,14 +166,7 @@ function processName(round: number, runtime: Runtime, body: string): string {
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  const text = valueOf("runtime") ?? RUNTIMES.join(",");
-  const names = text.split(",");
-  const unknown = names.filter((name) => !isRuntime(name));
-  if (unknown.length > 0) {
-    throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${unknown.join(", ")}`);
-  }
-  if (new Set(names).size !== names.length) throw new Error(`--runtime names one twice: ${text}`);
-  return { runtimes: names.filter((name) => isRuntime(name)) };
+  return { runtimes: runtimesOf(valueOf("runtime") ?? RUNTIMES.join(",")) };
 }
 
 /** Whether `value` is a side: a finite number for every field. */
@@ -205,34 +177,6 @@ function isSide(value: unknown): value is Side {
   });
 }
 
-/**
- * Cuts each absolute path under the repository or the directory out of a text.
- *
- * @param text - The text, such as a body's error.
- * @param places - The repository and the directory, each absolute.
- * @returns The text, the directory written `<out>` and a path under the repository relative to it.
- */
-function relativeIn(text: string, places: Places): string {
-  return text
-    .replaceAll(places.dir, "<out>")
-    .replaceAll(`${places.root}${sep}`, "")
-    .replaceAll(places.root, ".");
-}
-
-/** What a process wrote to its reading file, parsed; `undefined` when it wrote no JSON there. */
-function writtenAt(path: string): unknown {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return undefined;
-  }
-}
-
-/** Whether a process exited 0 on its own. */
-function exitedCleanly(end: RunEnd): boolean {
-  return end.status === 0 && (end.signal ?? null) === null;
-}
-
 /** The reading a process wrote, both sides and the clock step; `undefined` when it wrote none. */
 function readingIn(written: unknown): KeptOutcome | undefined {
   const measured = property(written, "measured");
@@ -241,22 +185,6 @@ function readingIn(written: unknown): KeptOutcome | undefined {
   return isSide(measured) && isSide(empty) && typeof clockStepNs === "number"
     ? { measured, empty, clockStepNs, error: null }
     : undefined;
-}
-
-/**
- * Names why a process left no reading.
- *
- * @param written - What it wrote to its reading file, parsed.
- * @param end - How it ended.
- * @param places - The repository and the directory, each absolute, cut out of the error.
- * @returns The error it wrote, else how it ended.
- */
-function errorOf(written: unknown, end: RunEnd, places: Places): string {
-  const error = property(written, "error");
-  if (typeof error === "string") return relativeIn(error, places);
-  return exitedCleanly(end)
-    ? "the process exited 0 without a reading"
-    : howRunEnded("the process", end);
 }
 
 /**
@@ -279,46 +207,6 @@ function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): Ke
     error: errorOf(written, end, places),
   };
   return { round, runtime, body, ...outcome };
-}
-
-/** The lines of the kept file at `path`, without its blank ones. */
-function nonEmptyLines(path: string): string[] {
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .filter((line) => line !== "");
-}
-
-/** The rounds `dir` keeps as accepted, by their marker files. */
-function acceptedRounds(dir: string): Set<number> {
-  return new Set(roundsIn(dir, ROUND_FILE));
-}
-
-/**
- * Moves from every kept file the lines of rounds `dir` does not keep as accepted to the end of the
- * file of the same name under `rejected/`. A line is appended there before it leaves the kept file,
- * so one cut short between the two steps is kept twice rather than lost.
- *
- * @param dir - The directory that keeps the lines.
- * @throws SyntaxError When a kept line is not JSON.
- * @throws The filesystem error from reading or writing a kept file or the rejected directory.
- */
-function setAsideUnaccepted(dir: string): void {
-  if (!existsSync(dir)) return;
-  const accepted = acceptedRounds(dir);
-  for (const name of readdirSync(dir).filter((file) => KEPT_FILE.test(file))) {
-    const path = join(dir, name);
-    const kept: string[] = [];
-    const aside: string[] = [];
-    for (const line of nonEmptyLines(path)) {
-      const round = Number(property(JSON.parse(line), "round"));
-      (accepted.has(round) ? kept : aside).push(line);
-    }
-    if (aside.length === 0) continue;
-    mkdirSync(join(dir, REJECTED_DIR), { recursive: true });
-    appendFileSync(join(dir, REJECTED_DIR, name), `${aside.join("\n")}\n`);
-    if (kept.length === 0) rmSync(path);
-    else writeFileSync(path, `${kept.join("\n")}\n`);
-  }
 }
 
 /**
@@ -352,8 +240,7 @@ async function measureRound(
       appendFileSync(join(dir, keptFile(runtime, body)), `${JSON.stringify(line)}\n`);
     }
   }
-  const processes = measurement.runtimes.length * BODIES.length;
-  writeFileSync(join(dir, roundFile(round)), `${JSON.stringify({ round, processes })}\n`);
+  markRound(dir, round, measurement.runtimes.length * BODIES.length);
 }
 
 /** What one kept line says of its process: both sides and the clock step, or the error. */
@@ -484,12 +371,9 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
  * @throws The error {@link keptLines} throws.
  */
 function failuresOf(dir: string): string[] {
-  return keptLines(dir)
-    .filter(({ error }) => error !== null)
-    .toSorted((left, right) => left.round - right.round)
-    .map(
-      ({ round, runtime, body, error }) => `${processName(round, runtime, body)}: ${String(error)}`,
-    );
+  return failuresIn(keptLines(dir), ({ round, runtime, body }) =>
+    processName(round, runtime, body),
+  );
 }
 
 /**
@@ -502,21 +386,7 @@ function failuresOf(dir: string): string[] {
  */
 export function runBuiltProcess(ratioProcess: RatioProcess): Promise<RunEnd> {
   const { round, runtime, body, readingPath } = ratioProcess;
-  const executable = runtime === "node" ? process.execPath : runtime;
-  const child = spawn(
-    executable,
-    [...childRuntimeFlags(runtime, TS_LOADER), CHILD_ENTRY, body, readingPath],
-    { stdio: ["ignore", "ignore", "inherit"] },
-  );
-  return new Promise((resolveEnd, reject) => {
-    child.once("error", (error) => {
-      const name = processName(round, runtime, body);
-      reject(new Error(`${name} cannot start: ${error.message}`, { cause: error }));
-    });
-    child.once("close", (status, signal) => {
-      resolveEnd({ status, signal });
-    });
-  });
+  return runChild(runtime, [CHILD_ENTRY, body, readingPath], processName(round, runtime, body));
 }
 
 /**

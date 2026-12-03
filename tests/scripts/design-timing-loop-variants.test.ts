@@ -439,7 +439,7 @@ describe("runTimingLoopVariants", () => {
       });
     });
 
-    it("prints from the kept lines with --from the same lines and status, running no process", async () => {
+    it("prints from the kept lines with --from the same lines, running no process, and exits 0 though a process failed", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const measuredRun = await variantsRun([...COLLECTION_ROUNDS, "--out", out], {
         behavior: THIRD_THROWS,
@@ -448,10 +448,11 @@ describe("runTimingLoopVariants", () => {
       const kept = await variantsRun(["--from", out]);
 
       expect({
+        measured: measuredRun.status,
         status: kept.status,
         processes: kept.processes.length,
         lines: kept.lines,
-      }).toStrictEqual({ status: measuredRun.status, processes: 0, lines: measuredRun.lines });
+      }).toStrictEqual({ measured: 2, status: 0, processes: 0, lines: measuredRun.lines });
     });
   });
 

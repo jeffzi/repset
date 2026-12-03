@@ -10,6 +10,7 @@ import { builtProject, DIST_TIME, fakeClock, git } from "../helpers/design-serie
 import { flatStats, measured, reportOf } from "../helpers/report-results.js";
 import {
   afterHeader,
+  compressMatching,
   fakeMachine,
   filesUnder,
   headerLines,
@@ -407,6 +408,19 @@ describe("runCount", () => {
         processes: kept.processes.length,
         lines: kept.lines,
       }).toStrictEqual({ status: 0, processes: 0, lines: measuredRun.lines });
+    });
+
+    it("prints from kept reports compressed for publishing the same tables", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const measuredRun = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
+      compressMatching(out, /^round-\d+-count-\d+\.json$/u);
+
+      const kept = await counted(["--from", out]);
+
+      expect({ status: kept.status, lines: kept.lines }).toStrictEqual({
+        status: 0,
+        lines: measuredRun.lines,
+      });
     });
 
     describe("when a kept report is missing for a round", () => {

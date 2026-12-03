@@ -49,16 +49,17 @@ interface Cell {
   readonly entry: Contest;
 }
 
-/** How a cell is built: its contest, runtime, order, timer resolution and the command's pairs. */
+/** How a cell is built: its contest, runtime, order, timer resolution, the command's pairs and a's median. */
 interface CellOptions {
   readonly name?: string;
   readonly runtime?: Runtime;
   readonly bFirst?: (repetition: number) => boolean;
   readonly resolution?: number;
   readonly pairs?: readonly ContestPair[];
+  readonly base?: number;
 }
 
-/** A cell whose b reads a's 100 ns times e to each of `ratios`, one repetition per ratio, a first unless told. */
+/** A cell whose b reads a's median (100 ns unless told) times e to each of `ratios`, one repetition per ratio, a first unless told. */
 function cellOf(ratios: readonly number[], options: CellOptions = {}): Cell {
   const {
     name = CONTEST,
@@ -66,6 +67,7 @@ function cellOf(ratios: readonly number[], options: CellOptions = {}): Cell {
     bFirst = () => false,
     resolution,
     pairs = [],
+    base = BASE_MEDIAN,
   } = options;
   const side = (
     key: string,
@@ -82,11 +84,11 @@ function cellOf(ratios: readonly number[], options: CellOptions = {}): Cell {
   };
   const a = side(
     "a",
-    () => BASE_MEDIAN,
+    () => base,
     (repetition) => !bFirst(repetition),
   );
-  const b = side("b", (ratio) => BASE_MEDIAN * Math.exp(ratio), bFirst);
-  const contenders = [contender(a.id, BASE_MEDIAN), contender(b.id, BASE_MEDIAN)];
+  const b = side("b", (ratio) => base * Math.exp(ratio), bFirst);
+  const contenders = [contender(a.id, base), contender(b.id, base)];
   const entry = { ...contest(name, ratios.length, contenders, pairs), runtime: runtimeOf(runtime) };
   return { results: [a, b], entry };
 }
@@ -519,10 +521,18 @@ describe("analyze-aa's --table", () => {
     expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzed(reports))));
   });
 
-  it("prints no table line longer than 100 characters", () => {
-    const reports = wideReports();
+  it("prints no line longer than 100 characters from a published set's reports", () => {
+    const report = reportOfCells(
+      [
+        cellOf(WIDE_RATIOS, { name: "allocating-1000", base: 95_207.999_999_956_88 }),
+        cellOf(WIDE_RATIOS, { name: "setup-per-call", runtime: "bun" }),
+        cellOf(AGREEING, { name: "shared-state-50ns", resolution: 0.4 }),
+      ],
+      2_383_262_331,
+    );
+    const path = "scripts/design/reports/aa-m2-light-1/aa-01.json.gz";
 
-    const lines = analyzed(reports).filter((line) => !line.startsWith("#"));
+    const lines = analyzeAa([{ path, report }], { paths: [], window: 7, floorFactors: FACTORS });
 
     expect(lines.filter((line) => line.length > 100)).toStrictEqual([]);
   });

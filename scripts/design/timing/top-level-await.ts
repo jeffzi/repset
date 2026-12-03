@@ -116,8 +116,11 @@ const TABLES = ["processes", "estimates", "rounds", "rejected"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-/** A kept report's file name, as `reportFile` writes it: its round, runtime and file. */
-const REPORT_FILE = /^round-(\d+)-(node|bun)-(plain|waiting)\.json$/u;
+/**
+ * A kept report's file name, as `reportFile` writes it: its round, runtime and file; `.json.gz`
+ * once the set is prepared for publishing.
+ */
+const REPORT_FILE = /^round-(\d+)-(node|bun)-(plain|waiting)\.json(?:\.gz)?$/u;
 
 /** One process of the comparison: its round, what it runs, and where its report goes. */
 export interface AwaitProcess {

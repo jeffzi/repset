@@ -25,6 +25,7 @@
  * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to count (default
  * `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table alone.
  */
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
@@ -219,7 +220,7 @@ function reportCells(read: ReadReport, place: number, options: AaOptions): Repor
   const level = 1 - ALPHA / count;
   const failed = report.results.filter((result) => result.status === "failed").length;
   const header = [
-    `# report ${place}, ${path}: seed ${String(report.options.seed)}, joint level 1 − ${ALPHA}/${count}`,
+    `# report ${place}, ${basename(path)}: seed ${String(report.options.seed)}, joint level 1 − ${ALPHA}/${count}`,
     `# report ${place}: failed results ${failed}`,
   ];
   const cells: Cell[] = [];
@@ -277,7 +278,7 @@ function timerTable(cells: readonly Cell[]): string[] {
     return [
       String(cell.report),
       cell.name,
-      `${cell.a.time.median} ns`,
+      `${cell.a.time.median.toPrecision(6)} ns`,
       String(cell.ratios.filter((ratio) => ratio === 0).length),
       `${new Set(cell.medians).size}/${cell.medians.length}`,
       percentOf(cell.resolution, 3),

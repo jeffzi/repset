@@ -12,7 +12,13 @@ import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
 import { builtProject, fakeClock } from "../helpers/design-series.js";
 import { flatStats, measured, reportOf } from "../helpers/report-results.js";
-import { afterHeader, fakeMachine, type Machine, QUIET } from "../helpers/round-series.js";
+import {
+  afterHeader,
+  compressMatching,
+  fakeMachine,
+  type Machine,
+  QUIET,
+} from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -330,6 +336,21 @@ describe("runTopLevelAwait", () => {
         processes: kept.processes.length,
         lines: kept.lines,
       }).toStrictEqual({ status: 0, processes: 0, lines: measuredRun.lines });
+    });
+
+    it("prints from kept reports compressed for publishing the same lines", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const measuredRun = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
+        reading: RATIO_READING,
+      });
+      compressMatching(out, /^round-\d+-(?:node|bun)-(?:plain|waiting)\.json$/u);
+
+      const kept = await compared(["--from", out]);
+
+      expect({ status: kept.status, lines: kept.lines }).toStrictEqual({
+        status: 0,
+        lines: measuredRun.lines,
+      });
     });
   });
 

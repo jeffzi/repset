@@ -112,7 +112,8 @@ export interface RoundScript<Measurement, Table extends string> {
   /** Whether the script takes `--load`, the busy workers its rounds run beside, as `run.ts` does. */
   readonly takesLoad?: boolean;
   /**
-   * Lists what failed in the rounds a directory keeps, which turns a printed run's status to 2.
+   * Lists what failed in the rounds a directory keeps, which turns a measuring run's status to 2
+   * once printed; `--from` names the failures and still returns 0, since a kept set may hold them.
    *
    * @param dir - The directory the rounds kept their files in.
    * @returns One line per failure; none when nothing failed.
@@ -513,7 +514,8 @@ function directoryOf<Measurement, Table extends string>(
  * @returns 0 once printed; 2 on bad arguments, a directory it may not use, an unreadable kept file
  *   or header, a wait that ran out, tries spent short of the rounds asked or a failed round, each
  *   named on the error output, after the usage lines when the arguments are not valid; 2 once
- *   printed when the script's `failuresOf` lists a failure, naming each.
+ *   printed when the rounds just measured hold a failure the script's `failuresOf` lists, naming
+ *   each. With `--from`, those failures are named and it still returns 0.
  * @throws The filesystem error from creating the temporary directory or removing it.
  */
 export async function runRounds<Measurement, Table extends string>(
@@ -547,5 +549,5 @@ export async function runRounds<Measurement, Table extends string>(
   input.output.error(
     `${script.program}: ${String(failures.length)} failed:\n${failures.map((line) => `  ${line}`).join("\n")}`,
   );
-  return 2;
+  return source.kind === "from" ? 0 : 2;
 }

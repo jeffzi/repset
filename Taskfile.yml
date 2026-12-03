@@ -45,8 +45,8 @@ tasks:
     desc: Run the checks, fixing what they can; ONLY=<names> runs some, files after -- narrow them
     vars:
       STEPS:
-        '{{.ONLY | default "docs mise-lock lint md fmt links types spelling actions quality security
-        secrets"}}'
+        '{{.ONLY | default "design-tables docs mise-lock lint md fmt links types spelling actions
+        quality security secrets"}}'
     cmds:
       - for:
           var: STEPS
@@ -66,6 +66,39 @@ tasks:
     cmds:
       - "{{.MISE}} uv run --locked scripts/signed-rank-fixtures.py tests/fixtures/signed-rank.json"
       - "{{.MISE}} npx oxfmt tests/fixtures/signed-rank.json"
+
+  design-tables:
+    desc:
+      Regenerate the design records' tables under scripts/design/tables/ from the published report
+      sets, when a script, a report set, src/ or a lock file changed
+    deps: [_deps]
+    # sources skips an unchanged run only locally: its checksums live in the untracked .task/, so CI
+    # regenerates every table whatever this list holds.
+    sources:
+      - scripts/design-tables.ts
+      - scripts/design/**/*
+      - scripts/check-timing-accuracy.ts
+      - scripts/check-timing-accuracy/**/*
+      - scripts/check-memory-timing-bodies.ts
+      - scripts/read-report.ts
+      - src/**/*.ts
+      - package-lock.json
+      - mise.lock
+      - uv.lock
+      - exclude: scripts/design/tables/**/*
+      - exclude: scripts/design/**/__pycache__/**/*
+    cmds:
+      # The measuring scripts and the bench files import the built entry from dist/.
+      - task: build
+      - "{{.MISE}} node --import tsx scripts/design-tables.ts"
+
+  prepare-design-reports:
+    desc:
+      Refuse a report set under scripts/design/reports/ that holds an absolute path, then format and
+      gzip its reports (the set after --)
+    deps: [_deps]
+    cmds:
+      - "{{.MISE}} node --import tsx scripts/prepare-design-reports.ts {{.CLI_ARGS}}"
 
   check-timing-accuracy:
     desc: Build, then compare repset's timings with a baseline loop
@@ -128,6 +161,11 @@ tasks:
     cmds:
       - cmd: "{{.CMD}} {{range .FILES | splitLines}}{{if .}}{{. | shellQuote}} {{end}}{{end}}"
         if: "{{if .FILES}}true{{else}}false{{end}}"
+
+  _design-tables:
+    internal: true
+    cmds:
+      - task: design-tables
 
   _mise-lock:
     internal: true

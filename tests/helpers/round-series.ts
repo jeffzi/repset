@@ -1,6 +1,7 @@
 /** Fakes for tests of the design scripts that measure in rounds and keep a header. */
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 
 import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
 
@@ -67,4 +68,12 @@ export function filesUnder(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((path) =>
     statSync(join(dir, path)).isFile(),
   );
+}
+
+/** Replaces each file directly in `dir` whose name `pattern` matches with its `.gz`, as a published set holds it. */
+export function compressMatching(dir: string, pattern: RegExp): void {
+  for (const name of readdirSync(dir).filter((entry) => pattern.test(entry))) {
+    writeFileSync(join(dir, `${name}.gz`), gzipSync(readFileSync(join(dir, name))));
+    rmSync(join(dir, name));
+  }
 }

@@ -54,6 +54,7 @@
  * process that fails, naming it.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
@@ -101,8 +102,11 @@ const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
 const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
 
-/** A kept report's file name (see `roundFile`): its round, then its count. */
-const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json$/u;
+/**
+ * A kept report's file name (see `roundFile`): its round, then its count; `.json.gz` once the set
+ * is prepared for publishing.
+ */
+const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
 
 /** One process of the comparison: its round, its count, what it runs, and where its report goes. */
 export interface CountProcess {
@@ -227,6 +231,12 @@ async function measureRound(
   }
 }
 
+/** The path of kept report `name` in `dir`: its `.gz` when the set was prepared for publishing. */
+function keptReportPath(dir: string, name: string): string {
+  const compressed = join(dir, `${name}.gz`);
+  return existsSync(compressed) ? compressed : join(dir, name);
+}
+
 /**
  * Reads what a directory keeps: every accepted round's report at every count, and every try its
  * header names.
@@ -244,7 +254,7 @@ function keptComparison(dir: string, header: string): KeptComparison {
   if (counts.length < 2) throw new Error(`${dir} holds reports of fewer than two counts`);
   const readings = roundsIn(dir, REPORT_FILE).flatMap((round) =>
     counts.map((count) =>
-      readingOf(round, count, join(dir, reportFile(round, count)), { status: 0 }),
+      readingOf(round, count, keptReportPath(dir, reportFile(round, count)), { status: 0 }),
     ),
   );
   return { readings, tries: triesOf(header) };

@@ -50,7 +50,8 @@
  * header; `--from` prints the same header and tables from a kept directory without measuring. It
  * exits 0 once printed, and 2 on bad arguments, a directory it may not use, an unreadable kept file
  * or header, a wait that ran out, tries spent short of the rounds asked, a process that cannot
- * start, or, once printed, when a kept process failed, naming each. The tables are the three of
+ * start, or, once printed, when a process it just measured failed, naming each; `--from` names a
+ * kept failed process and still exits 0. The tables are the three of
  * `variant-analysis.ts`, `processes`, `estimates` and `slow-counts`, then `rejected`: each try
  * rejected for its end load and each round lost, with both loads. For `growth`, `steps` and
  * `growth` take the place of `estimates` and `slow-counts`, which a range of factors with no size
@@ -554,7 +555,8 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
  * @returns 0 once printed; 2 on bad arguments, a directory it may not use, an unreadable kept file
  *   or header, a wait that ran out, tries spent short of the rounds asked or a process that cannot
  *   start, each named on the error output, after the usage line when the arguments are not valid;
- *   2 once printed when a kept process failed, naming each.
+ *   2 once printed when a process it just measured failed, naming each. With `--from`, a kept
+ *   failed process is named and it returns 0.
  * @throws The filesystem error from creating the temporary directory or removing it.
  */
 export function runTimingLoopVariants(

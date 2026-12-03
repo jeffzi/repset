@@ -1,0 +1,6 @@
+Record 8: rejection rates at the default repetition count and a smaller one
+model         normal spread  total spread  repetitions  gap  signed rank  sign
+normal        3.0 %          3.0 %         6            5 %  71 %         71 %
+contaminated  3.0 %          4.4 %         6            5 %  56 %         56 %
+normal        3.0 %          3.0 %         7            5 %  92 %         69 %
+contaminated  3.0 %          4.4 %         7            5 %  70 %         51 %

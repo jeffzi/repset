@@ -1,9 +1,11 @@
 /**
  * What the probes that take one reading per fresh process share, `measure-empty-body-ratio.ts` and
- * `timing-loop-variants.ts`: reading `--runtime`, starting a child on a runtime with repset's child
- * flags, reading what a child wrote to its reading file, and keeping one JSON line per process in
- * `<name>.jsonl` files, each accepted round marked by its `round-NN.json`. A line whose round keeps
- * no marker moves to `rejected/`, and no kept line names an absolute path.
+ * `timing-loop-variants.ts`: reading `--runtime` and `--rounds`, starting a child on a runtime with
+ * repset's child flags, reading what a child wrote to its reading file, and keeping one JSON line
+ * per process in `<name>.jsonl` files, each accepted round marked by its `round-NN.json`. A line
+ * whose round keeps no marker moves to `rejected/`, and no kept line names an absolute path.
+ * `top-level-await.ts` reads its `--runtime` and `--rounds` here too, and orders its files by round
+ * as the others order their variants.
  */
 import { spawn } from "node:child_process";
 import {
@@ -22,6 +24,7 @@ import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, TS_LOADER } from "../../check-timing-accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
+import { countOption } from "../contests/command.js";
 import { roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
@@ -34,6 +37,15 @@ export const READING_FILE = "reading.json";
 const LINES_FILE = /\.jsonl$/u;
 
 const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
+
+/** The `--rounds` text a series uses when the option is absent. */
+export const DEFAULT_ROUNDS = "12";
+
+/**
+ * The most rounds a series takes. `ROUNDS_CAP` in `variant-analysis.ts` is twice this, so a rounds
+ * count the series cannot reach still reads as out of reach.
+ */
+const MOST_ROUNDS = 100;
 
 /** The repository and the directory, each absolute, whose paths an error loses. */
 export interface Places {
@@ -51,6 +63,11 @@ export function roundFile(round: number): string {
   return `round-${String(round).padStart(2, "0")}.json`;
 }
 
+/** The items in round `round`'s order: as given in an odd round, reversed in an even one. */
+export function inRoundOrder<Item>(items: readonly Item[], round: number): readonly Item[] {
+  return round % 2 === 1 ? items : items.toReversed();
+}
+
 /**
  * Reads the runtimes `--runtime` lists.
  *
@@ -66,6 +83,19 @@ export function runtimesOf(text: string): Runtime[] {
   }
   if (new Set(names).size !== names.length) throw new Error(`--runtime names one twice: ${text}`);
   return names.filter((name) => isRuntime(name));
+}
+
+/**
+ * Checks the rounds `--rounds` asks for.
+ *
+ * @param text - The value of `--rounds`, `undefined` when absent.
+ * @throws Error naming `--rounds` when it is not a whole number from 1 to {@link MOST_ROUNDS}.
+ */
+export function checkRounds(text: string | undefined): void {
+  const rounds = countOption("--rounds", text ?? DEFAULT_ROUNDS);
+  if (rounds > MOST_ROUNDS) {
+    throw new Error(`--rounds takes at most ${String(MOST_ROUNDS)}, got ${String(rounds)}`);
+  }
 }
 
 /**

@@ -69,15 +69,18 @@ import { fileURLToPath } from "node:url";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { property } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
-import { CONSOLE_OUTPUT, countOption } from "../contests/command.js";
+import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import { type GrownReading, type Growth, growthTable, stepsTable } from "./growth-tables.js";
 import {
   acceptedRounds,
+  checkRounds,
+  DEFAULT_ROUNDS,
   errorOf,
   exitedCleanly,
   failuresIn,
+  inRoundOrder,
   isRuntime,
   markRound,
   nonEmptyLines,
@@ -106,11 +109,6 @@ const CHILD_ENTRY = fileURLToPath(new URL("timing-loop-variants-child.ts", impor
 
 /** Repset's own variant, which every other variant is compared with. */
 const REPSET = "repset";
-
-const DEFAULT_ROUNDS = "12";
-
-/** The most rounds a series takes: the analysis's `ROUNDS_CAP` is twice this. */
-const MOST_ROUNDS = 100;
 
 /** Each measure's bodies, its variants in an odd round's order, and the runtimes it runs on. */
 const MEASURES = {
@@ -238,7 +236,7 @@ function factorsOf(text: string): string[] {
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
  * @throws Error naming `--measure` when it names no measure, `--rounds` when it is not a whole number
- *   from 1 to {@link MOST_ROUNDS}, `--runtime` when it names a runtime twice, one not known, or one
+ *   from 1 to 100, `--runtime` when it names a runtime twice, one not known, or one
  *   the measure does not run on, and `--factors` when the measure is not `growth` or a factor is
  *   not a whole number above 1 or comes twice.
  */
@@ -268,19 +266,6 @@ function variantsOf(measure: MeasureName, factors: string | undefined): readonly
     throw new Error(`--factors applies to --measure growth alone, not ${measure}`);
   }
   return factorsOf(factors);
-}
-
-/**
- * Checks the rounds `--rounds` asks for.
- *
- * @param text - The value of `--rounds`, `undefined` when absent.
- * @throws Error naming `--rounds` when it is not a whole number from 1 to {@link MOST_ROUNDS}.
- */
-function checkRounds(text: string | undefined): void {
-  const rounds = countOption("--rounds", text ?? DEFAULT_ROUNDS);
-  if (rounds > MOST_ROUNDS) {
-    throw new Error(`--rounds takes at most ${String(MOST_ROUNDS)}, got ${String(rounds)}`);
-  }
 }
 
 /**
@@ -371,7 +356,7 @@ async function measureRound(
   setAsideUnaccepted(dir);
   const { measure, runtimes, variants } = measurement;
   const { bodies } = MEASURES[measure];
-  const ordered = round % 2 === 1 ? variants : variants.toReversed();
+  const ordered = inRoundOrder(variants, round);
   const readingPath = join(dir, READING_FILE);
   const places = { root: context.root, dir: resolve(dir) };
   for (const runtime of runtimes) {

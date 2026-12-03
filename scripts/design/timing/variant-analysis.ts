@@ -17,6 +17,9 @@
  *
  * A side with no reading prints `n/a` for what it cannot give, as does an interval over too few
  * paired rounds for its level.
+ *
+ * `top-level-await.ts` prints this module's processes table and builds its own comparisons from
+ * the cells, paired log ratios and intervals here.
  */
 import { hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
@@ -24,7 +27,7 @@ import { ALPHA } from "../../../src/schedule.js";
 import { aligned, valueAt } from "../../../src/utils.js";
 import { percent } from "../contests/report.js";
 
-/** One process's reading of one variant: nanoseconds per call, or `null` when the process failed. */
+/** One process's reading of one variant: nanoseconds per call, or `null` on failure. */
 export interface VariantReading {
   readonly body: string;
   readonly runtime: string;
@@ -59,7 +62,7 @@ export const ROUNDS_CAP = 200;
  */
 const TIE_TOLERANCE = 1 + 1e-7;
 
-const NOT_AVAILABLE = "n/a";
+export const NOT_AVAILABLE = "n/a";
 
 const logFactorials = [0];
 
@@ -93,8 +96,8 @@ function countAtMost(sorted: readonly number[], bound: number): number {
  * @param first - The first row's size.
  * @param second - The second row's size.
  * @param slow - The slow count over both rows.
- * @returns `fewest`, the first row's fewest slow the margins allow, and `ps`, the p of each first-row
- *   slow count from `fewest` on.
+ * @returns `fewest`, the first row's fewest slow the margins allow, and `ps`, the p of each
+ *   first-row slow count from `fewest` on.
  */
 function twoSidedPs(first: number, second: number, slow: number): { fewest: number; ps: number[] } {
   const fewest = Math.max(0, slow - second);
@@ -198,7 +201,7 @@ export function roundsForPower(shareA: number, shareB: number, level: number): n
 }
 
 /** The readings of one body on one runtime, by variant in the order they first appear. */
-interface Cell {
+export interface Cell {
   readonly body: string;
   readonly runtime: string;
   readonly variants: ReadonlyMap<string, readonly VariantReading[]>;
@@ -209,7 +212,8 @@ function readValues(readings: readonly VariantReading[]): number[] {
   return readings.flatMap(({ reading }) => (reading === null ? [] : [reading]));
 }
 
-function cellsOf(readings: readonly VariantReading[]): Cell[] {
+/** Groups readings by body and runtime, in the order each pair first appears. */
+export function cellsOf(readings: readonly VariantReading[]): Cell[] {
   const groups = Map.groupBy(readings, ({ body, runtime }) => JSON.stringify([body, runtime]));
   return [...groups.values()].map((group) => {
     const { body, runtime } = valueAt(group, 0);
@@ -224,7 +228,8 @@ function slowCount(cell: Cell, variant: string): SlowCount {
   return { slow, processes: values.length };
 }
 
-function processesTable(cells: readonly Cell[]): string[] {
+/** The processes table: per body, runtime and variant, the processes, median and slow ones. */
+export function processesTable(cells: readonly Cell[]): string[] {
   const rows = cells.flatMap((cell) =>
     [...cell.variants].map(([variant, readings]) => {
       const values = readValues(readings);
@@ -240,7 +245,7 @@ function processesTable(cells: readonly Cell[]): string[] {
 }
 
 /** The log ratios of `variant` over `repset`, one per round where both read. */
-function pairedLogRatios(
+export function pairedLogRatios(
   variant: readonly VariantReading[],
   repset: readonly VariantReading[],
 ): number[] {
@@ -260,8 +265,24 @@ function fewestForInterval(confidence: number): number {
   return count;
 }
 
-/** A p value to three significant digits, in exponent form under 0.001 to stay within 8 characters. */
-function pText(p: number): string {
+/**
+ * The exact signed-rank interval of the log ratios at a level.
+ *
+ * @param logRatios - The paired rounds' log ratios.
+ * @param level - The interval's level.
+ * @returns The interval, or `undefined` when the rounds are too few for the level.
+ */
+export function intervalAt(
+  logRatios: readonly number[],
+  level: number,
+): readonly [number, number] | undefined {
+  return logRatios.length >= fewestForInterval(level)
+    ? signedRankInterval(logRatios, level)
+    : undefined;
+}
+
+/** A p to three significant digits, in exponent form under 0.001 to fit 8 characters. */
+export function pText(p: number): string {
   return p >= 0.001 ? p.toPrecision(3) : p.toExponential(2);
 }
 
@@ -277,10 +298,7 @@ interface Comparison {
 function estimateRow({ cell, variant, repset, comparisons }: Comparison): string[] {
   const confidence = 1 - ALPHA / comparisons;
   const logs = pairedLogRatios(cell.variants.get(variant) ?? [], cell.variants.get(repset) ?? []);
-  const interval =
-    logs.length >= fewestForInterval(confidence)
-      ? signedRankInterval(logs, confidence).map(percent)
-      : [NOT_AVAILABLE, NOT_AVAILABLE];
+  const interval = intervalAt(logs, confidence)?.map(percent) ?? [NOT_AVAILABLE, NOT_AVAILABLE];
   const ratio = logs.length === 0 ? NOT_AVAILABLE : percent(hodgesLehmann(logs));
   return [cell.body, cell.runtime, variant, ratio, ...interval];
 }
@@ -334,7 +352,8 @@ function comparisonTables(cells: readonly Cell[], repset: string): string[] {
  * slow counts of every other variant against repset's own.
  *
  * @param readings - Every process's reading, failed ones included.
- * @param repset - The variant that is repset's own loop, which every other variant is compared with.
+ * @param repset - The variant that is repset's own loop, which every other variant is compared
+ *   with.
  * @returns The lines to print.
  */
 export function analysisLines(readings: readonly VariantReading[], repset: string): string[] {

@@ -17,7 +17,7 @@ export type TableName = (typeof TABLES)[number];
 const FAMILY_ERROR = 0.05;
 
 /** The half-width a "no effect" claim needs its interval within. */
-const MARGIN = 0.01;
+export const MARGIN = 0.01;
 
 export interface Reading {
   readonly round: number;
@@ -150,19 +150,35 @@ function ratiosTable(largest: number, comparisons: readonly Comparison[]): strin
   );
 }
 
+/** The half-width of an interval of log ratios, read as ratios: half its high less its low. */
+export function halfWidthOf(interval: readonly [number, number]): number {
+  return (Math.exp(interval[1]) - Math.exp(interval[0])) / 2;
+}
+
+/**
+ * The fewest rounds at which a half-width reached over `rounds` fits {@link MARGIN}, the half-width
+ * scaled by √(rounds run ÷ rounds).
+ *
+ * @param rounds - The rounds run.
+ * @param halfWidth - The half-width they reached, as a ratio.
+ * @returns The rounds, at least 1.
+ */
+export function roundsForMargin(rounds: number, halfWidth: number): number {
+  return Math.max(1, Math.ceil(rounds * (halfWidth / MARGIN) ** 2));
+}
+
 function roundsTable(comparisons: readonly Comparison[]): string[] {
   return aligned(
     `# the rounds each comparison needs for its interval to fit the ${percentOf(MARGIN, 0)} margin`,
     ["count", "rounds run", "margin", "half-width", "rounds for margin"],
     comparisons.map(({ count, logRatios, interval }) => {
-      const halfWidth = (Math.exp(interval[1]) - Math.exp(interval[0])) / 2;
-      const needed = Math.ceil(logRatios.length * (halfWidth / MARGIN) ** 2);
+      const halfWidth = halfWidthOf(interval);
       return [
         String(count),
         String(logRatios.length),
         percentOf(MARGIN, 2),
         percentOf(halfWidth, 2),
-        String(Math.max(1, needed)),
+        String(roundsForMargin(logRatios.length, halfWidth)),
       ];
     }),
   );

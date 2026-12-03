@@ -1,7 +1,6 @@
 /** Fakes and fixtures for tests that run a contest series through `runSeries`. */
 import { spawnSync } from "node:child_process";
 import { readdirSync, utimesSync, writeFileSync } from "node:fs";
-import { devNull } from "node:os";
 import { join } from "node:path";
 
 import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
@@ -140,12 +139,18 @@ export function idleWorkers(): Promise<Workers> {
   return Promise.resolve({ processIds: [], stop: () => Promise.resolve() });
 }
 
-/** Runs git with `args` in `dir` without the user's configuration, throwing unless it exits 0. */
+/**
+ * Runs git with `args` in `dir` without the user's configuration, throwing unless it exits 0. The
+ * global configuration is an empty file of its own: git on Windows cannot read the null device as
+ * one.
+ */
 export function git(dir: string, ...args: string[]): void {
+  const globalConfig = join(temporaryDir(RUN_DIR_PREFIX), "gitconfig");
+  writeFileSync(globalConfig, "");
   const run = spawnSync(
     "git",
     ["-c", "user.name=banana", "-c", "user.email=banana@example.com", ...args],
-    { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: devNull } },
+    { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig } },
   );
   if (run.status !== 0)
     throw new Error(`git ${args.join(" ")} exited ${run.status}: ${run.stderr}`);

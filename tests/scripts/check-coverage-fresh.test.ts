@@ -67,7 +67,7 @@ describe("checkCoverageFresh", () => {
 
   describe("when a Python test source is newer than the coverage report", () => {
     it("throws naming the source", () => {
-      const source = join("tests", "scripts", "test_stats.py");
+      const source = "tests/scripts/test_stats.py";
       const dir = createProject(
         {
           "src/query.ts": OLDER,

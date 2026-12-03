@@ -245,7 +245,7 @@ def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(tmp_path: Pa
 @pytest.mark.parametrize(
     ("script", "flag", "value"),
     [
-        pytest.param(noise, "--threshold", "0", id="noise-threshold-0"),
+        pytest.param(noise, "--slow-threshold", "0", id="noise-slow-threshold-0"),
         pytest.param(estimate, "--window", "-1", id="estimate-window-negative"),
     ],
 )

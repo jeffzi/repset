@@ -2,9 +2,11 @@
 
 A two-contender contest's contenders each run one process per repetition. This module keeps, per
 body, runtime and contender, each repetition's process median and its position in the repetition,
-and pairs the two contenders' processes of one repetition. It also holds what the contest scripts
-share around those pairs: their argument parsing, the table and percent formatting they print with,
-and the run that turns a `ReportError` into exit status 2.
+and pairs the two contenders' processes of one repetition. It also reads each process's settled
+calls per sample and the report's timer resolution, for the scripts that compare readings by
+count. It also holds what the contest scripts share around those pairs: their argument parsing,
+the table and percent formatting they print with, and the run that turns a `ReportError` into exit
+status 2.
 """
 
 import argparse
@@ -14,7 +16,7 @@ import math
 import sys
 import zlib
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,8 @@ REPORT_SCHEMA = 1
 DEFAULT_REPETITIONS = 7
 # A spread or an effect over a body's repetitions needs two or more of them.
 MIN_REPETITIONS = 2
+# What a table prints where a statistic has no value.
+NOT_AVAILABLE = "n/a"
 
 
 class ReportError(Exception):
@@ -73,6 +77,15 @@ class Repetition:
     number: int
 
 
+@dataclass(frozen=True, slots=True)
+class SampledProcess:
+    """One process's settled calls per sample, its median per call, and its timer resolution in ns."""
+
+    calls: int
+    median: float
+    timer_resolution_ns: float
+
+
 type Processes = dict[Cell, dict[Repetition, Process]]
 type Paired = dict[tuple[str, str], list[Pair]]
 
@@ -119,12 +132,15 @@ def _whole(measurement: Mapping[str, Any], field: str) -> int:
     return value
 
 
+def _above_zero(value: Any, field: str) -> float:
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not (is_number and math.isfinite(value) and value > 0):
+        raise ValueError(f"a measurement's {field} {value!r} is not a finite number above 0")
+    return value
+
+
 def _median(time: Mapping[str, Any]) -> float:
-    median = time["stats"]["median"]
-    is_number = isinstance(median, (int, float)) and not isinstance(median, bool)
-    if not (is_number and math.isfinite(median) and median > 0):
-        raise ValueError(f"a measurement's median {median!r} is not a finite number above 0")
-    return median
+    return _above_zero(time["stats"]["median"], "median")
 
 
 def _body(result: Mapping[str, Any]) -> str:
@@ -187,6 +203,58 @@ def load(paths: Sequence[Path]) -> Processes:
     return dict(cells)
 
 
+def _sampled(
+    result: Mapping[str, Any], index: int, cells: Processes
+) -> Iterator[tuple[Cell, SampledProcess]]:
+    contender = result["contender"]
+    if contender is None:
+        return
+    cell = Cell(_body(result), result["runtime"]["name"], contender)
+    repetitions = cells.get(cell, {})
+    for measurement in result["measurements"]:
+        process = repetitions.get(Repetition(index, measurement["repetition"]))
+        sampling = (measurement["time"] or {}).get("sampling")
+        if process is not None and sampling is not None:
+            yield (
+                cell,
+                SampledProcess(
+                    _whole(sampling, "callsPerSample"),
+                    process.median,
+                    _above_zero(sampling["timerResolutionNs"], "timerResolutionNs"),
+                ),
+            )
+
+
+def load_sampling(paths: Sequence[Path], cells: Processes) -> dict[Cell, list[SampledProcess]]:
+    """Reads the calls per sample and timer resolution of the processes `load` read.
+
+    Processes `cells` left out, and measurements with no `sampling`, are skipped.
+
+    Args:
+        paths: The report files `cells` was loaded from, in the same order.
+        cells: The processes `load` read from `paths`.
+
+    Returns:
+        Per cell, its processes that carry their sampling.
+
+    Raises:
+        ReportError: A file cannot be read, is not a repset report, or is the report of an
+            interrupted run; or a measurement's sampling lacks a field, holds calls per sample that
+            are not a whole number, or a timer resolution that is not a finite number above 0.
+    """
+    sampled: defaultdict[Cell, list[SampledProcess]] = defaultdict(list)
+    for index, path in enumerate(paths):
+        try:
+            for result in _results(path):
+                for cell, process in _sampled(result, index, cells):
+                    sampled[cell].append(process)
+        except (KeyError, TypeError) as error:
+            raise ReportError(f"{path} holds a measurement whose sampling lacks {error}") from error
+        except ValueError as error:
+            raise _not_a_report(path, f"{error}") from error
+    return dict(sampled)
+
+
 def by_runtime[T](values: Mapping[tuple[str, str], T]) -> dict[str, dict[str, T]]:
     """Regroups values keyed by (body, runtime) as runtime, then body."""
     grouped: dict[str, dict[str, T]] = defaultdict(dict)
@@ -216,7 +284,7 @@ def percent(value: float, digits: int = 2) -> str:
     Returns:
         The percentage, such as "12.34 %", or "n/a".
     """
-    return "n/a" if math.isnan(value) else f"{100 * value:.{digits}f} %"
+    return NOT_AVAILABLE if math.isnan(value) else f"{100 * value:.{digits}f} %"
 
 
 def fraction(text: str) -> float:
@@ -305,20 +373,43 @@ def described(doc: str | None) -> argparse.ArgumentParser:
     return argparse.ArgumentParser(description=doc.splitlines()[0] if doc else None)
 
 
-def parser(doc: str | None) -> argparse.ArgumentParser:
-    """An argument parser taking one or more report paths, described by the first line of `doc`.
+def parser(doc: str | None, tables: Collection[str]) -> argparse.ArgumentParser:
+    """An argument parser taking report paths and `--table`, described by the first line of `doc`.
 
     Args:
         doc: The script's module docstring.
+        tables: The names `--table` may take, in the order they print.
 
     Returns:
-        The parser.
+        The parser, taking one or more report paths and an optional `--table`.
     """
     arguments = described(doc)
     arguments.add_argument(
         "reports", nargs="+", type=Path, metavar="report", help="a repset JSON report"
     )
+    arguments.add_argument("--table", choices=tables, help="print this table alone")
     return arguments
+
+
+def build_tables[**P](
+    tables: Mapping[str, Callable[P, str]], name: str | None, *args: P.args, **kwargs: P.kwargs
+) -> Iterator[str]:
+    """Builds the table `name` names, or every table of `tables` in order when `name` is `None`.
+
+    Args:
+        tables: Each table's builder, by name.
+        name: The `--table` the user gave, or `None`.
+        *args: The arguments every builder takes.
+        **kwargs: The keyword arguments every builder takes.
+
+    Yields:
+        Each table's text, built as it is read.
+
+    Raises:
+        KeyError: `name` is not one of `tables`.
+    """
+    for table_name in [name] if name else tables:
+        yield tables[table_name](*args, **kwargs)
 
 
 def run(
@@ -403,18 +494,6 @@ def load_pairs(paths: Sequence[Path]) -> Paired:
     return require_pairs(load(paths), paths)
 
 
-def too_few_repetitions(runtime: str) -> ReportError:
-    """The error for a runtime where no body ran enough repetitions of both contenders.
-
-    Args:
-        runtime: The runtime the message names.
-
-    Returns:
-        The error, for the caller to raise.
-    """
-    return ReportError(f"no body on {runtime} ran two or more repetitions of both contenders")
-
-
 def repeated(runtime: str, bodies: Mapping[str, Sequence[Pair]]) -> dict[str, Sequence[Pair]]:
     """The bodies of one runtime that ran enough repetitions of both contenders.
 
@@ -430,5 +509,5 @@ def repeated(runtime: str, bodies: Mapping[str, Sequence[Pair]]) -> dict[str, Se
     """
     kept = {body: pairs for body, pairs in bodies.items() if len(pairs) >= MIN_REPETITIONS}
     if not kept:
-        raise too_few_repetitions(runtime)
+        raise ReportError(f"no body on {runtime} ran two or more repetitions of both contenders")
     return kept

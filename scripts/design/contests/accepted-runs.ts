@@ -450,6 +450,12 @@ export interface RunTarget {
 export interface RunOutcome {
   readonly ended: RunEnd;
   readonly endLoad: number;
+  /**
+   * Whether the unit, when it did not exit 0, stays in the output directory as a failed unit, which
+   * {@link acceptedIn} then lists, so `--resume` counts it in its slot; absent, it is set aside
+   * under {@link REJECTED_DIR}.
+   */
+  readonly keepsFailed?: boolean;
 }
 
 /** How a series measures each unit, and where it prints. */
@@ -548,7 +554,7 @@ type TryEnd = "accepted" | "rejected" | "failed" | "stopped" | "not started";
  * @param context - The clock every unit shares, and whether a signal stopped the series.
  * @returns How the try ended; a try whose wait ran out does not start unless `--allow-loaded`, and a
  *   try during which a signal stopped the series is set aside whatever its exit status, as is a
- *   try that did not exit 0.
+ *   try that did not exit 0 unless its outcome keeps it as a failed unit.
  * @throws The error `work.measure` throws, once the try's files are set aside as failed.
  * @throws The filesystem error from reading the rejected directory or setting a stopped or failed
  *   try's files aside.
@@ -598,8 +604,8 @@ async function measuredOrSetAside(
 }
 
 /**
- * Judges a try that ran, setting it aside when a signal stopped the series during it or when it
- * did not exit 0.
+ * Judges a try that ran, setting it aside when a signal stopped the series during it, or when it
+ * did not exit 0 and its outcome does not keep it as a failed unit.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
@@ -623,6 +629,10 @@ function judged(
     return "stopped";
   }
   const { ended, endLoad } = outcome;
+  if (ended.status !== 0 && outcome.keepsFailed === true) {
+    work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; kept in the set`);
+    return "failed";
+  }
   if (ended.status !== 0) {
     const kept = `${setAside(series, index, "failed")}${markerOf(series, index).extension}`;
     const keptPath = join(series.out, REJECTED_DIR, kept);

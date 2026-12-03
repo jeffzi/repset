@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Workers } from "../../scripts/design/contests/run.js";
+import type { Workers } from "../../scripts/design/contests/busy-workers.js";
 import { sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
 import {
   runBuiltProcess,

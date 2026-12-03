@@ -1,15 +1,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runSeries, startWorkers } from "../../scripts/design/contests/run.js";
-import type { RepsetRun, Workers } from "../../scripts/design/contests/run.js";
+import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
+import { runSeries } from "../../scripts/design/contests/run.js";
+import type { RepsetRun } from "../../scripts/design/contests/run.js";
 import {
   builtProject,
   DISCARD_OUTPUT,
@@ -18,6 +19,9 @@ import {
   idleWorkers,
   recordingRepset,
   repsetExiting,
+  repsetExitingOne,
+  repsetExitingWithoutReport,
+  repsetReportingOne,
   RUN_DIR_PREFIX,
   runFilesIn,
   seriesArgs,
@@ -259,6 +263,26 @@ describe("runSeries", () => {
     );
   });
 
+  describe("when the built repset's one case fails", () => {
+    it("keeps the run in the set as a failed run", { timeout: SPAWN_TIMEOUT_MS }, () => {
+      const out = temporaryDir(RUN_DIR_PREFIX);
+      const bench = join(temporaryDir(RUN_DIR_PREFIX), "banana.bench.ts");
+      writeFileSync(bench, BENCH_NEEDING_KIWI);
+      const { DESIGN_RUN_FRUIT: _fruit, ...env } = process.env;
+
+      const series = spawnSync(
+        process.execPath,
+        ["--import", "tsx", RUN_SCRIPT, bench, "--out", out, "--runs", "1", ...QUICK],
+        { cwd: ROOT, env, encoding: "utf8", timeout: SPAWN_TIMEOUT_MS },
+      );
+
+      expect({ status: series.status, files: runFilesIn(out) }).toStrictEqual({
+        status: 2,
+        files: ["banana-01.json", "banana-01.txt"],
+      });
+    });
+  });
+
   describe("when a run fails under load", () => {
     it("returns 2 with every busy worker stopped", async () => {
       const processIds: number[] = [];
@@ -298,7 +322,7 @@ describe("runSeries", () => {
           runs.push(args);
           runStarted.resolve();
           await workers.stopped;
-          return { status: 0, output: "" };
+          return { status: 0, stdout: "", stderr: "" };
         },
         startWorkers: workers.start,
         signals,
@@ -540,11 +564,21 @@ describe("runSeries", () => {
   });
 
   describe("when the first and third of three runs exit non-zero", () => {
-    /** A repset run that fails unless it is the second, recording the arguments of each. */
-    function failingAroundSecond(runs: (readonly string[])[]) {
+    /**
+     * A repset run that fails unless it is the second, recording the arguments of each, and of each
+     * listing in `listings`.
+     */
+    function failingAroundSecond(
+      runs: (readonly string[])[],
+      listings: (readonly string[])[] = [],
+    ) {
       return (args: readonly string[]): RepsetRun => {
+        if (args.includes("--list")) {
+          listings.push(args);
+          return repsetExitingOne(true)(args);
+        }
         runs.push(args);
-        return repsetExiting(runs.length === 2 ? 0 : 1)(args);
+        return (runs.length === 2 ? repsetExiting(0) : repsetExitingOne(true))(args);
       };
     }
 
@@ -572,15 +606,60 @@ describe("runSeries", () => {
     });
 
     it.each([
-      { given: [], files: [] },
-      { given: ["--keep-going"], files: ["banana-02.json", "banana-02.txt"] },
-    ])("keeps no failed run's files as an accepted run given $given", async ({ given, files }) => {
-      const args = seriesArgs("--runs", "3", ...given);
+      { given: [], files: ["banana-01.json", "banana-01.txt"] },
+      {
+        given: ["--keep-going"],
+        files: [
+          "banana-01.json",
+          "banana-01.txt",
+          "banana-02.json",
+          "banana-02.txt",
+          "banana-03.json",
+          "banana-03.txt",
+        ],
+      },
+    ])(
+      "keeps each run that wrote its report before exiting 1 in the set given $given",
+      async ({ given, files }) => {
+        const args = seriesArgs("--runs", "3", ...given);
+        const out = args[args.indexOf("--out") + 1] ?? "";
+
+        await seriesStreams(args, failingAroundSecond([]));
+
+        expect(runFilesIn(out)).toStrictEqual(files);
+      },
+    );
+
+    it.each([
+      { how: "exits 1 without its report", repset: repsetExitingWithoutReport(1) },
+      { how: "exits 2 after writing it", repset: repsetExiting(2) },
+      { how: "exits 1 with a report holding no failed case", repset: repsetExitingOne(false) },
+      {
+        how: "exits 1 with a failed case but no result for another listed case",
+        repset: repsetReportingOne(["node"], ["kiwi@node:failed"]),
+      },
+      {
+        how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
+        repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"]),
+      },
+      {
+        how: "exits 1 with a report cut off mid-write",
+        repset: (args: readonly string[]): RepsetRun => {
+          writeFileSync(args[args.indexOf("-o") + 1] ?? "", '{"schema":1,"results":[');
+          return { status: 1, stdout: "", stderr: "" };
+        },
+      },
+    ])("sets aside a run that $how, keeping none of its files in the set", async ({ repset }) => {
+      const args = seriesArgs("--runs", "1");
       const out = args[args.indexOf("--out") + 1] ?? "";
 
-      await seriesStreams(args, failingAroundSecond([]));
+      const series = await seriesStreams(args, repset);
 
-      expect(runFilesIn(out)).toStrictEqual(files);
+      expect({
+        status: series.status,
+        files: runFilesIn(out),
+        setAside: readdirSync(join(out, "rejected")).length > 0,
+      }).toStrictEqual({ status: 2, files: [], setAside: true });
     });
 
     it("does not pass --keep-going to repset", async () => {
@@ -589,6 +668,37 @@ describe("runSeries", () => {
       await seriesStreams(seriesArgs("--runs", "3", "--keep-going"), failingAroundSecond(runs));
 
       expect(runs.some((args) => args.includes("--keep-going"))).toBe(false);
+    });
+
+    it("lists the cases once, with the bench file and repset's options but no report", async () => {
+      const listings: (readonly string[])[] = [];
+      const args = seriesArgs("--runs", "3", "--keep-going", "--filter", "^banana");
+
+      await seriesStreams(args, failingAroundSecond([], listings));
+
+      expect(listings).toStrictEqual([
+        ["banana.bench.ts", "--node-import", "tsx", "--filter", "^banana", "--list"],
+      ]);
+    });
+  });
+
+  describe("when listing the cases of a run that exited 1 with a failed case fails", () => {
+    it("returns 2 naming the error, with the run set aside", async () => {
+      const args = seriesArgs("--runs", "1");
+      const out = args[args.indexOf("--out") + 1] ?? "";
+      const listingFails = (runArgs: readonly string[]): RepsetRun =>
+        runArgs.includes("--list")
+          ? { status: 2, stdout: "", stderr: "banana.bench.ts: no such file\n" }
+          : repsetExitingOne(true)(runArgs);
+
+      const series = await seriesStreams(args, listingFails);
+
+      expect({
+        status: series.status,
+        named: series.stderr.some((text) => text.includes("banana.bench.ts: no such file")),
+        files: runFilesIn(out),
+        setAside: readdirSync(join(out, "rejected")).length > 0,
+      }).toStrictEqual({ status: 2, named: true, files: [], setAside: true });
     });
   });
 });

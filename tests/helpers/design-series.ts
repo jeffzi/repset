@@ -5,8 +5,9 @@ import { devNull } from "node:os";
 import { join } from "node:path";
 
 import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
-import { runSeries, startWorkers } from "../../scripts/design/contests/run.js";
-import type { RepsetRun, Workers } from "../../scripts/design/contests/run.js";
+import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
+import { runSeries } from "../../scripts/design/contests/run.js";
+import type { RepsetRun } from "../../scripts/design/contests/run.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
 
 /** What `runSeries` runs and where it prints. */
@@ -25,8 +26,43 @@ export function repsetExiting(status: number): (args: readonly string[]) => Reps
     const report = flag === -1 ? undefined : args[flag + 1];
     if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
     writeFileSync(report, "{}");
-    return { status, output: "" };
+    return { status, stdout: "", stderr: "" };
   };
+}
+
+/** A case's result in a fake report, as `<id>@<runtime>:<failed|ok>`. */
+type FakeResult = `${string}@${string}:${"failed" | "ok"}`;
+
+/**
+ * A repset run that writes a report run on `runtimes` holding `results` to the path after `-o`,
+ * and exits 1; given `--list`, it lists the one case `banana`.
+ */
+export function repsetReportingOne(
+  runtimes: readonly string[],
+  results: readonly FakeResult[],
+): (args: readonly string[]) => RepsetRun {
+  return (args) => {
+    if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
+    const report = args[args.indexOf("-o") + 1];
+    if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
+    const written = results.map((result) => {
+      const [, id, runtime, status] = /^(.+)@(.+):(.+)$/u.exec(result) ?? [];
+      return { id, runtime: { name: runtime, version: "1" }, status };
+    });
+    const options = { runtimes };
+    writeFileSync(report, JSON.stringify({ schema: 1, options, results: written, contests: [] }));
+    return { status: 1, stdout: "", stderr: "" };
+  };
+}
+
+/** A repset run on Node of the one case `banana`, which fails or not, that exits 1. */
+export function repsetExitingOne(caseFailed: boolean): (args: readonly string[]) => RepsetRun {
+  return repsetReportingOne(["node"], [`banana@node:${caseFailed ? "failed" : "ok"}`]);
+}
+
+/** A repset run that exits with `status` without writing a report, as one cut short does. */
+export function repsetExitingWithoutReport(status: number): () => RepsetRun {
+  return () => ({ status, stdout: "", stderr: "" });
 }
 
 /** A repset run that exits 0 like `repsetExiting(0)`, pushing the arguments of each run to `runs`. */

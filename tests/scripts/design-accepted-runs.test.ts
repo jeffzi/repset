@@ -15,6 +15,8 @@ import {
   idleWorkers,
   recordingRepset,
   repsetExiting,
+  repsetExitingOne,
+  repsetExitingWithoutReport,
   RUN_DIR_PREFIX,
   RUN_FILE_PATTERN,
   runFilesIn,
@@ -216,7 +218,7 @@ describe("runSeries", () => {
       let calls = 0;
       await runSeries(args, {
         runRepset: (runArgs) => {
-          calls += 1;
+          if (!runArgs.includes("--list")) calls += 1;
           return (calls === 2 ? second : repsetExiting(0))(runArgs);
         },
         startWorkers: idleWorkers,
@@ -263,9 +265,9 @@ describe("runSeries", () => {
       });
     });
 
-    it("runs again a run that exited non-zero", async () => {
+    it("runs again a run that exited without writing its report", async () => {
       const root = builtProject();
-      const { args } = await interruptedSeries(root, repsetExiting(1));
+      const { args } = await interruptedSeries(root, repsetExitingWithoutReport(1));
 
       const series = await resumed(root, args);
 
@@ -275,9 +277,23 @@ describe("runSeries", () => {
       });
     });
 
+    it("counts a run kept as failed in its slot, running it no more", async () => {
+      const root = builtProject();
+      const { args } = await interruptedSeries(root, repsetExitingOne(true));
+
+      const series = await resumed(root, args);
+
+      expect({ status: series.status, reports: reportNames(series.runs) }).toStrictEqual({
+        status: 0,
+        reports: ["banana-03.json"],
+      });
+    });
+
     it("continues after the highest accepted run when a failed run left a gap", async () => {
       const root = builtProject();
-      const { args } = await interruptedSeries(root, repsetExiting(1), ["--keep-going"]);
+      const { args } = await interruptedSeries(root, repsetExitingWithoutReport(1), [
+        "--keep-going",
+      ]);
 
       const series = await resumed(root, args);
 
@@ -289,14 +305,12 @@ describe("runSeries", () => {
 
     it("keeps a run that fails again beside its first failure", async () => {
       const root = builtProject();
-      const { out, args } = await interruptedSeries(root, repsetExiting(1));
+      const { out, args } = await interruptedSeries(root, repsetExitingWithoutReport(1));
 
-      await resumed(root, args, repsetExiting(1));
+      await resumed(root, args, repsetExitingWithoutReport(1));
 
       expect(readdirSync(join(out, "rejected")).toSorted()).toStrictEqual([
-        "banana-02-failed1.json",
         "banana-02-failed1.txt",
-        "banana-02-failed2.json",
         "banana-02-failed2.txt",
       ]);
     });

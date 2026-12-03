@@ -31,9 +31,9 @@ import {
   SYSTEM_CLOCK,
   waitEnded,
 } from "./accepted-runs.js";
+import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
 import { type CONSOLE_OUTPUT, countOption } from "./command.js";
 import { triesOf } from "./count-tables.js";
-import { type LoadInput, runUnderLoad, startWorkers } from "./run.js";
 
 /** The header's file name in the directory that keeps the rounds. */
 const HEADER_FILE = "header.txt";

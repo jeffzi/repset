@@ -24,7 +24,7 @@ export function countOption(option: string, text: string, least = 1): number {
 }
 
 /** A command that prints lines, as {@link runCommand} runs it. */
-export interface LineCommand<Options> {
+interface LineCommand<Options> {
   /** The command's name, which starts every error unless the error's message already starts with it. */
   readonly name: string;
   /** The usage line, printed after the error when the arguments are not valid. */
@@ -36,7 +36,7 @@ export interface LineCommand<Options> {
 }
 
 /** Where a command prints: each line of its output, and its error text. */
-export interface CommandOutput {
+interface CommandOutput {
   readonly line: (text: string) => void;
   readonly error: (text: string) => void;
 }

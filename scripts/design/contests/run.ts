@@ -59,6 +59,7 @@ import {
   type SeriesLayout,
   type SeriesPlan,
   type SeriesStart,
+  type SeriesWork,
   startOf,
   SYSTEM_CLOCK,
   waitEnded,
@@ -98,17 +99,14 @@ export interface Workers {
 }
 
 /** What {@link runSeries} runs and where it prints. */
-interface SeriesInput {
+interface SeriesInput extends LoadInput {
   readonly runRepset: RunRepset;
-  readonly startWorkers: (count: number) => Promise<Workers>;
   readonly print: (text: string) => void;
   readonly printError: (text: string) => void;
   /** Where the load and the time come from, and how the quiet wait polls; the system's by default. */
   readonly clock?: QuietClock;
   /** The repository whose commit, working tree and build each header names; `.` by default. */
   readonly root?: string;
-  /** Where a series under busy workers hears a signal to stop; `process` by default. */
-  readonly signals?: SignalSource;
 }
 
 /** What the arguments ask for, with where its runs keep their files. */
@@ -237,29 +235,67 @@ async function runOnce(
  *   failed run, a signal under busy workers, or an error, each named.
  */
 export async function runSeries(args: readonly string[], input: SeriesInput): Promise<0 | 2> {
-  const report = (error: unknown): void => {
-    input.printError(`${PROGRAM}: ${thrownMessage(error)}`);
-  };
   const root = input.root ?? ".";
   const started = startedSeries(args, root, input);
   if (started === undefined) return 2;
   const { series, start } = started;
-  const clock = input.clock ?? SYSTEM_CLOCK;
-  const loadBeforeWorkers = series.load > 0 ? clock.load() : undefined;
-  const hold = holdLoad(series.load, input);
-  const stopped = (): boolean => hold.signal() !== undefined;
-  const context: SeriesContext = { clock, root, loadBeforeWorkers, stopped };
-  const work = {
+  const workOf = (context: SeriesContext): SeriesWork => ({
     program: PROGRAM,
     command: "repset",
     measure: (target: RunTarget) => runOnce(series, target, context, input.runRepset),
     print: input.print,
     printError: input.printError,
+  });
+  const clock = input.clock ?? SYSTEM_CLOCK;
+  return runUnderLoad({ series, start, load: series.load, workOf }, { clock, root }, input);
+}
+
+/** A started series and the load it runs beside. */
+export interface LoadedSeries {
+  readonly series: SeriesPlan;
+  readonly start: SeriesStart;
+  /** How many busy workers run beside every unit; 0 for none. */
+  readonly load: number;
+  /** Measures each unit and prints, reading the load and the stop through `context`. */
+  readonly workOf: (context: SeriesContext) => SeriesWork;
+}
+
+/** What holding a series' load needs: how to start the workers and where a signal is heard. */
+export interface LoadInput {
+  readonly startWorkers: (count: number) => Promise<Workers>;
+  /** Where a series under busy workers hears a signal to stop; `process` by default. */
+  readonly signals?: SignalSource;
+}
+
+/**
+ * Runs a started series beside its busy workers, stopping them when it ends, also when a unit fails
+ * or measuring throws; under busy workers, a stop signal stops the workers at once and ends the
+ * series once the unit in flight returns. The start load of a unit under busy workers is the one
+ * read before they started.
+ *
+ * @param loaded - The series, where it begins, its load and how it measures each unit.
+ * @param shared - The clock and the repository every unit shares.
+ * @param input - Starts the workers and names where the signals are heard.
+ * @returns What {@link runAll} returns; 2 when measuring threw, the workers failed to start or
+ *   stop, or a signal stopped the series, each named on the work's error output.
+ */
+export async function runUnderLoad(
+  loaded: LoadedSeries,
+  shared: Pick<SeriesContext, "clock" | "root">,
+  input: LoadInput,
+): Promise<0 | 2> {
+  const loadBeforeWorkers = loaded.load > 0 ? shared.clock.load() : undefined;
+  const hold = holdLoad(loaded.load, input);
+  const stopped = (): boolean => hold.signal() !== undefined;
+  const context: SeriesContext = { ...shared, loadBeforeWorkers, stopped };
+  const work = loaded.workOf(context);
+  const report = (error: unknown): void => {
+    work.printError(`${work.program}: ${thrownMessage(error)}`);
   };
   let status: 0 | 2 = 2;
   try {
     await hold.start();
-    if (!stopped()) status = await runAll(series, work, context, start);
+    if (!stopped()) status = await runAll(loaded.series, work, context, loaded.start);
   } catch (error) {
     report(error);
   }
@@ -271,7 +307,7 @@ export async function runSeries(args: readonly string[], input: SeriesInput): Pr
   }
   const signal = hold.signal();
   if (signal !== undefined) {
-    input.printError(`${PROGRAM}: stopped by ${signal}`);
+    work.printError(`${work.program}: stopped by ${signal}`);
     status = 2;
   }
   return status;
@@ -326,7 +362,7 @@ interface LoadHold {
  * @param input - Starts the workers, and names where the signals are heard.
  * @returns The hold; nothing starts until its `start` is called.
  */
-function holdLoad(load: number, input: SeriesInput): LoadHold {
+function holdLoad(load: number, input: LoadInput): LoadHold {
   let workers: Workers | undefined;
   let stopping: Promise<void> | undefined;
   const stopWorkers = (): Promise<void> | undefined => {

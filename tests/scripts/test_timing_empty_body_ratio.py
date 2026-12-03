@@ -1,0 +1,696 @@
+import json
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+import empty_body_ratio
+
+type Side = dict[str, float | int]
+type Line = dict[str, object]
+type KeptDir = Callable[[str, dict[tuple[str, str], list[Line]]], Path]
+type ChecksReport = Callable[[str, list[dict[str, object]]], Path]
+
+
+def _side(median: float, mean: float, sd: float) -> Side:
+    """A side of one process whose samples read `median`, `mean` and `sd`, in nanoseconds per call."""
+    return {
+        "min": median * 0.9,
+        "p25": median * 0.95,
+        "median": median,
+        "p75": median * 1.05,
+        "mean": mean,
+        "sd": sd,
+        "callsPerSample": 100,
+    }
+
+
+def _reading(measured: Side, empty: Side) -> Line:
+    """A kept line of a process that read both sides."""
+    return {"measured": measured, "empty": empty, "clockStepNs": 41.0, "error": None}
+
+
+def _failure() -> Line:
+    """A kept line of a process that failed."""
+    return {"measured": None, "empty": None, "clockStepNs": None, "error": "Error: banana"}
+
+
+def _ratio(ratio: float) -> Line:
+    """A kept line whose ratio of medians and of means is `ratio`, over an empty side of 1 ns."""
+    return _reading(_side(ratio, ratio, 1.0), _side(1.0, 1.0, 1.0))
+
+
+def _rows(out: str, *keys: str) -> list[list[str]]:
+    """The columns after `keys`, which two or more spaces separate, of every row of `out` whose first columns are `keys`."""
+    rows = [re.split(r"\s{2,}", line.strip()) for line in out.splitlines()]
+    return [row[len(keys) :] for row in rows if row[: len(keys)] == list(keys)]
+
+
+def _values(columns: list[str]) -> list[float | str]:
+    """`columns` as numbers where they read as one."""
+    return [cell if cell == "n/a" or " " in cell else float(cell) for cell in columns]
+
+
+def _row(out: str, *keys: str) -> list[str] | None:
+    """The columns after `keys` of the first row of `out` whose first columns are `keys`, None when no row is."""
+    for line in out.splitlines():
+        columns = re.split(r"\s{2,}", line.strip())
+        if columns[: len(keys)] == list(keys):
+            return columns[len(keys) :]
+    return None
+
+
+def _spread(low: float, high: float, count: int = 300) -> list[Line]:
+    """`count` kept lines whose ratios run from `low` to `high`, every other one at their midpoint."""
+    return [_ratio(low), *[_ratio((low + high) / 2)] * (count - 2), _ratio(high)]
+
+
+def _cells(changed: dict[str, list[Line]] | None = None) -> dict[tuple[str, str], list[Line]]:
+    """The node cells of the bodies that place both kinds, 300 processes each, with `changed` bodies replaced or added.
+
+    Shared-state cases keep 1.42 (N 1.10 from the do-nothing body, L 1.60) with every process of the
+    pure body removed, and per-call cases keep 1.42 (N 1.10, L 30).
+    """
+    bodies = {
+        "nothing": _spread(1.0, 1.10),
+        "roots-4": _spread(4.0, 4.0),
+        "roots-4-unused": _spread(1.0, 1.05),
+        "object-2": _spread(1.60, 2.0),
+        "per-call-nothing": _spread(1.0, 1.10),
+        "per-call-sort": _spread(30.0, 36.0),
+    } | (changed or {})
+    return {("node", body): lines for body, lines in bodies.items()}
+
+
+@pytest.fixture
+def kept_dir(tmp_path: Path) -> KeptDir:
+    """Writes a probe directory `name` holding one kept file per (runtime, body), with a round file per round, a header and a rejected file beside them."""
+
+    def write(name: str, cells: dict[tuple[str, str], list[Line]]) -> Path:
+        directory = tmp_path / name
+        (directory / "rejected").mkdir(parents=True)
+        for round_number in range(1, max(map(len, cells.values()), default=1) + 1):
+            (directory / f"round-{round_number:02d}.json").write_text(
+                json.dumps({"round": round_number}), encoding="utf8"
+            )
+        (directory / "header.txt").write_text("banana\n", encoding="utf8")
+        for (runtime, body), lines in cells.items():
+            kept = [
+                json.dumps({"round": index + 1, "runtime": runtime, "body": body, **line})
+                for index, line in enumerate(lines)
+            ]
+            (directory / f"{runtime}-{body}.jsonl").write_text("".join(f"{line}\n" for line in kept), encoding="utf8")
+            rejected = json.dumps({"round": 1, "runtime": runtime, "body": body, **_ratio(1000.0)})
+            (directory / "rejected" / f"{runtime}-{body}.jsonl").write_text(f"{rejected}\n", encoding="utf8")
+        return directory
+
+    return write
+
+
+@pytest.fixture
+def checks_report(tmp_path: Path) -> ChecksReport:
+    """Writes a schema-1 report `name` of plain cases on Node and returns its path."""
+
+    def write(name: str, results: list[dict[str, object]]) -> Path:
+        path = tmp_path / name
+        report = {"schema": 1, "interrupted": False, "results": results, "contests": []}
+        path.write_text(json.dumps(report), encoding="utf8")
+        return path
+
+    return write
+
+
+def _checked(body: str, ratios: list[float]) -> dict[str, object]:
+    """A result of `body` on Node that passed, one process per ratio to the empty body."""
+    measurements = [
+        {
+            "repetition": None,
+            "orderInRepetition": None,
+            "time": {"stats": {"median": 10.0 * ratio, "mean": 10.0 * ratio}, "checks": {"ratioToEmptyBody": ratio}},
+            "memory": None,
+        }
+        for ratio in ratios
+    ]
+    return {
+        "name": body,
+        "contender": None,
+        "params": {},
+        "runtime": {"name": "node", "version": "24.1.0"},
+        "status": "ok",
+        "error": None,
+        "measurements": measurements,
+    }
+
+
+def _failed_in(body: str, phase: str = "optimized-away") -> dict[str, object]:
+    """A result of `body` on Node whose one process failed in `phase`."""
+    return {
+        "name": body,
+        "contender": None,
+        "params": {},
+        "runtime": {"name": "node", "version": "24.1.0"},
+        "status": "failed",
+        "error": {"phase": phase, "name": "MeasureError", "message": "banana", "teardownError": None},
+        "measurements": [{"repetition": None, "orderInRepetition": None, "time": None, "memory": None}],
+    }
+
+
+# ---------------------------------------------------------------------------
+# cells
+# ---------------------------------------------------------------------------
+
+
+def test_main_when_cells_are_read_from_two_directories_does_print_each_directorys_ratios_and_readings(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # Ratios of medians 2, 2.5 and 5; of means 2.2, 3.3 and 4.4. Differences over the larger sample
+    # SD: 10 / 5, 18 / 5 and 32 / 10.
+    first = kept_dir(
+        "first",
+        {
+            ("node", "object-1"): [
+                _reading(_side(20.0, 22.0, 5.0), _side(10.0, 10.0, 2.0)),
+                _reading(_side(30.0, 33.0, 5.0), _side(12.0, 10.0, 2.0)),
+            ]
+        },
+    )
+    second = kept_dir(
+        "second",
+        {("node", "object-1"): [_failure(), _reading(_side(40.0, 44.0, 5.0), _side(8.0, 10.0, 10.0))]},
+    )
+
+    code = empty_body_ratio.main([str(first), str(second), "--table", "cells"])
+
+    out = capsys.readouterr().out
+    first_rows = [_values(row) for row in _rows(out, "first", "node", "object-1")]
+    second_rows = [_values(row) for row in _rows(out, "second", "node", "object-1")]
+    assert code == 0
+    assert first_rows == [
+        pytest.approx([2, 0, 2.0, "n/a", 2.25, "n/a", 2.5]),
+        pytest.approx([2.2, "n/a", 2.75, "n/a", 3.3]),
+        pytest.approx([25.0, 11.0, 2.0, 3.6]),
+    ]
+    assert second_rows == [
+        pytest.approx([2, 1, 5.0, "n/a", 5.0, "n/a", 5.0]),
+        pytest.approx([4.4, "n/a", 4.4, "n/a", 4.4]),
+        pytest.approx([40.0, 8.0, 3.2, 3.2]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("count", "bounds"),
+    [
+        pytest.param(298, ["n/a", "n/a"], id="298-too-few"),
+        pytest.param(299, [1.0, 299.0], id="299-extremes"),
+        pytest.param(473, [2.0, 472.0], id="473-second-extremes"),
+    ],
+)
+def test_main_when_a_cell_has_count_processes_does_bound_its_extreme_percentiles_by_order_statistics(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], count: int, bounds: list[float | str]
+):
+    directory = kept_dir("cell", {("node", "roots-1"): [_ratio(float(index + 1)) for index in range(count)]})
+
+    empty_body_ratio.main([str(directory), "--table", "cells"])
+
+    medians, means, _ = (_values(row) for row in _rows(capsys.readouterr().out, "cell", "node", "roots-1"))
+    assert [medians[3], medians[5]] == pytest.approx(bounds)
+    assert [means[1], means[3]] == pytest.approx(bounds)
+
+
+def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", {("bun", "counter"): [_failure(), _failure()]})
+
+    code = empty_body_ratio.main([str(directory), "--table", "cells"])
+
+    medians, means, readings = (_values(row) for row in _rows(capsys.readouterr().out, "cell", "bun", "counter"))
+    assert code == 0
+    assert medians == pytest.approx([2, 2, *["n/a"] * 5])
+    assert means == ["n/a"] * 5
+    assert readings == ["n/a"] * 4
+
+
+def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0), _ratio(3.0), _ratio(100.0)]})
+    (directory / "round-03.json").unlink()
+
+    empty_body_ratio.main([str(directory), "--table", "cells"])
+
+    medians, _, _ = (_values(row) for row in _rows(capsys.readouterr().out, "cell", "node", "object-1"))
+    assert [medians[0], medians[6]] == pytest.approx([2, 3.0])
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"banana\n", id="not-json"),
+        pytest.param(
+            json.dumps({"round": 1, "runtime": "node", "body": "nothing", "measured": None, "error": "banana"}).encode()
+            + b"\n",
+            id="lacks-a-field",
+        ),
+        pytest.param(b"\xff\xfe banana\n", id="not-utf-8"),
+    ],
+)
+def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], content: bytes
+):
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
+    path = directory / "node-nothing.jsonl"
+    path.write_bytes(content)
+
+    code = empty_body_ratio.main([str(directory), "--table", "cells"])
+
+    assert code == 2
+    assert str(path) in capsys.readouterr().err
+
+
+def test_main_when_two_directories_share_a_name_does_exit_2_naming_both(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    first = kept_dir("first/cell", {("node", "object-1"): [_ratio(2.0)]})
+    second = kept_dir("second/cell", {("node", "object-1"): [_ratio(3.0)]})
+
+    code = empty_body_ratio.main([str(first), str(second), "--table", "cells"])
+
+    err = capsys.readouterr().err
+    assert code == 2
+    assert str(first) in err
+    assert str(second) in err
+
+
+# ---------------------------------------------------------------------------
+# checks
+# ---------------------------------------------------------------------------
+
+
+def test_main_when_reports_are_passed_does_print_each_body_checked_ratios_and_optimized_away_share(
+    kept_dir: KeptDir, checks_report: ChecksReport, capsys: pytest.CaptureFixture[str]
+):
+    # One failure in five processes: Clopper-Pearson's one-sided 95 % upper bound is 65.7 %.
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
+    reports = [
+        checks_report("first.json", [_checked("object-2", [3.0, 2.0, 5.0])]),
+        checks_report("second.json", [_checked("object-2", [4.0])]),
+        checks_report("third.json", [_failed_in("object-2")]),
+    ]
+
+    code = empty_body_ratio.main([str(directory), "--table", "checks", "--reports", *map(str, reports)])
+
+    [row] = (_values(row) for row in _rows(capsys.readouterr().out, "node", "object-2"))
+    assert code == 0
+    assert row == pytest.approx([2.0, 3.5, "1 of 5", "65.7 %"])
+
+
+def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_as_na(
+    kept_dir: KeptDir, checks_report: ChecksReport, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
+    report = checks_report("report.json", [_failed_in("nothing")])
+
+    code = empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
+
+    [row] = (_values(row) for row in _rows(capsys.readouterr().out, "node", "nothing"))
+    assert code == 0
+    assert row == ["n/a", "n/a", "1 of 1", "100.0 %"]
+
+
+def test_main_when_a_checked_process_failed_in_another_phase_does_not_count_it_as_optimized_away(
+    kept_dir: KeptDir, checks_report: ChecksReport, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
+    report = checks_report("report.json", [_checked("object-2", [3.0]), _failed_in("object-2", "setup")])
+
+    empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
+
+    [row] = _rows(capsys.readouterr().out, "node", "object-2")
+    assert row[2].split(" of ")[0] == "0"
+
+
+# ---------------------------------------------------------------------------
+# placement
+# ---------------------------------------------------------------------------
+
+_SEPARATED_BY_DIFFERENCE = [_reading(_side(1.6, 1.6, 0.01), _side(1.0, 1.0, 0.01))] * 300
+
+
+@pytest.mark.parametrize(
+    ("kind", "changed", "outcome"),
+    [
+        pytest.param("shared-state", {}, "keeps 1.42", id="shared-keeps"),
+        pytest.param(
+            "shared-state",
+            {"nothing": _spread(1.0, 1.45), "roots-4-unused": _spread(1.0, 1.50), "object-2": _spread(2.0, 2.5)},
+            "threshold 1.73",
+            id="shared-threshold-at-geometric-mean",
+        ),
+        pytest.param(
+            "shared-state",
+            {"nothing": _spread(1.0, 1.70), "object-2": _SEPARATED_BY_DIFFERENCE},
+            "separates by the difference only",
+            id="shared-difference-only",
+        ),
+        pytest.param(
+            "shared-state",
+            {"nothing": _spread(1.0, 1.70), "object-2": _spread(1.60, 2.0)},
+            "nothing separates",
+            id="shared-nothing-separates",
+        ),
+        pytest.param("per-call", {}, "keeps 1.42", id="per-call-keeps"),
+        pytest.param(
+            "per-call", {"per-call-nothing": _spread(1.0, 2.0)}, "threshold 2.01", id="per-call-threshold-above-n"
+        ),
+        pytest.param(
+            "per-call",
+            {"per-call-nothing": _spread(1.0, 1.501), "per-call-sort": _spread(1.509, 2.0)},
+            "keeps today's check",
+            id="per-call-no-two-decimal-value-between",
+        ),
+    ],
+)
+def test_main_when_placement_table_is_named_does_print_each_kinds_outcome(
+    kept_dir: KeptDir,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+    changed: dict[str, list[Line]],
+    outcome: str,
+):
+    directory = kept_dir("decision", _cells(changed))
+
+    code = empty_body_ratio.main([str(directory), "--table", "placement"])
+
+    assert code == 0
+    assert _row(capsys.readouterr().out, kind, "outcome") == [outcome]
+
+
+def test_main_when_placement_table_places_a_threshold_does_print_n_and_l_on_both_statistics(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # The pure body's highest ratio, 1.50, is N: it is on the removed side. Differences are the
+    # ratios less 1, every sample SD being 1.
+    changed = {"nothing": _spread(1.0, 1.45), "roots-4-unused": _spread(1.0, 1.50), "object-2": _spread(2.0, 2.5)}
+    directory = kept_dir("decision", _cells(changed))
+
+    empty_body_ratio.main([str(directory), "--table", "placement"])
+
+    out = capsys.readouterr().out
+    ratio_n, ratio_l = _row(out, "shared-state", "ratio", "N"), _row(out, "shared-state", "ratio", "L")
+    difference_n = _row(out, "shared-state", "difference", "N")
+    difference_l = _row(out, "shared-state", "difference", "L")
+    assert ratio_n is not None and ratio_l is not None and difference_n is not None and difference_l is not None
+    assert float(ratio_n[0]) == pytest.approx(1.50)
+    assert [ratio_l[0], float(ratio_l[1]), ratio_l[2]] == ["object-2", pytest.approx(2.0), "qualifies"]
+    assert float(difference_n[0]) == pytest.approx(0.50)
+    assert [difference_l[0], float(difference_l[1]), difference_l[2]] == ["object-2", pytest.approx(1.0), "qualifies"]
+
+
+def test_main_when_placement_table_reads_two_directories_does_bound_each_directorys_cell_alone(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # Each 300-process cell's bounds are its extremes; pooled, 600 processes bound inside them.
+    first = kept_dir("first", _cells())
+    second = kept_dir("second", _cells({"nothing": _spread(1.0, 1.45), "object-2": _spread(1.50, 2.0)}))
+
+    empty_body_ratio.main([str(first), str(second), "--table", "placement"])
+
+    out = capsys.readouterr().out
+    ratio_n, ratio_l = _row(out, "shared-state", "ratio", "N"), _row(out, "shared-state", "ratio", "L")
+    assert ratio_n is not None and ratio_l is not None
+    assert float(ratio_n[0]) == pytest.approx(1.45)
+    assert [ratio_l[0], float(ratio_l[1])] == ["object-2", pytest.approx(1.50)]
+
+
+def test_main_when_a_removed_pure_cell_has_unremoved_processes_does_take_n_from_its_removed_processes(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # 300 processes nearer the do-nothing body's median than roots-4's, then 5 that read as roots-4.
+    directory = kept_dir("decision", _cells({"roots-4-unused": _spread(1.0, 1.50) + [_ratio(4.0)] * 5}))
+
+    empty_body_ratio.main([str(directory), "--table", "placement"])
+
+    ratio_n = _row(capsys.readouterr().out, "shared-state", "ratio", "N")
+    assert ratio_n is not None
+    assert float(ratio_n[0]) == pytest.approx(1.50)
+
+
+def test_main_when_the_nearest_value_to_the_geometric_mean_is_n_does_place_the_threshold_above_n(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # N 1.00 and L 1.01: their geometric mean, 1.004988, is nearest 1.00, which is not above N.
+    changed = {"nothing": _spread(1.0, 1.0), "roots-4-unused": _spread(1.0, 1.0), "object-2": _spread(1.01, 2.0)}
+    directory = kept_dir("decision", _cells(changed))
+
+    empty_body_ratio.main([str(directory), "--table", "placement"])
+
+    assert _row(capsys.readouterr().out, "shared-state", "outcome") == ["threshold 1.01"]
+
+
+@pytest.mark.parametrize(
+    ("unused", "printed"),
+    [
+        pytest.param(_spread(4.0, 4.0), ["not removed here"], id="none-removed"),
+        pytest.param(
+            [_ratio(1.50)] * 3 + [_ratio(1.0)] * 7 + [_ratio(4.0)] * 290,
+            ["10 of 300 removed", "3 at or above"],
+            id="some-removed",
+        ),
+        pytest.param(_spread(1.0, 1.05), ["removed"], id="all-removed"),
+    ],
+)
+def test_main_when_placement_table_classes_the_pure_body_does_print_how_many_processes_are_removed(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], unused: list[Line], printed: list[str]
+):
+    directory = kept_dir("decision", _cells({"roots-4-unused": unused}))
+
+    empty_body_ratio.main([str(directory), "--table", "placement"])
+
+    assert _row(capsys.readouterr().out, "shared-state", "pure body", "decision", "node") == printed
+
+
+def test_main_when_placement_table_classes_a_pure_cell_does_use_its_own_directorys_medians(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # In `second`, 3.8 is nearer, on the log scale, the do-nothing median 2.5 than roots-4's 8.0; it is
+    # nearer roots-4's 4.0 than `first`'s do-nothing median 1.05, and than the pooled medians.
+    first = kept_dir("first", _cells())
+    changed = {"nothing": _spread(2.4, 2.6), "roots-4": _spread(8.0, 8.0), "roots-4-unused": _spread(3.8, 3.8)}
+    second = kept_dir("second", _cells(changed))
+
+    empty_body_ratio.main([str(first), str(second), "--table", "placement"])
+
+    assert _row(capsys.readouterr().out, "shared-state", "pure body", "second", "node") == ["removed"]
+
+
+def test_main_when_placement_table_has_a_threshold_does_print_whether_each_directorys_body_passes_at_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    first = kept_dir("first", _cells({"object-1": _spread(1.42, 2.0)}))
+    second = kept_dir("second", _cells({"object-1": _spread(1.41, 2.0)}))
+
+    empty_body_ratio.main([str(first), str(second), "--table", "placement"])
+
+    out = capsys.readouterr().out
+    assert _row(out, "shared-state", "first", "node", "object-1") == ["passes"]
+    assert _row(out, "shared-state", "second", "node", "object-1") == ["fails"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "body", "lines"),
+    [
+        pytest.param("shared-state", "nothing", _spread(1.0, 1.10, 298), id="do-nothing-body"),
+        pytest.param("per-call", "per-call-sort", _spread(30.0, 36.0, 298), id="placing-body"),
+    ],
+)
+def test_main_when_a_directorys_placing_cell_has_under_299_processes_does_name_it_and_print_no_outcome(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], kind: str, body: str, lines: list[Line]
+):
+    full = kept_dir("full", _cells())
+    short = kept_dir("short", _cells({body: lines}))
+
+    empty_body_ratio.main([str(full), str(short), "--table", "placement"])
+
+    out = capsys.readouterr().out
+    unplaced = _row(out, kind, "no placement")
+    assert unplaced is not None
+    assert unplaced[:3] == ["short", "node", body]
+    assert _row(out, kind, "outcome") is None
+
+
+# ---------------------------------------------------------------------------
+# confirmation
+# ---------------------------------------------------------------------------
+
+
+def _confirming(unused: list[Line]) -> dict[tuple[str, str], list[Line]]:
+    """Node cells of a set read at 1.42 on both kinds: 2 of 10 do-nothing processes at or above it, 1 of 10 placing processes under it."""
+    return {
+        ("node", "nothing"): [_ratio(1.50)] * 2 + [_ratio(1.0)] * 8,
+        ("node", "roots-4"): [_ratio(4.0)] * 10,
+        ("node", "roots-4-unused"): unused,
+        ("node", "object-2"): [_ratio(1.30)] + [_ratio(2.0)] * 9,
+        ("node", "per-call-nothing"): [_ratio(1.0)] * 10,
+        ("node", "per-call-sort"): [_ratio(30.0)] * 10,
+    }
+
+
+def test_main_when_confirmation_table_counts_at_the_decisions_threshold_does_print_each_count_and_verdict(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    # Columns: the count, the cell's processes, the contradicting count k, the counts read, the verdict.
+    decision = kept_dir("decision", _cells())
+    other = kept_dir("other", _confirming([_ratio(1.50)] + [_ratio(1.0)] * 299))
+
+    code = empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert _row(out, "shared-state", "other", "node", "nothing") == ["2", "10", "2", "5", "contradicts"]
+    assert _row(out, "shared-state", "other", "node", "roots-4-unused") == ["1", "300", "9", "5", "confirms"]
+    assert _row(out, "shared-state", "other", "node", "object-2") == ["1", "10", "2", "5", "confirms"]
+
+
+def test_main_when_confirmation_table_reads_two_directories_does_count_each_directorys_cells(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    decision = kept_dir("decision", _cells())
+    first = kept_dir("first", _confirming([_ratio(1.0)] * 300))
+    second = kept_dir("second", _confirming([_ratio(1.0)] * 300) | {("node", "nothing"): [_ratio(1.0)] * 10})
+
+    empty_body_ratio.main([str(first), str(second), "--table", "confirmation", "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    assert _row(out, "shared-state", "first", "node", "nothing") == ["2", "10", "2", "10", "contradicts"]
+    assert _row(out, "shared-state", "second", "node", "nothing") == ["0", "10", "2", "10", "confirms"]
+
+
+def test_main_when_confirmation_reads_a_process_at_the_threshold_does_count_it_for_the_removed_side_only(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    decision = kept_dir("decision", _cells())
+    at_threshold = {
+        ("node", "nothing"): [_ratio(1.42)] * 2 + [_ratio(1.0)] * 8,
+        ("node", "object-2"): [_ratio(1.42)] * 10,
+    }
+    other = kept_dir("other", _confirming([_ratio(1.0)] * 300) | at_threshold)
+
+    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    nothing = _row(out, "shared-state", "other", "node", "nothing")
+    placing = _row(out, "shared-state", "other", "node", "object-2")
+    assert nothing is not None and placing is not None
+    assert nothing[0] == "2"
+    assert placing[0] == "0"
+
+
+def test_main_when_confirmation_table_reads_a_pure_process_not_removed_does_not_count_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    decision = kept_dir("decision", _cells())
+    other = kept_dir("other", _confirming([_ratio(4.0)] + [_ratio(1.0)] * 299))
+
+    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+    counted = _row(capsys.readouterr().out, "shared-state", "other", "node", "roots-4-unused")
+    assert counted is not None
+    assert counted[0] == "0"
+
+
+def test_main_when_the_pure_body_is_not_removed_in_the_decision_does_count_nothing_of_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    decision = kept_dir("decision", _cells({"roots-4-unused": _spread(4.0, 4.0)}))
+    other = kept_dir("other", _confirming([_ratio(1.0)] * 300))
+
+    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    counted = _row(out, "shared-state", "other", "node", "nothing")
+    assert _row(out, "shared-state", "other", "node", "roots-4-unused") is None
+    assert counted is not None
+    assert counted[3] == "4"
+
+
+def test_main_when_the_pure_body_is_not_removed_in_the_other_set_does_count_nothing_of_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    decision = kept_dir("decision", _cells())
+    other = kept_dir("other", _confirming([_ratio(4.0)] * 300))
+
+    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    counted = _row(out, "shared-state", "other", "node", "nothing")
+    assert _row(out, "shared-state", "other", "node", "roots-4-unused") is None
+    assert counted is not None
+    assert counted[3] == "4"
+
+
+def test_main_when_the_decision_gave_a_kind_no_threshold_does_print_both_placements_and_no_verdict(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    unqualified = {"per-call-nothing": _spread(1.0, 1.501), "per-call-sort": _spread(1.509, 2.0)}
+    decision = kept_dir("decision", _cells(unqualified))
+    other = kept_dir("other", _cells())
+
+    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    assert _row(out, "decision", "per-call", "outcome") == ["keeps today's check"]
+    assert _row(out, "other", "per-call", "outcome") == ["keeps 1.42"]
+    assert _row(out, "per-call", "other", "node", "per-call-nothing") is None
+
+
+# ---------------------------------------------------------------------------
+# tables
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "keys"),
+    [
+        ("placement", ("shared-state", "other", "node", "object-8")),
+        ("confirmation", ("shared-state", "other", "node", "nothing")),
+    ],
+)
+def test_main_when_a_rule_table_is_named_does_print_it_within_100_characters(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], name: str, keys: tuple[str, ...]
+):
+    cells = _cells({"object-8": [_ratio(123456.789)] * 300})
+    decision = kept_dir("decision", cells)
+    other = kept_dir("other", cells)
+
+    code = empty_body_ratio.main([str(other), "--table", name, "--decision", str(decision)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert _row(out, *keys) is not None
+    assert max(len(line) for line in out.splitlines()) <= 100
+
+
+@pytest.mark.parametrize(
+    ("name", "keys", "rows"),
+    [("cells", ("cell", "node", "per-call-nothing"), 3), ("checks", ("node", "per-call-nothing"), 1)],
+)
+def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
+    kept_dir: KeptDir,
+    checks_report: ChecksReport,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    keys: tuple[str, ...],
+    rows: int,
+):
+    wide = _reading(_side(123456.789, 123456.789, 98765.4), _side(3.21, 3.21, 0.5))
+    directory = kept_dir("cell", {("node", "per-call-nothing"): [wide] * 300 + [_failure()]})
+    report = checks_report("report.json", [_checked("per-call-nothing", [38459.2] * 300), _failed_in("per-call-nothing")])
+
+    code = empty_body_ratio.main([str(directory), "--table", name, "--reports", str(report)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert len(_rows(out, *keys)) == rows
+    assert max(len(line) for line in out.splitlines()) <= 100

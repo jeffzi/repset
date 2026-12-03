@@ -377,7 +377,7 @@ export function exposedGc(): NonNullable<typeof globalThis.gc> {
  * @throws MeasureError in phase `child` when Bun is running but `bun:jsc` cannot be loaded,
  *   with whatever the loader rejected with as cause.
  */
-async function runtimeNoInline(): Promise<NoInline | undefined> {
+export async function runtimeNoInline(): Promise<NoInline | undefined> {
   if (runningRuntime() !== "bun") return undefined;
   try {
     const { noInline } = await import("bun:jsc");
@@ -462,7 +462,7 @@ export function withCaseState<State, Result>(
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
-function measureSharedState<State>(
+export function measureSharedState<State>(
   benchmark: Case<State>,
   sampling: BodySampling,
   timing: TimingWindow,
@@ -496,7 +496,7 @@ function measureSharedState<State>(
  *   thenable or `then` read error during that cleanup is attached to the error as its
  *   `teardownError`.
  */
-function measurePerCall<State>(
+export function measurePerCall<State>(
   benchmark: Case<State>,
   sampling: BodySampling,
   timing: TimingWindow,
@@ -646,7 +646,7 @@ export function tearDownCatching<State>(
 const TIMED_SAMPLES = 64;
 
 /** The empty body the body's reading is compared against. */
-function empty(): void {
+export function empty(): void {
   // Times the sampling loop alone.
 }
 
@@ -725,7 +725,7 @@ function summed(timed: Timed, count: number): number {
  * @throws Whatever `collect` throws, and CalibrationError when warmup's count would pass
  *   the sampler's cap on a calibrated count, naming the count asked for and the cap.
  */
-function sampleEmpty(options: EmptyOptions): EmptyResult {
+export function sampleEmpty(options: EmptyOptions): EmptyResult {
   const { kind, now, resolutionMs, collect, callsPerSample } = options;
   const span = kind === "sharedState" ? batched : summed;
   const timed: Timed = { now, fn: empty };

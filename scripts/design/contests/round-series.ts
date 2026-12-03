@@ -1,7 +1,8 @@
 /**
  * Runs a measuring script's rounds into a directory, or reads a directory it kept, and prints the
- * header and the tables: what `count.ts` and `judge-cost.ts` share. Their module comments describe
- * the options every such script takes and the rules its rounds follow.
+ * header and the tables: what `count.ts`, `judge-cost.ts` and `measure-empty-body-ratio.ts` share.
+ * Their module comments describe the options every such script takes and the rules its rounds
+ * follow; a script that takes `--load` runs its rounds beside busy workers as `run.ts` does.
  */
 import {
   appendFileSync,
@@ -23,7 +24,7 @@ import {
   type QuietClock,
   type RunOutcome,
   type RunTarget,
-  runAll,
+  type SeriesContext,
   type SeriesLayout,
   type SeriesPlan,
   startOf,
@@ -32,6 +33,7 @@ import {
 } from "./accepted-runs.js";
 import { type CONSOLE_OUTPUT, countOption } from "./command.js";
 import { triesOf } from "./count-tables.js";
+import { type LoadInput, runUnderLoad, startWorkers } from "./run.js";
 
 /** The header's file name in the directory that keeps the rounds. */
 const HEADER_FILE = "header.txt";
@@ -82,9 +84,9 @@ export interface RoundScript<Measurement, Table extends string> {
    */
   readonly filesOf: (measurement: Measurement, round: number) => readonly string[];
   /**
-   * The names of the files a round keeps (see {@link roundFile}): the round in the first capture
-   * group, the value it measured at in the second. A file whose name does not match is not a
-   * round's.
+   * The names of the files a round keeps: the round in the first capture group. A script whose
+   * rounds measure at a value (see {@link roundFile}) captures that value in the second, which
+   * only {@link valuesIn} reads. A file whose name does not match is not a round's.
    */
   readonly filePattern: RegExp;
   /** The lines the script adds to the header after the machine, build and judging lines. */
@@ -107,10 +109,31 @@ export interface RoundScript<Measurement, Table extends string> {
    * @throws Error naming the kept file it cannot read.
    */
   readonly tablesOf: (dir: string, header: string) => Record<Table, () => string[]>;
+  /** Whether the script takes `--load`, the busy workers its rounds run beside, as `run.ts` does. */
+  readonly takesLoad?: boolean;
+  /**
+   * Lists what failed in the rounds a directory keeps, which turns a printed run's status to 2.
+   *
+   * @param dir - The directory the rounds kept their files in.
+   * @returns One line per failure; none when nothing failed.
+   * @throws Error naming the kept file it cannot read.
+   */
+  readonly failuresOf?: (dir: string) => readonly string[];
+  /**
+   * Drops from a directory what no accepted round keeps, once a start of the series has ended
+   * however it ended.
+   *
+   * @param dir - The directory the rounds kept their files in.
+   * @throws The filesystem error from reading or writing the directory.
+   */
+  readonly settle?: (dir: string) => void;
 }
 
-/** Where a measuring script of rounds prints, reads the load, and finds the repository. */
-export interface RoundsInput {
+/**
+ * Where a measuring script of rounds prints, reads the load, finds the repository, starts its busy
+ * workers (`run.ts`'s by default) and hears a signal to stop them.
+ */
+export interface RoundsInput extends Partial<LoadInput> {
   readonly output: typeof CONSOLE_OUTPUT;
   /** Where the rounds' progress goes; nowhere by default. */
   readonly progress?: (text: string) => void;
@@ -123,6 +146,8 @@ export interface RoundsInput {
 /** How the rounds of a measurement run and where they are kept. */
 interface Rounds {
   readonly rounds: number;
+  /** How many busy workers run beside every round; 0 for none. */
+  readonly load: number;
   /** The directory that keeps each round's files, if any. */
   readonly out: string | undefined;
   readonly waitQuiet: boolean;
@@ -172,7 +197,8 @@ function stringOf(value: unknown): string | undefined {
  * @param args - The command's arguments, which a resumed start must repeat.
  * @returns The rounds.
  * @throws Error naming the option when `--allow-loaded` comes without `--wait-quiet`, `--resume`
- *   without `--out`, or `--rounds` is not a whole number of 1 or more.
+ *   without `--out`, `--load` above 0 with `--wait-quiet`, or `--rounds` or `--load` is not a whole
+ *   number of 1, or of 0 for `--load`, or more.
  */
 function roundsOf(
   valueOf: (option: string) => unknown,
@@ -186,7 +212,11 @@ function roundsOf(
   const out = stringOf(valueOf("out"));
   if (resume && out === undefined) throw new Error("--resume needs --out");
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
-  return { rounds, out, waitQuiet, allowLoaded, resume, startArgs: startArgsOf(args) };
+  const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
+  if (load > 0 && waitQuiet) {
+    throw new Error("--load above 0 refuses --wait-quiet, whose wait would read the workers' load");
+  }
+  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs: startArgsOf(args) };
 }
 
 /**
@@ -205,7 +235,10 @@ function parsed<Measurement, Table extends string>(
   script: RoundScript<Measurement, Table>,
   args: readonly string[],
 ): Asked<Measurement, Table> {
-  const own = Object.fromEntries(script.options.map((name) => [name, { type: "string" as const }]));
+  const loadOption = script.takesLoad === true ? ["load"] : [];
+  const own = Object.fromEntries(
+    [...script.options, ...loadOption].map((name) => [name, { type: "string" as const }]),
+  );
   const { values } = parseArgs({ args: [...args], options: { ...own, ...ROUND_OPTIONS } });
   const valueOf = (option: string): unknown => property(values, option);
   const tableText = stringOf(values.table);
@@ -219,7 +252,9 @@ function parsed<Measurement, Table extends string>(
     const rounds = roundsOf(valueOf, script.defaultRounds, args);
     return { source: { kind: "measure", measurement, rounds }, table };
   }
-  const given = [...MEASURE_OPTIONS, ...script.options].filter((name) => name in values);
+  const given = [...MEASURE_OPTIONS, ...loadOption, ...script.options].filter(
+    (name) => name in values,
+  );
   if (given.length > 0) throw new Error(`--from takes no --${given.join(", --")}`);
   return { source: { kind: "from", dir: from }, table };
 }
@@ -338,16 +373,18 @@ function tryLine(target: RunTarget, startLoad: number, endLoad: number): string 
 }
 
 /**
- * Runs the rounds of a measurement until `dir` holds the rounds asked, adding a line per try to
- * the header.
+ * Runs the rounds of a measurement until `dir` holds the rounds asked, beside the busy workers
+ * `--load` asks for, adding a line per try to the header, then lets the script settle `dir`.
  *
  * @param script - The script, which measures each round.
  * @param source - What to measure and how its rounds run.
  * @param dir - The directory that keeps the rounds and the header.
- * @param input - Reads the load, names the repository and prints.
- * @returns 0 once the directory holds the rounds asked; 2 after printing why it does not.
- * @throws Error naming the directory it may not use, or the error the script's `measure` throws.
- * @throws The filesystem error from reading or writing the directory.
+ * @param input - Reads the load, names the repository, starts the busy workers and prints.
+ * @returns 0 once the directory holds the rounds asked; 2 after printing why it does not, the
+ *   error the script's `measure` throws included.
+ * @throws Error naming the directory it may not use.
+ * @throws The filesystem error from reading or writing the directory, or the error the script's
+ *   `settle` throws.
  */
 async function measuredInto<Measurement, Table extends string>(
   script: RoundScript<Measurement, Table>,
@@ -370,28 +407,40 @@ async function measuredInto<Measurement, Table extends string>(
   };
   const start = startOf(series, root);
   const headerPath = join(dir, HEADER_FILE);
-  const header = [machineLine(), buildLine(root), judgingLine(rounds)];
+  const loadLines =
+    script.takesLoad === true ? [`# load: ${String(rounds.load)} busy workers`] : [];
+  const header = [machineLine(), buildLine(root), judgingLine(rounds), ...loadLines];
   appendFileSync(headerPath, `${[...header, ...script.headerLines(measurement)].join("\n")}\n`);
-  const measure = async (target: RunTarget): Promise<RunOutcome> => {
-    const startLoad = clock.load();
-    await script.measure(measurement, dir, target.index);
-    const endLoad = clock.load();
-    appendFileSync(headerPath, tryLine(target, startLoad, endLoad));
-    return { ended: { status: 0 }, endLoad };
-  };
-  const work = {
+  const measureIn =
+    (context: SeriesContext) =>
+    async (target: RunTarget): Promise<RunOutcome> => {
+      const startLoad = context.loadBeforeWorkers ?? clock.load();
+      await script.measure(measurement, dir, target.index);
+      const endLoad = clock.load();
+      appendFileSync(headerPath, tryLine(target, startLoad, endLoad));
+      return { ended: { status: 0 }, endLoad };
+    };
+  const workOf = (context: SeriesContext) => ({
     program: script.program,
     command: series.layout.series,
-    measure,
+    measure: measureIn(context),
     print: input.progress ?? (() => undefined),
     printError: input.output.error,
-  };
-  return runAll(
-    series,
-    work,
-    { clock, root, loadBeforeWorkers: undefined, stopped: () => false },
-    start,
-  );
+  });
+  try {
+    return await runUnderLoad(
+      { series, start, load: rounds.load, workOf },
+      { clock, root },
+      { startWorkers: input.startWorkers ?? startWorkers, ...signalsOf(input) },
+    );
+  } finally {
+    script.settle?.(dir);
+  }
+}
+
+/** The signal source `input` names, as an optional field; none when it names none. */
+function signalsOf(input: RoundsInput): Pick<LoadInput, "signals"> {
+  return input.signals === undefined ? {} : { signals: input.signals };
 }
 
 /**
@@ -403,8 +452,9 @@ async function measuredInto<Measurement, Table extends string>(
  *   every table that has a line, a blank line between two, when `undefined`.
  * @param dir - The directory that keeps the rounds.
  * @param input - Reads the load, names the repository and prints.
- * @returns The lines; `undefined` when the rounds were not all measured, after printing why.
- * @throws The error {@link measuredInto} or a table's printer throws.
+ * @returns The lines, and what failed in the rounds `dir` keeps; `undefined` when the rounds were
+ *   not all measured, after printing why.
+ * @throws The error {@link measuredInto}, a table's printer or the script's `failuresOf` throws.
  * @throws The filesystem error from reading the header.
  */
 async function printedLines<Measurement, Table extends string>(
@@ -412,7 +462,7 @@ async function printedLines<Measurement, Table extends string>(
   asked: Asked<Measurement, Table>,
   dir: string,
   input: RoundsInput,
-): Promise<string[] | undefined> {
+): Promise<Printed | undefined> {
   const { source, table } = asked;
   if (source.kind === "measure" && (await measuredInto(script, source, dir, input)) !== 0) {
     return undefined;
@@ -420,13 +470,20 @@ async function printedLines<Measurement, Table extends string>(
   const header = readFileSync(join(dir, HEADER_FILE), "utf8");
   const lines = [...header.trimEnd().split("\n"), ""];
   const tables = script.tablesOf(dir, header);
-  if (table !== undefined) return [...lines, ...tables[table]()];
+  const failures = script.failuresOf?.(dir) ?? [];
+  if (table !== undefined) return { lines: [...lines, ...tables[table]()], failures };
   const printed = script.tables.map((name) => tables[name]()).filter((part) => part.length > 0);
   for (const [at, part] of printed.entries()) {
     if (at > 0) lines.push("");
     lines.push(...part);
   }
-  return lines;
+  return { lines, failures };
+}
+
+/** What a run prints, and what failed in the rounds it printed. */
+interface Printed {
+  readonly lines: readonly string[];
+  readonly failures: readonly string[];
 }
 
 /**
@@ -455,7 +512,8 @@ function directoryOf<Measurement, Table extends string>(
  *   error go.
  * @returns 0 once printed; 2 on bad arguments, a directory it may not use, an unreadable kept file
  *   or header, a wait that ran out, tries spent short of the rounds asked or a failed round, each
- *   named on the error output, after the usage lines when the arguments are not valid.
+ *   named on the error output, after the usage lines when the arguments are not valid; 2 once
+ *   printed when the script's `failuresOf` lists a failure, naming each.
  * @throws The filesystem error from creating the temporary directory or removing it.
  */
 export async function runRounds<Measurement, Table extends string>(
@@ -473,16 +531,21 @@ export async function runRounds<Measurement, Table extends string>(
   const { source } = asked;
   const temporary = source.kind === "measure" && source.rounds.out === undefined;
   const dir = directoryOf(script, source);
-  let lines: string[] | undefined;
+  let printed: Printed | undefined;
   try {
-    lines = await printedLines(script, asked, dir, input);
+    printed = await printedLines(script, asked, dir, input);
   } catch (error) {
     input.output.error(`${script.program}: ${thrownMessage(error)}`);
     return 2;
   } finally {
     if (temporary) rmSync(dir, { recursive: true, force: true });
   }
-  if (lines === undefined) return 2;
-  for (const line of lines) input.output.line(line);
-  return 0;
+  if (printed === undefined) return 2;
+  for (const line of printed.lines) input.output.line(line);
+  const { failures } = printed;
+  if (failures.length === 0) return 0;
+  input.output.error(
+    `${script.program}: ${String(failures.length)} failed:\n${failures.map((line) => `  ${line}`).join("\n")}`,
+  );
+  return 2;
 }

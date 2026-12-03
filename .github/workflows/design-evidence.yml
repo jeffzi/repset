@@ -1,33 +1,52 @@
 name: Design evidence
 
-# Runs the A/A contests on a shared runner, on Node and Bun at 100 repetitions, and keeps the run's
-# report and header as an artifact. Start it from the Actions tab, or push to the `design-evidence`
-# branch.
+# Measures the design records' evidence on a shared runner and keeps the files as artifacts. Start
+# it from the Actions tab, or add the `design-evidence` label to a pull request. Both jobs read the
+# runner's CPU first and end red there, naming the model, on any CPU other than an AMD EPYC 9V45:
+# the records compare figures from that CPU alone.
 on:
   workflow_dispatch:
-  push:
-    branches: [design-evidence]
+  pull_request:
+    types: [labeled]
 
 # A superseded run's figures would describe a commit that is no longer the ref's head, so a later
-# start on the same ref cancels it.
+# start on the same ref cancels it. The label is part of the group, so adding any other label
+# starts a run of its own that cancels nothing.
 concurrency:
-  group: design-evidence-${{ github.ref }}
+  group: design-evidence-${{ github.event.label.name || 'dispatch' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions: {}
 
 jobs:
   aa:
-    name: A/A contests
+    name: A/A contests and empty-body runs
+    if:
+      ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'design-evidence'
+      }}
     permissions:
       contents: read
-    # 7 contests of 2 contenders, 100 repetitions on 2 runtimes: 2,800 measuring processes.
-    timeout-minutes: 240
+    # 7 contests of 2 contenders at 100 repetitions on 2 runtimes, then 59 runs of the empty-body
+    # bench, under GitHub's limit of 6 hours.
+    timeout-minutes: 350
     runs-on: ubuntu-latest
 
     steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      # The pull request's head commit, not GitHub's merge of it with main, so a set's header names
+      # a commit of the branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
@@ -39,15 +58,74 @@ jobs:
 
       - name: A/A contests on Node and Bun
         env:
-          OUT: ${{ runner.temp }}/design-evidence
+          OUT: ${{ runner.temp }}/design-evidence/aa
         run: >-
           node --import tsx scripts/design/contests/run.ts scripts/design/contests/aa.bench.ts --out
           "$OUT" --runtime node,bun --contest-repetition-count 100
 
+      # Runs after a red A/A step too; the job still ends red when either step does. A wrong CPU
+      # ends the job at its first step, so this step and the upload wait for that one to pass.
+      - name: Empty-body bench on Node and Bun
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        env:
+          OUT: ${{ runner.temp }}/design-evidence/empty-body
+        run: >-
+          node --import tsx scripts/design/contests/run.ts
+          scripts/design/timing/empty-body-ratio.bench.ts --out "$OUT" --runs 59 --keep-going
+          --runtime node,bun
+
       - name: Upload the reports
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: design-evidence-aa
           path: ${{ runner.temp }}/design-evidence
+          if-no-files-found: error
+
+  empty-body-probe:
+    name: Empty-body ratio probe
+    if:
+      ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'design-evidence'
+      }}
+    permissions:
+      contents: read
+    # 310 rounds of 12 bodies on 2 runtimes, one process each: 3.3 to 4.3 hours, under GitHub's
+    # limit of 6 hours.
+    timeout-minutes: 350
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node bun aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      - name: Empty-body ratio probe on Node and Bun
+        env:
+          OUT: ${{ runner.temp }}/empty-body-probe
+        run: node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --out "$OUT"
+
+      - name: Upload the kept files
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-empty-body-probe
+          path: ${{ runner.temp }}/empty-body-probe
           if-no-files-found: error

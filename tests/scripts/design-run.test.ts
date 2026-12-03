@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -45,6 +45,12 @@ bench("banana", () => {
   if (process.env["DESIGN_RUN_FRUIT"] !== "kiwi") throw new Error("no kiwi");
 });
 `;
+
+/** Whether the series in `out` set any file aside under `rejected/`; false when it holds none. */
+function setAsideIn(out: string): boolean {
+  const rejected = join(out, "rejected");
+  return existsSync(rejected) && readdirSync(rejected).length > 0;
+}
 
 /** Whether any text printed to each stream matches `pattern`. */
 function mentionedOn(
@@ -658,7 +664,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         files: runFilesIn(out),
-        setAside: readdirSync(join(out, "rejected")).length > 0,
+        setAside: setAsideIn(out),
       }).toStrictEqual({ status: 2, files: [], setAside: true });
     });
 
@@ -697,7 +703,7 @@ describe("runSeries", () => {
         status: series.status,
         named: series.stderr.some((text) => text.includes("banana.bench.ts: no such file")),
         files: runFilesIn(out),
-        setAside: readdirSync(join(out, "rejected")).length > 0,
+        setAside: setAsideIn(out),
       }).toStrictEqual({ status: 2, named: true, files: [], setAside: true });
     });
   });

@@ -367,7 +367,7 @@ describe("the contest scripts' count options", () => {
     it("exits 2 with the same sentence in every script, naming the option, the value and the least count", () => {
       const rejected = [
         { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
-        { script: "count.ts", option: "--pairs", value: "0", rest: [] },
+        { script: "count.ts", option: "--rounds", value: "0", rest: [] },
         { script: "judge-cost.ts", option: "--runs", value: "x", rest: [] },
       ];
 

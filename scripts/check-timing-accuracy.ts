@@ -267,7 +267,7 @@ function onlyResult(
  *   a report holding exactly one result, or its measurement holds no time.
  * @throws Whatever `check` throws.
  */
-function repsetReading(
+export function repsetReading(
   name: string,
   end: RunEnd,
   reportPath: string,

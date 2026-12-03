@@ -161,6 +161,26 @@ export function quotedList(names: readonly string[], conjunction: string): strin
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
 }
 
+/**
+ * Lays out a table as lines of left-aligned columns, two spaces apart.
+ *
+ * @param header - The column titles.
+ * @param rows - The rows, one cell per column.
+ * @returns The header line, then one line per row, each column padded to its widest cell and each
+ *   line's trailing spaces trimmed.
+ */
+export function aligned(header: readonly string[], rows: readonly (readonly string[])[]): string[] {
+  const widths = header.map((title, column) =>
+    Math.max(title.length, ...rows.map((row) => (row[column] ?? "").length)),
+  );
+  return [header, ...rows].map((cells) =>
+    cells
+      .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+      .join("  ")
+      .trimEnd(),
+  );
+}
+
 /** How many distinct pairs `size` items form. */
 export function pairsOf(size: number): number {
   return (size * (size - 1)) / 2;

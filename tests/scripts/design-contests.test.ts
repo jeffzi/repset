@@ -1,14 +1,30 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import { analyzeAa, nullWindows, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
 import { analyzeGaps, callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
-import { logRatios, positionRatios, signedPercent } from "../../scripts/design/contests/report.js";
+import {
+  logRatios,
+  positionRatios,
+  signedPercent,
+  standardDeviation,
+} from "../../scripts/design/contests/report.js";
 import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
-import { errorOf } from "../helpers/error-of.js";
-import { ROOT } from "../helpers/fixture-path.js";
+import {
+  A,
+  B,
+  cellAt,
+  CONTEST,
+  FAILING_WINDOW,
+  firstLine,
+  nonEmpty,
+  pairCalling,
+  readReports,
+  reportFile,
+  runScript,
+  sortedRows,
+  steadyAt,
+  tableRows,
+  WIDE_RATIOS,
+} from "../helpers/contest-scripts.js";
 import {
   contender,
   contenderOver,
@@ -18,14 +34,10 @@ import {
   reportOf,
 } from "../helpers/report-results.js";
 import type { Process } from "../helpers/report-results.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
-const CONTEST = "apple";
 const STEADY_MEDIANS = [100, 101, 102, 103, 104, 105, 106] as const;
 const SLOWER_MEDIANS = [110, 111, 112, 113, 114, 115, 116] as const;
-const A = `${CONTEST}/a`;
-const B = `${CONTEST}/b`;
 const BASE = `${CONTEST}/base`;
 const SLOW = `${CONTEST}/slow`;
 
@@ -102,71 +114,13 @@ describe("positionRatios", () => {
   });
 });
 
-// Window 1 agrees in sign (p 2/128); window 2 alternates (p 1); the 15th ratio is left over.
-const WINDOWED_RATIOS = [
-  0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.01, -0.02, 0.03, -0.04, 0.05, -0.06, 0.07, 0.08,
-];
+describe("standardDeviation", () => {
+  it("divides by one less than the count, as the sample standard deviation does", () => {
+    const spread = standardDeviation([1, 3]);
 
-describe("nullWindows", () => {
-  it("counts the disjoint windows of the given size, dropping the remainder", () => {
-    const counted = nullWindows(WINDOWED_RATIOS, 7);
-
-    expect(counted.windows).toBe(2);
-  });
-
-  it("counts the windows at p ≤ 0.05", () => {
-    const counted = nullWindows(WINDOWED_RATIOS, 7);
-
-    expect(counted.reaching).toBe(1);
+    expect(spread).toBeCloseTo(Math.SQRT2, 12);
   });
 });
-
-describe("timerFloor", () => {
-  describe("when the contenders' timers differ", () => {
-    it("takes the coarser contender's timer over the smaller headline median", () => {
-      // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
-      // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
-      const a = contenderOf("a", firstAt([1000, 1000]), { resolution: 10 });
-      const measuredB = contenderOf("b", secondAt([1000, 1000]));
-      const b: MeasuredResult = {
-        ...measuredB,
-        time: { unit: "ns/call", median: 500, resolution: 15 },
-      };
-      const entry = contestOf(2);
-      const report = reportOf([a, b], { contests: [entry] });
-
-      const floor = timerFloor(report, entry, { a: A, b: B });
-
-      expect(floor.resolution).toBeCloseTo(0.03, 12);
-      expect(floor.floor).toBeCloseTo(0.0375, 12);
-    });
-  });
-
-  describe("when the contest has no timed contender", () => {
-    it("throws a RangeError", () => {
-      const entry = contestOf(2);
-      const report = reportOf([], { contests: [entry] });
-
-      const error = errorOf(() => timerFloor(report, entry, { a: A, b: B }));
-
-      expect(error).toBeInstanceOf(RangeError);
-    });
-  });
-});
-
-/** The pair of the contest's two contenders, called with `faster`. */
-function pairCalling(faster: string | null): ContestPair {
-  return {
-    a: A,
-    b: B,
-    ratio: 1.05,
-    interval: [1.01, 1.09],
-    p: 0.0156,
-    pAdjusted: 0.0156,
-    faster,
-    tie: faster === null ? "repetitions" : null,
-  };
-}
 
 describe("analyzeGaps", () => {
   it("counts one contest's calls over every report given", () => {
@@ -177,12 +131,159 @@ describe("analyzeGaps", () => {
       return contestReport(base, slow, 7, [pair]);
     };
 
-    const lines = analyzeGaps([
-      { path: "kiwi.json", report: report() },
-      { path: "plum.json", report: report() },
-    ]);
+    const lines = analyzedGaps([report(), report()]);
 
     expect(lines.some((line) => wordsInOrder(CONTEST, "faster 2/2").test(line))).toBe(true);
+  });
+
+  it("counts a failed run apart from the runs it divides the calls by", () => {
+    const base = contenderOver(CONTEST, "base", firstAt([100]));
+    const slow = failedContender(CONTEST, "slow", []);
+    const failedRun = contestReport(base, slow, 2);
+    const steady = steadyAt(1.1);
+
+    const lines = analyzedGaps([gapReport(steady), gapReport(steady), failedRun]);
+
+    expect(lines.some((line) => wordsInOrder(CONTEST, "faster 2/2", "failed 1").test(line))).toBe(
+      true,
+    );
+  });
+
+  it("counts as outliers the repetitions further than 5 % from the estimate, on either side", () => {
+    const center = Array.from({ length: 11 }, () => Math.log(1.1));
+    const near = [Math.log(1.06), Math.log(1.14)];
+    const far = [Math.log(1.04), Math.log(1.16)];
+    const report = gapReport([...center, ...near, ...far]);
+
+    const lines = analyzedGaps([report], "calls");
+
+    expect(lines.some((line) => wordsInOrder("2 repetitions", "4.00", "16.00").test(line))).toBe(
+      true,
+    );
+  });
+});
+
+/**
+ * A run of the gap contest `name` whose slow contender reads base's 100 ns times e to each of
+ * `ratios`, one repetition per ratio, base first, at a timer resolution of 1 % of base's median.
+ */
+function gapReport(ratios: readonly number[], name = CONTEST): Report {
+  const processes = (order: number, median: (ratio: number) => number) =>
+    nonEmpty(
+      ratios.map((ratio, index) => ({ repetition: index + 1, order, median: median(ratio) })),
+    );
+  const base = contenderOver(
+    name,
+    "base",
+    processes(1, () => 100),
+    { resolution: 1 },
+  );
+  const slow = contenderOver(
+    name,
+    "slow",
+    processes(2, (ratio) => 100 * Math.exp(ratio)),
+    { resolution: 1 },
+  );
+  const pair: ContestPair = { ...pairCalling(base.id), a: base.id, b: slow.id };
+  const contenders = [contender(base.id, 100), contender(slow.id, 100)];
+  return reportOf([base, slow], {
+    contests: [contest(name, ratios.length, contenders, [pair])],
+  });
+}
+
+/** The lines `analyzeGaps` prints for `reports`, read from `kiwi-1.json` on, at the floor factors 1, 1.25, 1.5 and 2. */
+function analyzedGaps(reports: readonly Report[], table?: string): string[] {
+  const options = { paths: [], floorFactors: [1, 1.25, 1.5, 2] };
+  return analyzeGaps(readReports(reports), table === undefined ? options : { ...options, table });
+}
+
+describe("analyze-gaps's floors table", () => {
+  // Windows of 7, read in each run apart: the first run holds three full windows and 3 repetitions
+  // left over, the second one full window and 4 left over. Read as one series, the 35 repetitions
+  // would make five windows.
+  const leftOver = [0.05, 0.05, 0.05];
+  const reports = [
+    gapReport([...steadyAt(1.011), ...steadyAt(1.022), ...steadyAt(1 / 1.016), ...leftOver]),
+    gapReport([...FAILING_WINDOW, ...leftOver, 0.05]),
+  ];
+
+  it.each([
+    { factor: "1×", counts: ["4", "3", "1 of 3", "86.46 %"] },
+    { factor: "1.25×", counts: ["4", "2", "1 of 2", "97.47 %"] },
+    { factor: "2×", counts: ["4", "1", "0 of 1", "95.00 %"] },
+  ])(
+    "prints at $factor the windows of every run, those showing a verdict, the wrong ones among them and the exact 95 % bound on their share",
+    ({ factor, counts }) => {
+      const lines = analyzedGaps(reports, "floors");
+
+      const printed = ["windows", "verdicts", "wrong", "bound"].map((column) =>
+        cellAt(lines, column, `node ${CONTEST}`, factor),
+      );
+
+      expect(printed).toStrictEqual(counts);
+    },
+  );
+
+  it("prints - for the bound when no window shows a verdict", () => {
+    const lines = analyzedGaps([gapReport(FAILING_WINDOW)], "floors");
+
+    const printed = ["windows", "verdicts", "wrong", "bound"].map((column) =>
+      cellAt(lines, column, `node ${CONTEST}`, "1×"),
+    );
+
+    expect(printed).toStrictEqual(["1", "0", "0 of 0", "-"]);
+  });
+
+  it("prints a row per factor --floor-factors names", () => {
+    const path = reportFile(gapReport(steadyAt(1.022)));
+
+    const run = runScript("analyze-gaps.ts", [
+      "--floor-factors",
+      "1.5,3",
+      "--table",
+      "floors",
+      path,
+    ]);
+
+    const factors = tableRows(run.stdout.split("\n"))
+      .slice(1)
+      .map((cells) => cells[1]);
+    expect(factors).toStrictEqual(["1.5×", "3×"]);
+  });
+});
+
+describe("analyze-gaps's --table", () => {
+  const GAP_TABLES = ["calls", "floors"];
+
+  /** Two runs of a contest over 100 repetitions spread far apart, wide enough to fill every column. */
+  function wideReports(): Report[] {
+    const report = gapReport(WIDE_RATIOS, "allocating-1000");
+    return [report, report];
+  }
+
+  it("prints with each name a part of the full output, the parts together making all of it", () => {
+    const reports = wideReports();
+
+    const parts = GAP_TABLES.map((table) => tableRows(analyzedGaps(reports, table)));
+
+    expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzedGaps(reports))));
+  });
+
+  it("prints no table line longer than 100 characters", () => {
+    const reports = wideReports();
+
+    const lines = analyzedGaps(reports).filter((line) => !line.startsWith("#"));
+
+    expect(lines.filter((line) => line.length > 100)).toStrictEqual([]);
+  });
+
+  describe("when it names no table", () => {
+    it("exits 2 listing the table names", () => {
+      const run = runScript("analyze-gaps.ts", ["--table", "banana", "kiwi.json"]);
+
+      expect(run.status).toBe(2);
+      expect(GAP_TABLES.filter((name) => !run.stderr.includes(name))).toStrictEqual([]);
+    });
   });
 });
 
@@ -198,30 +299,6 @@ describe("callOf", () => {
     expect(classified).toBe(call);
   });
 });
-
-/** Runs the contest script `script` with `args` from the repository root. */
-function runScript(script: string, args: readonly string[]): SpawnSyncReturns<string> {
-  return spawnSync(
-    process.execPath,
-    ["--import", "tsx", `scripts/design/contests/${script}`, ...args],
-    { cwd: ROOT, encoding: "utf8" },
-  );
-}
-
-/** The first line of `text`. */
-function firstLine(text: string): string {
-  return text.split("\n", 1)[0] ?? "";
-}
-
-/** The path of a fresh file `name` holding `value` as JSON. */
-function jsonFile(name: string, value: unknown): string {
-  return join(temporaryProject("design-contests-", { [name]: JSON.stringify(value) }), name);
-}
-
-/** The path of a fresh file holding `report` as JSON. */
-function reportFile(report: Report): string {
-  return jsonFile("kiwi.json", report);
-}
 
 /** A report of the contest between `first` and `second` over `repetitionCount` repetitions, judged by `pairs`. */
 function contestReport(
@@ -246,118 +323,6 @@ describe.each([
 
       expect(run.status).toBe(2);
       expect(firstLine(run.stderr)).toMatch(new RegExp(`^${script}: `, "u"));
-    });
-  });
-});
-
-/** The lines `analyzeAa` prints for `report` alone, over a window of 7. */
-function analyzeOne(report: Report): string[] {
-  return analyzeAa([{ path: "kiwi.json", report }], { paths: [], window: 7 });
-}
-
-describe("analyze-aa", () => {
-  it("names each report's path and seed in its header", () => {
-    const report = reportOf([], { contests: [contestOf(7)], seed: 1234 });
-
-    const [header] = analyzeOne(report);
-
-    expect(header).toMatch(wordsInOrder("kiwi.json", 1234));
-  });
-
-  it("exits 0 printing the contest when the report is good", () => {
-    const a = contenderOf("a", firstAt(STEADY_MEDIANS));
-    const b = contenderOf("b", secondAt(SLOWER_MEDIANS));
-    const path = reportFile(contestReport(a, b, STEADY_MEDIANS.length, [pairCalling(A)]));
-
-    const run = runScript("analyze-aa.ts", [path]);
-
-    expect(run.status).toBe(0);
-    expect(run.stdout).toMatch(wordsInOrder(CONTEST));
-  });
-
-  describe("when the contest tied on the timer", () => {
-    it("prints the gap the floor held, whichever contender the ratio favors", () => {
-      const a = contenderOf("a", firstAt(STEADY_MEDIANS));
-      const b = contenderOf("b", secondAt(STEADY_MEDIANS));
-      const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
-      const report = contestReport(a, b, STEADY_MEDIANS.length, [tied]);
-
-      const lines = analyzeOne(report);
-
-      expect(lines.some((line) => wordsInOrder("timer", "2.000").test(line))).toBe(true);
-    });
-  });
-
-  describe("when the report lists the later name first", () => {
-    it("takes the earlier name as a, so b/a reads the later one over it", () => {
-      const base = contenderOver(CONTEST, "base", firstAt(STEADY_MEDIANS));
-      const slow = contenderOver(CONTEST, "slow", secondAt(SLOWER_MEDIANS));
-      const entry = contest(CONTEST, 7, [contender(SLOW, 113), contender(BASE, 103)], []);
-      const report = reportOf([slow, base], { contests: [entry] });
-
-      const lines = analyzeOne(report);
-
-      expect(lines.some((line) => /b\/a: \+/u.test(line))).toBe(true);
-    });
-  });
-
-  describe("when the test left the pair tied", () => {
-    it("says the tie is on repetitions", () => {
-      const a = contenderOf("a", firstAt(STEADY_MEDIANS));
-      const b = contenderOf("b", secondAt(STEADY_MEDIANS));
-      const report = contestReport(a, b, STEADY_MEDIANS.length, [pairCalling(null)]);
-
-      const lines = analyzeOne(report);
-
-      expect(lines.some((line) => wordsInOrder("tie", "on repetitions").test(line))).toBe(true);
-    });
-  });
-
-  describe("when a contest does not have exactly two contenders", () => {
-    it("throws a RangeError naming the contest and its contender count", () => {
-      const contenders = [contender(A, 100), contender(B, 100), contender(BASE, 100)];
-      const report = reportOf([], { contests: [contest(CONTEST, 7, contenders, [])] });
-
-      const error = errorOf(() => analyzeOne(report));
-
-      expect(error).toBeInstanceOf(RangeError);
-      expect(error.message).toMatch(wordsInOrder(CONTEST, 3));
-    });
-  });
-
-  describe("when no cell count is given", () => {
-    it("sets the joint level over the report's own contests", () => {
-      const report = reportOf([], { contests: [contestOf(7), contestOf(7), contestOf(7)] });
-
-      const [header] = analyzeOne(report);
-
-      expect(header).toMatch(/\/3$/u);
-    });
-  });
-
-  describe("when an argument is not valid", () => {
-    it.each<{ problem: string; args: readonly string[]; named: string }>([
-      {
-        problem: "a window that is not a number",
-        args: ["--window", "apple", "kiwi.json"],
-        named: "apple",
-      },
-      {
-        problem: "a window too short for an interval",
-        args: ["--window", "3", "kiwi.json"],
-        named: "3",
-      },
-      {
-        problem: "a cell count above 2^53",
-        args: ["--cells", "9007199254740993", "kiwi.json"],
-        named: "9007199254740993",
-      },
-    ])("exits 2 naming $problem", ({ args, named }) => {
-      const run = runScript("analyze-aa.ts", args);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-aa\.ts: /u);
-      expect(firstLine(run.stderr)).toMatch(wordsInOrder(named));
     });
   });
 });

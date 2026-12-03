@@ -1,9 +1,12 @@
 /**
  * The reading of repset reports that the contest analysis scripts share: each contender's process
- * medians per repetition, the per-repetition log ratios the contest judges, how the scripts print
- * an estimate, and how each script's command line reads its reports.
+ * medians per repetition, the per-repetition log ratios the contest judges, the windows of the
+ * default repetition count those ratios are read in, how the scripts print an estimate, and how
+ * each script's command line reads its reports, its floor factors and its table.
  */
 import {
+  fewestRepetitions,
+  gapOf,
   hodgesLehmann,
   isTimed,
   logRatios as judgedLogRatios,
@@ -12,13 +15,51 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
+import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand } from "./command.js";
+
+/**
+ * The fewest repetitions a window can hold for an interval at level `1 − ALPHA` to exist, and the
+ * fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
+ */
+export const MIN_WINDOW = fewestRepetitions(1);
+
+/** The repetitions repset runs for a two-contender contest that measures time and sets no count. */
+export const DEFAULT_WINDOW = repetitionsOf(2, { measure: ["time"] });
+
+/** The timer resolutions per call a window's gap is held to when `--floor-factors` is not given. */
+export const DEFAULT_FLOOR_FACTORS = "1,1.25,1.5,2";
+
+/** One window of a contest's log ratios, read as a contest of its own would be. */
+export interface Window {
+  readonly estimate: number;
+  /** Half the width of its 95 % interval, in log ratio. */
+  readonly halfWidth: number;
+  /** Whether it holds enough nonzero log ratios to reach `p ≤ ALPHA` at all. */
+  readonly passable: boolean;
+  readonly passing: boolean;
+}
 
 /** A report, with the path it was read from. */
 export interface ReadReport {
   readonly path: string;
   readonly report: Report;
+}
+
+/** The options every analysis script's command line holds. */
+export interface AnalysisOptions {
+  /** The report files to read. */
+  readonly paths: readonly string[];
+  /** The timer resolutions per call a passing window's gap must exceed, one count per factor. */
+  readonly floorFactors: readonly number[];
+  /** The one table to print; `undefined` prints them all. */
+  readonly table?: string | undefined;
+}
+
+/** A contest's name on its runtime, as the analysis scripts name its cell. */
+export function cellName(contest: Contest): string {
+  return `${contest.runtime.name} ${contest.name}`;
 }
 
 /** A contender's process that ran in a repetition and timed its case. */
@@ -115,6 +156,125 @@ export function positionRatios(report: Report, contest: Contest): number[] {
   return ratios;
 }
 
+/** The disjoint windows of `window` ratios, from the first, the remainder dropped. */
+function windowsOf(ratios: readonly number[], window: number): number[][] {
+  const windows: number[][] = [];
+  for (let start = 0; start + window <= ratios.length; start += window) {
+    windows.push(ratios.slice(start, start + window));
+  }
+  return windows;
+}
+
+/**
+ * Reads the disjoint windows of log ratios, each as a contest of its own would be.
+ *
+ * @param ratios - The per-repetition log ratios, in repetition order.
+ * @param window - The repetitions in one window; the ratios left over after the last full window
+ *   are dropped.
+ * @returns Each window's estimate, 95 % half-width, and whether it can pass and passes `p ≤ ALPHA`.
+ * @throws RangeError When `window` is too few for an interval at 95 %.
+ */
+export function readWindows(ratios: readonly number[], window: number): Window[] {
+  return windowsOf(ratios, window).map((slice) => {
+    const [low, high] = signedRankInterval(slice, 1 - ALPHA);
+    return {
+      estimate: hodgesLehmann(slice),
+      halfWidth: (high - low) / 2,
+      passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
+      passing: signedRankP(slice) <= ALPHA,
+    };
+  });
+}
+
+/** Whether a window passes and its gap exceeds `factor` timer resolutions per call. */
+export function clearsFloor(window: Window, factor: number, resolution: number): boolean {
+  return window.passing && gapOf(window.estimate) > factor * resolution;
+}
+
+/**
+ * Reads `--floor-factors`.
+ *
+ * @param text - The comma-separated factors.
+ * @returns The factors, in the order given.
+ * @throws Error naming `text` when a factor is not a number above 0.
+ */
+function floorFactorsOption(text: string): number[] {
+  const factors = text.split(",").map((part) => (part.trim() === "" ? Number.NaN : Number(part)));
+  if (factors.some((factor) => !Number.isFinite(factor) || factor <= 0)) {
+    throw new Error(`--floor-factors needs numbers above 0, separated by commas, got ${text}`);
+  }
+  return factors;
+}
+
+/**
+ * Reads `--table`.
+ *
+ * @param text - The name given.
+ * @param names - The script's table names.
+ * @returns The name, as one of `names`.
+ * @throws RangeError listing `names` when `text` is none of them.
+ */
+function tableOption<Name extends string>(text: string, names: readonly Name[]): Name {
+  const found = names.find((name) => name === text);
+  if (found === undefined) {
+    throw new RangeError(`--table names one of ${names.join(", ")}, got ${text}`);
+  }
+  return found;
+}
+
+/**
+ * Reads the options every analysis script's command line holds.
+ *
+ * @param tables - The script's table names.
+ * @param values - `--floor-factors` and `--table` as given, and the positional arguments.
+ * @returns The report paths, the floor factors and the table.
+ * @throws Error naming `--floor-factors`' text when a factor is not a number above 0, or saying no
+ *   report is named when there is no path.
+ * @throws RangeError listing `tables` when `--table` names none of them.
+ */
+export function analysisOptions(
+  tables: readonly string[],
+  values: {
+    readonly floorFactors: string;
+    readonly table: string | undefined;
+    readonly paths: readonly string[];
+  },
+): AnalysisOptions {
+  const floorFactors = floorFactorsOption(values.floorFactors);
+  if (values.table !== undefined) tableOption(values.table, tables);
+  if (values.paths.length === 0) throw new Error("no report named");
+  return { paths: values.paths, floorFactors, table: values.table };
+}
+
+/**
+ * Selects the tables to print.
+ *
+ * @param names - The script's table names.
+ * @param table - The one table asked for, `undefined` for all of them.
+ * @returns `names`, or the one name asked for.
+ * @throws RangeError listing `names` when `table` is none of them.
+ */
+export function tableNames<Name extends string>(
+  names: readonly Name[],
+  table: string | undefined,
+): readonly Name[] {
+  return table === undefined ? names : [tableOption(table, names)];
+}
+
+/**
+ * Prints each table under its name, after a blank line.
+ *
+ * @param names - The tables to print, in order.
+ * @param tables - Each table's lines, read when it is printed.
+ * @returns The lines of every table in `names`.
+ */
+export function tableSections<Name extends string>(
+  names: readonly Name[],
+  tables: Readonly<Record<Name, () => string[]>>,
+): string[] {
+  return names.flatMap((name) => ["", `# ${name}`, ...tables[name]()]);
+}
+
 /**
  * Prints a log ratio as a signed percentage, `exp(x) − 1`, to two decimals.
  *
@@ -132,8 +292,7 @@ export function percent(logRatio: number): string {
  * @returns The percentage, `+` before zero or more and `-` before less.
  */
 export function signedPercent(fraction: number): string {
-  const value = fraction * 100;
-  return `${value >= 0 ? "+" : ""}${percentOf(fraction, 2)}`;
+  return `${fraction >= 0 ? "+" : ""}${percentOf(fraction, 2)}`;
 }
 
 /**
@@ -176,6 +335,23 @@ export function estimateLine(ratios: readonly number[], level: number): string {
 }
 
 /**
+ * Reads the report of a run that ran every case.
+ *
+ * @param script - The script's name, which the error names.
+ * @param path - The report file.
+ * @returns The report.
+ * @throws Error naming `path` when the file is not a readable repset report, or when the stop
+ *   signal ended its run before every case ran.
+ */
+function completeReport(script: string, path: string): Report {
+  const report = readReport(script, path);
+  if (report.interrupted) {
+    throw new Error(`${path} is the report of an interrupted run, which left cases out`);
+  }
+  return report;
+}
+
+/**
  * Runs one analysis script's command: parses the process's arguments, reads every report they
  * name, then prints the analysis line by line.
  *
@@ -186,10 +362,10 @@ export function estimateLine(ratios: readonly number[], level: number): string {
  * @param analyze - Turns the reports, in the arguments' order, into the lines to print, throwing an
  *   error that says what is wrong when it rejects them.
  * @returns 0 once printed, or 2 after printing to stderr what is wrong with the arguments and the
- *   usage, the error naming a file that is not a readable repset report, or why `analyze` rejected
- *   the reports.
+ *   usage, the error naming a file that is not a readable repset report or is an interrupted run's,
+ *   or why `analyze` rejected the reports.
  */
-export function runAnalysis<Options extends { readonly paths: readonly string[] }>(
+export function runAnalysis<Options extends AnalysisOptions>(
   script: string,
   usage: string,
   parse: (args: readonly string[]) => Options,
@@ -202,7 +378,7 @@ export function runAnalysis<Options extends { readonly paths: readonly string[] 
       parse,
       work: (options) =>
         analyze(
-          options.paths.map((path) => ({ path, report: readReport(script, path) })),
+          options.paths.map((path) => ({ path, report: completeReport(script, path) })),
           options,
         ),
     },

@@ -49,7 +49,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { aligned, property } from "../../../src/utils.js";
+import { aligned, isCount, property } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -58,10 +58,12 @@ import {
   acceptedRounds,
   errorOf,
   exitedCleanly,
+  failureIn,
   failuresIn,
   isRuntime,
   markRound,
   nonEmptyLines,
+  parsedLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
@@ -254,14 +256,11 @@ type KeptOutcome = Pick<KeptLine, "measured" | "empty" | "clockStepNs" | "error"
  *   clock step; `undefined` for anything else.
  */
 function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
-  const error = property(value, "error");
-  if (error === null) return readingIn(value);
-  const failed =
-    typeof error === "string" &&
-    property(value, "measured") === null &&
-    property(value, "empty") === null &&
-    property(value, "clockStepNs") === null;
-  return failed ? { measured: null, empty: null, clockStepNs: null, error } : undefined;
+  if (property(value, "error") === null) return readingIn(value);
+  const error = failureIn(value, ["measured", "empty", "clockStepNs"]);
+  return error === undefined
+    ? undefined
+    : { measured: null, empty: null, clockStepNs: null, error };
 }
 
 /**
@@ -275,14 +274,9 @@ function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
  *   {@link keptOutcomeOf}).
  */
 function keptLineFrom(text: string, runtime: string, body: string): KeptLine | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
+  const value = parsedLine(text);
   const round = property(value, "round");
-  if (typeof round !== "number" || !Number.isSafeInteger(round) || round < 1) return undefined;
+  if (!isCount(round, 1)) return undefined;
   if (!isRuntime(runtime) || property(value, "runtime") !== runtime) return undefined;
   if (property(value, "body") !== body) return undefined;
   const outcome = keptOutcomeOf(value);

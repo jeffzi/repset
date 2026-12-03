@@ -62,12 +62,12 @@
  *   change, `applied`, and the rest, `other`: how many, and their medians of the warmup samples, the
  *   calls per sample the timing settled on, the warmup time and the reading.
  */
-import { appendFileSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { property } from "../../../src/utils.js";
+import { isCount, property } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -77,13 +77,16 @@ import {
   acceptedRounds,
   checkRounds,
   DEFAULT_ROUNDS,
+  distinctListOf,
   errorOf,
   exitedCleanly,
+  failureIn,
   failuresIn,
   inRoundOrder,
   isRuntime,
+  keptLinesIn,
   markRound,
-  nonEmptyLines,
+  parsedLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
@@ -214,23 +217,6 @@ function processName(round: number, runtime: Runtime, body: string, variant: str
 }
 
 /**
- * Reads the factors `--factors` lists.
- *
- * @param text - The option's value, factors separated by commas.
- * @returns The factors, in the order given.
- * @throws Error naming `--factors` when a factor is not a whole number above 1 or comes twice.
- */
-function factorsOf(text: string): string[] {
-  const factors = text.split(",");
-  if (!factors.every((factor) => FACTOR.test(factor))) {
-    throw new Error(`--factors needs whole numbers above 1, got ${text}`);
-  }
-  if (new Set(factors).size !== factors.length)
-    throw new Error(`--factors names one twice: ${text}`);
-  return factors;
-}
-
-/**
  * Reads the series to measure from its options.
  *
  * @param valueOf - The value of each option, `undefined` when absent.
@@ -265,7 +251,7 @@ function variantsOf(measure: MeasureName, factors: string | undefined): readonly
   if (measure !== "growth") {
     throw new Error(`--factors applies to --measure growth alone, not ${measure}`);
   }
-  return factorsOf(factors);
+  return distinctListOf("factors", factors, FACTOR, "whole numbers above 1");
 }
 
 /**
@@ -385,12 +371,7 @@ async function measureRound(
  *   with an error.
  */
 function keptLineFrom(text: string, name: string): KeptLine | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
+  const value = parsedLine(text);
   const identity = keptIdentityOf(value, name);
   if (identity === undefined) return undefined;
   const outcome = keptOutcomeOf(value);
@@ -412,7 +393,7 @@ function keptIdentityOf(
   const [round, runtime, body, variant] = ["round", "runtime", "body", "variant"].map((key) =>
     property(value, key),
   );
-  if (typeof round !== "number" || !Number.isSafeInteger(round) || round < 1) return undefined;
+  if (!isCount(round, 1)) return undefined;
   if (typeof runtime !== "string" || !isRuntime(runtime)) return undefined;
   if (typeof body !== "string" || typeof variant !== "string") return undefined;
   return keptFile(runtime, body, variant) === name ? { round, runtime, body, variant } : undefined;
@@ -432,8 +413,8 @@ function keptOutcomeOf(value: unknown): Pick<KeptLine, "reading" | "error" | "gr
   const grown = keptGrowth(property(value, "growth"), read);
   if (grown === undefined) return undefined;
   if (read) return { ...grown, reading, error };
-  if (typeof error === "string" && reading === null) return { ...grown, reading, error };
-  return undefined;
+  const failure = failureIn(value, ["reading"]);
+  return failure === undefined ? undefined : { ...grown, reading: null, error: failure };
 }
 
 /**
@@ -461,16 +442,7 @@ function keptGrowth(kept: unknown, read: boolean): { readonly growth?: Growth | 
  * @throws The filesystem error from reading `dir` or a kept file.
  */
 function keptLines(dir: string): KeptLine[] {
-  const names = readdirSync(dir).filter((name) => KEPT_FILE.test(name));
-  if (names.length === 0)
-    throw new Error(`${dir} keeps no ${keptFile("node", "<body>", "<variant>")} file`);
-  return names.flatMap((name) =>
-    nonEmptyLines(join(dir, name)).map((text, at) => {
-      const line = keptLineFrom(text, name);
-      if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
-      return line;
-    }),
-  );
+  return keptLinesIn(dir, KEPT_FILE, keptLineFrom, keptFile("node", "<body>", "<variant>"));
 }
 
 /**

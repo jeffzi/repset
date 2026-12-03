@@ -1,11 +1,10 @@
 /**
- * What the probes that take one reading per fresh process share, `measure-empty-body-ratio.ts` and
- * `timing-loop-variants.ts`: reading `--runtime` and `--rounds`, starting a child on a runtime with
- * repset's child flags, reading what a child wrote to its reading file, and keeping one JSON line
- * per process in `<name>.jsonl` files, each accepted round marked by its `round-NN.json`. A line
- * whose round keeps no marker moves to `rejected/`, and no kept line names an absolute path.
- * `top-level-await.ts` reads its `--runtime` and `--rounds` here too, and orders its files by round
- * as the others order their variants.
+ * What the probes that take one reading per fresh process share: reading `--runtime`, `--rounds`
+ * and a list option of distinct entries, ordering a round's variants, starting a child on a runtime
+ * with repset's child flags, reading what a child wrote to its reading file, and keeping one JSON
+ * line per process in `<name>.jsonl` files, each accepted round marked by its `round-NN.json`, then
+ * reading those lines back. A line whose round keeps no marker moves to `rejected/`, and no kept
+ * line names an absolute path.
  */
 import { spawn } from "node:child_process";
 import {
@@ -86,6 +85,32 @@ export function runtimesOf(text: string): Runtime[] {
 }
 
 /**
+ * Reads a list of option values that each match one pattern.
+ *
+ * @param option - The option's name, without its dashes.
+ * @param text - The option's value, entries separated by commas.
+ * @param pattern - What each entry matches.
+ * @param needs - What the entries are, as the error says it.
+ * @returns The entries, in the order given.
+ * @throws Error naming the option when an entry does not match `pattern` or one comes twice.
+ */
+export function distinctListOf(
+  option: string,
+  text: string,
+  pattern: RegExp,
+  needs: string,
+): string[] {
+  const entries = text.split(",");
+  if (!entries.every((entry) => pattern.test(entry))) {
+    throw new Error(`--${option} needs ${needs}, got ${text}`);
+  }
+  if (new Set(entries).size !== entries.length) {
+    throw new Error(`--${option} names one twice: ${text}`);
+  }
+  return entries;
+}
+
+/**
  * Checks the rounds `--rounds` asks for.
  *
  * @param text - The value of `--rounds`, `undefined` when absent.
@@ -142,11 +167,68 @@ export function errorOf(written: unknown, end: RunEnd, places: Places): string {
     : howRunEnded("the process", end);
 }
 
+/**
+ * Parses a kept line without throwing, so a line that is not JSON reaches its caller to be named.
+ *
+ * @param text - The line.
+ * @returns The parsed value, or `undefined` when `text` is not JSON.
+ */
+export function parsedLine(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Reads the error of a kept line that holds an error alone.
+ *
+ * @param value - The parsed line.
+ * @param fields - The outcome fields a failed line holds as `null`.
+ * @returns The error, or `undefined` when it is not a string or a field in `fields` is not `null`.
+ */
+export function failureIn(value: unknown, fields: readonly string[]): string | undefined {
+  const error = property(value, "error");
+  const alone = fields.every((field) => property(value, field) === null);
+  return typeof error === "string" && alone ? error : undefined;
+}
+
 /** The lines of the kept file at `path`, without its blank ones. */
 export function nonEmptyLines(path: string): string[] {
   return readFileSync(path, "utf8")
     .split("\n")
     .filter((line) => line !== "");
+}
+
+/**
+ * Reads every kept line in `dir`.
+ *
+ * @param dir - The directory `--out` kept them in.
+ * @param pattern - The names of the kept files.
+ * @param lineFrom - Reads one line of the kept file it is in, by its name; `undefined` when the
+ *   line is not a kept line.
+ * @param fileName - The kept files' names, as the error that `dir` keeps none prints them.
+ * @returns The lines, file by file in the directory's order.
+ * @throws Error naming `dir` when it keeps no file, or naming the file and line that is not a kept
+ *   line.
+ * @throws The filesystem error from reading `dir` or a kept file.
+ */
+export function keptLinesIn<Line>(
+  dir: string,
+  pattern: RegExp,
+  lineFrom: (text: string, name: string) => Line | undefined,
+  fileName: string,
+): Line[] {
+  const names = readdirSync(dir).filter((name) => pattern.test(name));
+  if (names.length === 0) throw new Error(`${dir} keeps no ${fileName} file`);
+  return names.flatMap((name) =>
+    nonEmptyLines(join(dir, name)).map((text, at) => {
+      const line = lineFrom(text, name);
+      if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
+      return line;
+    }),
+  );
 }
 
 /**

@@ -76,6 +76,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Whether `value` is a safe integer of `least` or more. */
+export function isCount(value: unknown, least: number): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= least;
+}
+
 /**
  * Reads the message of a thrown value, without letting a read or a conversion throw in place of the
  * failure it describes.

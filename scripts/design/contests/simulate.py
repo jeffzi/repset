@@ -72,9 +72,7 @@ import reports
 ALPHA = 0.05
 SEED = 7
 SIMULATIONS = 2000
-# SLOW_SHARE and SLOW_SHIFT are provisional: never measured. Do not set them from noise.py's
-# slow-process shape: it counts robust SDs of the whole log median, shared noise included, not SDs
-# of the model's normal part.
+# SLOW_SHARE and SLOW_SHIFT are provisional: never measured.
 SLOW_SHARE = 0.05
 SLOW_SHIFT = 5.0
 NORMAL_SPREAD = 0.03

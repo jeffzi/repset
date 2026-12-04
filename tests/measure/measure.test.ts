@@ -294,6 +294,55 @@ function emptyBodyFasterAfter250Ms(): Scripted {
   };
 }
 
+/** A cost in clock resolutions, raised by `extra` resolutions on every `every`-th occurrence. */
+interface Spiked {
+  readonly steps: number;
+  readonly every: number;
+  readonly extra: number;
+}
+
+/**
+ * Builds a benchmark whose body and empty body read skewed, on a scripted clock. Setup and teardown
+ * end the run of reads. Rare spikes raise a mean while leaving the median sample untouched. Stubs
+ * `globalThis.gc` with a no-op.
+ *
+ * @param kind - The benchmark's lifecycle.
+ * @param body - The body's cost per call; its spikes are counted over its calls.
+ * @param read - How far a clock read that directly follows another moves the clock once the body
+ *   has run; its spikes are counted over those reads. Before the body's first call such a read
+ *   moves it one resolution.
+ * @returns The benchmark and its scripted clock.
+ */
+function skewedBench(kind: Kind, body: Spiked, read: Spiked): Scripted {
+  let bodyCalls = 0;
+  let follows = 0;
+  const spiked = (cost: Spiked, count: number): number =>
+    (cost.steps + (count % cost.every === 0 ? cost.extra : 0)) * STEP_MS;
+  const clock = steppedClock(() => {
+    if (bodyCalls === 0) return STEP_MS;
+    follows += 1;
+    return spiked(read, follows);
+  });
+  vi.stubGlobal("gc", () => undefined);
+  return {
+    benchmark: {
+      kind,
+      setup: () => {
+        clock.advance(0);
+        return 0;
+      },
+      fn: () => {
+        bodyCalls += 1;
+        clock.advance(spiked(body, bodyCalls));
+      },
+      teardown: () => {
+        clock.advance(0);
+      },
+    },
+    now: clock.now,
+  };
+}
+
 /**
  * Builds a benchmark whose warmup count passes the sampler's cap: a clock whose resolution is 1e-9
  * ms puts the cap at two calls per sample, and a body that moves the clock by nothing spans no clock
@@ -777,6 +826,70 @@ describe("measure", () => {
 
       expect(result.checks.ratioToEmptyBody).toBeCloseTo(800, 6);
     });
+
+    // A per-call body costs its steps a call, 100 resolutions more every 500th call; the per-call
+    // empty body reads one resolution a call, 4000 more every 4000th read: the means rise, the
+    // median samples stay on 125000 ns per empty call.
+    const PER_CALL_EMPTY = { steps: 1, every: 4000, extra: 4000 };
+
+    it("passes a per-call run at a calibrated count whose ratio of medians reaches 1.51 while its ratio of means is under 1.42, returning the ratio of medians", async () => {
+      const { benchmark, now } = skewedBench(
+        "perCall",
+        { steps: 2, every: 500, extra: 100 },
+        PER_CALL_EMPTY,
+      );
+
+      const result = await measure(benchmark, { now });
+
+      expect(result.checks.ratioToEmptyBody).toBe(2);
+    });
+
+    it("fails a per-call run at a calibrated count whose ratio of medians is under 1.51 in phase optimized-away, naming both medians", async () => {
+      const { benchmark, now } = skewedBench(
+        "perCall",
+        { steps: 1.5, every: 500, extra: 100 },
+        PER_CALL_EMPTY,
+      );
+
+      const error = await failure(measure(benchmark, { now }));
+
+      expect(error.phase).toBe("optimized-away");
+      expect(error.message).toMatch(/187500[^]*125000|125000[^]*187500/);
+    });
+
+    it("fails a per-call run at a fixed count whose ratio of means is under 1.42 while its ratio of medians reaches 1.51, naming both means", async () => {
+      const { benchmark, now } = skewedBench(
+        "perCall",
+        { steps: 2, every: 500, extra: 100 },
+        PER_CALL_EMPTY,
+      );
+
+      const error = await failure(measure(benchmark, { now, callsPerSample: 200 }));
+
+      expect(error.phase).toBe("optimized-away");
+      expect(error.message).toMatch(/274414\.063[^]*398437\.5|398437\.5[^]*274414\.063/);
+    });
+
+    // The shared-state body costs 340 resolutions a call; once it has run, the empty body reads 200
+    // resolutions a sample, 300 more every fifth read: medians 1.7 apart, means under 1.42.
+    it.each([
+      { count: "calibrated", callsPerSample: undefined },
+      { count: "fixed", callsPerSample: 1 },
+    ])(
+      "fails a shared-state run at a $count count whose ratio of means is under 1.42 while its ratio of medians reaches 1.51, naming both means",
+      async ({ callsPerSample }) => {
+        const { benchmark, now } = skewedBench(
+          "sharedState",
+          { steps: 340, every: 1, extra: 0 },
+          { steps: 200, every: 5, extra: 300 },
+        );
+
+        const error = await failure(measure(benchmark, { now, callsPerSample }));
+
+        expect(error.phase).toBe("optimized-away");
+        expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
+      },
+    );
   });
 
   describe("when a count passes the cap", () => {

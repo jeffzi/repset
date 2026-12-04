@@ -22,18 +22,17 @@ import { writeFileSync } from "node:fs";
 
 import { registeredCases } from "../../../dist/bench.js";
 import { observeCollections, type TimingWindow } from "../../../dist/measure/collections.js";
+import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
   collectGarbage,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
-  empty,
   exposedGc,
   MeasureError,
   measurePerCall,
   measureSharedState,
   runtimeNoInline,
-  sampleEmpty,
   summarize,
 } from "../../../dist/measure/measure.js";
 import { thrownMessage, timerResolutionMs } from "../../../dist/utils.js";

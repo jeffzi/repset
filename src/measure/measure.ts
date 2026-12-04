@@ -15,18 +15,15 @@
 
 import { isInstance, quantile, thrownMessage, timerResolutionMs } from "../utils.js";
 import { type GcDuringTiming, observeCollections, type TimingWindow } from "./collections.js";
+import { empty, type EmptyResult, type Lifecycle, sampleEmpty } from "./empty-run.js";
 import { runningRuntime } from "./runtime.js";
 import {
   CalibrationError,
   holdInFlight,
   type InFlight,
-  recordWarmup,
   releaseInFlight,
   samplePerCall,
   sampleSharedState,
-  startWarmup,
-  WARMUP_MIN_MS,
-  WARMUP_MIN_SAMPLES,
   type SamplerResult,
   type Sampling,
   type TimedMinimums,
@@ -34,8 +31,17 @@ import {
 
 const NS_PER_MS = 1_000_000;
 
-/** The run fails when the body's mean per call is below this multiple of the empty body's. */
+/**
+ * Every run except a per-call run at a calibrated count fails when the body's mean per call is
+ * below this multiple of the empty body's.
+ */
 const MIN_RATIO_TO_EMPTY_BODY = 1.42;
+
+/**
+ * A per-call run at a calibrated count fails when the body's median per call is below this multiple
+ * of the empty body's.
+ */
+const MIN_MEDIAN_RATIO_TO_EMPTY_BODY = 1.51;
 
 /** The time, in milliseconds, the body's timed samples span at least when `minTime` is absent. */
 export const DEFAULT_MIN_TIME = 1000;
@@ -111,7 +117,10 @@ export interface SamplingReport {
 export interface Measurement {
   readonly stats: Statistics;
   readonly sampling: SamplingReport;
-  /** The body's mean per call divided by the empty body's. */
+  /**
+   * The body's median per call divided by the empty body's for a per-call run at a calibrated count;
+   * the body's mean per call divided by the empty body's otherwise.
+   */
   readonly checks: { readonly ratioToEmptyBody: number };
   /** The collections seen during timing, or `null` where the runtime delivers no `gc` entries. */
   readonly gc: GcDuringTiming | null;
@@ -201,8 +210,10 @@ function performanceNow(): number {
  * @throws MeasureError in phase `calibration` when warmup's or a grown count would pass the cap (the
  *   body's or the empty run's warmup count, or a count grown after a discarded body run), or when a
  *   sharedState body's third timing attempt is discarded too, naming the count a fourth would need.
- * @throws MeasureError in phase `optimized-away` when the body's mean per call is below
- *   {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, naming both.
+ * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
+ *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
+ *   naming both medians; on any other run, when the body's mean per call is below
+ *   {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, naming both means.
  */
 export async function measure<State>(
   benchmark: Case<State>,
@@ -249,7 +260,7 @@ export async function measure<State>(
 
   const stats = summarize(run.spans, run.sampleCount, run.callsPerSample);
   // The body's timing window has closed, so the empty run's collection only collects.
-  const ratioToEmptyBody = checkedRatioToEmptyBody(stats.mean, benchmark.kind, {
+  const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, {
     ...sampling,
     collect: () => {
       collectGarbage(gc);
@@ -271,18 +282,22 @@ export async function measure<State>(
 }
 
 /**
- * Times the empty body in the benchmark's own lifecycle and divides the body's mean by its mean.
+ * Times the empty body in the benchmark's own lifecycle and divides the body's reading by its
+ * reading.
  *
- * @param bodyMeanNs - The body's mean per call, in nanoseconds.
+ * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY};
+ * every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}.
+ *
+ * @param body - The body's per-call statistics, in nanoseconds.
  * @param kind - The benchmark's lifecycle.
  * @param sampling - The clock, its resolution, the forced GC, and the fixed count if one was given.
- * @returns The body's mean per call divided by the empty body's.
+ * @returns The body's median or mean per call divided by the empty body's.
  * @throws MeasureError in phase `calibration` when the empty run's warmup count would pass its cap.
  * @throws MeasureError in phase `child` when the forced GC throws.
- * @throws MeasureError in phase `optimized-away` when the ratio is below
- *   {@link MIN_RATIO_TO_EMPTY_BODY}, naming both means.
+ * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, naming both
+ *   medians or both means.
  */
-function checkedRatioToEmptyBody(bodyMeanNs: number, kind: Lifecycle, sampling: Sampling): number {
+function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sampling): number {
   let emptyRun: EmptyResult;
   try {
     emptyRun = sampleEmpty({ kind, ...sampling });
@@ -291,13 +306,21 @@ function checkedRatioToEmptyBody(bodyMeanNs: number, kind: Lifecycle, sampling: 
     // GC's MeasureError and maps the cap's CalibrationError to `calibration`.
     throw failedIn("child", error);
   }
-  const emptyMeanNs = summarize(emptyRun.spans, emptyRun.sampleCount, emptyRun.callsPerSample).mean;
-  const ratio = bodyMeanNs / emptyMeanNs;
-  if (!(ratio >= MIN_RATIO_TO_EMPTY_BODY)) {
+  const emptyStats = summarize(emptyRun.spans, emptyRun.sampleCount, emptyRun.callsPerSample);
+  const byMedian = kind === "perCall" && sampling.callsPerSample === undefined;
+  const minRatio = byMedian ? MIN_MEDIAN_RATIO_TO_EMPTY_BODY : MIN_RATIO_TO_EMPTY_BODY;
+  const statistic = byMedian ? "median" : "mean";
+  const bodyNs = body[statistic];
+  const emptyNs = emptyStats[statistic];
+  const ratio = bodyNs / emptyNs;
+  if (!(ratio >= minRatio)) {
+    const [bodyReading, emptyReading] = byMedian
+      ? ["the body's median", "the empty body's median"]
+      : ["the body", "the empty body's"];
     throw new MeasureError(
       "optimized-away",
       new Error(
-        `the body reads ${formatNs(bodyMeanNs)} ns per call, under ${String(MIN_RATIO_TO_EMPTY_BODY)} times the empty body's ${formatNs(emptyMeanNs)} ns: the benchmark times too little work to tell apart from the loop`,
+        `${bodyReading} reads ${formatNs(bodyNs)} ns per call, under ${String(minRatio)} times ${emptyReading} ${formatNs(emptyNs)} ns: the benchmark times too little work to tell apart from the loop`,
       ),
     );
   }
@@ -629,118 +652,6 @@ export function tearDownCatching<State>(
     return new MeasureError("teardown", error);
   }
   return thenableFailure(returned, "teardown");
-}
-
-// ---------------------------------------------------------------------------
-// The empty run
-// ---------------------------------------------------------------------------
-
-// The empty run times a body that does nothing, in a benchmark's own lifecycle, so `measure` can
-// tell a body from the loop around it. Spans are in milliseconds.
-//
-// Its loops are functions of their own, never `sampleSharedState` or `samplePerCall`: on Node, a
-// sampling loop that has already run the body reads the empty body about six times slow. The loops
-// keep the shape of the body's samplers, so they time what the body's loops cost.
-
-/** The empty run's timed samples, whatever `minTime` and `minSamples` the body ran on. */
-const TIMED_SAMPLES = 64;
-
-/** The empty body the body's reading is compared against. */
-export function empty(): void {
-  // Times the sampling loop alone.
-}
-
-type EmptyResult = Pick<SamplerResult, "spans" | "sampleCount" | "callsPerSample">;
-
-/** How a benchmark builds the state its body runs on: one shared by every call, or one per call. */
-type Lifecycle = "sharedState" | "perCall";
-
-interface EmptyOptions extends Sampling {
-  /** `sharedState` times batched calls between one pair of clock reads; `perCall` sums per-call spans. */
-  readonly kind: Lifecycle;
-}
-
-/**
- * The empty body is reached through `fn`, as the samplers reach theirs, so these loops compile as
- * theirs do.
- */
-interface Timed {
-  readonly now: () => number;
-  readonly fn: () => unknown;
-}
-
-/** Holds what the batched loop's last empty call returned, as the shared-state sampler does. */
-const consumed: { value: unknown } = { value: undefined };
-
-/**
- * Times `count` consecutive empty calls between one pair of clock reads, then keeps what the last
- * call returned, as a shared-state sample does.
- *
- * @param timed - The clock and the empty body.
- * @param count - Calls in this sample.
- * @returns The span, in milliseconds.
- */
-function batched(timed: Timed, count: number): number {
-  const { now, fn } = timed;
-  let last: unknown;
-  const started = now();
-  for (let call = 0; call < count; call++) {
-    last = fn();
-  }
-  const spanMs = now() - started;
-  consumed.value = last;
-  return spanMs;
-}
-
-/**
- * Times each of `count` empty calls between its own pair of clock reads and sums the spans, as a
- * per-call sample does.
- *
- * @param timed - The clock and the empty body.
- * @param count - Calls in this sample.
- * @returns The summed span, in milliseconds.
- */
-function summed(timed: Timed, count: number): number {
-  const { now, fn } = timed;
-  let total = 0;
-  for (let call = 0; call < count; call++) {
-    const started = now();
-    fn();
-    total += now() - started;
-  }
-  return total;
-}
-
-/**
- * Times the empty body: warmup samples until both {@link WARMUP_MIN_MS} ms on the clock and
- * {@link WARMUP_MIN_SAMPLES} samples have passed, calibrating the count unless one is fixed, then
- * one collection, then {@link TIMED_SAMPLES} timed samples.
- *
- * The time minimum keeps the timed samples on the code the engine settles on: Bun can compile the
- * empty loop partway through a shorter warmup, and the timed samples then read two speeds.
- *
- * @param options - The lifecycle to time it in, the clock, its resolution, the forced GC, and the
- *   fixed count if one was given.
- * @returns The {@link TIMED_SAMPLES} timed spans and the calls per sample they ran.
- * @throws Whatever `collect` throws, and CalibrationError when warmup's count would pass
- *   the sampler's cap on a calibrated count, naming the count asked for and the cap.
- */
-export function sampleEmpty(options: EmptyOptions): EmptyResult {
-  const { kind, now, resolutionMs, collect, callsPerSample } = options;
-  const span = kind === "sharedState" ? batched : summed;
-  const timed: Timed = { now, fn: empty };
-  const progress = startWarmup(resolutionMs, callsPerSample);
-  const started = now();
-  while (progress.samples < WARMUP_MIN_SAMPLES || now() - started < WARMUP_MIN_MS) {
-    recordWarmup(progress, span(timed, progress.count));
-  }
-  const count = progress.count;
-  const spans = new Float64Array(TIMED_SAMPLES);
-  collect();
-  for (let stored = 0; stored < spans.length; stored++) {
-    spans[stored] = span(timed, count);
-  }
-  return { spans, sampleCount: spans.length, callsPerSample: count };
 }
 
 // ---------------------------------------------------------------------------

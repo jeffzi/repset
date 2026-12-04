@@ -311,7 +311,7 @@ decide most records:
   [a contest's fresh processes](contests.md#1-repetitions-of-fresh-processes-one-per-contender-back-to-back).
 - **#8, Diagnose loudly:**
   [the timing attempt that fails in `calibration`](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again),
-  [the empty-body check](timing.md#11-a-body-under-142-times-the-empty-body-fails),
+  [the empty-body check](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails),
   [`--expose-gc` in every child](timing.md#19-every-child-runs-with---expose-gc),
   [the tie on the timer](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied) and
   [memory on Node only](memory.md#3-node-only).

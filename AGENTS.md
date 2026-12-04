@@ -27,8 +27,8 @@ this file. It is gitignored for personal, machine-specific preferences and never
   `scripts/design/tables/<script>-<set>-<table>.txt`, running its script on the report sets under
   `scripts/design/reports/` (a measuring script with `--from` on its kept files). It runs only when
   a script, a report set, `src/` or a lock file changed; CI keeps no checksums and regenerates every
-  table. A table none of whose sets exists yet is skipped as not yet measured. A table whose file
-  exists while a set is missing, or whose script fails, fails the run and keeps its file.
+  table. A table with a set missing and no file yet is skipped as not yet measured. A table whose
+  file exists while a set is missing, or whose script fails, fails the run and keeps its file.
 - `task prepare-design-reports -- <set>` — make a report set ready to commit: refuse it, naming the
   file and line, when a file holds an absolute path; otherwise format each report with oxfmt,
   compress it to `.json.gz` and remove the plain file. No step of `task check` touches a compressed

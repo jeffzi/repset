@@ -9,9 +9,9 @@
  * alone. Every command is run from the repository root with relative paths, so no table prints an
  * absolute path, and asks for its table with `--table`.
  *
- * A table none of whose sets exists yet, and that has no file, is named as not yet measured and
- * skipped. A table with a set missing otherwise, or whose command exits non-zero, fails the run
- * and keeps its file as it was; the other tables still run. It exits 0 when no table failed, and 2
+ * A table with a set not yet measured, and that has no file, is named as not yet measured and
+ * skipped. A table whose file exists while a set is missing, or whose command exits non-zero, fails
+ * the run and keeps its file as it was; the other tables still run. It exits 0 when no table failed, and 2
  * naming each that did.
  */
 import { spawnSync } from "node:child_process";
@@ -130,7 +130,7 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
   const sets = setsOf(table);
   const missing = sets.filter((set) => !existsSync(join(root, REPORTS_DIR, set)));
   if (missing.length > 0) {
-    if (missing.length === sets.length && !existsSync(outputPath)) {
+    if (!existsSync(outputPath)) {
       print(`${output}: not yet measured`);
       return true;
     }
@@ -157,7 +157,7 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
  * @param generation - The repository root, the tables, the command runner, and where to print a
  *   table not yet measured and each failure.
  * @returns 0 when every table was written or skipped as not yet measured; 2 when a table's set is
- *   missing while its file exists or another of its sets does, or its command exited non-zero.
+ *   missing while its file exists, or its command exited non-zero.
  * @throws Error from the filesystem when a set's directory cannot be read or a table's file cannot
  *   be written.
  */

@@ -208,8 +208,8 @@ describe("generateTables", () => {
     });
   });
 
-  describe("when one set a table reads exists and another is missing", () => {
-    it("returns 2 naming the missing set", () => {
+  describe("when one set a table reads exists, another is missing and it has no output file", () => {
+    it("returns 0 naming the table as not yet measured, without running it", () => {
       const root = createProject({ [`${REPORTS}/aa-m2-light-1/a.json.gz`]: "" });
       const table: DesignTable = {
         script: "scripts/design/contests/analyze-aa.ts",
@@ -217,13 +217,18 @@ describe("generateTables", () => {
         name: "aa-m2-light",
         table: "windows",
       };
-      const { run } = fakeRunner(0, "");
+      const { run, calls } = fakeRunner(0, "");
 
       const { status, printed } = generate(root, [table], run);
 
-      expect({ status, printed }).toStrictEqual({
-        status: 2,
-        printed: [expect.stringMatching(wordsInOrder("aa-m2-light-2"))],
+      expect({ status, calls, printed }).toStrictEqual({
+        status: 0,
+        calls: [],
+        printed: [
+          expect.stringMatching(
+            wordsInOrder("analyze-aa-aa-m2-light-windows.txt", "not yet measured"),
+          ),
+        ],
       });
     });
   });

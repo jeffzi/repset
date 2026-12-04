@@ -76,6 +76,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Whether `value` is a safe integer of `least` or more. */
+export function isCount(value: unknown, least: number): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= least;
+}
+
 /**
  * Reads the message of a thrown value, without letting a read or a conversion throw in place of the
  * failure it describes.
@@ -159,6 +164,26 @@ export const GRAPHEMES = new Intl.Segmenter();
  */
 export function quotedList(names: readonly string[], conjunction: string): string {
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
+}
+
+/**
+ * Lays out a table as lines of left-aligned columns, two spaces apart.
+ *
+ * @param header - The column titles.
+ * @param rows - The rows, one cell per column.
+ * @returns The header line, then one line per row, each column padded to its widest cell and each
+ *   line's trailing spaces trimmed.
+ */
+export function aligned(header: readonly string[], rows: readonly (readonly string[])[]): string[] {
+  const widths = header.map((title, column) =>
+    Math.max(title.length, ...rows.map((row) => (row[column] ?? "").length)),
+  );
+  return [header, ...rows].map((cells) =>
+    cells
+      .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+      .join("  ")
+      .trimEnd(),
+  );
 }
 
 /** How many distinct pairs `size` items form. */

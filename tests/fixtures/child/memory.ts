@@ -18,6 +18,36 @@ export let objectSink: object = {};
 /** Where the `array` body keeps the array it built, so the engine cannot drop the allocation. */
 export let arraySink: readonly number[] = [];
 
+/** The two-field object a `pairs` body allocates, one per slot of its array. */
+interface Pair {
+  a: number;
+  b: number;
+}
+
+/** Where a `pairs` body keeps the array it built, so the engine cannot drop the allocation. */
+export let pairsSink: readonly Pair[] = [];
+
+/** The last value a `pairs` body stored, a small integer, so no field holds a heap number. */
+let pairCount = 0;
+
+/** The length of a `pairs` body's array, kept outside the body so a call allocates no length object. */
+const PAIRS_LENGTH = { length: 1024 };
+
+/** A fresh pair holding the next count, declared once so a call allocates no closure. */
+function nextPair(): Pair {
+  pairCount = (pairCount + 1) & 0x3fffffff;
+  return { a: pairCount, b: pairCount };
+}
+
+/**
+ * 1024 two-field objects of 40 bytes each, in an array created at its final length: 49 200 bytes
+ * per call on Node's 64-bit heap, 40 960 in the objects and 8240 in the array and its store, which
+ * never grows or reallocates mid-call.
+ */
+function pairs(): readonly Pair[] {
+  return Array.from(PAIRS_LENGTH, nextPair);
+}
+
 /** The sum of `values`, read with an indexed loop that allocates no iterator. */
 function sum(values: readonly number[]): number {
   let total = 0;
@@ -43,6 +73,19 @@ bench("array", () => {
 // The child exposes the collector, so every call runs a collection inside its sample.
 bench("collect", () => {
   globalThis.gc?.();
+});
+
+bench("pairs", () => {
+  pairsSink = pairs();
+  return pairsSink;
+});
+
+bench("pairs-per-call", {
+  setup: () => undefined,
+  fn: () => {
+    pairsSink = pairs();
+  },
+  setupPerCall: true,
 });
 
 bench("zero-per-call", {

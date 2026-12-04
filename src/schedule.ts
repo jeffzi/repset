@@ -178,7 +178,7 @@ export function isContest(group: readonly SelectedCase[]): boolean {
  *   the smallest `n` with `4 / 2ⁿ ≤ ALPHA / pairs`, at which a pair can pass Holm's strictest step
  *   with one repetition dissenting.
  */
-function repetitionsOf(
+export function repetitionsOf(
   size: number,
   options: Pick<ResolvedOptions, "measure" | "contestRepetitionCount">,
 ): number {

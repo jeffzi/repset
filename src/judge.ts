@@ -177,14 +177,53 @@ interface TimedMeasurement extends CaseMeasurement {
 }
 
 /** A measured contender whose every measurement timed it, the only kind a contest is judged on. */
-interface TimedResult extends MeasuredResult {
+export interface TimedResult extends MeasuredResult {
   readonly time: HeadlineTime;
   readonly measurements: readonly [TimedMeasurement, ...TimedMeasurement[]];
 }
 
-/** Whether `result` and each of its measurements hold a time. */
-function isTimed(result: MeasuredResult): result is TimedResult {
+/**
+ * Whether `result` and each of its measurements hold a time.
+ *
+ * @param result - The measured contender.
+ * @returns `true` when the contest can judge it.
+ */
+export function isTimed(result: MeasuredResult): result is TimedResult {
   return result.time !== null && result.measurements.every(({ time }) => time !== null);
+}
+
+/**
+ * Orders two repetitions ascending. A contender's repetitions count from 1, so `null` never occurs;
+ * it is accepted only because a measurement's `repetition` is typed as nullable.
+ *
+ * @param left - The first repetition.
+ * @param right - The second repetition.
+ * @returns A negative number when `left` comes first, zero when they are the same repetition, a
+ *   positive number when `right` comes first.
+ */
+function byRepetition(left: number | null, right: number | null): number {
+  return Number(left) - Number(right);
+}
+
+/**
+ * Joins numbers with commas.
+ *
+ * @param values - The numbers to join, in order; `null` prints as `null`.
+ * @returns The values joined by a comma and a space, or `none` when there are no values.
+ */
+function listed(values: readonly (number | null)[]): string {
+  return values.length === 0 ? "none" : values.map(String).join(", ");
+}
+
+/**
+ * The fewest repetitions for which a two-sided signed-rank p can reach `ALPHA` split over
+ * `pairCount` pairs: the smallest integer `n` with `2 / 2ⁿ ≤ ALPHA / pairCount`.
+ *
+ * @param pairCount - How many pairs share `ALPHA`.
+ * @returns The fewest repetitions.
+ */
+export function fewestRepetitions(pairCount: number): number {
+  return Math.ceil(Math.log2((2 * pairCount) / ALPHA));
 }
 
 /** Two contenders of a contest, the signed-rank test of their repetitions, and whom it proves faster. */
@@ -197,33 +236,33 @@ interface Verdict {
   readonly tie: ContestPair["tie"];
 }
 
-/** `repetitions` joined by commas, or `none` when it is empty. */
-function listed(repetitions: readonly (number | null)[]): string {
-  return repetitions.length === 0 ? "none" : repetitions.map(String).join(", ");
-}
-
 /**
  * The per-repetition `ln(median_b / median_a)` of two contenders that ran the same repetitions.
  *
  * @param a - The contender in the denominator.
  * @param b - The contender in the numerator.
- * @returns One log ratio per repetition, in `b`'s order.
+ * @returns One log ratio per repetition, in repetition order.
  * @throws RangeError When a broken invariant has one contender run a repetition the other did not;
- *   the message names both contenders and the repetitions each ran alone.
+ *   the message names both contenders and the repetitions each ran alone, ascending.
  */
-function logRatios(a: TimedResult, b: TimedResult): number[] {
+export function logRatios(a: TimedResult, b: TimedResult): number[] {
   const medians = new Map(
     a.measurements.map(({ repetition, time }) => [repetition, time.stats.median]),
   );
   const differences: number[] = [];
   const onlyB: (number | null)[] = [];
-  for (const { repetition, time } of b.measurements) {
+  const inOrder = b.measurements.toSorted((left, right) =>
+    byRepetition(left.repetition, right.repetition),
+  );
+  for (const { repetition, time } of inOrder) {
     const median = medians.get(repetition);
     if (median === undefined) onlyB.push(repetition);
     else differences.push(Math.log(time.stats.median / median));
   }
   const ranByB = new Set(b.measurements.map(({ repetition }) => repetition));
-  const onlyA = [...medians.keys()].filter((repetition) => !ranByB.has(repetition));
+  const onlyA = [...medians.keys()]
+    .filter((repetition) => !ranByB.has(repetition))
+    .toSorted(byRepetition);
   if (onlyA.length > 0 || onlyB.length > 0) {
     throw new RangeError(
       `${a.id} and ${b.id} ran different repetitions: ${a.id} alone ran ${listed(onlyA)}; ` +
@@ -238,9 +277,36 @@ function ratioOf(differences: readonly number[]): number {
   return Math.exp(hodgesLehmann(differences));
 }
 
-/** The larger of both contenders' timer resolutions per call, over the smaller median. */
-function resolutionPerCall(a: TimedResult, b: TimedResult): number {
+/**
+ * Reads a pair's timer resolution per call, as a fraction of its time.
+ *
+ * @param a - One contender of the pair.
+ * @param b - The other contender.
+ * @returns The larger of both contenders' timer resolutions per call, over the smaller median.
+ */
+export function resolutionPerCall(a: TimedResult, b: TimedResult): number {
   return Math.max(a.time.resolution, b.time.resolution) / Math.min(a.time.median, b.time.median);
+}
+
+/**
+ * Reads a pair's timer floor: the largest gap the contest ties on the timer.
+ *
+ * @param a - One contender of the pair.
+ * @param b - The other contender.
+ * @returns `RESOLUTIONS` times the pair's timer resolution per call, as a fraction.
+ */
+export function timerFloor(a: TimedResult, b: TimedResult): number {
+  return RESOLUTIONS * resolutionPerCall(a, b);
+}
+
+/**
+ * Reads the gap a log ratio stands for, whichever contender is faster.
+ *
+ * @param logRatio - The log ratio, `ln(b / a)`.
+ * @returns `max(ratio, 1 / ratio) − 1`, as a fraction.
+ */
+export function gapOf(logRatio: number): number {
+  return Math.exp(Math.abs(logRatio)) - 1;
 }
 
 /** Why a pair has no verdict, or `null` when it is proven; see `ContestPair.tie`. */
@@ -251,7 +317,7 @@ function tieOf(
   b: TimedResult,
 ): ContestPair["tie"] {
   if (pAdjusted > ALPHA) return "repetitions";
-  const withinTimer = Math.exp(Math.abs(estimate)) - 1 <= RESOLUTIONS * resolutionPerCall(a, b);
+  const withinTimer = gapOf(estimate) <= timerFloor(a, b);
   return withinTimer ? "timer" : null;
 }
 
@@ -344,8 +410,7 @@ export function contestOf(results: readonly [Result, ...Result[]]): Contest {
     .map((result) => contenderOf(result));
   const pairCount = pairsOf(timed.length);
   const head = { name, params: {}, runtime, repetitionCount };
-  const smallestP = 2 / 2 ** repetitionCount;
-  const tooFewRepetitions = smallestP > ALPHA / pairCount;
+  const tooFewRepetitions = repetitionCount < fewestRepetitions(pairCount);
   const notTimed = timed.length < measured.length;
   if (notTimed || timed.length < 2 || tooFewRepetitions) {
     const sorted: readonly MeasuredResult[] = notTimed

@@ -9,7 +9,8 @@ records by topic:
 - [Contests](#contests), and how they use memory
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again.
+and some say when to measure the choice again. Terms such as band, sweep, clean pair and sink are
+defined in the [glossary](README.md#glossary).
 
 ## The pass
 
@@ -19,8 +20,8 @@ The memory pass runs after timing, with samples of its own.
 
 **Why.** A memory sample forces a collection, reads the heap, calls `fn` a number of times and reads
 the heap again. Timing forbids both the collection and the heap reads inside its samples (see
-[timing](timing.md#1-nothing-encloses-the-timed-calls)), so neither measurement runs inside the
-other's samples.
+[nothing encloses the timed calls](timing.md#1-nothing-encloses-the-timed-calls)), so neither
+measurement runs inside the other's samples.
 
 **Tried instead.** Reading the heap around timing samples, as mitata does (see
 [the reading](#2-the-reading-is-heapused)).
@@ -62,7 +63,7 @@ Before every memory sample, the pass runs a minor collection, then a full one, s
 **Why.** The collection empties the young generation, so every sample starts at the same point on
 its page. That makes a clean sample's reading repeat exactly from process to process. Without it, a
 body that allocates a 1024-element array per call filled the young generation sooner. The pass then
-halved its calls per sample from 64 to 16 on collections it would not have met. No recorded
+halved its calls per sample twice, from 64 to 16, on collections it would not have met. No recorded
 measurement backs that halving, so it is on the list of figures
 [not yet measured](README.md#not-yet-measured).
 
@@ -70,8 +71,8 @@ measurement backs that halving, so it is on the list of figures
 
 ### 5. 64 calls per sample, with no warmup calls
 
-The pass starts at 64 calls per sample and makes no warmup calls. Before its first sample, one call
-of `fn` checks that it returns nothing with a callable `then`, such as a Promise.
+The pass starts at 64 calls per sample and makes no warmup calls. Before its first sample, the pass
+calls `fn` once to check that its result has no callable `then`, as a Promise does.
 
 **Why.** That was the smallest setting that held every test body within its band, both after timing
 and alone. At 64 calls a per-call case also holds at most 64 states at once (see
@@ -86,7 +87,7 @@ and alone. At 64 calls a per-call case also holds at most 64 states at once (see
   [not yet measured](README.md#not-yet-measured).
 - **12 800 warmup calls,** the first design. Its readings turned out to measure two artifacts: a
   benchmark's accumulator that had outgrown a small integer (see
-  [the sink advice](#13-keep-a-sink-that-lives-across-calls-within-a-small-integer)), and
+  [the sink advice](#13-keep-a-sink-that-lives-across-calls-in-the-small-integer-range)), and
   collections inside samples.
 
 **Revisit when** a sweep starts the pass under 64 calls with the subtraction on. A lower count would
@@ -96,10 +97,10 @@ make the pass cheaper (see [the cost](#15-memory-is-opt-in)).
 
 The pass reads the median of 21 clean pairs of samples.
 
-**Why.** A process's first 6 samples read high, so with 11 samples the median landed among them, at
-56 bytes per call for a body that allocates nothing. 21 samples put them safely in the tail.
+**Why.** A process's first 6 pairs read high, so with 11 pairs the median landed among them, at 56
+bytes per call for a body that allocates nothing. 21 pairs put them safely in the tail.
 
-**Tried instead.** 11 samples, which failed. 41, which held but costs twice as much.
+**Tried instead.** 11 pairs, which failed. 41, which held but costs twice as much.
 
 **Revisit when** a Node release changes how many early samples read high.
 
@@ -164,9 +165,9 @@ collection cannot land between a later sample's readings.
 
 ### 11. A shared-state return value is stored after the second reading
 
-As in [timing](timing.md#8-the-return-sink), a shared-state body's result goes into a local and is
-stored once per sample, after the second heap reading. A per-call body's result is discarded, as in
-timing.
+As in [the timing return sink](timing.md#8-the-return-sink), a shared-state body's result goes into
+a local and is stored once per sample, after the second heap reading. A per-call body's result is
+discarded, as in timing.
 
 **Why.** The engine cannot drop the body, and the store adds nothing between the readings.
 
@@ -189,9 +190,11 @@ Instead, repset promises a band around the body's size.
 - **The 8-byte floor.** The smallest allocation is a 16-byte heap number. 8 is the largest floor at
   which the band around 0 and the band around 16 do not overlap, so one extra number per call always
   shows.
-- **The 0.2 % fraction.** The worst clean reading was 0.098 % over its body's size, on a body
-  allocating 49 200 bytes per call. 0.1 % would leave about a byte per call of margin, and one probe
-  of the same body read 0.129 %. 0.2 % is the smallest candidate above every clean reading recorded.
+- **The 0.2 % fraction.** The pass's worst clean reading was 0.098 % over its body's size, on a body
+  allocating 49 200 bytes per call, at 512 calls per sample. 0.1 % would leave about a byte per call
+  of margin. The tails move with where a sample starts on its page. A probe outside the pass read
+  the same body up to 0.132 % over; that probe adds 4640 bytes of its own to each sample. 0.2 % is
+  the next tenth of a percent above every reading recorded; no other fraction was measured.
 
 **Tried instead.**
 
@@ -205,10 +208,10 @@ Instead, repset promises a band around the body's size.
 **Revisit when** a Node major changes the young generation's pages, or a body reads outside its
 band.
 
-### 13. Keep a sink that lives across calls within a small integer
+### 13. Keep a sink that lives across calls in the small-integer range
 
-repset advises users to keep a number that a body adds into across calls within a small integer, for
-example by masking it.
+When a body adds into a number it keeps across calls, repset advises keeping that number in the
+small-integer range, for example by masking it.
 
 **Why.** A body that adds into a number kept across calls, such as a module-level sink never reset,
 allocates once that number outgrows a small integer. On Node, past 2³¹ − 1 every add allocates 16
@@ -252,10 +255,11 @@ that. A project that keeps allocation budgets asks for it with `--measure time,m
 A contest reads each contender's memory in its first repetition only. A contest measured for memory
 alone runs one repetition.
 
-**Why.** Repetitions exist to order timings, which vary from process to process. Read after timing,
-every body with a known size read the same bytes per call in every process, so one read is enough.
-Ranks and verdicts come from time only. A contest measured for memory alone runs once and judges
-nothing.
+**Why.** Repetitions exist to order timings, which vary from process to process. A test body with a
+known size has bytes per call known in advance, such as a body that allocates nothing or one 40-byte
+object. Read after timing, every such body read the same bytes per call in every process, so one
+read is enough. Ranks and verdicts come from time only. A contest measured for memory alone runs
+once and judges nothing.
 
 That agreement does not cover every body. After timing, a few larger benchmarks with no known size
 still varied across processes. One update step over a few thousand objects read from about 19 900 to

@@ -1,0 +1,895 @@
+# start 2026-12-03T21:03:25.033Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 1, try 1: quiet at 1.68, start load 1.68, end load 2.61
+# round 1, try 2: quiet at 1.58, start load 1.58, end load 2.49
+# round 1, try 3: quiet at 1.70, start load 1.70, end load 2.17
+# round 2, try 1: quiet at 1.60, start load 1.60, end load 2.10
+# round 2, try 2: quiet at 1.88, start load 1.88, end load 2.80
+# round 2, try 3: quiet at 1.86, start load 1.86, end load 1.93
+# round 3, try 1: quiet at 1.93, start load 1.93, end load 2.58
+# round 3, try 2: quiet at 1.74, start load 1.74, end load 2.01
+# round 3, try 3: quiet at 1.56, start load 1.56, end load 2.05
+# round 4, try 1: quiet at 1.99, start load 1.99, end load 2.49
+# round 4, try 2: quiet at 1.97, start load 1.97, end load 2.34
+# round 4, try 3: quiet at 1.56, start load 1.56, end load 6.92
+# round 5, try 1: quiet at 1.43, start load 1.43, end load 2.07
+# round 5, try 2: quiet at 1.58, start load 1.58, end load 2.02
+# round 5, try 3: quiet at 1.89, start load 1.89, end load 2.21
+# round 6, try 1: quiet at 1.65, start load 1.65, end load 1.97
+# round 7, try 1: quiet at 1.97, start load 1.97, end load 4.17
+# start 2026-12-03T22:45:34.078Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 7, try 2: quiet at 1.93, start load 1.93, end load 2.04
+# round 7, try 3: quiet at 1.86, start load 1.86, end load 2.63
+# round 8, try 1: quiet at 1.68, start load 1.68, end load 2.36
+# round 8, try 2: quiet at 1.85, start load 1.85, end load 2.62
+# round 8, try 3: quiet at 1.77, start load 1.77, end load 3.08
+# round 9, try 1: quiet at 1.76, start load 1.76, end load 1.84
+# round 10, try 1: quiet at 1.84, start load 1.84, end load 2.18
+# round 10, try 2: quiet at 1.68, start load 1.68, end load 2.01
+# round 10, try 3: quiet at 1.69, start load 1.69, end load 2.11
+# round 11, try 1: quiet at 1.67, start load 1.67, end load 2.60
+# round 11, try 2: quiet at 1.90, start load 1.90, end load 1.99
+# round 12, try 1: quiet at 1.99, start load 1.99, end load 2.93
+# round 12, try 2: quiet at 1.70, start load 1.70, end load 1.98
+# round 13, try 1: quiet at 1.98, start load 1.98, end load 1.72
+# round 14, try 1: quiet at 1.72, start load 1.72, end load 2.09
+# round 14, try 2: quiet at 1.88, start load 1.88, end load 2.38
+# round 14, try 3: quiet at 1.82, start load 1.82, end load 1.97
+# round 15, try 1: quiet at 1.97, start load 1.97, end load 2.54
+# round 15, try 2: quiet at 1.95, start load 1.95, end load 2.53
+# round 15, try 3: quiet at 1.96, start load 1.96, end load 1.92
+# round 16, try 1: quiet at 1.92, start load 1.92, end load 2.22
+# round 16, try 2: quiet at 1.94, start load 1.94, end load 2.13
+# round 16, try 3: quiet at 1.85, start load 1.85, end load 2.62
+# round 17, try 1: quiet at 1.87, start load 1.87, end load 2.12
+# round 17, try 2: quiet at 1.71, start load 1.71, end load 1.92
+# round 18, try 1: quiet at 1.92, start load 1.92, end load 2.55
+# round 18, try 2: quiet at 1.83, start load 1.83, end load 1.84
+# round 19, try 1: quiet at 1.84, start load 1.84, end load 2.56
+# round 19, try 2: quiet at 1.69, start load 1.69, end load 2.22
+# round 19, try 3: quiet at 1.76, start load 1.76, end load 2.56
+# round 20, try 1: quiet at 1.81, start load 1.81, end load 1.59
+# round 21, try 1: quiet at 1.59, start load 1.59, end load 2.94
+# round 21, try 2: quiet at 1.58, start load 1.58, end load 1.97
+# round 22, try 1: quiet at 1.97, start load 1.97, end load 2.28
+# round 22, try 2: quiet at 1.61, start load 1.61, end load 2.06
+# round 22, try 3: quiet at 1.89, start load 1.89, end load 1.95
+# round 23, try 1: quiet at 1.95, start load 1.95, end load 2.13
+# round 23, try 2: quiet at 1.76, start load 1.76, end load 2.19
+# round 23, try 3: quiet at 1.96, start load 1.96, end load 2.12
+# round 24, try 1: quiet at 1.89, start load 1.89, end load 2.76
+# round 24, try 2: quiet at 1.82, start load 1.82, end load 2.39
+# round 24, try 3: quiet at 1.97, start load 1.97, end load 2.68
+# round 25, try 1: quiet at 1.81, start load 1.81, end load 2.96
+# round 25, try 2: quiet at 1.77, start load 1.77, end load 1.82
+# round 26, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 27, try 1: quiet at 1.76, start load 1.76, end load 1.70
+# round 28, try 1: quiet at 1.70, start load 1.70, end load 1.81
+# round 29, try 1: quiet at 1.81, start load 1.81, end load 1.96
+# round 30, try 1: quiet at 1.96, start load 1.96, end load 2.00
+# round 30, try 2: quiet at 1.40, start load 1.40, end load 1.56
+# round 31, try 1: quiet at 1.56, start load 1.56, end load 1.58
+# round 32, try 1: quiet at 1.58, start load 1.58, end load 2.70
+# round 32, try 2: quiet at 1.68, start load 1.68, end load 1.87
+# round 33, try 1: quiet at 1.87, start load 1.87, end load 2.71
+# round 33, try 2: quiet at 1.69, start load 1.69, end load 2.80
+# round 33, try 3: quiet at 1.78, start load 1.78, end load 2.11
+# round 34, try 1: quiet at 1.86, start load 1.86, end load 2.30
+# round 34, try 2: quiet at 1.99, start load 1.99, end load 2.21
+# round 34, try 3: quiet at 1.95, start load 1.95, end load 2.22
+# round 35, try 1: quiet at 1.88, start load 1.88, end load 1.91
+# round 36, try 1: quiet at 1.91, start load 1.91, end load 2.12
+# round 36, try 2: quiet at 1.67, start load 1.67, end load 2.16
+# round 36, try 3: quiet at 1.96, start load 1.96, end load 2.42
+# round 37, try 1: quiet at 1.81, start load 1.81, end load 1.56
+# round 38, try 1: quiet at 1.56, start load 1.56, end load 2.78
+# round 38, try 2: quiet at 1.88, start load 1.88, end load 1.90
+# round 39, try 1: quiet at 1.90, start load 1.90, end load 1.63
+# round 40, try 1: quiet at 1.63, start load 1.63, end load 2.55
+# round 40, try 2: quiet at 1.92, start load 1.92, end load 2.81
+# round 40, try 3: quiet at 1.92, start load 1.92, end load 1.78
+# round 41, try 1: quiet at 1.78, start load 1.78, end load 2.26
+# round 41, try 2: quiet at 1.80, start load 1.80, end load 1.85
+# round 42, try 1: quiet at 1.85, start load 1.85, end load 2.24
+# round 42, try 2: quiet at 1.62, start load 1.62, end load 1.48
+# round 43, try 1: quiet at 1.48, start load 1.48, end load 1.73
+# round 44, try 1: quiet at 1.73, start load 1.73, end load 2.83
+# round 44, try 2: quiet at 1.99, start load 1.99, end load 3.51
+# round 44, try 3: quiet at 1.75, start load 1.75, end load 2.61
+# round 45, try 1: quiet at 1.93, start load 1.93, end load 1.92
+# round 46, try 1: quiet at 1.92, start load 1.92, end load 1.73
+# round 47, try 1: quiet at 1.73, start load 1.73, end load 1.66
+# round 48, try 1: quiet at 1.66, start load 1.66, end load 2.05
+# round 48, try 2: quiet at 1.94, start load 1.94, end load 2.46
+# round 48, try 3: quiet at 1.90, start load 1.90, end load 2.02
+# round 49, try 1: quiet at 1.83, start load 1.83, end load 2.29
+# round 49, try 2: quiet at 1.94, start load 1.94, end load 2.22
+# round 49, try 3: quiet at 1.91, start load 1.91, end load 1.70
+# round 50, try 1: quiet at 1.70, start load 1.70, end load 1.63
+# round 51, try 1: quiet at 1.63, start load 1.63, end load 2.18
+# round 51, try 2: quiet at 1.68, start load 1.68, end load 1.92
+# round 52, try 1: quiet at 1.92, start load 1.92, end load 2.23
+# round 52, try 2: quiet at 1.68, start load 1.68, end load 2.09
+# round 52, try 3: quiet at 2.00, start load 2.00, end load 3.14
+# round 53, try 1: quiet at 1.96, start load 1.96, end load 2.04
+# round 53, try 2: quiet at 1.55, start load 1.55, end load 1.86
+# round 54, try 1: quiet at 1.86, start load 1.86, end load 1.63
+# round 55, try 1: quiet at 1.63, start load 1.63, end load 1.98
+# round 56, try 1: quiet at 1.98, start load 1.98, end load 2.44
+# round 56, try 2: quiet at 1.86, start load 1.86, end load 2.69
+# round 56, try 3: quiet at 1.97, start load 1.97, end load 2.01
+# round 57, try 1: quiet at 1.93, start load 1.93, end load 2.24
+# round 57, try 2: quiet at 1.65, start load 1.65, end load 2.22
+# round 57, try 3: quiet at 1.91, start load 1.91, end load 2.00
+# round 58, try 1: quiet at 2.00, start load 2.00, end load 1.83
+# round 59, try 1: quiet at 1.83, start load 1.83, end load 2.24
+# round 59, try 2: quiet at 1.79, start load 1.79, end load 1.89
+# round 60, try 1: quiet at 1.89, start load 1.89, end load 2.30
+# round 60, try 2: quiet at 1.51, start load 1.51, end load 1.34
+# round 61, try 1: quiet at 1.34, start load 1.34, end load 1.63
+# round 62, try 1: quiet at 1.63, start load 1.63, end load 1.98
+# round 63, try 1: quiet at 1.98, start load 1.98, end load 2.45
+# round 63, try 2: quiet at 1.40, start load 1.40, end load 2.59
+# round 63, try 3: quiet at 1.50, start load 1.50, end load 2.11
+# round 64, try 1: quiet at 1.83, start load 1.83, end load 1.78
+# round 65, try 1: quiet at 1.78, start load 1.78, end load 2.50
+# round 65, try 2: quiet at 1.93, start load 1.93, end load 2.67
+# round 65, try 3: quiet at 1.72, start load 1.72, end load 2.02
+# round 66, try 1: quiet at 1.96, start load 1.96, end load 2.32
+# round 66, try 2: quiet at 1.94, start load 1.94, end load 1.69
+# round 67, try 1: quiet at 1.69, start load 1.69, end load 2.18
+# round 67, try 2: quiet at 1.79, start load 1.79, end load 2.37
+# round 67, try 3: quiet at 1.60, start load 1.60, end load 2.49
+# round 68, try 1: quiet at 1.69, start load 1.69, end load 1.55
+# round 69, try 1: quiet at 1.55, start load 1.55, end load 1.49
+# round 70, try 1: quiet at 1.49, start load 1.49, end load 2.28
+# round 70, try 2: quiet at 1.97, start load 1.97, end load 4.08
+# round 70, try 3: quiet at 1.51, start load 1.51, end load 2.34
+# round 71, try 1: quiet at 1.98, start load 1.98, end load 2.09
+# round 71, try 2: quiet at 1.66, start load 1.66, end load 2.13
+# round 71, try 3: quiet at 1.78, start load 1.78, end load 2.07
+# round 72, try 1: quiet at 1.82, start load 1.82, end load 2.05
+# round 72, try 2: quiet at 1.58, start load 1.58, end load 2.07
+# round 72, try 3: quiet at 1.61, start load 1.61, end load 1.67
+# round 73, try 1: quiet at 1.67, start load 1.67, end load 1.83
+# round 74, try 1: quiet at 1.83, start load 1.83, end load 4.03
+# round 74, try 2: quiet at 1.75, start load 1.75, end load 1.93
+# round 75, try 1: quiet at 1.93, start load 1.93, end load 2.16
+# round 75, try 2: quiet at 1.71, start load 1.71, end load 1.69
+# round 76, try 1: quiet at 1.69, start load 1.69, end load 1.63
+# round 77, try 1: quiet at 1.63, start load 1.63, end load 1.91
+# round 78, try 1: quiet at 1.91, start load 1.91, end load 2.01
+# round 78, try 2: quiet at 1.51, start load 1.51, end load 2.03
+# round 78, try 3: quiet at 1.85, start load 1.85, end load 2.52
+# round 79, try 1: quiet at 1.78, start load 1.78, end load 2.23
+# round 79, try 2: quiet at 2.00, start load 2.00, end load 1.87
+# round 80, try 1: quiet at 1.87, start load 1.87, end load 2.20
+# round 80, try 2: quiet at 1.94, start load 1.94, end load 1.93
+# round 81, try 1: quiet at 1.93, start load 1.93, end load 1.59
+# round 82, try 1: quiet at 1.59, start load 1.59, end load 1.41
+# round 83, try 1: quiet at 1.41, start load 1.41, end load 4.09
+# round 83, try 2: quiet at 1.99, start load 1.99, end load 2.91
+# round 83, try 3: quiet at 1.79, start load 1.79, end load 2.24
+# round 84, try 1: quiet at 1.85, start load 1.85, end load 3.12
+# round 84, try 2: quiet at 1.99, start load 1.99, end load 2.08
+# round 84, try 3: quiet at 1.73, start load 1.73, end load 2.09
+# round 85, try 1: quiet at 1.98, start load 1.98, end load 1.68
+# round 86, try 1: quiet at 1.68, start load 1.68, end load 2.01
+# round 86, try 2: quiet at 1.53, start load 1.53, end load 2.42
+# round 86, try 3: quiet at 1.85, start load 1.85, end load 1.88
+# round 87, try 1: quiet at 1.88, start load 1.88, end load 2.60
+# round 87, try 2: quiet at 1.81, start load 1.81, end load 2.74
+# round 87, try 3: quiet at 1.74, start load 1.74, end load 2.44
+# round 88, try 1: quiet at 1.65, start load 1.65, end load 2.56
+# round 88, try 2: quiet at 1.88, start load 1.88, end load 2.06
+# round 88, try 3: quiet at 1.88, start load 1.88, end load 2.25
+# round 89, try 1: quiet at 1.36, start load 1.36, end load 2.19
+# round 89, try 2: quiet at 1.79, start load 1.79, end load 2.07
+# round 89, try 3: quiet at 1.72, start load 1.72, end load 1.86
+# round 90, try 1: quiet at 1.86, start load 1.86, end load 2.32
+# round 90, try 2: quiet at 1.76, start load 1.76, end load 1.89
+# round 91, try 1: quiet at 1.89, start load 1.89, end load 2.41
+# round 91, try 2: quiet at 1.71, start load 1.71, end load 1.51
+# round 92, try 1: quiet at 1.51, start load 1.51, end load 1.76
+# round 93, try 1: quiet at 1.76, start load 1.76, end load 2.11
+# round 93, try 2: quiet at 1.70, start load 1.70, end load 1.96
+# round 94, try 1: quiet at 1.96, start load 1.96, end load 2.59
+# round 94, try 2: quiet at 1.99, start load 1.99, end load 1.88
+# round 95, try 1: quiet at 1.88, start load 1.88, end load 2.08
+# round 95, try 2: quiet at 1.71, start load 1.71, end load 1.91
+# round 96, try 1: quiet at 1.91, start load 1.91, end load 1.66
+# round 97, try 1: quiet at 1.66, start load 1.66, end load 1.73
+# round 98, try 1: quiet at 1.73, start load 1.73, end load 2.65
+# round 98, try 2: quiet at 1.97, start load 1.97, end load 1.73
+# round 99, try 1: quiet at 1.73, start load 1.73, end load 1.92
+# round 100, try 1: quiet at 1.92, start load 1.92, end load 1.80
+# round 101, try 1: quiet at 1.80, start load 1.80, end load 1.61
+# round 102, try 1: quiet at 1.61, start load 1.61, end load 1.80
+# round 103, try 1: quiet at 1.80, start load 1.80, end load 2.69
+# round 103, try 2: quiet at 1.96, start load 1.96, end load 2.81
+# round 103, try 3: quiet at 1.60, start load 1.60, end load 2.25
+# round 104, try 1: quiet at 1.42, start load 1.42, end load 1.45
+# round 105, try 1: quiet at 1.45, start load 1.45, end load 2.20
+# round 105, try 2: quiet at 1.98, start load 1.98, end load 2.29
+# round 105, try 3: quiet at 1.97, start load 1.97, end load 2.00
+# round 106, try 1: quiet at 1.85, start load 1.85, end load 2.50
+# round 106, try 2: quiet at 1.67, start load 1.67, end load 2.16
+# round 106, try 3: quiet at 1.67, start load 1.67, end load 1.70
+# round 107, try 1: quiet at 1.70, start load 1.70, end load 2.67
+# round 107, try 2: quiet at 1.80, start load 1.80, end load 1.83
+# round 108, try 1: quiet at 1.83, start load 1.83, end load 2.21
+# round 108, try 2: quiet at 1.52, start load 1.52, end load 2.46
+# round 108, try 3: quiet at 1.80, start load 1.80, end load 2.39
+# round 109, try 1: quiet at 1.92, start load 1.92, end load 2.15
+# round 109, try 2: quiet at 1.69, start load 1.69, end load 1.86
+# round 110, try 1: quiet at 1.86, start load 1.86, end load 2.44
+# round 110, try 2: quiet at 1.93, start load 1.93, end load 2.32
+# round 110, try 3: quiet at 1.95, start load 1.95, end load 1.75
+# round 111, try 1: quiet at 1.75, start load 1.75, end load 1.64
+# round 112, try 1: quiet at 1.64, start load 1.64, end load 1.89
+# round 113, try 1: quiet at 1.89, start load 1.89, end load 2.19
+# round 113, try 2: quiet at 1.64, start load 1.64, end load 1.75
+# round 114, try 1: quiet at 1.75, start load 1.75, end load 2.12
+# round 114, try 2: quiet at 1.95, start load 1.95, end load 2.72
+# round 114, try 3: quiet at 1.92, start load 1.92, end load 1.67
+# round 115, try 1: quiet at 1.67, start load 1.67, end load 2.29
+# round 115, try 2: quiet at 1.61, start load 1.61, end load 1.74
+# round 116, try 1: quiet at 1.74, start load 1.74, end load 2.03
+# round 116, try 2: quiet at 1.92, start load 1.92, end load 1.75
+# round 117, try 1: quiet at 1.75, start load 1.75, end load 2.09
+# round 117, try 2: quiet at 1.56, start load 1.56, end load 1.98
+# round 118, try 1: quiet at 1.98, start load 1.98, end load 2.15
+# round 118, try 2: quiet at 1.95, start load 1.95, end load 1.77
+# round 119, try 1: quiet at 1.77, start load 1.77, end load 1.90
+# round 120, try 1: quiet at 1.90, start load 1.90, end load 2.00
+# round 120, try 2: quiet at 1.59, start load 1.59, end load 1.65
+# round 121, try 1: quiet at 1.65, start load 1.65, end load 2.25
+# round 121, try 2: quiet at 1.91, start load 1.91, end load 1.95
+# round 122, try 1: quiet at 1.95, start load 1.95, end load 1.72
+# round 123, try 1: quiet at 1.72, start load 1.72, end load 2.15
+# round 123, try 2: quiet at 1.87, start load 1.87, end load 2.43
+# round 123, try 3: quiet at 1.82, start load 1.82, end load 1.91
+# round 124, try 1: quiet at 1.91, start load 1.91, end load 1.95
+# round 125, try 1: quiet at 1.95, start load 1.95, end load 2.45
+# round 125, try 2: quiet at 1.88, start load 1.88, end load 2.48
+# round 125, try 3: quiet at 2.00, start load 2.00, end load 3.11
+# round 126, try 1: quiet at 2.00, start load 2.00, end load 1.93
+# round 127, try 1: quiet at 1.93, start load 1.93, end load 2.19
+# round 127, try 2: quiet at 1.63, start load 1.63, end load 1.86
+# round 128, try 1: quiet at 1.86, start load 1.86, end load 1.67
+# round 129, try 1: quiet at 1.67, start load 1.67, end load 2.07
+# round 129, try 2: quiet at 1.59, start load 1.59, end load 1.68
+# round 130, try 1: quiet at 1.68, start load 1.68, end load 1.90
+# round 131, try 1: quiet at 1.90, start load 1.90, end load 2.35
+# round 131, try 2: quiet at 1.91, start load 1.91, end load 2.06
+# round 131, try 3: quiet at 1.74, start load 1.74, end load 2.45
+# round 132, try 1: quiet at 1.77, start load 1.77, end load 2.05
+# round 132, try 2: quiet at 1.95, start load 1.95, end load 2.30
+# round 132, try 3: quiet at 1.93, start load 1.93, end load 1.88
+# round 133, try 1: quiet at 1.88, start load 1.88, end load 1.93
+# round 134, try 1: quiet at 1.93, start load 1.93, end load 2.17
+# round 134, try 2: quiet at 1.79, start load 1.79, end load 1.76
+# round 135, try 1: quiet at 1.76, start load 1.76, end load 2.21
+# round 135, try 2: quiet at 1.91, start load 1.91, end load 2.33
+# round 135, try 3: quiet at 1.98, start load 1.98, end load 1.83
+# round 136, try 1: quiet at 1.83, start load 1.83, end load 1.83
+# round 137, try 1: quiet at 1.83, start load 1.83, end load 2.00
+# round 137, try 2: quiet at 1.70, start load 1.70, end load 1.60
+# round 138, try 1: quiet at 1.60, start load 1.60, end load 1.77
+# round 139, try 1: quiet at 1.77, start load 1.77, end load 4.69
+# round 139, try 2: quiet at 1.91, start load 1.91, end load 2.54
+# round 139, try 3: quiet at 1.92, start load 1.92, end load 2.04
+# round 140, try 1: quiet at 1.99, start load 1.99, end load 2.27
+# round 140, try 2: quiet at 1.91, start load 1.91, end load 2.45
+# round 140, try 3: quiet at 1.83, start load 1.83, end load 2.80
+# round 141, try 1: quiet at 1.59, start load 1.59, end load 1.77
+# round 142, try 1: quiet at 1.77, start load 1.77, end load 1.88
+# round 143, try 1: quiet at 1.88, start load 1.88, end load 2.33
+# round 143, try 2: quiet at 1.83, start load 1.83, end load 1.95
+# round 144, try 1: quiet at 1.95, start load 1.95, end load 2.19
+# round 144, try 2: quiet at 1.89, start load 1.89, end load 2.69
+# round 144, try 3: quiet at 1.72, start load 1.72, end load 2.32
+# round 145, try 1: quiet at 1.76, start load 1.76, end load 1.87
+# round 146, try 1: quiet at 1.87, start load 1.87, end load 1.89
+# round 147, try 1: quiet at 1.89, start load 1.89, end load 1.85
+# round 148, try 1: quiet at 1.85, start load 1.85, end load 1.75
+# round 149, try 1: quiet at 1.75, start load 1.75, end load 1.99
+# round 150, try 1: quiet at 1.99, start load 1.99, end load 3.07
+# round 150, try 2: quiet at 1.86, start load 1.86, end load 2.08
+# round 150, try 3: quiet at 2.00, start load 2.00, end load 2.40
+# round 151, try 1: quiet at 1.93, start load 1.93, end load 2.54
+# round 151, try 2: quiet at 1.98, start load 1.98, end load 2.21
+# round 151, try 3: quiet at 1.71, start load 1.71, end load 1.46
+# round 152, try 1: quiet at 1.46, start load 1.46, end load 1.70
+# round 153, try 1: quiet at 1.70, start load 1.70, end load 2.46
+# round 153, try 2: quiet at 2.00, start load 2.00, end load 2.47
+# round 153, try 3: quiet at 1.84, start load 1.84, end load 1.89
+# round 154, try 1: quiet at 1.89, start load 1.89, end load 1.81
+# round 155, try 1: quiet at 1.81, start load 1.81, end load 2.06
+# round 155, try 2: quiet at 1.92, start load 1.92, end load 1.87
+# round 156, try 1: quiet at 1.87, start load 1.87, end load 2.10
+# round 156, try 2: quiet at 1.92, start load 1.92, end load 2.47
+# round 156, try 3: quiet at 1.68, start load 1.68, end load 2.35
+# round 157, try 1: quiet at 1.94, start load 1.94, end load 1.93
+# round 158, try 1: quiet at 1.93, start load 1.93, end load 2.27
+# round 158, try 2: quiet at 1.83, start load 1.83, end load 1.85
+# round 159, try 1: quiet at 1.85, start load 1.85, end load 1.86
+# round 160, try 1: quiet at 1.86, start load 1.86, end load 2.03
+# round 160, try 2: quiet at 1.97, start load 1.97, end load 2.00
+# round 161, try 1: quiet at 2.00, start load 2.00, end load 4.31
+# round 161, try 2: quiet at 1.81, start load 1.81, end load 1.73
+# round 162, try 1: quiet at 1.73, start load 1.73, end load 1.74
+# round 163, try 1: quiet at 1.74, start load 1.74, end load 2.30
+# round 163, try 2: quiet at 1.73, start load 1.73, end load 1.80
+# round 164, try 1: quiet at 1.80, start load 1.80, end load 2.11
+# round 164, try 2: quiet at 1.90, start load 1.90, end load 2.42
+# round 164, try 3: quiet at 1.76, start load 1.76, end load 2.50
+# round 165, try 1: quiet at 1.93, start load 1.93, end load 2.29
+# round 165, try 2: quiet at 1.94, start load 1.94, end load 2.24
+# round 165, try 3: quiet at 1.87, start load 1.87, end load 2.26
+# round 166, try 1: quiet at 1.92, start load 1.92, end load 1.86
+# round 167, try 1: quiet at 1.86, start load 1.86, end load 4.73
+# round 167, try 2: quiet at 1.67, start load 1.67, end load 1.94
+# round 168, try 1: quiet at 1.94, start load 1.94, end load 2.32
+# round 168, try 2: quiet at 1.81, start load 1.81, end load 2.49
+# round 168, try 3: quiet at 1.76, start load 1.76, end load 1.60
+# round 169, try 1: quiet at 1.60, start load 1.60, end load 2.32
+# round 169, try 2: quiet at 1.85, start load 1.85, end load 1.81
+# round 170, try 1: quiet at 1.81, start load 1.81, end load 1.92
+# round 171, try 1: quiet at 1.92, start load 1.92, end load 1.95
+# round 172, try 1: quiet at 1.95, start load 1.95, end load 2.14
+# round 172, try 2: quiet at 1.79, start load 1.79, end load 1.94
+# round 173, try 1: quiet at 1.94, start load 1.94, end load 1.71
+# round 174, try 1: quiet at 1.71, start load 1.71, end load 2.17
+# round 174, try 2: quiet at 1.95, start load 1.95, end load 2.87
+# round 174, try 3: quiet at 1.70, start load 1.70, end load 1.67
+# round 175, try 1: quiet at 1.67, start load 1.67, end load 2.19
+# round 175, try 2: quiet at 1.99, start load 1.99, end load 2.10
+# round 175, try 3: quiet at 1.80, start load 1.80, end load 2.63
+# round 176, try 1: quiet at 1.47, start load 1.47, end load 1.87
+# round 177, try 1: quiet at 1.87, start load 1.87, end load 1.93
+# round 178, try 1: quiet at 1.93, start load 1.93, end load 2.25
+# round 178, try 2: quiet at 1.93, start load 1.93, end load 1.76
+# round 179, try 1: quiet at 1.76, start load 1.76, end load 2.39
+# round 179, try 2: quiet at 1.98, start load 1.98, end load 1.75
+# round 180, try 1: quiet at 1.75, start load 1.75, end load 1.90
+# round 181, try 1: quiet at 1.90, start load 1.90, end load 1.80
+# round 182, try 1: quiet at 1.80, start load 1.80, end load 2.94
+# round 182, try 2: quiet at 1.58, start load 1.58, end load 2.28
+# round 182, try 3: quiet at 1.98, start load 1.98, end load 2.25
+# round 183, try 1: quiet at 1.81, start load 1.81, end load 3.16
+# round 183, try 2: quiet at 1.74, start load 1.74, end load 1.81
+# round 184, try 1: quiet at 1.81, start load 1.81, end load 2.62
+# round 184, try 2: quiet at 1.51, start load 1.51, end load 1.53
+# round 185, try 1: quiet at 1.53, start load 1.53, end load 1.88
+# round 186, try 1: quiet at 1.88, start load 1.88, end load 1.70
+# round 187, try 1: quiet at 1.70, start load 1.70, end load 2.78
+# round 187, try 2: quiet at 1.66, start load 1.66, end load 2.14
+# round 187, try 3: quiet at 1.51, start load 1.51, end load 2.07
+# round 188, try 1: quiet at 1.82, start load 1.82, end load 1.84
+# round 189, try 1: quiet at 1.84, start load 1.84, end load 1.71
+# round 190, try 1: quiet at 1.71, start load 1.71, end load 1.93
+# round 191, try 1: quiet at 1.93, start load 1.93, end load 2.50
+# round 191, try 2: quiet at 1.79, start load 1.79, end load 1.91
+# round 192, try 1: quiet at 1.91, start load 1.91, end load 1.98
+# round 193, try 1: quiet at 1.98, start load 1.98, end load 2.42
+# round 193, try 2: quiet at 1.66, start load 1.66, end load 2.37
+# round 193, try 3: quiet at 1.85, start load 1.85, end load 1.94
+# round 194, try 1: quiet at 1.94, start load 1.94, end load 1.61
+# round 195, try 1: quiet at 1.61, start load 1.61, end load 1.74
+# round 196, try 1: quiet at 1.74, start load 1.74, end load 2.52
+# round 196, try 2: quiet at 1.91, start load 1.91, end load 1.67
+# round 197, try 1: quiet at 1.67, start load 1.67, end load 1.47
+# round 198, try 1: quiet at 1.47, start load 1.47, end load 2.32
+# round 198, try 2: quiet at 1.78, start load 1.78, end load 1.97
+# round 199, try 1: quiet at 1.97, start load 1.97, end load 2.37
+# round 199, try 2: quiet at 1.95, start load 1.95, end load 2.08
+# round 199, try 3: quiet at 1.99, start load 1.99, end load 1.57
+# round 200, try 1: quiet at 1.57, start load 1.57, end load 1.89
+# round 201, try 1: quiet at 1.89, start load 1.89, end load 3.26
+# round 201, try 2: quiet at 1.62, start load 1.62, end load 2.21
+# round 201, try 3: quiet at 1.90, start load 1.90, end load 1.99
+# round 202, try 1: quiet at 1.99, start load 1.99, end load 2.21
+# round 202, try 2: quiet at 1.98, start load 1.98, end load 2.51
+# round 202, try 3: quiet at 1.89, start load 1.89, end load 2.48
+# round 203, try 1: quiet at 1.85, start load 1.85, end load 1.77
+# round 204, try 1: quiet at 1.77, start load 1.77, end load 2.00
+# round 205, try 1: quiet at 2.00, start load 2.00, end load 2.36
+# round 205, try 2: quiet at 1.99, start load 1.99, end load 2.29
+# round 205, try 3: quiet at 1.89, start load 1.89, end load 1.71
+# round 206, try 1: quiet at 1.71, start load 1.71, end load 1.58
+# round 207, try 1: quiet at 1.58, start load 1.58, end load 2.07
+# round 207, try 2: quiet at 1.87, start load 1.87, end load 1.84
+# round 208, try 1: quiet at 1.84, start load 1.84, end load 2.44
+# round 208, try 2: quiet at 1.76, start load 1.76, end load 2.31
+# round 208, try 3: quiet at 1.98, start load 1.98, end load 2.00
+# round 209, try 1: quiet at 1.98, start load 1.98, end load 2.45
+# round 209, try 2: quiet at 1.65, start load 1.65, end load 1.55
+# round 210, try 1: quiet at 1.55, start load 1.55, end load 1.84
+# round 211, try 1: quiet at 1.84, start load 1.84, end load 1.98
+# round 212, try 1: quiet at 1.98, start load 1.98, end load 2.67
+# round 212, try 2: quiet at 1.62, start load 1.62, end load 1.64
+# round 213, try 1: quiet at 1.64, start load 1.64, end load 1.73
+# round 214, try 1: quiet at 1.73, start load 1.73, end load 2.60
+# round 214, try 2: quiet at 1.98, start load 1.98, end load 2.29
+# round 214, try 3: quiet at 1.86, start load 1.86, end load 2.15
+# round 215, try 1: quiet at 1.75, start load 1.75, end load 2.11
+# round 215, try 2: quiet at 1.79, start load 1.79, end load 2.01
+# round 215, try 3: quiet at 1.71, start load 1.71, end load 4.25
+# round 216, try 1: quiet at 1.65, start load 1.65, end load 2.04
+# round 216, try 2: quiet at 1.68, start load 1.68, end load 2.13
+# round 216, try 3: quiet at 1.98, start load 1.98, end load 3.09
+# round 217, try 1: quiet at 1.85, start load 1.85, end load 2.10
+# round 217, try 2: quiet at 1.81, start load 1.81, end load 1.77
+# round 218, try 1: quiet at 1.77, start load 1.77, end load 2.13
+# round 218, try 2: quiet at 1.84, start load 1.84, end load 2.08
+# round 218, try 3: quiet at 1.86, start load 1.86, end load 2.53
+# round 219, try 1: quiet at 1.82, start load 1.82, end load 2.25
+# round 219, try 2: quiet at 1.87, start load 1.87, end load 2.16
+# round 219, try 3: quiet at 1.82, start load 1.82, end load 1.74
+# round 220, try 1: quiet at 1.74, start load 1.74, end load 2.21
+# round 220, try 2: quiet at 1.72, start load 1.72, end load 1.75
+# round 221, try 1: quiet at 1.75, start load 1.75, end load 1.79
+# round 222, try 1: quiet at 1.79, start load 1.79, end load 2.74
+# round 222, try 2: quiet at 1.96, start load 1.96, end load 2.19
+# round 222, try 3: quiet at 1.63, start load 1.63, end load 2.10
+# round 223, try 1: quiet at 1.53, start load 1.53, end load 1.92
+# round 224, try 1: quiet at 1.92, start load 1.92, end load 2.28
+# round 224, try 2: quiet at 1.73, start load 1.73, end load 2.02
+# round 224, try 3: quiet at 1.94, start load 1.94, end load 2.17
+# round 225, try 1: quiet at 1.74, start load 1.74, end load 2.06
+# round 225, try 2: quiet at 1.67, start load 1.67, end load 2.54
+# round 225, try 3: quiet at 1.81, start load 1.81, end load 1.60
+# round 226, try 1: quiet at 1.60, start load 1.60, end load 1.66
+# round 227, try 1: quiet at 1.66, start load 1.66, end load 2.49
+# round 227, try 2: quiet at 1.41, start load 1.41, end load 1.70
+# round 228, try 1: quiet at 1.70, start load 1.70, end load 2.02
+# round 228, try 2: quiet at 1.70, start load 1.70, end load 2.43
+# round 228, try 3: quiet at 1.79, start load 1.79, end load 2.45
+# round 229, try 1: quiet at 1.96, start load 1.96, end load 2.19
+# round 229, try 2: quiet at 1.97, start load 1.97, end load 2.26
+# round 229, try 3: quiet at 1.68, start load 1.68, end load 2.27
+# round 230, try 1: quiet at 1.84, start load 1.84, end load 1.88
+# round 231, try 1: quiet at 1.88, start load 1.88, end load 1.90
+# round 232, try 1: quiet at 1.90, start load 1.90, end load 1.98
+# round 233, try 1: quiet at 1.98, start load 1.98, end load 3.24
+# round 233, try 2: quiet at 1.91, start load 1.91, end load 2.38
+# round 233, try 3: quiet at 1.82, start load 1.82, end load 1.56
+# round 234, try 1: quiet at 1.56, start load 1.56, end load 1.90
+# round 235, try 1: quiet at 1.90, start load 1.90, end load 2.20
+# round 235, try 2: quiet at 1.86, start load 1.86, end load 1.65
+# round 236, try 1: quiet at 1.65, start load 1.65, end load 2.08
+# round 236, try 2: quiet at 1.96, start load 1.96, end load 1.78
+# round 237, try 1: quiet at 1.78, start load 1.78, end load 2.01
+# round 237, try 2: quiet at 1.77, start load 1.77, end load 1.87
+# round 238, try 1: quiet at 1.87, start load 1.87, end load 2.47
+# round 238, try 2: quiet at 1.58, start load 1.58, end load 1.84
+# round 239, try 1: quiet at 1.84, start load 1.84, end load 1.73
+# round 240, try 1: quiet at 1.73, start load 1.73, end load 1.59
+# round 241, try 1: quiet at 1.59, start load 1.59, end load 1.80
+# round 242, try 1: quiet at 1.80, start load 1.80, end load 2.07
+# round 242, try 2: quiet at 1.76, start load 1.76, end load 2.06
+# round 242, try 3: quiet at 1.59, start load 1.59, end load 1.47
+# round 243, try 1: quiet at 1.47, start load 1.47, end load 1.55
+# round 244, try 1: quiet at 1.55, start load 1.55, end load 2.17
+# round 244, try 2: quiet at 1.85, start load 1.85, end load 2.32
+# round 244, try 3: quiet at 1.82, start load 1.82, end load 1.95
+# round 245, try 1: quiet at 1.95, start load 1.95, end load 1.94
+# round 246, try 1: quiet at 1.94, start load 1.94, end load 2.04
+# round 246, try 2: quiet at 1.96, start load 1.96, end load 2.06
+# round 246, try 3: quiet at 1.55, start load 1.55, end load 1.90
+# round 247, try 1: quiet at 1.90, start load 1.90, end load 1.99
+# round 248, try 1: quiet at 1.99, start load 1.99, end load 5.20
+# round 248, try 2: quiet at 1.93, start load 1.93, end load 2.18
+# round 248, try 3: quiet at 1.89, start load 1.89, end load 1.95
+# round 249, try 1: quiet at 1.95, start load 1.95, end load 2.13
+# round 249, try 2: quiet at 1.74, start load 1.74, end load 2.16
+# round 249, try 3: quiet at 1.66, start load 1.66, end load 2.10
+# round 250, try 1: quiet at 1.79, start load 1.79, end load 2.59
+# round 250, try 2: quiet at 1.75, start load 1.75, end load 1.99
+# round 251, try 1: quiet at 1.99, start load 1.99, end load 2.19
+# round 251, try 2: quiet at 1.71, start load 1.71, end load 1.85
+# round 252, try 1: quiet at 1.85, start load 1.85, end load 2.20
+# round 252, try 2: quiet at 1.74, start load 1.74, end load 2.26
+# round 252, try 3: quiet at 1.52, start load 1.52, end load 1.96
+# round 253, try 1: quiet at 1.96, start load 1.96, end load 2.32
+# round 253, try 2: quiet at 1.73, start load 1.73, end load 2.13
+# round 253, try 3: quiet at 1.66, start load 1.66, end load 1.80
+# round 254, try 1: quiet at 1.80, start load 1.80, end load 2.40
+# round 254, try 2: quiet at 1.91, start load 1.91, end load 3.65
+# round 254, try 3: quiet at 1.81, start load 1.81, end load 3.57
+# round 255, try 1: quiet at 1.89, start load 1.89, end load 2.21
+# round 255, try 2: quiet at 1.80, start load 1.80, end load 2.23
+# round 255, try 3: quiet at 1.93, start load 1.93, end load 1.58
+# round 256, try 1: quiet at 1.58, start load 1.58, end load 1.57
+# round 257, try 1: quiet at 1.57, start load 1.57, end load 1.54
+# round 258, try 1: quiet at 1.54, start load 1.54, end load 2.53
+# round 258, try 2: quiet at 1.60, start load 1.60, end load 2.35
+# round 258, try 3: quiet at 1.67, start load 1.67, end load 1.77
+# round 259, try 1: quiet at 1.77, start load 1.77, end load 1.49
+# round 260, try 1: quiet at 1.49, start load 1.49, end load 2.09
+# round 260, try 2: quiet at 1.81, start load 1.81, end load 1.86
+# round 261, try 1: quiet at 1.86, start load 1.86, end load 1.63
+# round 262, try 1: quiet at 1.63, start load 1.63, end load 1.76
+# round 263, try 1: quiet at 1.76, start load 1.76, end load 1.84
+# round 264, try 1: quiet at 1.84, start load 1.84, end load 1.87
+# round 265, try 1: quiet at 1.87, start load 1.87, end load 2.05
+# round 265, try 2: quiet at 1.80, start load 1.80, end load 2.29
+# round 265, try 3: quiet at 1.96, start load 1.96, end load 1.83
+# round 266, try 1: quiet at 1.83, start load 1.83, end load 1.86
+# round 267, try 1: quiet at 1.86, start load 1.86, end load 1.61
+# round 268, try 1: quiet at 1.61, start load 1.61, end load 1.60
+# round 269, try 1: quiet at 1.60, start load 1.60, end load 2.08
+# round 269, try 2: quiet at 1.77, start load 1.77, end load 2.35
+# round 269, try 3: quiet at 1.59, start load 1.59, end load 1.89
+# round 270, try 1: quiet at 1.89, start load 1.89, end load 2.04
+# round 270, try 2: quiet at 1.74, start load 1.74, end load 2.38
+# round 270, try 3: quiet at 1.98, start load 1.98, end load 2.67
+# round 271, try 1: quiet at 1.66, start load 1.66, end load 1.86
+# round 272, try 1: quiet at 1.86, start load 1.86, end load 2.34
+# round 272, try 2: quiet at 1.89, start load 1.89, end load 1.79
+# round 273, try 1: quiet at 1.79, start load 1.79, end load 2.23
+# round 273, try 2: quiet at 1.95, start load 1.95, end load 2.34
+# round 273, try 3: quiet at 1.96, start load 1.96, end load 2.25
+# round 274, try 1: quiet at 2.00, start load 2.00, end load 2.33
+# round 274, try 2: quiet at 1.85, start load 1.85, end load 1.83
+# round 275, try 1: quiet at 1.83, start load 1.83, end load 2.26
+# round 275, try 2: quiet at 1.79, start load 1.79, end load 2.26
+# round 275, try 3: quiet at 1.65, start load 1.65, end load 1.62
+# round 276, try 1: quiet at 1.62, start load 1.62, end load 2.15
+# round 276, try 2: quiet at 1.82, start load 1.82, end load 1.72
+# round 277, try 1: quiet at 1.72, start load 1.72, end load 1.97
+# round 278, try 1: quiet at 1.97, start load 1.97, end load 2.36
+# round 278, try 2: quiet at 1.96, start load 1.96, end load 1.88
+# round 279, try 1: quiet at 1.88, start load 1.88, end load 1.62
+# round 280, try 1: quiet at 1.62, start load 1.62, end load 2.05
+# round 280, try 2: quiet at 1.94, start load 1.94, end load 2.00
+# round 281, try 1: quiet at 2.00, start load 2.00, end load 2.18
+# round 281, try 2: quiet at 1.64, start load 1.64, end load 1.73
+# round 282, try 1: quiet at 1.73, start load 1.73, end load 2.20
+# round 282, try 2: quiet at 1.87, start load 1.87, end load 2.13
+# round 282, try 3: quiet at 1.97, start load 1.97, end load 3.37
+# round 283, try 1: quiet at 1.99, start load 1.99, end load 2.09
+# round 283, try 2: quiet at 1.60, start load 1.60, end load 1.74
+# round 284, try 1: quiet at 1.74, start load 1.74, end load 1.52
+# round 285, try 1: quiet at 1.52, start load 1.52, end load 1.71
+# round 286, try 1: quiet at 1.71, start load 1.71, end load 2.63
+# round 286, try 2: quiet at 1.98, start load 1.98, end load 2.35
+# round 286, try 3: quiet at 1.91, start load 1.91, end load 2.19
+# round 287, try 1: quiet at 1.78, start load 1.78, end load 2.04
+# round 287, try 2: quiet at 1.85, start load 1.85, end load 2.34
+# round 287, try 3: quiet at 1.81, start load 1.81, end load 1.52
+# round 288, try 1: quiet at 1.52, start load 1.52, end load 1.94
+# round 289, try 1: quiet at 1.94, start load 1.94, end load 2.15
+# round 289, try 2: quiet at 1.98, start load 1.98, end load 1.76
+# round 290, try 1: quiet at 1.76, start load 1.76, end load 2.71
+# round 290, try 2: quiet at 1.75, start load 1.75, end load 1.83
+# round 291, try 1: quiet at 1.83, start load 1.83, end load 1.88
+# round 292, try 1: quiet at 1.88, start load 1.88, end load 2.04
+# round 292, try 2: quiet at 1.49, start load 1.49, end load 1.99
+# round 293, try 1: quiet at 1.99, start load 1.99, end load 2.38
+# round 293, try 2: quiet at 1.95, start load 1.95, end load 2.38
+# round 293, try 3: quiet at 1.63, start load 1.63, end load 2.56
+# round 294, try 1: quiet at 1.87, start load 1.87, end load 2.08
+# round 294, try 2: quiet at 1.82, start load 1.82, end load 2.71
+# round 294, try 3: quiet at 1.85, start load 1.85, end load 4.37
+# round 295, try 1: quiet at 1.85, start load 1.85, end load 2.13
+# round 295, try 2: quiet at 2.00, start load 2.00, end load 1.72
+# round 296, try 1: quiet at 1.72, start load 1.72, end load 2.25
+# round 296, try 2: quiet at 1.70, start load 1.70, end load 1.61
+# round 297, try 1: quiet at 1.61, start load 1.61, end load 1.96
+# round 298, try 1: quiet at 1.96, start load 1.96, end load 1.76
+# round 299, try 1: quiet at 1.76, start load 1.76, end load 2.24
+# round 299, try 2: quiet at 1.99, start load 1.99, end load 2.43
+# round 299, try 3: quiet at 1.95, start load 1.95, end load 1.88
+# round 300, try 1: quiet at 1.88, start load 1.88, end load 2.07
+# round 300, try 2: quiet at 1.89, start load 1.89, end load 1.82
+# round 301, try 1: quiet at 1.82, start load 1.82, end load 1.90
+# round 302, try 1: quiet at 1.90, start load 1.90, end load 2.43
+# round 302, try 2: quiet at 1.83, start load 1.83, end load 2.65
+# round 302, try 3: quiet at 1.83, start load 1.83, end load 1.93
+# round 303, try 1: quiet at 1.93, start load 1.93, end load 1.97
+# round 304, try 1: quiet at 1.97, start load 1.97, end load 2.37
+# round 304, try 2: quiet at 1.62, start load 1.62, end load 2.06
+# round 304, try 3: quiet at 1.67, start load 1.67, end load 2.03
+# round 305, try 1: quiet at 1.93, start load 1.93, end load 3.26
+# round 305, try 2: quiet at 1.74, start load 1.74, end load 3.26
+# round 305, try 3: quiet at 1.74, start load 1.74, end load 1.88
+# round 306, try 1: quiet at 1.88, start load 1.88, end load 3.23
+# round 306, try 2: quiet at 1.83, start load 1.83, end load 2.32
+# round 306, try 3: quiet at 1.88, start load 1.88, end load 1.85
+# round 307, try 1: quiet at 1.85, start load 1.85, end load 2.32
+# round 307, try 2: quiet at 1.54, start load 1.54, end load 1.84
+# round 308, try 1: quiet at 1.84, start load 1.84, end load 2.03
+# round 308, try 2: quiet at 1.90, start load 1.90, end load 1.69
+# round 309, try 1: quiet at 1.69, start load 1.69, end load 2.19
+# round 309, try 2: quiet at 1.79, start load 1.79, end load 2.24
+# round 309, try 3: quiet at 1.71, start load 1.71, end load 1.73
+# round 310, try 1: quiet at 1.73, start load 1.73, end load 2.47
+# round 310, try 2: quiet at 1.81, start load 1.81, end load 1.84
+# round 311, try 1: quiet at 1.84, start load 1.84, end load 1.75
+# round 312, try 1: quiet at 1.75, start load 1.75, end load 2.93
+# round 312, try 2: quiet at 1.90, start load 1.90, end load 1.83
+# round 313, try 1: quiet at 1.83, start load 1.83, end load 1.51
+# round 314, try 1: quiet at 1.51, start load 1.51, end load 1.59
+# round 315, try 1: quiet at 1.59, start load 1.59, end load 1.75
+# round 316, try 1: quiet at 1.75, start load 1.75, end load 2.45
+# round 316, try 2: quiet at 1.90, start load 1.90, end load 1.81
+# round 317, try 1: quiet at 1.81, start load 1.81, end load 1.85
+# round 318, try 1: quiet at 1.85, start load 1.85, end load 2.31
+# start 2026-12-04T12:31:41.163Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 318, try 2: quiet at 1.75, start load 1.75, end load 2.43
+# round 318, try 3: quiet at 1.92, start load 1.92, end load 2.22
+# round 319, try 1: quiet at 1.77, start load 1.77, end load 2.39
+# round 319, try 2: quiet at 1.98, start load 1.98, end load 2.19
+# round 319, try 3: quiet at 1.84, start load 1.84, end load 1.93
+# round 320, try 1: quiet at 1.93, start load 1.93, end load 3.59
+# round 320, try 2: quiet at 1.74, start load 1.74, end load 2.57
+# round 320, try 3: quiet at 1.81, start load 1.81, end load 2.12
+# round 321, try 1: quiet at 1.70, start load 1.70, end load 2.42
+# round 321, try 2: quiet at 1.88, start load 1.88, end load 3.06
+# round 321, try 3: quiet at 1.92, start load 1.92, end load 2.98
+# start 2026-12-04T14:03:20.358Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# start 2026-12-04T14:55:56.578Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# start 2026-12-04T15:25:56.436Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 322, try 1: quiet at 1.94, start load 1.94, end load 2.13
+# round 322, try 2: quiet at 1.61, start load 1.61, end load 1.96
+# round 323, try 1: quiet at 1.96, start load 1.96, end load 3.00
+# start 2026-12-04T16:37:33.720Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# start 2026-12-04T17:01:38.159Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# start 2026-12-04T17:21:59.392Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 323, try 2: quiet at 1.90, start load 1.90, end load 2.12
+# round 323, try 3: quiet at 1.68, start load 1.68, end load 3.48
+# round 324, try 1: quiet at 1.77, start load 1.77, end load 2.61
+# round 324, try 2: quiet at 2.00, start load 2.00, end load 2.12
+# round 324, try 3: quiet at 1.81, start load 1.81, end load 1.64
+# round 325, try 1: quiet at 1.64, start load 1.64, end load 2.10
+# round 325, try 2: quiet at 1.83, start load 1.83, end load 2.41
+# round 325, try 3: quiet at 1.68, start load 1.68, end load 3.14
+# round 326, try 1: quiet at 1.87, start load 1.87, end load 2.35
+# round 326, try 2: quiet at 1.94, start load 1.94, end load 3.91
+# round 326, try 3: quiet at 1.66, start load 1.66, end load 1.76
+# round 327, try 1: quiet at 1.76, start load 1.76, end load 1.97
+# round 328, try 1: quiet at 1.97, start load 1.97, end load 1.64
+# round 329, try 1: quiet at 1.64, start load 1.64, end load 1.68
+# round 330, try 1: quiet at 1.68, start load 1.68, end load 2.12
+# round 330, try 2: quiet at 1.65, start load 1.65, end load 1.63
+# round 331, try 1: quiet at 1.63, start load 1.63, end load 2.02
+# round 331, try 2: quiet at 1.73, start load 1.73, end load 1.62
+# round 332, try 1: quiet at 1.62, start load 1.62, end load 2.48
+# round 332, try 2: quiet at 1.84, start load 1.84, end load 1.90
+# round 333, try 1: quiet at 1.90, start load 1.90, end load 2.54
+# round 333, try 2: quiet at 1.94, start load 1.94, end load 1.54
+# round 334, try 1: quiet at 1.54, start load 1.54, end load 1.71
+# round 335, try 1: quiet at 1.71, start load 1.71, end load 2.32
+# round 335, try 2: quiet at 1.81, start load 1.81, end load 2.50
+# round 335, try 3: quiet at 1.78, start load 1.78, end load 1.74
+# round 336, try 1: quiet at 1.74, start load 1.74, end load 1.85
+# round 337, try 1: quiet at 1.85, start load 1.85, end load 2.38
+# round 337, try 2: quiet at 1.78, start load 1.78, end load 1.85
+# round 338, try 1: quiet at 1.85, start load 1.85, end load 1.78
+# round 339, try 1: quiet at 1.78, start load 1.78, end load 1.82
+# round 340, try 1: quiet at 1.82, start load 1.82, end load 1.96
+# round 341, try 1: quiet at 1.96, start load 1.96, end load 2.58
+# round 341, try 2: quiet at 1.86, start load 1.86, end load 2.45
+# round 341, try 3: quiet at 1.99, start load 1.99, end load 2.18
+# round 342, try 1: quiet at 1.94, start load 1.94, end load 2.48
+# round 342, try 2: quiet at 1.60, start load 1.60, end load 2.50
+# round 342, try 3: quiet at 2.00, start load 2.00, end load 2.46
+# round 343, try 1: quiet at 1.82, start load 1.82, end load 1.97
+# round 344, try 1: quiet at 1.97, start load 1.97, end load 2.47
+# round 344, try 2: quiet at 1.91, start load 1.91, end load 2.09
+# round 344, try 3: quiet at 1.87, start load 1.87, end load 5.84
+# round 345, try 1: quiet at 1.80, start load 1.80, end load 2.21
+# round 345, try 2: quiet at 1.92, start load 1.92, end load 2.09
+# round 345, try 3: quiet at 1.65, start load 1.65, end load 2.66
+# round 346, try 1: quiet at 1.98, start load 1.98, end load 2.63
+# round 346, try 2: quiet at 1.78, start load 1.78, end load 2.38
+# round 346, try 3: quiet at 1.60, start load 1.60, end load 2.01
+# round 347, try 1: quiet at 1.99, start load 1.99, end load 2.29
+# round 347, try 2: quiet at 1.90, start load 1.90, end load 1.99
+# round 348, try 1: quiet at 1.99, start load 1.99, end load 2.39
+# round 348, try 2: quiet at 1.76, start load 1.76, end load 1.90
+# round 349, try 1: quiet at 1.90, start load 1.90, end load 2.47
+# round 349, try 2: quiet at 1.89, start load 1.89, end load 1.71
+# round 350, try 1: quiet at 1.71, start load 1.71, end load 2.04
+# round 350, try 2: quiet at 1.79, start load 1.79, end load 2.63
+# round 350, try 3: quiet at 1.70, start load 1.70, end load 2.04
+# round 351, try 1: quiet at 1.71, start load 1.71, end load 1.63
+# round 352, try 1: quiet at 1.63, start load 1.63, end load 1.62
+# round 353, try 1: quiet at 1.62, start load 1.62, end load 1.95
+# round 354, try 1: quiet at 1.95, start load 1.95, end load 2.21
+# round 354, try 2: quiet at 1.68, start load 1.68, end load 2.10
+# round 354, try 3: quiet at 1.85, start load 1.85, end load 2.41
+# round 355, try 1: quiet at 1.90, start load 1.90, end load 2.84
+# round 355, try 2: quiet at 1.96, start load 1.96, end load 2.09
+# round 355, try 3: quiet at 1.93, start load 1.93, end load 2.04
+# round 356, try 1: quiet at 1.99, start load 1.99, end load 2.24
+# round 356, try 2: quiet at 1.95, start load 1.95, end load 2.54
+# round 356, try 3: quiet at 1.72, start load 1.72, end load 1.95
+# round 357, try 1: quiet at 1.95, start load 1.95, end load 2.10
+# round 357, try 2: quiet at 1.92, start load 1.92, end load 2.19
+# round 357, try 3: quiet at 1.98, start load 1.98, end load 1.82
+# round 358, try 1: quiet at 1.82, start load 1.82, end load 2.02
+# round 358, try 2: quiet at 1.55, start load 1.55, end load 1.63
+# round 359, try 1: quiet at 1.63, start load 1.63, end load 2.94
+# round 359, try 2: quiet at 1.85, start load 1.85, end load 2.58
+# round 359, try 3: quiet at 1.67, start load 1.67, end load 1.97
+# round 360, try 1: quiet at 1.97, start load 1.97, end load 2.38
+# round 360, try 2: quiet at 1.82, start load 1.82, end load 2.14
+# round 360, try 3: quiet at 1.83, start load 1.83, end load 1.92
+# round 361, try 1: quiet at 1.92, start load 1.92, end load 2.38
+# round 361, try 2: quiet at 1.83, start load 1.83, end load 2.10
+# round 361, try 3: quiet at 1.83, start load 1.83, end load 2.22
+# round 362, try 1: quiet at 1.87, start load 1.87, end load 3.25
+# round 362, try 2: quiet at 1.96, start load 1.96, end load 2.52
+# round 362, try 3: quiet at 1.99, start load 1.99, end load 2.03
+# round 363, try 1: quiet at 1.75, start load 1.75, end load 2.17
+# round 363, try 2: quiet at 1.81, start load 1.81, end load 2.16
+# round 363, try 3: quiet at 1.98, start load 1.98, end load 1.81
+# round 364, try 1: quiet at 1.81, start load 1.81, end load 2.89
+# round 364, try 2: quiet at 1.80, start load 1.80, end load 2.38
+# round 364, try 3: quiet at 1.85, start load 1.85, end load 1.82
+# round 365, try 1: quiet at 1.82, start load 1.82, end load 2.35
+# round 365, try 2: quiet at 1.78, start load 1.78, end load 1.65
+# round 366, try 1: quiet at 1.65, start load 1.65, end load 2.31
+# round 366, try 2: quiet at 1.91, start load 1.91, end load 1.90
+# round 367, try 1: quiet at 1.90, start load 1.90, end load 2.43
+# round 367, try 2: quiet at 1.91, start load 1.91, end load 2.27
+# round 367, try 3: quiet at 1.95, start load 1.95, end load 2.07
+# round 368, try 1: quiet at 1.88, start load 1.88, end load 2.46
+# round 368, try 2: quiet at 1.67, start load 1.67, end load 1.64
+# round 369, try 1: quiet at 1.64, start load 1.64, end load 2.27
+# round 369, try 2: quiet at 1.53, start load 1.53, end load 2.19
+# round 369, try 3: quiet at 1.98, start load 1.98, end load 1.80
+# round 370, try 1: quiet at 1.80, start load 1.80, end load 2.79
+# round 370, try 2: quiet at 1.95, start load 1.95, end load 2.70
+# round 370, try 3: quiet at 1.54, start load 1.54, end load 1.58
+# round 371, try 1: quiet at 1.58, start load 1.58, end load 2.19
+# round 371, try 2: quiet at 1.68, start load 1.68, end load 2.00
+# round 372, try 1: quiet at 2.00, start load 2.00, end load 5.32
+# round 372, try 2: quiet at 1.77, start load 1.77, end load 2.31
+# round 372, try 3: quiet at 1.46, start load 1.46, end load 1.92
+# round 373, try 1: quiet at 1.92, start load 1.92, end load 2.13
+# round 373, try 2: quiet at 1.87, start load 1.87, end load 2.35
+# round 373, try 3: quiet at 1.75, start load 1.75, end load 2.03
+# round 374, try 1: quiet at 1.79, start load 1.79, end load 2.01
+# round 374, try 2: quiet at 1.99, start load 1.99, end load 2.16
+# round 374, try 3: quiet at 1.82, start load 1.82, end load 9.31
+# round 375, try 1: quiet at 1.95, start load 1.95, end load 1.60
+# round 376, try 1: quiet at 1.60, start load 1.60, end load 2.24
+# round 376, try 2: quiet at 1.85, start load 1.85, end load 2.27
+# round 376, try 3: quiet at 1.98, start load 1.98, end load 2.09
+# round 377, try 1: quiet at 1.56, start load 1.56, end load 2.15
+# round 377, try 2: quiet at 1.60, start load 1.60, end load 2.26
+# round 377, try 3: quiet at 1.57, start load 1.57, end load 1.81
+# round 378, try 1: quiet at 1.81, start load 1.81, end load 2.20
+# round 378, try 2: quiet at 1.75, start load 1.75, end load 1.57
+# round 379, try 1: quiet at 1.57, start load 1.57, end load 2.50
+# round 379, try 2: quiet at 1.85, start load 1.85, end load 2.09
+# round 379, try 3: quiet at 1.62, start load 1.62, end load 1.95
+# round 380, try 1: quiet at 1.95, start load 1.95, end load 2.71
+# round 380, try 2: quiet at 1.98, start load 1.98, end load 2.46
+# round 380, try 3: quiet at 1.89, start load 1.89, end load 2.82
+# round 381, try 1: quiet at 1.83, start load 1.83, end load 2.25
+# round 381, try 2: quiet at 1.93, start load 1.93, end load 2.31
+# round 381, try 3: quiet at 1.84, start load 1.84, end load 1.77
+# round 382, try 1: quiet at 1.77, start load 1.77, end load 1.76
+# round 383, try 1: quiet at 1.76, start load 1.76, end load 2.62
+# round 383, try 2: quiet at 1.82, start load 1.82, end load 2.14
+# round 383, try 3: quiet at 1.82, start load 1.82, end load 2.19
+# round 384, try 1: quiet at 1.83, start load 1.83, end load 2.22
+# round 384, try 2: quiet at 1.86, start load 1.86, end load 1.80
+# round 385, try 1: quiet at 1.80, start load 1.80, end load 2.33
+# round 385, try 2: quiet at 1.97, start load 1.97, end load 2.11
+# round 385, try 3: quiet at 1.87, start load 1.87, end load 2.23
+# round 386, try 1: quiet at 1.78, start load 1.78, end load 1.89
+# round 387, try 1: quiet at 1.89, start load 1.89, end load 2.77
+# round 387, try 2: quiet at 1.88, start load 1.88, end load 2.15
+# round 387, try 3: quiet at 1.97, start load 1.97, end load 3.51
+# round 388, try 1: quiet at 1.95, start load 1.95, end load 2.57
+# round 388, try 2: quiet at 1.74, start load 1.74, end load 1.76
+# round 389, try 1: quiet at 1.76, start load 1.76, end load 1.83
+# round 390, try 1: quiet at 1.83, start load 1.83, end load 3.48
+# round 390, try 2: quiet at 1.98, start load 1.98, end load 1.97
+# round 391, try 1: quiet at 1.97, start load 1.97, end load 2.13
+# round 391, try 2: quiet at 1.66, start load 1.66, end load 2.17
+# round 391, try 3: quiet at 1.58, start load 1.58, end load 1.51
+# round 392, try 1: quiet at 1.51, start load 1.51, end load 2.69
+# round 392, try 2: quiet at 1.49, start load 1.49, end load 2.16
+# start 2026-12-04T22:02:17.287Z: repset f6af5ef, tree clean, dist current
+# arguments: --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset f6af5ef, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 2.00 or above
+# load: 0 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 392, try 3: quiet at 1.61, start load 1.61, end load 2.07
+# round 393, try 1: quiet at 1.99, start load 1.99, end load 2.33
+# round 393, try 2: quiet at 1.92, start load 1.92, end load 2.85
+# round 393, try 3: quiet at 1.78, start load 1.78, end load 1.77
+# round 394, try 1: quiet at 1.77, start load 1.77, end load 2.20
+# round 394, try 2: quiet at 1.78, start load 1.78, end load 1.79
+# round 395, try 1: quiet at 1.79, start load 1.79, end load 2.04
+# round 395, try 2: quiet at 1.87, start load 1.87, end load 1.54
+# round 396, try 1: quiet at 1.54, start load 1.54, end load 1.79
+
+# one process per runtime and body each round, over 310 accepted rounds
+runtime  body              processes  failed
+node     object-1          310        0
+node     object-2          310        0
+node     object-4          310        0
+node     object-8          310        0
+node     roots-1           310        0
+node     roots-2           310        0
+node     roots-4           310        1
+node     counter           310        0
+node     nothing           310        0
+node     roots-4-unused    310        0
+node     per-call-sort     310        0
+node     per-call-nothing  310        0
+bun      object-1          310        0
+bun      object-2          310        0
+bun      object-4          310        0
+bun      object-8          310        0
+bun      roots-1           310        0
+bun      roots-2           310        0
+bun      roots-4           310        0
+bun      counter           310        0
+bun      nothing           310        0
+bun      roots-4-unused    310        0
+bun      per-call-sort     310        0
+bun      per-call-nothing  310        0

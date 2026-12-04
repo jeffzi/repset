@@ -1,0 +1,8 @@
+Record 4: rejection rates of the signed-rank and sign tests
+model         normal spread  total spread  repetitions  gap  signed rank  sign
+normal        3.0 %          3.0 %         7            0 %  4 %          2 %
+contaminated  3.0 %          4.4 %         7            0 %  4 %          1 %
+normal        3.0 %          3.0 %         7            5 %  92 %         69 %
+contaminated  3.0 %          4.4 %         7            5 %  70 %         51 %
+normal        6.0 %          6.0 %         8            5 %  47 %         17 %
+contaminated  6.0 %          8.9 %         8            5 %  33 %         12 %

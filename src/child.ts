@@ -95,7 +95,7 @@ export async function measureCase(
     const time = request.time ? { ...(await measure(selected, request)), rawSamples: null } : null;
     const memory =
       request.memory && hasHeapReading(runningRuntime())
-        ? await measureMemory(selected, probe)
+        ? await measureMemory(selected, probe, collectGarbage, PASS_CALLS)
         : null;
     return { status: "ok", time, memory };
   });
@@ -201,9 +201,16 @@ export interface MemoryProbe {
   readonly detector?: (() => Promise<CollectionDetector>) | undefined;
 }
 
-/** What the pass's samples share: the collector, the probe and the current sample's readings. */
+/** The exposed collector, which the pass requires and hands to its forced collection. */
+type Collector = NonNullable<typeof globalThis.gc>;
+
+/**
+ * What the pass's samples share: the collector and the forced collection before each sample, the
+ * probe and the current sample's readings.
+ */
 interface PassWindow {
-  readonly gc: NonNullable<typeof globalThis.gc>;
+  readonly gc: Collector;
+  readonly collect: (gc: Collector) => void;
   readonly heapUsed: () => number;
   readonly detector: CollectionDetector;
   readonly readings: Float64Array;
@@ -238,7 +245,7 @@ function processHeapUsed(): number {
  * @returns A detector that starts a fresh profiler per sample.
  * @throws The loader's value when `node:v8` cannot be imported.
  */
-async function gcProfilerDetector(): Promise<CollectionDetector> {
+export async function gcProfilerDetector(): Promise<CollectionDetector> {
   const { GCProfiler } = await import("node:v8");
   let profiler: InstanceType<typeof GCProfiler> | undefined;
   return {
@@ -255,6 +262,10 @@ async function gcProfilerDetector(): Promise<CollectionDetector> {
  *
  * @param benchmark - The case to read.
  * @param probe - The heap reading and the detector builder, the real ones when absent.
+ * @param collect - The forced collection before each sample, handed the exposed collector:
+ *   `collectGarbage` in repset's own pass.
+ * @param startCalls - The calls per sample the pass starts at, before any halving: a whole number of
+ *   1 or more, {@link PASS_CALLS} in repset's own pass.
  * @returns The `memory` block: the statistics of the kept pairs' differences per call, `null` when
  *   no pair was clean, and the calls per sample they were taken at.
  * @throws MeasureError in phase `child` when no collector is exposed, the detector cannot be built,
@@ -263,9 +274,11 @@ async function gcProfilerDetector(): Promise<CollectionDetector> {
  *   call returns a thenable, with the thrown value unchanged as cause, after every state left alive
  *   is torn down; a cleanup teardown's failure is attached as its `teardownError`.
  */
-async function measureMemory<State>(
+export async function measureMemory<State>(
   benchmark: Case<State>,
   probe: MemoryProbe,
+  collect: (gc: Collector) => void,
+  startCalls: number,
 ): Promise<MeasuredMemory> {
   const gc = exposedGc();
   let detector: CollectionDetector;
@@ -276,13 +289,14 @@ async function measureMemory<State>(
   }
   const window: PassWindow = {
     gc,
+    collect,
     heapUsed: probe.heapUsed ?? processHeapUsed,
     detector,
     readings: new Float64Array(2),
   };
-  if (benchmark.kind === "perCall") return passPerCall(benchmark, window);
+  if (benchmark.kind === "perCall") return passPerCall(benchmark, window, startCalls);
   return withCaseState(benchmark, (state) =>
-    takePairs(sharedStateSampler(benchmark.fn, state, window), window),
+    takePairs(sharedStateSampler(benchmark.fn, state, window), window, startCalls),
   );
 }
 
@@ -293,12 +307,13 @@ async function measureMemory<State>(
  *
  * @param sampler - Takes the case's samples.
  * @param window - Holds each sample's readings.
+ * @param startCalls - The calls per sample the first pair takes.
  * @returns The `memory` block of the pairs kept at the final calls per sample.
  * @throws What a sample throws.
  */
-function takePairs(sampler: PassSampler, window: PassWindow): MeasuredMemory {
+function takePairs(sampler: PassSampler, window: PassWindow, startCalls: number): MeasuredMemory {
   const differences = new Float64Array(PASS_PAIRS);
-  let calls = PASS_CALLS;
+  let calls = startCalls;
   let kept = 0;
   let extras = 0;
   while (kept < PASS_PAIRS) {
@@ -330,13 +345,13 @@ function sampleDelta(window: PassWindow): number {
 }
 
 /**
- * Forces a collection, starts the detector and takes a sample's first reading.
+ * Runs the forced collection, starts the detector and takes a sample's first reading.
  *
- * @param window - The collector, the probe and the readings.
+ * @param window - The collector and the forced collection, the probe and the readings.
  * @throws MeasureError in phase `child` when the collection, the detector or the reading throws.
  */
 function openSample(window: PassWindow): void {
-  collectGarbage(window.gc);
+  window.collect(window.gc);
   try {
     window.detector.start();
     window.readings[0] = window.heapUsed();
@@ -408,16 +423,21 @@ interface PerCallRun<State> {
  *
  * @param benchmark - The case.
  * @param window - The collector, the probe and the readings.
+ * @param startCalls - The calls per sample the first pair takes.
  * @returns The `memory` block.
  * @throws MeasureError in the phase of the callback or the collection that failed, after every
  *   state left alive is torn down; a cleanup teardown's failure is attached as its `teardownError`.
  */
-function passPerCall<State>(benchmark: Case<State>, window: PassWindow): MeasuredMemory {
+function passPerCall<State>(
+  benchmark: Case<State>,
+  window: PassWindow,
+  startCalls: number,
+): MeasuredMemory {
   const teardown = benchmark.teardown ?? keep;
   const run: PerCallRun<State> = { slots: [], built: 0, phase: "setup" };
   try {
     withCaseState(benchmark, keep);
-    return takePairs(perCallSampler(benchmark, teardown, run, window), window);
+    return takePairs(perCallSampler(benchmark, teardown, run, window), window, startCalls);
   } catch (error) {
     const phase = run.phase;
     throw failedIn(phase, error, tearDownStates(teardown, run, false));

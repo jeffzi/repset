@@ -13,5 +13,10 @@ python-preference = "only-system"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2,<10",
     "scipy-stubs>=1.18,<2",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts/design/contests", "scripts/design/memory", "scripts/design/timing"]
+testpaths = ["tests/scripts"]

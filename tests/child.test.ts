@@ -974,6 +974,9 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       { id: "object", bytes: 40, within: 1 },
       { id: "zero-per-call", bytes: 0, within: 0 },
       { id: "object-per-call", bytes: 40, within: 1 },
+      // Within 0.2 % of the size, the band memory record 12 promises for a large body.
+      { id: "pairs", bytes: 49_200, within: 98.4 },
+      { id: "pairs-per-call", bytes: 49_200, within: 98.4 },
     ])(
       "reads $id at $bytes bytes per call, within $within, after timing",
       async ({ id, bytes, within }) => {

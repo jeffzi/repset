@@ -36,8 +36,8 @@
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
  * the check is a measurement, and a second process would move both readings.
  */
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -52,12 +52,11 @@ import { DEFAULT_TIMEOUT } from "../src/options.js";
 import {
   type FailedResult,
   firstFailedResult,
-  isReport,
   type MeasuredResult,
   type Report,
 } from "../src/report.js";
 import { RESULT_FD } from "../src/result-fd.js";
-import { property, thrownMessage } from "../src/utils.js";
+import { property } from "../src/utils.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
@@ -79,6 +78,7 @@ import {
   type Pairs,
   type ScenarioVerdict,
 } from "./check-timing-accuracy/verdict.js";
+import { readReport } from "./read-report.js";
 
 // ---------------------------------------------------------------------------
 // Scenarios, readings and constants
@@ -113,8 +113,11 @@ export interface Readers {
   readonly baseline: (scenario: Scenario, counts: BaselineCounts) => number;
 }
 
-/** How one spawned run ended: its exit status, or the signal that killed it. */
-type RunEnd = Pick<SpawnSyncReturns<string>, "status" | "signal">;
+/** How a run ended: its exit status, and the signal that killed it, absent or `null` if none. */
+export interface RunEnd {
+  readonly status: number | null;
+  readonly signal?: NodeJS.Signals | null;
+}
 
 /** How one run of a baseline case ended and what it wrote. */
 export interface BaselineRun extends RunEnd {
@@ -136,9 +139,9 @@ interface Round {
   readonly readings: readonly RepsetReading[];
 }
 
-const CLI = join("dist", "cli.js");
+export const CLI = join("dist", "cli.js");
 const BENCH_FILE = join("scripts", "check-timing-accuracy", "timing-accuracy.bench.ts");
-const TS_LOADER = "tsx";
+export const TS_LOADER = "tsx";
 const CHILD_ENTRY = join("dist", "child.js");
 
 /** The pairs one round of a timing check takes. */
@@ -180,8 +183,8 @@ function refuseArguments(args: readonly string[]): void {
  * @param end - The run's exit status and signal.
  * @returns `<subject> was killed by <signal>`, or `<subject> exited with status <status>`.
  */
-function howRunEnded(subject: string, end: RunEnd): string {
-  return howItEnded(subject, { kind: "exit", code: end.status, signal: end.signal });
+export function howRunEnded(subject: string, end: RunEnd): string {
+  return howItEnded(subject, { kind: "exit", code: end.status, signal: end.signal ?? null });
 }
 
 /**
@@ -200,28 +203,6 @@ function failedResult(name: string, reportPath: string): FailedResult | undefine
     return undefined;
   }
   return firstFailedResult(report);
-}
-
-/**
- * Reads the report one run of the repset command wrote.
- *
- * @param name - What the run read, which every error names first.
- * @param reportPath - The file the command wrote its report to.
- * @returns The report.
- * @throws Error naming `name` and `reportPath` when the file is missing, unreadable, not JSON, or
- *   not a report.
- */
-function readReport(name: string, reportPath: string): Report {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(reportPath, "utf8"));
-  } catch (error) {
-    throw new Error(`${name}: cannot read the report ${reportPath}: ${thrownMessage(error)}`, {
-      cause: error,
-    });
-  }
-  if (!isReport(parsed)) throw new Error(`${name}: ${reportPath} is not a report`);
-  return parsed;
 }
 
 function caseFailure(name: string, failed: FailedResult): string {
@@ -286,7 +267,7 @@ function onlyResult(
  *   a report holding exactly one result, or its measurement holds no time.
  * @throws Whatever `check` throws.
  */
-function repsetReading(
+export function repsetReading(
   name: string,
   end: RunEnd,
   reportPath: string,
@@ -389,16 +370,22 @@ export function baselineMedian(name: string, run: BaselineRun, request: OnceRequ
 }
 
 /**
- * Throws a spawn failure, such as a missing executable, as an error naming what could not start.
+ * Throws a spawn failure as an error naming what failed: a command that cannot start, such as a
+ * missing executable, or one `spawnSync` stopped because it printed more than its buffer holds.
  *
  * @param subject - What the spawn runs, as a sentence's subject.
  * @param error - The error `spawnSync` reported, if any.
- * @throws Error naming `subject` when `error` is set.
+ * @throws Error naming `subject` when `error` is set, saying the command printed past the buffer
+ *   when `error`'s code is `ENOBUFS`, and that it cannot start otherwise.
  */
 export function throwSpawnError(subject: string, error: Error | undefined): void {
-  if (error !== undefined) {
-    throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
+  if (error === undefined) return;
+  if (property(error, "code") === "ENOBUFS") {
+    throw new Error(`${subject} printed more than spawnSync's buffer holds and was stopped`, {
+      cause: error,
+    });
   }
+  throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
 }
 
 /**
@@ -667,7 +654,7 @@ type CpuLister = () => readonly { readonly model: string }[];
  *   `unknown` when `cpus` lists none or that model is blank.
  * @throws Whatever `cpus` throws.
  */
-function cpuName(cpus: CpuLister): string {
+export function cpuName(cpus: CpuLister): string {
   const model = cpus()[0]?.model.trim().replaceAll(/\s+/gu, " ") ?? "";
   return model === "" ? "unknown" : model;
 }

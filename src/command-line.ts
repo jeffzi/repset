@@ -134,6 +134,20 @@ function decimal(flag: string, text: string | undefined): number | undefined {
 }
 
 /**
+ * Reads a count of `least` or more from text.
+ *
+ * @param text - The text to read.
+ * @param least - The smallest count accepted.
+ * @returns The number when `text` is decimal digits naming a safe integer of `least` or more;
+ *   otherwise `undefined`.
+ */
+export function countFrom(text: string, least = 1): number | undefined {
+  if (!/^\d+$/u.test(text)) return undefined;
+  const value = Number(text);
+  return Number.isSafeInteger(value) && value >= least ? value : undefined;
+}
+
+/**
  * The calls per sample the environment fixes.
  *
  * @param text - The value of `REPSET_CALLS_PER_SAMPLE`, or `undefined` when it is unset.
@@ -144,8 +158,8 @@ function decimal(flag: string, text: string | undefined): number | undefined {
  */
 function fixedCallsPerSample(text: string | undefined): number | undefined {
   if (text === undefined) return undefined;
-  const count = /^\d+$/.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isSafeInteger(count) || count < 1) {
+  const count = countFrom(text);
+  if (count === undefined) {
     throw new ConfigError(
       `${CALLS_PER_SAMPLE} must be a whole number of 1 or more, got ${describe(text)}`,
     );

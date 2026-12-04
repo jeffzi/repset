@@ -72,6 +72,11 @@ export interface Sampling {
    * sampler's run check. Absent or `undefined` calibrates.
    */
   readonly callsPerSample?: number | undefined;
+  /**
+   * What a calibrating count is multiplied by after a sample that read no clock change. Absent or
+   * `undefined` takes {@link ZERO_STEP_GROWTH}.
+   */
+  readonly zeroStepGrowth?: number | undefined;
 }
 
 /**
@@ -178,16 +183,22 @@ function shortestReadingStep(shortest: number, spanMs: number, resolutionMs: num
  * @param count - The count that sample ran.
  * @param spanMs - That sample's span, in milliseconds.
  * @param resolutionMs - The timer resolution, in milliseconds.
+ * @param growth - What `count` is multiplied by when the span read no clock change.
  * @returns `count` when the span reached {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution; otherwise the count scaled up to reach {@link MIN_RESOLUTIONS_PER_SAMPLE}
- *   times the resolution, rounded up, or {@link ZERO_STEP_GROWTH} times `count` when the span read no clock change.
+ *   times the resolution, rounded up, or `growth` times `count` when the span read no clock change.
  */
-function calibratedCount(count: number, spanMs: number, resolutionMs: number): number {
+function calibratedCount(
+  count: number,
+  spanMs: number,
+  resolutionMs: number,
+  growth: number,
+): number {
   const multiples = resolutionsIn(spanMs, resolutionMs);
   if (multiples >= MIN_RESOLUTIONS_PER_SAMPLE) {
     return count;
   }
   if (multiples === 0) {
-    return count * ZERO_STEP_GROWTH;
+    return count * growth;
   }
   return Math.ceil((count * MIN_RESOLUTIONS_PER_SAMPLE) / multiples);
 }
@@ -226,6 +237,8 @@ interface WarmupProgress {
   readonly resolutionMs: number;
   /** The fixed calls per sample, or `undefined` when warmup calibrates the count. */
   readonly fixed: number | undefined;
+  /** What the count is multiplied by after a sample that read no clock change. */
+  readonly growth: number;
 }
 
 /**
@@ -233,10 +246,15 @@ interface WarmupProgress {
  *
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
+ * @param growth - What the count is multiplied by after a sample that read no clock change.
  * @returns Progress with no sample recorded, whose count is `fixed`, or 1 when calibrating.
  */
-export function startWarmup(resolutionMs: number, fixed: number | undefined): WarmupProgress {
-  return { count: fixed ?? 1, samples: 0, resolutionMs, fixed };
+export function startWarmup(
+  resolutionMs: number,
+  fixed: number | undefined,
+  growth: number = ZERO_STEP_GROWTH,
+): WarmupProgress {
+  return { count: fixed ?? 1, samples: 0, resolutionMs, fixed, growth };
 }
 
 /**
@@ -251,7 +269,7 @@ export function recordWarmup(progress: WarmupProgress, spanMs: number): void {
   progress.samples += 1;
   if (progress.fixed === undefined) {
     progress.count = withinCap(
-      calibratedCount(progress.count, spanMs, progress.resolutionMs),
+      calibratedCount(progress.count, spanMs, progress.resolutionMs, progress.growth),
       progress.resolutionMs,
     );
   }
@@ -318,6 +336,7 @@ interface SharedStateWarmup extends WarmupResult {
  * @param timed - The clock, the body, and its state.
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
+ * @param growth - What the count is multiplied by after a sample that read no clock change.
  * @returns The count warmup ended on, the samples it ran, and its shortest sample that read a clock change.
  * @throws Whatever the body throws, and CalibrationError when the count would pass the cap, before any
  *   sample runs it.
@@ -326,9 +345,10 @@ function sharedStateWarmup<State>(
   timed: Timed<State>,
   resolutionMs: number,
   fixed: number | undefined,
+  growth: number,
 ): SharedStateWarmup {
   const { now } = timed;
-  const progress = startWarmup(resolutionMs, fixed);
+  const progress = startWarmup(resolutionMs, fixed, growth);
   let shortestMs = 0;
   const started = now();
   while (progress.samples < WARMUP_MIN_SAMPLES || now() - started < WARMUP_MIN_MS) {
@@ -438,17 +458,23 @@ function isKept(spans: Float64Array, run: TimedAttempt, resolutionMs: number): b
  * @param count - The count the discarded run ran.
  * @param spans - The discarded run's spans, in milliseconds.
  * @param resolutionMs - The timer resolution, in milliseconds.
- * @returns The next count, or {@link ZERO_STEP_GROWTH} times `count` when no sample read a clock change.
+ * @param growth - What `count` is multiplied by when no sample read a clock change.
+ * @returns The next count, or `growth` times `count` when no sample read a clock change.
  * @throws CalibrationError when the next count passes `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked
  *   for and the cap.
  */
-function grownCount(count: number, spans: Float64Array, resolutionMs: number): number {
+function grownCount(
+  count: number,
+  spans: Float64Array,
+  resolutionMs: number,
+  growth: number,
+): number {
   let shortest = 0;
   for (const span of spans) {
     shortest = shortestReadingStep(shortest, span, resolutionMs);
   }
   return withinCap(
-    Math.max(calibratedCount(count, shortest, resolutionMs), count + 1),
+    Math.max(calibratedCount(count, shortest, resolutionMs, growth), count + 1),
     resolutionMs,
   );
 }
@@ -479,8 +505,9 @@ function grownCount(count: number, spans: Float64Array, resolutionMs: number): n
  */
 export function sampleSharedState<State>(options: SharedStateOptions<State>): SamplerResult {
   const { fn, state, callsPerSample, now, resolutionMs } = options;
+  const growth = options.zeroStepGrowth ?? ZERO_STEP_GROWTH;
   const timed: Timed<State> = { now, fn, state };
-  const warmed = sharedStateWarmup(timed, resolutionMs, callsPerSample);
+  const warmed = sharedStateWarmup(timed, resolutionMs, callsPerSample, growth);
   const spans = sampleBuffer(
     options,
     callsPerSample === undefined ? calibratedSampleMs(resolutionMs) : warmed.shortestMs,
@@ -491,7 +518,7 @@ export function sampleSharedState<State>(options: SharedStateOptions<State>): Sa
   let run = timingAttempt(timed, calls, spans, options);
   if (callsPerSample === undefined) {
     while (!isKept(spans, run, resolutionMs)) {
-      calls = grownCount(calls, spans.subarray(0, run.stored), resolutionMs);
+      calls = grownCount(calls, spans.subarray(0, run.stored), resolutionMs, growth);
       if (timingAttemptCount === MAX_TIMING_ATTEMPTS) {
         throw new CalibrationError(
           `${String(timingAttemptCount)} timing attempts were discarded; the next would need ${String(calls)} calls per sample`,
@@ -595,6 +622,7 @@ function perCallSample<State>(perCall: PerCall<State>, count: number): number {
  * @param perCall - The clock, the lifecycle, and the holder of the state in flight.
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
+ * @param growth - What the count is multiplied by after a sample that read no clock change.
  * @returns The count warmup ended on, and the samples it ran.
  * @throws Whatever `setup`, `fn` or `teardown` throws, and CalibrationError when the calibrated count
  *   would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap, before any
@@ -604,9 +632,10 @@ function perCallWarmup<State>(
   perCall: PerCall<State>,
   resolutionMs: number,
   fixed: number | undefined,
+  growth: number,
 ): WarmupResult {
   const { now } = perCall;
-  const progress = startWarmup(resolutionMs, fixed);
+  const progress = startWarmup(resolutionMs, fixed, growth);
   const started = now();
   let elapsedMs = 0;
   while (
@@ -676,7 +705,12 @@ function timePerCallSamples<State>(
 export function samplePerCall<State>(options: PerCallOptions<State>): SamplerResult {
   const { setup, fn, teardown, collect, callsPerSample, now, resolutionMs, inFlight } = options;
   const perCall: PerCall<State> = { now, setup, fn, teardown, inFlight };
-  const warmed = perCallWarmup(perCall, resolutionMs, callsPerSample);
+  const warmed = perCallWarmup(
+    perCall,
+    resolutionMs,
+    callsPerSample,
+    options.zeroStepGrowth ?? ZERO_STEP_GROWTH,
+  );
   const spans = sampleBuffer(options, calibratedSampleMs(resolutionMs));
   const state = setup();
   holdInFlight(inFlight, state);

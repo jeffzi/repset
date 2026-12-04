@@ -12,15 +12,27 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task install` — install the pinned tools, the npm dependencies and the git hooks
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
-- `task check` — every check; run before committing. Fixing steps rewrite files in place. The `docs`
-  step runs first: it rewrites the code fence inside each `docs CODE` comment block of a Markdown
-  file with the file its `src` names (the README's examples live in `docs/snippets/`). To change a
-  README example, edit its snippet file; an edit to the fence is overwritten. The types step builds
-  `dist/` before it type-checks. The quality step refuses a coverage report older than `src/`,
-  `tests/` or `vitest.config.ts`: run `task test` first. `ONLY=<names>` runs some steps; files after
-  `--` narrow them. Security candidates never fail the run: verify each before reporting it.
+- `task check` — every check; run before committing. Fixing steps rewrite files in place. The
+  `design-tables` step runs first, then the `docs` step: it rewrites the code fence inside each
+  `docs CODE` comment block of a Markdown file with the file its `src` names, in the language its
+  `lang` names (`ts` when it names none). The README's examples live in `docs/snippets/`. To change
+  a README example, edit its snippet file; an edit to the fence is overwritten. The types step
+  builds `dist/` before it type-checks. The quality step refuses a coverage report older than
+  `src/`, `tests/` or `vitest.config.ts`: run `task test` first. `ONLY=<names>` runs some steps;
+  files after `--` narrow them. Security candidates never fail the run: verify each before reporting
+  it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
+- `task design-tables` — build, then write each table the design records embed to
+  `scripts/design/tables/<script>-<set>-<table>.txt`, running its script on the report sets under
+  `scripts/design/reports/` (a measuring script with `--from` on its kept files). It runs only when
+  a script, a report set, `src/` or a lock file changed; CI keeps no checksums and regenerates every
+  table. A table with a set missing and no file yet is skipped as not yet measured. A table whose
+  file exists while a set is missing, or whose script fails, fails the run and keeps its file.
+- `task prepare-design-reports -- <set>` — make a report set ready to commit: refuse it, naming the
+  file and line, when a file holds an absolute path; otherwise format each report with oxfmt,
+  compress it to `.json.gz` and remove the plain file. No step of `task check` touches a compressed
+  report.
 - `task fixtures` — regenerate `tests/fixtures/signed-rank.json` from
   `scripts/signed-rank-fixtures.py`, with the Python and scipy that `mise.lock` and `uv.lock` pin
 - `task check-package` — pack the package, install it in an empty app, import every entry and run
@@ -79,8 +91,12 @@ other side of a pair cancels it.
 ## Design records
 
 `docs/design/` explains why repset times, judges contests and reads memory the way it does, one
-numbered record per decision. A change to a constant or rule a record describes updates that record
-in the same commit, with the measurement behind the change.
+numbered record per decision. When you change a constant or rule a record describes, update that
+record in the same commit, with the measurement behind the change.
+
+A record's measured figure is one a table it embeds shows: a `docs CODE` block with `lang="text"`
+names the file under `scripts/design/tables/`. A table changes only through its script or its report
+set, never by hand. When an embedded table changes, read the record's prose against it again.
 
 ## Tools (mise)
 

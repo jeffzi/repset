@@ -415,7 +415,7 @@ describe("runMemoryPassVariants", () => {
 
   describe("with --wait-quiet", () => {
     it("keeps the lines of a round set aside under rejected/, and none of them in --out", async () => {
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       const first = processAt(run.processes, 1);
       expect({

@@ -354,20 +354,20 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  describe("with --wait-quiet, when a round ends with the load at 2.0", () => {
+  describe("with --wait-quiet, when a round ends with the load at 3.0", () => {
     it("lists the rejected round with its start and end load after the header", async () => {
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       expect({
         status: run.status,
         listed: afterHeader(run.lines, run.out).some((line) =>
-          wordsInOrder(1, "0.50", "2.00").test(line),
+          wordsInOrder(1, "0.50", "3.00").test(line),
         ),
       }).toStrictEqual({ status: 0, listed: true });
     });
 
     it("prints from the kept files the same lines, rejected round included", async () => {
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       const kept = await compared(["--from", run.out]);
 
@@ -379,7 +379,7 @@ describe("runTopLevelAwait", () => {
   });
 
   it("prints no line longer than 100 characters when rounds were rejected and lost", async () => {
-    const run = await loadedRun([5, 6, 7, 2.5, QUIET], ["--wait-quiet"]);
+    const run = await loadedRun([5, 6, 7, 3.5, QUIET], ["--wait-quiet"]);
 
     expect({
       status: run.status,

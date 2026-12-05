@@ -260,9 +260,9 @@ describe("runJudgeCost", () => {
       });
     });
 
-    describe("when a round ends with the load at 2.0", () => {
+    describe("when a round ends with the load at 3.0", () => {
       it("runs the round again after a new wait", async () => {
-        const run = await loadedJudging([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedJudging([3, QUIET], ["--wait-quiet"]);
 
         expect({
           status: run.status,
@@ -272,17 +272,17 @@ describe("runJudgeCost", () => {
       });
 
       it("lists the rejected round with its start and end load after the header", async () => {
-        const run = await loadedJudging([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedJudging([3, QUIET], ["--wait-quiet"]);
 
         expect(
           afterHeader(run.lines, run.out).some((line) =>
-            wordsInOrder(1, "0.50", "2.00").test(line),
+            wordsInOrder(1, "0.50", "3.00").test(line),
           ),
         ).toBe(true);
       });
 
       it("prints from the kept files the same lines, rejected round included", async () => {
-        const run = await loadedJudging([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedJudging([3, QUIET], ["--wait-quiet"]);
 
         const kept = await judged(["--from", run.out]);
 
@@ -323,7 +323,7 @@ describe("runJudgeCost", () => {
     });
 
     it("prints and keeps no line longer than 100 characters when rounds were rejected and lost", async () => {
-      const run = await loadedJudging([5, 6, 7, 2.5, QUIET], ["--wait-quiet"], {
+      const run = await loadedJudging([5, 6, 7, 3.5, QUIET], ["--wait-quiet"], {
         repetitions: [10, 200, 800, 3200],
       });
 
@@ -335,7 +335,7 @@ describe("runJudgeCost", () => {
     it("keeps no absolute path in any file under --out", async () => {
       const root = builtProject();
 
-      const run = await loadedJudging([2, QUIET], ["--wait-quiet"], { root });
+      const run = await loadedJudging([3, QUIET], ["--wait-quiet"], { root });
 
       expect(
         filesUnder(run.out).filter((path) => {

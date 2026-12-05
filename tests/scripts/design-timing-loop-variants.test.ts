@@ -540,7 +540,7 @@ describe("runTimingLoopVariants", () => {
 
   describe("with --wait-quiet", () => {
     it("keeps the lines of a round set aside under rejected/, and none of them in --out", async () => {
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       const first = processAt(run.processes, 1);
       expect({
@@ -564,7 +564,7 @@ describe("runTimingLoopVariants", () => {
     });
 
     it("prints from the kept lines with --from the same lines and status after a round set aside", async () => {
-      const measuredRun = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const measuredRun = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       const kept = await variantsRun(["--from", measuredRun.out]);
 
@@ -578,7 +578,7 @@ describe("runTimingLoopVariants", () => {
       const root = builtProject();
       const bench = join(root, "scripts", "design", "timing", "timing-loop-variants.bench.ts");
 
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"], {
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"], {
         root,
         behavior: (process, call) =>
           call === 3

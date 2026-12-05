@@ -61,8 +61,17 @@ export interface SeriesPlan {
   readonly layout: SeriesLayout;
 }
 
-/** The one-minute load under which the machine counts as quiet, and under which a unit must end to be kept. */
+/** The one-minute load under which the machine counts as quiet before a unit starts. */
 export const QUIET_LOAD = 2;
+
+/**
+ * The one-minute load a unit adds while it runs: the measuring process keeps one thread busy.
+ * The end load includes it, so a unit is held to the quiet load with this on top.
+ */
+const MEASUREMENT_LOAD = 1;
+
+/** The one-minute load under which a unit must end to be kept: the quiet load and the unit's own. */
+export const END_LOAD = QUIET_LOAD + MEASUREMENT_LOAD;
 
 /** How many times a unit is measured before it is lost; a series gets this many tries per unit asked. */
 export const TRIES_PER_RUN = 3;
@@ -640,7 +649,7 @@ function judged(
     return "failed";
   }
   const judgesEndLoad = series.waitQuiet && !series.allowLoaded;
-  return judgesEndLoad && endLoad >= QUIET_LOAD ? "rejected" : "accepted";
+  return judgesEndLoad && endLoad >= END_LOAD ? "rejected" : "accepted";
 }
 
 /** Where a series stands: its accepted and failed units, the tries spent, and the unit under way. */

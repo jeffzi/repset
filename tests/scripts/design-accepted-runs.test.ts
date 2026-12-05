@@ -108,9 +108,21 @@ describe("runSeries", () => {
       });
     });
 
-    describe("when a run ends with the load at 2.0", () => {
+    describe("when a run ends with the load at 2.9, under the quiet load with its own on top", () => {
+      it("keeps it without measuring it again", async () => {
+        const series = await machineSeries([2.9, QUIET], ["--wait-quiet"]);
+
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          files: runFilesIn(series.out),
+        }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
+      });
+    });
+
+    describe("when a run ends with the load at 3.0", () => {
       it("moves its report and header to rejected/, named with the try", async () => {
-        const series = await machineSeries([2, QUIET], ["--wait-quiet"]);
+        const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
 
         expect(readdirSync(join(series.out, "rejected")).toSorted()).toStrictEqual([
           "banana-01-try1.json",
@@ -119,7 +131,7 @@ describe("runSeries", () => {
       });
 
       it("measures the run again after a new wait", async () => {
-        const series = await machineSeries([2, QUIET], ["--wait-quiet"]);
+        const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
 
         expect({
           status: series.status,
@@ -135,7 +147,7 @@ describe("runSeries", () => {
       });
 
       it("keeps no absolute path in the rejected run's header", async () => {
-        const series = await machineSeries([2, QUIET], ["--wait-quiet"]);
+        const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
 
         const header = readFileSync(join(series.out, "rejected", "banana-01-try1.txt"), "utf8");
         expect(header.includes(series.out)).toBe(false);

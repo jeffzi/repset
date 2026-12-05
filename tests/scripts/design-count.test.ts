@@ -540,9 +540,9 @@ describe("runCount", () => {
       });
     });
 
-    describe("when a round ends with the load at 2.0", () => {
+    describe("when a round ends with the load at 3.0", () => {
       it("moves its kept reports to rejected/, named with the try", async () => {
-        const run = await loadedCount([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 
         expect(readdirSync(join(run.out, "rejected")).toSorted()).toStrictEqual([
           "round-01-count-2-try1.json",
@@ -551,7 +551,7 @@ describe("runCount", () => {
       });
 
       it("runs the round again after a new wait, with the same counts in the same order", async () => {
-        const run = await loadedCount([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 
         expect({
           status: run.status,
@@ -574,17 +574,17 @@ describe("runCount", () => {
       });
 
       it("lists the rejected round with its start and end load after the header", async () => {
-        const run = await loadedCount([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 
         expect(
           afterHeader(run.lines, run.out).some((line) =>
-            wordsInOrder(1, "0.50", "2.00").test(line),
+            wordsInOrder(1, "0.50", "3.00").test(line),
           ),
         ).toBe(true);
       });
 
       it("prints from the kept files the same header and tables, rejected round included", async () => {
-        const run = await loadedCount([2, QUIET], ["--wait-quiet"]);
+        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 
         const kept = await counted(["--from", run.out]);
 
@@ -628,7 +628,7 @@ describe("runCount", () => {
     });
 
     it("prints and keeps no line longer than 100 characters when rounds were rejected and lost", async () => {
-      const run = await loadedCount([5, 6, 7, 2.5, QUIET], ["--wait-quiet"], {
+      const run = await loadedCount([5, 6, 7, 3.5, QUIET], ["--wait-quiet"], {
         counts: [1, 64, 4096],
       });
 
@@ -640,7 +640,7 @@ describe("runCount", () => {
     it("keeps no absolute path in any file under --out", async () => {
       const root = builtProject();
 
-      const run = await loadedCount([2, QUIET], ["--wait-quiet"], { root });
+      const run = await loadedCount([3, QUIET], ["--wait-quiet"], { root });
 
       expect(
         filesUnder(run.out).filter((path) => {
@@ -653,7 +653,11 @@ describe("runCount", () => {
 
   it.each([
     { how: "no quiet wait", extra: [], says: ["rounds", "no quiet wait", "none rejected"] },
-    { how: "--wait-quiet", extra: ["--wait-quiet"], says: ["rounds", "rejected when", "2.00"] },
+    {
+      how: "--wait-quiet",
+      extra: ["--wait-quiet"],
+      says: ["rounds", "under", "2.00", "rejected when", "3.00"],
+    },
     {
       how: "--wait-quiet --allow-loaded",
       extra: ["--wait-quiet", "--allow-loaded"],

@@ -20,6 +20,7 @@ import { property, quotedList, thrownMessage } from "../../../src/utils.js";
 import {
   buildLine,
   machineLine,
+  END_LOAD,
   QUIET_LOAD,
   type QuietClock,
   type RunOutcome,
@@ -362,7 +363,7 @@ function judgingLine(rounds: Rounds): string {
   if (!rounds.waitQuiet) return "# rounds: no quiet wait, none rejected for its end load";
   const quiet = `wait for a one-minute load under ${QUIET_LOAD.toFixed(2)}`;
   if (rounds.allowLoaded) return `# rounds: ${quiet}, none rejected (--allow-loaded)`;
-  return `# rounds: ${quiet}, rejected when ending at ${QUIET_LOAD.toFixed(2)} or above`;
+  return `# rounds: ${quiet}, rejected when ending at ${END_LOAD.toFixed(2)} or above`;
 }
 
 /** Names one try of a round as the header line `triesOf` reads back. */

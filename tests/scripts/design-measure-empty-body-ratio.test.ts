@@ -328,7 +328,7 @@ describe("runEmptyBodyRatio", () => {
 
   describe("with --wait-quiet", () => {
     it("keeps no line of a round set aside", async () => {
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       expect({
         status: run.status,
@@ -348,7 +348,7 @@ describe("runEmptyBodyRatio", () => {
     });
 
     it("keeps the lines of a round set aside under rejected/", async () => {
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       const { runtime, body } = processAt(run.processes, 1);
       expect(keptLines(join(run.out, "rejected"), { runtime, body })).toStrictEqual([
@@ -363,7 +363,7 @@ describe("runEmptyBodyRatio", () => {
     });
 
     it("prints from the kept lines with --from the same lines and status after a round set aside", async () => {
-      const measuredRun = await loadedRun([2, QUIET], ["--wait-quiet"]);
+      const measuredRun = await loadedRun([3, QUIET], ["--wait-quiet"]);
 
       const kept = await ratioRun(["--from", measuredRun.out]);
 
@@ -374,7 +374,7 @@ describe("runEmptyBodyRatio", () => {
     });
 
     it("prints and keeps no line longer than 100 characters when rounds were rejected and lost", async () => {
-      const run = await loadedRun([5, 6, 7, 2.5, QUIET], ["--wait-quiet"], {
+      const run = await loadedRun([5, 6, 7, 3.5, QUIET], ["--wait-quiet"], {
         behavior: THIRD_THROWS,
       });
 
@@ -387,7 +387,7 @@ describe("runEmptyBodyRatio", () => {
       const root = builtProject();
       const bench = join(root, "scripts", "design", "timing", "empty-body-ratio.bench.ts");
 
-      const run = await loadedRun([2, QUIET], ["--wait-quiet"], {
+      const run = await loadedRun([3, QUIET], ["--wait-quiet"], {
         root,
         behavior: (process, call) =>
           call === 3

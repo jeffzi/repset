@@ -29,13 +29,13 @@ import {
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
   exposedGc,
-  MeasureError,
+  failedIn,
   measurePerCall,
   measureSharedState,
   runtimeNoInline,
   summarize,
 } from "../../../dist/measure/measure.js";
-import { thrownMessage, timerResolutionMs } from "../../../dist/utils.js";
+import { timerResolutionMs } from "../../../dist/utils.js";
 
 const NS_PER_MS = 1_000_000;
 
@@ -175,11 +175,16 @@ function caseOf(body: string): Case<unknown> {
   return found.case;
 }
 
-/** Names what failed: a run's phase and message, or the message of anything else thrown. */
-function failureOf(error: unknown): string {
-  return error instanceof MeasureError
-    ? `${error.phase}: ${error.message}`
-    : `child: ${thrownMessage(error)}`;
+/**
+ * Names what failed in the phase `measure` would file it under: a run's own phase, `calibration`
+ * for a sampler's refusal, `child` for anything else thrown.
+ *
+ * @param error - The value thrown.
+ * @returns The phase and the message, as `<phase>: <message>`.
+ */
+export function failureOf(error: unknown): string {
+  const failure = failedIn("child", error);
+  return `${failure.phase}: ${failure.message}`;
 }
 
 if (import.meta.main) {

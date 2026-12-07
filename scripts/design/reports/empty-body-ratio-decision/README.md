@@ -32,7 +32,8 @@ cell holds 309 readings of that body on Node.
 Only `m2-light` rejected rounds. Each try a round's end load rejected is listed with its start and
 end load, after the cell's header; a round rejected on its third try is lost, listed under the tries
 of the rounds that were accepted, with the start and end load of each of its tries, and a further
-round took its place. The rejected tries' files are kept under `m2-light/rejected/`.
+round took its place. The set's header lists each try; the rejected tries' readings are kept outside
+the repository.
 
 <!-- docs CODE
   src="../../tables/measure-empty-body-ratio-empty-body-ratio-decision-m2-light-rejected.txt"

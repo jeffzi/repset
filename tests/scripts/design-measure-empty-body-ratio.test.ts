@@ -3,8 +3,9 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { CalibrationError } from "../../dist/measure/sampler.js";
 import type { Workers } from "../../scripts/design/contests/busy-workers.js";
-import { sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
+import { failureOf, sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
 import {
   runBuiltProcess,
   runEmptyBodyRatio,
@@ -534,6 +535,17 @@ describe("sideOf", () => {
       sd: expect.closeTo(1000, 6),
       callsPerSample: 2,
     });
+  });
+});
+
+describe("failureOf", () => {
+  it.each([
+    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
+    { thrown: new RangeError("banana"), expected: "child: banana" },
+  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
+    const failure = failureOf(thrown);
+
+    expect(failure).toBe(expected);
   });
 });
 

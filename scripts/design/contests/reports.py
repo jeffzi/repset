@@ -519,7 +519,8 @@ def run(
         0 when every table printed, 2 when `report` raised `ReportError`, which goes to stderr.
 
     Raises:
-        SystemExit: With status 2 when argparse rejects the arguments.
+        SystemExit: With status 0 after `--help`, and with status 2 when argparse rejects the
+            arguments.
     """
     options = arguments.parse_args(argv)
     try:

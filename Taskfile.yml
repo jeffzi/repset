@@ -149,6 +149,10 @@ tasks:
 
   # Runs CMD on existing, non-ignored files matching PATTERN (narrowed by the files after --), and
   # skips it when none match.
+  #
+  # xargs runs CMD on batches of at most 64 KiB of paths. `npx` joins its arguments into the single
+  # string it hands `sh -c`, and Linux refuses any one argument over 128 KiB, so one command line
+  # holding every path fails there once the matching paths pass that size.
   _on-files:
     internal: true
     vars:
@@ -159,7 +163,9 @@ tasks:
           ls-files --deleted -- {{.PATHS}}) && { printf '%s\n' "$listed" | grep -E '{{.PATTERN}}' |
           grep -vxF -e "$deleted" || true; }
     cmds:
-      - cmd: "{{.CMD}} {{range .FILES | splitLines}}{{if .}}{{. | shellQuote}} {{end}}{{end}}"
+      - cmd: >-
+          printf '%s\0' {{range .FILES | splitLines}}{{if .}}{{. | shellQuote}} {{end}}{{end}} |
+          xargs -0 -s 65536 {{.CMD}}
         if: "{{if .FILES}}true{{else}}false{{end}}"
 
   _design-tables:

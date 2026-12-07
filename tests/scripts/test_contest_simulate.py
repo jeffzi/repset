@@ -406,13 +406,18 @@ def test_main_when_a_point_is_given_does_print_each_models_total_spread_at_that_
 
     # The point's slow processes multiply its normal part by sqrt(1 + 3² × 0.1 × 0.9) = 1.345.
     assert {(model, row["total spread"]) for (model, _), row in rows.items()} == {
-        ("normal", "6.0 %"),
-        ("contaminated", "8.1 %"),
+        ("normal", "6.00 %"),
+        ("contaminated", "8.07 %"),
     }
 
 
-def test_main_when_no_point_is_given_does_print_the_default_point(capsys: pytest.CaptureFixture[str]):
-    simulate.main(["--simulations", "40", "--table", "5", "--point", "0.03,0.05,5"])
+def test_main_when_no_point_is_given_does_print_the_default_grid(capsys: pytest.CaptureFixture[str]):
+    grid = [
+        argument
+        for noise in simulate.DEFAULT_POINTS
+        for argument in ("--point", f"{noise.normal_spread},{noise.slow_share},{noise.slow_shift}")
+    ]
+    simulate.main(["--simulations", "40", "--table", "5", *grid])
     explicit = record_table(capsys.readouterr().out, 5)
 
     simulate.main(["--simulations", "40", "--table", "5"])
@@ -442,7 +447,7 @@ def test_main_when_every_contest_claims_an_order_does_print_a_false_rate_of_ever
     capsys: pytest.CaptureFixture[str],
 ):
     # Seed 18's one contest of identical contenders draws readings the uncorrected tests order.
-    rows = correction_rows(["--simulations", "1", "--seed", "18"], capsys)
+    rows = correction_rows(["--simulations", "1", "--seed", "18", "--point", "0.03,0.05,5"], capsys)
 
     assert [rows[(model, "none")]["false"] for model in ("contaminated", "normal")] == ["100.0 %"] * 2
 
@@ -450,7 +455,7 @@ def test_main_when_every_contest_claims_an_order_does_print_a_false_rate_of_ever
 def test_main_when_contenders_are_identical_does_print_the_share_of_contests_claiming_an_order(
     capsys: pytest.CaptureFixture[str],
 ):
-    rows = correction_rows([], capsys)
+    rows = correction_rows(["--point", "0.03,0.05,5"], capsys)
 
     # Six uncorrected tests at 5 % claim some order in about a quarter of contests of identical
     # contenders.

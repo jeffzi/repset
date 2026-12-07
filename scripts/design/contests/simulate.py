@@ -33,8 +33,8 @@ Four tables, which `--table` names by record number:
 - **Record 5**: a contest of several contenders, with no correction, with Holm over every pair, and
   with Holm over neighbors after sorting by median, at each grid point `--point` names (a normal
   part, a slow share and a slow shift, printed on a line above the point's rows) and under the
-  normal model of that point's normal part. Without `--point`, one point built from
-  `--normal-spread`, `--slow-share` and `--slow-shift`. With identical contenders, how often a rule
+  normal model of that point's normal part. Without `--point`, the default grid below. With
+  identical contenders, how often a rule
   claims any order, all of them false; with contenders each 1 % and each 5 % slower than the one
   before, the share of truly ordered pairs it claims, over every such pair and
   over the pairs it tests.
@@ -51,6 +51,17 @@ share at the smaller count less the share at the default, with the standard erro
 per-contest differences. A slowdown is found when p < 0.05 and the Hodges–Lehmann estimate is
 positive. Under the table, one line per gap averages that difference over the cells, with a
 Student's t interval whose level is Bonferroni-corrected over the summary lines printed.
+
+The defaults read from the committed A/A outputs, under `scripts/design/tables/`:
+
+- **Record 5's default grid**: from the slow-shape table of `noise-aa-m2-light-1-slow-shape.txt`
+  and of `noise-aa-runner-slow-shape.txt`, the cells printing no `n/a`; in each set the lowest
+  robust SD, the lower median and the highest, and the cell with the largest far share. A point is
+  the cell's robust SD as the normal part, and its 1-proc share and 1-proc dist as the slow share
+  and shift. In `aa-m2-light-1` three cells print the lowest robust SD, 0.02 %, and each is a point;
+  the lower median falls among them, and `node aa-each` has the largest far share.
+- **Record 1's floors**: `--low-floor` and `--high-floor` are the per-runtime one-run floors of
+  `noise-aa-m2-light-1-floor.txt`, Bun's 1.9 % and Node's 6.2 %.
 
 Usage: uv run --locked scripts/design/contests/simulate.py [--seed 7] [--table 4] [...] [report ...]
 """
@@ -81,8 +92,8 @@ REPETITIONS = reports.DEFAULT_REPETITIONS
 FEWER_REPETITIONS = 6
 SIGN_SPREAD = 0.06
 SIGN_REPETITIONS = 8
-LOW_FLOOR = 0.05
-HIGH_FLOOR = 0.142
+LOW_FLOOR = 0.019
+HIGH_FLOOR = 0.062
 NOISY_SPREAD = 0.089
 FLOOR_GAP = 0.10
 CONTENDERS = 4
@@ -134,6 +145,19 @@ class Noise:
         normal = rng.standard_normal(size)
         slow = rng.random(size) < self.slow_share
         return self.process_sd * (normal + self.slow_shift * slow)
+
+
+# Each (set, runtime, body) cell's robust SD, 1-proc share and 1-proc dist, as printed.
+DEFAULT_POINTS = (
+    Noise(0.0002, 0.217, 39.4),  # aa-m2-light-1, bun aa-setup-per-call: lowest (tied)
+    Noise(0.0002, 0.226, 117.5),  # aa-m2-light-1, node aa-50ns: lowest (tied)
+    Noise(0.0002, 0.313, 598.0),  # aa-m2-light-1, node aa-each: lowest (tied), largest far share
+    Noise(0.0071, 0.226, 20.3),  # aa-m2-light-1, node aa-inlined: highest
+    Noise(0.0075, 0.036, 5.7),  # aa-runner, node aa-1us: lowest
+    Noise(0.0172, 0.005, 4.4),  # aa-runner, node aa-setup-per-call: lower median
+    Noise(0.0793, 0.005, 4.4),  # aa-runner, node aa-each: highest
+    Noise(0.0091, 0.161, 12.4),  # aa-runner, node aa-allocating: largest far share
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,17 +424,18 @@ def _point_cells(
 
 def _group_table(options: argparse.Namespace) -> str:
     rng = table_stream(options.seed, GROUP_TABLE)
-    points = options.point or [Noise(options.normal_spread, options.slow_share, options.slow_shift)]
+    points = options.point or DEFAULT_POINTS
     labels = []
     rows = []
     for noise in points:
-        spread = reports.percent(noise.normal_spread, 1)
-        share = reports.percent(noise.slow_share, 0)
-        labels.append(f"point {spread}, {share}, {noise.slow_shift:g}")
+        # The slow-shape table's precision, so each point reads as the cell it came from.
+        spread = reports.percent(noise.normal_spread)
+        share = reports.percent(noise.slow_share, 1)
+        labels.append(f"point {spread}, {share}, {noise.slow_shift:.1f}")
         models = {"contaminated": noise, "normal": Noise(noise.normal_spread)}
         cells = {name: _point_cells(options, rng, model) for name, model in models.items()}
         rows += [
-            [model, reports.percent(models[model].total_spread, 1), rule, *cells[model][rule]]
+            [model, reports.percent(models[model].total_spread), rule, *cells[model][rule]]
             for rule in RULES
             for model in models
         ]
@@ -706,7 +731,7 @@ def _parser() -> argparse.ArgumentParser:
         type=point,
         help=(
             "a grid point of record 5 as normal part,slow share,slow shift; repeat for several"
-            " (default: --normal-spread, --slow-share and --slow-shift)"
+            " (default: the grid read from the committed A/A outputs)"
         ),
     )
     arguments.add_argument(

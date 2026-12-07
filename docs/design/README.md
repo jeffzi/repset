@@ -335,7 +335,14 @@ until a measurement backs it or replaces it.
   different unit from the model's.
 - [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
   the pass halving its calls twice, from 64 to 16, without the collection.
+- [Memory #2](memory.md#2-the-reading-is-an-allocation-count): no recorded measurement compares the
+  allocation count with `heapUsed`: none shows the count reading each body at its size, or
+  `heapUsed` moving with where a sample starts on its page.
 - [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
-  under 64 calls since the empty-body subtraction was added.
-- [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no test pins the 0.2
-  % fraction.
+  under 64 calls since the empty-body subtraction was added, and none sets the budget of 1 000 000
+  allocations per sample from the profiler's time and native memory per allocation.
+- [Memory #8](memory.md#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): no recorded
+  measurement shows whether a collection inside a sample still moves the allocation count, which
+  counts the objects a collection frees.
+- [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
+  measurement reads the allocation count against the band.

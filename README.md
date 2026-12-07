@@ -247,15 +247,18 @@ several percent apart; a contest repeats each case in fresh processes. A verdict
 revisions takes a comparison tool.
 ```
 
-- **What it counts.** On Node, the JavaScript heap (`heapUsed`). An `ArrayBuffer`'s backing store
-  lives outside it: a 1 KiB `Uint8Array` reads only its 200 bytes on the heap. Bun has no heap
-  reading, so its rows show `n/a`, and `--measure memory` on Bun alone exits with an error.
+- **What it counts.** On Node, the bytes a call allocates on the JavaScript heap, counted by V8's
+  sampling heap profiler, objects a collection frees before the sample ends included. An
+  `ArrayBuffer`'s backing store lives outside the heap, so a `Uint8Array` reads only its object on
+  the heap. The count goes through the inspector: under Node's `--permission`, allow it with
+  `--allow-inspector`, or each case fails in phase `child`. Bun has no heap reading, so its rows
+  show `n/a`, and `--measure memory` on Bun alone exits with an error.
 - **How exact it is.** repset subtracts the bytes of an empty function measured the same way, so a
   body that allocates nothing reads 0. A reading is held to the larger of 8 bytes per call and 0.2 %
   of what the body allocates. repset reports the bytes and never judges them against a budget.
-- **When a collection interferes.** A garbage collection inside a sample frees part of what it
-  measures, so repset halves the calls per sample and starts its count of clean samples again. A row
-  reads `no clean pair` when every sample was disturbed.
+- **When a collection interferes.** When a garbage collection runs inside a sample, repset halves
+  the calls per sample and starts its count of clean samples again. A row reads `no clean pair` when
+  every sample was disturbed.
 - **With `setupPerCall`.** To read memory, repset sets up every call of a sample before it runs the
   first, so one sample's per-call states are alive together. To read an empty call, it also sets up
   and tears down states it never passes to `fn`. State shared across calls, such as a pool or a

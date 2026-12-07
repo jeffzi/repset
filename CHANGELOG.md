@@ -11,9 +11,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Add `-d, --debug` (`debug` in the config), which prints each failed case's stack and its process's
   output to stderr.
-- Add `--measure` (`measure` in the config) to read the heap bytes one call allocates on Node, in
-  the table and the JSON report, which also records the `measure` and `debug` options and writes
-  `time` as `null` when time is not measured.
+- Add `--measure` (`measure` in the config) to read the heap bytes one call allocates on Node,
+  counted by V8's sampling heap profiler, in the table and the JSON report, which also records the
+  `measure` and `debug` options and writes `time` as `null` when time is not measured. Under Node's
+  `--permission`, reading memory needs `--allow-inspector`.
 - Add `time.resolution` to each result and contender in the JSON report, the timer's resolution per
   call.
 

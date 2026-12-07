@@ -103,3 +103,50 @@ bench("object-per-call", {
   },
   setupPerCall: true,
 });
+
+/** Where an array body keeps the array it built, so the engine cannot drop the allocation. */
+export let slotsSink: readonly unknown[] = [];
+
+/** The lengths of the array bodies' arrays, kept outside the bodies so a call allocates nothing else. */
+const SLOTS_1024 = { length: 1024 };
+const SLOTS_4096 = { length: 4096 };
+
+// A 1024-slot array is 8240 bytes on Node's 64-bit heap, and a 4096-slot one 32 816: a 32-byte
+// header and a 16-byte store header beside 8 bytes per slot.
+bench("array-1024", () => {
+  slotsSink = Array.from(SLOTS_1024);
+  return slotsSink;
+});
+
+bench("array-4096", () => {
+  slotsSink = Array.from(SLOTS_4096);
+  return slotsSink;
+});
+
+bench("array-1024-per-call", {
+  setup: () => undefined,
+  fn: () => {
+    slotsSink = Array.from(SLOTS_1024);
+  },
+  setupPerCall: true,
+});
+
+bench("array-4096-per-call", {
+  setup: () => undefined,
+  fn: () => {
+    slotsSink = Array.from(SLOTS_4096);
+  },
+  setupPerCall: true,
+});
+
+/** The objects one `many-objects` call allocates. */
+const MANY_OBJECTS = 100_000;
+
+/** Where a `many-objects` call stores each object, by index, so no store can be dropped. */
+const ring: object[] = Array.from({ length: 1024 }, () => ({}));
+
+// 100 000 two-field objects of small integers per call, 40 bytes each: 4 000 000 bytes.
+bench("many-objects", () => {
+  for (let index = 0; index < MANY_OBJECTS; index++) ring[index & 1023] = { a: index, b: 1 };
+  return ring;
+});

@@ -17,7 +17,7 @@ runs:
       id: min-version
       shell: bash
       run: sed -n 's/^min_version = "\(.*\)"$/version=\1/p' mise.toml >>"$GITHUB_OUTPUT"
-    - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+    - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       with:
         version: ${{ steps.min-version.outputs.version }}
         install_args: ${{ inputs.install_args }}

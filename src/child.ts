@@ -215,12 +215,20 @@ export interface SampleReading {
   end?(): void;
 }
 
-/** What the memory pass reads allocations and detects collections with. */
+/**
+ * What the memory pass reads allocations and detects collections with, and how many allocations a
+ * sample may record.
+ */
 export interface MemoryProbe {
   /** Builds the sample reading; V8's sampling heap profiler when absent. */
   readonly reading?: (() => Promise<SampleReading>) | undefined;
   /** Builds the collection detector; a `node:v8` `GCProfiler` when absent. */
   readonly detector?: (() => Promise<CollectionDetector>) | undefined;
+  /**
+   * The allocations one sample may record, which bound the calls per sample the pass starts at;
+   * {@link SAMPLE_ALLOCATIONS}, repset's own, when absent.
+   */
+  readonly sampleAllocations?: number | undefined;
 }
 
 /**
@@ -350,11 +358,12 @@ export async function gcProfilerDetector(): Promise<CollectionDetector> {
  * sample's end.
  *
  * Before the pairs, the reading counts the allocations of the body's first call, and the pass
- * starts at the most calls per sample, at most `startCalls`, whose allocations stay under
- * {@link SAMPLE_ALLOCATIONS}, and at least one.
+ * starts at the most calls per sample, at most `startCalls`, whose allocations stay under the
+ * probe's `sampleAllocations`, and at least one.
  *
  * @param benchmark - The case to read.
- * @param probe - The sample reading's and the detector's builders, the real ones when absent.
+ * @param probe - The sample reading's and the detector's builders, the real ones when absent, and
+ *   the allocations one sample may record, repset's own when absent.
  * @param collect - The forced collection before each sample, handed the exposed collector:
  *   `collectGarbage` in repset's own pass.
  * @param startCalls - The most calls per sample the pass starts at, before any halving: a whole
@@ -373,17 +382,20 @@ export async function measureMemory<State>(
   collect: (gc: Collector) => void,
   startCalls: number,
 ): Promise<MeasuredMemory> {
+  const sampleAllocations = probe.sampleAllocations ?? SAMPLE_ALLOCATIONS;
   const gc = exposedGc();
   const detector = await builtInChild(probe.detector ?? gcProfilerDetector);
   const reading = await builtInChild(probe.reading ?? sampledHeapReading);
   const window: PassWindow = { gc, collect, reading, detector, readings: new Float64Array(2) };
   try {
-    if (benchmark.kind === "perCall") return passPerCall(benchmark, window, startCalls);
+    if (benchmark.kind === "perCall") {
+      return passPerCall(benchmark, window, startCalls, sampleAllocations);
+    }
     return withCaseState(countingFirstCall(benchmark, window), (state) =>
       takePairs(
         sharedStateSampler(benchmark.fn, state, window),
         window,
-        budgetedCalls(startCalls, window),
+        budgetedCalls(startCalls, sampleAllocations, window),
       ),
     );
   } finally {
@@ -440,16 +452,17 @@ function countingFirstCall<State>(benchmark: Case<State>, window: PassWindow): C
 
 /**
  * The calls per sample the pairs start at: the most, at most `startCalls`, whose allocations stay
- * under {@link SAMPLE_ALLOCATIONS} at the first call's count, and at least one.
+ * under `sampleAllocations` at the first call's count, and at least one.
  *
  * @param startCalls - The most calls per sample.
+ * @param sampleAllocations - The allocations one sample may record.
  * @param window - Holds the first call's allocations.
  * @returns The starting calls per sample.
  */
-function budgetedCalls(startCalls: number, window: PassWindow): number {
+function budgetedCalls(startCalls: number, sampleAllocations: number, window: PassWindow): number {
   const allocations = valueAt(window.readings, 1);
   if (allocations <= 0) return startCalls;
-  return Math.max(1, Math.min(startCalls, Math.ceil(SAMPLE_ALLOCATIONS / allocations) - 1));
+  return Math.max(1, Math.min(startCalls, Math.ceil(sampleAllocations / allocations) - 1));
 }
 
 /**
@@ -460,6 +473,8 @@ function budgetedCalls(startCalls: number, window: PassWindow): number {
  * @param benchmark - The case.
  * @param window - The collector, the reading, the detector and the readings.
  * @param startCalls - The most calls per sample the first pair takes.
+ * @param sampleAllocations - The allocations one sample may record, which bound the first pair's
+ *   calls.
  * @returns The `memory` block.
  * @throws MeasureError in the phase of the callback or the collection that failed, after every
  *   state left alive is torn down; a cleanup teardown's failure is attached as its `teardownError`.
@@ -468,6 +483,7 @@ function passPerCall<State>(
   benchmark: Case<State>,
   window: PassWindow,
   startCalls: number,
+  sampleAllocations: number,
 ): MeasuredMemory {
   const teardown = benchmark.teardown ?? keep;
   const run: PerCallRun<State> = { slots: [], built: 0, phase: "setup" };
@@ -476,7 +492,7 @@ function passPerCall<State>(
     return takePairs(
       perCallSampler(benchmark, teardown, run, window),
       window,
-      budgetedCalls(startCalls, window),
+      budgetedCalls(startCalls, sampleAllocations, window),
     );
   } catch (error) {
     const phase = run.phase;

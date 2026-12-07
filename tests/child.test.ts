@@ -935,6 +935,28 @@ describe("measureMemory", () => {
       );
     },
   );
+
+  describe("when handed a sample allocation budget", () => {
+    beforeEach(() => {
+      vi.stubGlobal("gc", enabledGc());
+    });
+
+    it("starts at the most calls whose allocations stay under that budget", async () => {
+      const probe: MemoryProbe = {
+        reading: fakeReading(() => 0, 50_000),
+        detector: async () => ({ start: () => undefined, stop: () => 0 }),
+      };
+
+      const memory = await measureMemory(
+        ARRAY_BODY,
+        { ...probe, sampleAllocations: 2_000_000 },
+        collectGarbage,
+        START_CALLS,
+      );
+
+      expect(memory.sampling.callsPerSample).toBe(39);
+    });
+  });
 });
 
 describe("runOnce", () => {

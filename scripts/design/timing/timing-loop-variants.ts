@@ -87,7 +87,7 @@ import {
   isRuntime,
   keptLinesIn,
   markRound,
-  parsedLine,
+  parsedKeptLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
@@ -372,11 +372,7 @@ async function measureRound(
  *   with an error.
  */
 function keptLineFrom(text: string, name: string): KeptLine | undefined {
-  const value = parsedLine(text);
-  const identity = keptIdentityOf(value, name);
-  if (identity === undefined) return undefined;
-  const outcome = keptOutcomeOf(value);
-  return outcome === undefined ? undefined : { ...identity, ...outcome };
+  return parsedKeptLine(text, (value) => keptIdentityOf(value, name), keptOutcomeOf);
 }
 
 /**

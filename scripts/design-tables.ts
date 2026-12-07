@@ -320,6 +320,9 @@ const TABLES: readonly DesignTable[] = [
     ["start", "rejected"],
     "memory-pass-variants-start",
   ),
+  ...["memory-pass-variants-reading", "memory-pass-variants-reading-runner"].flatMap((set) =>
+    keptTables(`${MEMORY}/memory-pass-variants.ts`, ["reading", "rejected"], set),
+  ),
   ...tablesOf(`${MEMORY}/memory_spread.py`, ["time-memory"], "memory-spread-time-and-memory", [
     { reportsOf: "memory-spread-time-and-memory" },
   ]),

@@ -16,6 +16,15 @@
  *   `no-collection`, the pass with none, both from 64 calls per sample.
  * - `start`: the pass from each starting calls per sample `--starts` lists, whole numbers of 1 or
  *   more (default 1,4,16,64), one variant per start, named by it.
+ * - `reading`: on the bodies of `READING_BODIES`, the pass reading `heapUsed` around each sample,
+ *   `heap-used`, against repset's own pass and its allocation count, `repset`, both from 64 calls;
+ *   each again, `heap-used 1m` and `repset 1m`, in processes started with
+ *   `--max-semi-space-size=1`; and on `objects`, `repset <budget>` at each sample allocation
+ *   budget of `SAMPLE_BUDGETS`. A `heapUsed` reading moves with where a sample starts on its 256 KiB
+ *   young-generation page, so before each sample a process allocates a young filler after the
+ *   forced collection: round r of n starts every sample of its processes (r - 1) / n of a page
+ *   along, rounded down to whole 8-byte words, so the rounds spread their starts evenly across one
+ *   page, the same place for every variant of a round.
  *
  * The pass runs on Node alone: `--runtime` naming a runtime with no heap reading, as Bun has none,
  * exits 2. `--rounds` sets how many accepted rounds the series holds (default 59, at most 100):
@@ -36,8 +45,11 @@
  *    "flaggedPairs": <n> | null, "error": <text> | null}
  *
  * where `error` is `null` exactly when the pass ran; `reading` is then `null` when no pair was
- * clean. Each accepted round also keeps `round-NN.json`, and the lines of the rounds set aside move
- * to `rejected/`, as `measure-empty-body-ratio.ts` keeps them. No kept file names an absolute path.
+ * clean. A `reading` line whose pass ran also holds the calls per sample the pass started at, its
+ * wall time and the process's peak resident memory: `"startCalls": <n>, "wallMs": <ms>,
+ * "peakResidentBytes": <bytes>`. A space in a variant's name is written `-` in its file's name.
+ * Each accepted round also keeps `round-NN.json`, and the lines of the rounds set aside move to
+ * `rejected/`, as `measure-empty-body-ratio.ts` keeps them. No kept file names an absolute path.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, is the one `count.ts`
  * keeps, with the measure, its variants, the timings and the bodies. `--table` prints one table
@@ -56,6 +68,10 @@
  *   `k of n`, the exact 95 % lower bound on that share, and the widest miss from the size; for a
  *   body of no known size its lowest and highest reading in place of the share; then the calls per
  *   sample the pass ended at (lowest, median).
+ * - `reading`: per body, timing and variant, the band's `k of n` and bound as in `start`, the
+ *   lowest and highest reading's distance from the size (`-` with no known size), the calls per
+ *   sample the pass started and ended at (lowest to highest), the pass's median wall time, and the
+ *   highest peak resident memory of a process.
  * - `rejected`: each try rejected for its end load and each round lost, with both loads.
  */
 import { appendFileSync, rmSync } from "node:fs";
@@ -64,7 +80,7 @@ import { fileURLToPath } from "node:url";
 
 import { hasHeapReading } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
-import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
+import { aligned, valueAt, wrapped } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -77,12 +93,9 @@ import {
   distinctListOf,
   errorOf,
   exitedCleanly,
-  failureIn,
   failuresIn,
   inRoundOrder,
-  keptLinesIn,
   markRound,
-  parsedLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
@@ -92,8 +105,23 @@ import {
   setAsideUnaccepted,
   writtenAt,
 } from "../timing/process-rounds.js";
-import { BODIES } from "./memory-pass-bodies.js";
-import { REPSET_START, START } from "./pass-start.js";
+import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
+import {
+  failedOutcome,
+  isMeasure,
+  type KeptIdentity,
+  type KeptLine,
+  keptFile,
+  keptLines,
+  MEASURE_NAMES,
+  type MeasureName,
+  type PassCost,
+  passOutcomeOf,
+  type ReadLine,
+  type Timing,
+  TIMINGS,
+} from "./memory-pass-kept.js";
+import { REPSET_START, SAMPLE_BUDGETS, START } from "./pass-start.js";
 
 const PROGRAM = "memory-pass-variants.ts";
 
@@ -118,29 +146,45 @@ const BAND_FRACTION = 0.002;
 /** `collection`'s variants, in an odd round's order: repset's own first. */
 const COLLECTION_VARIANTS = ["repset", "no-collection"];
 
-/** The timings a round runs per body and variant, in order: after repset's timing, then alone. */
-const TIMINGS = ["after-timing", "alone"] as const;
+/**
+ * `reading`'s variants on every body, in an odd round's order: each reading, then each again in a
+ * process started with {@link SEMI_SPACE_FLAG}.
+ */
+const READING_VARIANTS = ["heap-used", "repset", "heap-used 1m", "repset 1m"];
 
-type Timing = (typeof TIMINGS)[number];
+/** The flag that starts a process with a 1 MiB young-generation semi-space. */
+const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
 
-const MEASURE_NAMES = ["collection", "start"] as const;
+/** The body `reading` also reads with repset at each budget of `SAMPLE_BUDGETS`. */
+const BUDGET_BODY = "objects";
 
-type MeasureName = (typeof MEASURE_NAMES)[number];
+/** `reading`'s variants on {@link BUDGET_BODY} beside its own: repset at each sample budget. */
+const BUDGET_VARIANTS = [...SAMPLE_BUDGETS.keys()].map((budget) => `repset ${budget}`);
 
-const TABLES = ["collection", "start", "rejected"] as const;
+/** The bytes of one young-generation page, across which `reading`'s rounds spread their starts. */
+const YOUNG_PAGE = 256 * 1024;
+
+const MIB = 1024 * 1024;
+
+/** The longest header line, which the design records embed under markdownlint's line length. */
+const HEADER_WIDTH = 100;
+
+const TABLES = ["collection", "start", "reading", "rejected"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-/** A kept file's name as `keptFile` writes it: a change to `keptFile` changes this pattern. */
-const KEPT_FILE = /^(?:collection|start)-.+\.jsonl$/u;
-
-/** One process of the series: its round, what it runs, and where it writes its reading. */
+/**
+ * One process of the series: its round, what it runs, the young filler's bytes before each sample,
+ * the Node flags it starts with beside repset's, and where it writes its reading.
+ */
 export interface PassProcess {
   readonly round: number;
   readonly measure: MeasureName;
   readonly body: string;
   readonly timing: Timing;
   readonly variant: string;
+  readonly fill: number;
+  readonly flags: readonly string[];
   readonly readingPath: string;
 }
 
@@ -162,55 +206,8 @@ interface Measurement {
   readonly measure: MeasureName;
   /** In an odd round's order, each different: `--starts`' for `start`. */
   readonly variants: readonly string[];
-}
-
-/** What a process's pass read: its median, `null` with no clean pair, its end count, its flags. */
-interface PassOutcome {
-  readonly reading: number | null;
-  readonly callsPerSample: number;
-  readonly flaggedPairs: number;
-}
-
-/** One kept line's process. */
-interface KeptIdentity {
-  readonly round: number;
-  readonly measure: MeasureName;
-  readonly body: string;
-  readonly timing: Timing;
-  readonly variant: string;
-}
-
-/** A kept line of a process whose pass ran. */
-interface ReadLine extends KeptIdentity, PassOutcome {
-  readonly error: null;
-}
-
-/** A kept line of a process that failed. */
-interface FailedLine extends KeptIdentity {
-  readonly reading: null;
-  readonly callsPerSample: null;
-  readonly flaggedPairs: null;
-  readonly error: string;
-}
-
-type KeptLine = ReadLine | FailedLine;
-
-/** What a kept line holds of its process beside its identity. */
-type KeptOutcome = Omit<ReadLine, keyof KeptIdentity> | Omit<FailedLine, keyof KeptIdentity>;
-
-/** The outcome fields a failed line holds as `null`. */
-const FAILED_FIELDS = ["reading", "callsPerSample", "flaggedPairs"];
-
-function isMeasure(name: unknown): name is MeasureName {
-  return MEASURE_NAMES.some((measure) => measure === name);
-}
-
-function isTiming(name: unknown): name is Timing {
-  return TIMINGS.some((timing) => timing === name);
-}
-
-function keptFile({ measure, body, timing, variant }: Omit<KeptIdentity, "round">): string {
-  return `${measure}-${body}-${timing}-${variant}.jsonl`;
+  /** The accepted rounds the series holds, across which `reading` spreads its starts. */
+  readonly rounds: number;
 }
 
 function processName({ round, body, timing, variant }: Omit<KeptIdentity, "measure">): string {
@@ -233,14 +230,15 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
     throw new Error(`--measure needs ${MEASURE_NAMES.join(" or ")}, got ${measure ?? "none"}`);
   }
   const variants = variantsOf(measure, valueOf("starts"));
-  checkRounds(valueOf("rounds"));
+  const rounds = valueOf("rounds") ?? DEFAULT_PASS_ROUNDS;
+  checkRounds(rounds);
   const refused = runtimesOf(valueOf("runtime") ?? "node").filter(
     (runtime) => !hasHeapReading(runtime),
   );
   if (refused.length > 0) {
     throw new Error(`--runtime ${refused.join(", ")} has no heap reading: the pass runs on node`);
   }
-  return { measure, variants };
+  return { measure, variants, rounds: Number(rounds) };
 }
 
 /**
@@ -248,45 +246,17 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
  *
  * @param measure - The measure.
  * @param starts - The value of `--starts`, `undefined` when absent.
- * @returns `collection`'s variants, or the starts `--starts` lists, {@link DEFAULT_STARTS} when
- *   absent.
+ * @returns `collection`'s or `reading`'s variants, or the starts `--starts` lists,
+ *   {@link DEFAULT_STARTS} when absent.
  * @throws Error naming `--starts` when the measure is not `start`, or a start is not a whole number
  *   of 1 or more or comes twice.
  */
 function variantsOf(measure: MeasureName, starts: string | undefined): readonly string[] {
-  if (measure === "collection") {
+  if (measure !== "start") {
     if (starts !== undefined) throw new Error("--starts applies to --measure start alone");
-    return COLLECTION_VARIANTS;
+    return measure === "collection" ? COLLECTION_VARIANTS : READING_VARIANTS;
   }
   return distinctListOf("starts", starts ?? DEFAULT_STARTS, START, "whole numbers of 1 or more");
-}
-
-/** Whether `value` is a reading: a finite number, or `null` when no pair was clean. */
-function isReading(value: unknown): value is number | null {
-  return value === null || (typeof value === "number" && Number.isFinite(value));
-}
-
-/**
- * Reads what a pass read.
- *
- * @param value - What a child wrote once its pass ran, or a kept line.
- * @returns The reading, the calls per sample the pass ended at and the pairs it flagged, or
- *   `undefined` when the reading is not a finite number or `null`, the calls are not a whole number
- *   of 1 or more, or the flagged pairs are not a whole number of 0 or more.
- */
-function passOutcomeOf(value: unknown): PassOutcome | undefined {
-  const reading = property(value, "reading");
-  const callsPerSample = property(value, "callsPerSample");
-  const flaggedPairs = property(value, "flaggedPairs");
-  if (!isReading(reading) || !isCount(callsPerSample, 1) || !isCount(flaggedPairs, 0)) {
-    return undefined;
-  }
-  return { reading, callsPerSample, flaggedPairs };
-}
-
-/** The outcome of a process that failed: its error, and no reading. */
-function failedOutcome(error: string): Omit<FailedLine, keyof KeptIdentity> {
-  return { reading: null, callsPerSample: null, flaggedPairs: null, error };
 }
 
 /**
@@ -301,15 +271,52 @@ function failedOutcome(error: string): Omit<FailedLine, keyof KeptIdentity> {
 function keptLineOf(passProcess: PassProcess, end: RunEnd, places: Places): KeptLine {
   const { round, measure, body, timing, variant, readingPath } = passProcess;
   const written = writtenAt(readingPath);
-  const read = exitedCleanly(end) ? passOutcomeOf(written) : undefined;
+  const read = exitedCleanly(end) ? passOutcomeOf(written, measure) : undefined;
   const outcome =
     read === undefined ? failedOutcome(errorOf(written, end, places)) : { ...read, error: null };
   return { round, measure, body, timing, variant, ...outcome };
 }
 
+/** `reading` runs `READING_BODIES`; `collection` and `start` run `BODIES`. */
+function bodiesOf(measure: MeasureName): readonly PassBody[] {
+  return measure === "reading" ? READING_BODIES : BODIES;
+}
+
+/** The bytes per call of the body named `name` among a measure's bodies, `null` when unknown. */
+function sizeOf(measure: MeasureName, name: string): number | null {
+  return bodiesOf(measure).find((body) => body.name === name)?.bytesPerCall ?? null;
+}
+
+/** The variants a series runs on `body`: its own, and on `reading`'s budget body the budgets too. */
+function variantsFor({ measure, variants }: Measurement, body: string): readonly string[] {
+  return measure === "reading" && body === BUDGET_BODY
+    ? [...variants, ...BUDGET_VARIANTS]
+    : variants;
+}
+
+/**
+ * The young filler's bytes before each sample of a round's processes: none outside `reading`; under
+ * it, the round's place among the series' rounds, spread evenly across one young-generation page
+ * and rounded down to whole 8-byte words. A round that replaces a lost one wraps around the page.
+ *
+ * @param measurement - The series.
+ * @param round - The round, from 1.
+ * @returns The bytes.
+ */
+function fillOf({ measure, rounds }: Measurement, round: number): number {
+  if (measure !== "reading") return 0;
+  return Math.floor((((round - 1) % rounds) * YOUNG_PAGE) / rounds / 8) * 8;
+}
+
+/** The Node flags a variant's process starts with beside repset's. */
+function flagsOf(variant: string): readonly string[] {
+  return variant.endsWith(" 1m") ? [SEMI_SPACE_FLAG] : [];
+}
+
 /**
  * Runs one try of a round: one process per body, timing and variant, the variants in reverse order
- * in an even round, keeping each process's line as it ends, then the round's marker file.
+ * in an even round, every process of the round after the same young filler, keeping each process's
+ * line as it ends, then the round's marker file.
  *
  * @param measurement - The series.
  * @param dir - The directory that keeps the lines.
@@ -326,99 +333,37 @@ async function measureRound(
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
   setAsideUnaccepted(dir);
-  const { measure, variants } = measurement;
-  const ordered = inRoundOrder(variants, round);
+  const { measure } = measurement;
+  const fill = fillOf(measurement, round);
   const readingPath = join(dir, READING_FILE);
   const places = { root: context.root, dir: resolve(dir) };
-  for (const { name: body } of BODIES) {
+  let processes = 0;
+  for (const { name: body } of bodiesOf(measure)) {
+    const ordered = inRoundOrder(variantsFor(measurement, body), round);
     for (const timing of TIMINGS) {
       for (const variant of ordered) {
         rmSync(readingPath, { force: true });
-        const passProcess = { round, measure, body, timing, variant, readingPath };
+        const flags = flagsOf(variant);
+        const passProcess = { round, measure, body, timing, variant, fill, flags, readingPath };
         const end = await context.runProcess(passProcess);
         const line = keptLineOf(passProcess, end, places);
         rmSync(readingPath, { force: true });
         appendFileSync(join(dir, keptFile(passProcess)), `${JSON.stringify(line)}\n`);
+        processes += 1;
       }
     }
   }
-  markRound(dir, round, BODIES.length * TIMINGS.length * variants.length);
-}
-
-/**
- * Reads one kept line.
- *
- * @param text - The line.
- * @param name - The name of the file it is in.
- * @returns The line, or `undefined` when it is not JSON, its round is not a whole number of 1 or
- *   more, its measure, body, timing and variant do not name its file, or it holds neither what a
- *   pass read nor an error alone.
- */
-function keptLineFrom(text: string, name: string): KeptLine | undefined {
-  const value = parsedLine(text);
-  const identity = keptIdentityOf(value, name);
-  const outcome = keptOutcomeOf(value);
-  return identity === undefined || outcome === undefined ? undefined : { ...identity, ...outcome };
-}
-
-/**
- * Reads what a kept line names: its round, measure, body, timing and variant.
- *
- * @param value - The parsed line.
- * @param name - The name of the file it is in.
- * @returns The five, or `undefined` when the round is not a whole number of 1 or more, or the
- *   measure, body, timing and variant do not name the file.
- */
-function keptIdentityOf(value: unknown, name: string): KeptIdentity | undefined {
-  const [round, measure, body, timing, variant] = [
-    "round",
-    "measure",
-    "body",
-    "timing",
-    "variant",
-  ].map((key) => property(value, key));
-  if (!isCount(round, 1) || !isMeasure(measure) || !isTiming(timing)) return undefined;
-  if (typeof body !== "string" || typeof variant !== "string") return undefined;
-  const identity = { round, measure, body, timing, variant };
-  return keptFile(identity) === name ? identity : undefined;
-}
-
-/**
- * Reads what a kept line holds of its process's end.
- *
- * @param value - The parsed line.
- * @returns What a pass read with a `null` error, or an error with no reading; `undefined` when the
- *   line holds neither alone.
- */
-function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
-  if (property(value, "error") === null) {
-    const outcome = passOutcomeOf(value);
-    return outcome === undefined ? undefined : { ...outcome, error: null };
-  }
-  const error = failureIn(value, FAILED_FIELDS);
-  return error === undefined ? undefined : failedOutcome(error);
-}
-
-/**
- * Reads every kept line in `dir`.
- *
- * @param dir - The directory `--out` kept them in.
- * @returns The lines, file by file in the directory's order.
- * @throws Error naming `dir` when it keeps no file, or naming the file and line that is not a kept
- *   line (see {@link keptLineFrom}).
- * @throws The filesystem error from reading `dir` or a kept file.
- */
-function keptLines(dir: string): KeptLine[] {
-  return keptLinesIn(dir, KEPT_FILE, keptLineFrom, "<measure>-<body>-<timing>-<variant>.jsonl");
+  markRound(dir, round, processes);
 }
 
 /** Where a row sorts: its body's place in the bodies, its timing's, then its variant's. */
-function rowRank({ body, timing, variant }: KeptIdentity): number[] {
-  const collection = COLLECTION_VARIANTS.indexOf(variant);
+function rowRank({ measure, body, timing, variant }: KeptIdentity): number[] {
+  const named =
+    measure === "collection" ? COLLECTION_VARIANTS : [...READING_VARIANTS, ...BUDGET_VARIANTS];
   return [
-    BODIES.findIndex(({ name }) => name === body),
+    bodiesOf(measure).findIndex(({ name }) => name === body),
     TIMINGS.indexOf(timing),
-    collection === -1 ? Number(variant) : collection,
+    measure === "start" ? Number(variant) : named.indexOf(variant),
   ];
 }
 
@@ -539,7 +484,7 @@ function bandCells(size: number | null, read: readonly ReadLine[]): [string, str
 function startTable(lines: readonly KeptLine[]): string[] {
   const rows = groupsOf(lines, "start").map((group) => {
     const { body, timing, variant } = valueAt(group, 0);
-    const size = BODIES.find(({ name }) => name === body)?.bytesPerCall ?? null;
+    const size = sizeOf("start", body);
     const read = readLines(group);
     const [inBand, bound, miss] = bandCells(size, read);
     const [lowest, median] = callsCells(read);
@@ -549,6 +494,90 @@ function startTable(lines: readonly KeptLine[]): string[] {
   return [
     "# start: k of n in band, exact 95 % lower bound, widest miss; no known size: reading range",
     ...aligned(["body", "timing", "start", "in band", "bound", "miss", "lowest", "median"], rows),
+  ];
+}
+
+/** The costs of the lines of a group whose `reading` pass kept its cost. */
+function costedLines(read: readonly ReadLine[]): PassCost[] {
+  return read.flatMap(({ startCalls, wallMs, peakResidentBytes }) =>
+    startCalls === undefined || wallMs === undefined || peakResidentBytes === undefined
+      ? []
+      : [{ startCalls, wallMs, peakResidentBytes }],
+  );
+}
+
+/** A cell of the lowest and highest of `values`, one number when they are equal, `n/a` with none. */
+function rangeCell(values: readonly number[]): string {
+  if (values.length === 0) return "n/a";
+  const [lowest, highest] = [Math.min(...values), Math.max(...values)];
+  return lowest === highest ? String(lowest) : `${String(lowest)}..${String(highest)}`;
+}
+
+/** A wall time in seconds: to a tenth under 10 s, whole above, so it stays 3 wide up to 999 s. */
+function secondsCell(ms: number): string {
+  const seconds = ms / 1000;
+  return seconds < 10 ? seconds.toFixed(1) : seconds.toFixed(0);
+}
+
+/** A reading's signed distance from a body's size, in bytes per call. */
+function distanceCell(distance: number): string {
+  return `${distance > 0 ? "+" : ""}${distance.toFixed(0)}`;
+}
+
+/**
+ * A group's distance cells: the lowest and highest reading's distance from the body's size, or for
+ * a body of no known size the lowest and highest reading.
+ *
+ * @param size - The body's bytes per call, `null` when unknown.
+ * @param read - The group's lines whose pass ran.
+ * @returns The two cells; `n/a` twice with no reading.
+ */
+function distanceCells(size: number | null, read: readonly ReadLine[]): [string, string] {
+  const readings = readingsOf(read);
+  if (readings.length === 0) return ["n/a", "n/a"];
+  const [lowest, highest] = [Math.min(...readings), Math.max(...readings)];
+  if (size === null) return [lowest.toFixed(0), highest.toFixed(0)];
+  return [distanceCell(lowest - size), distanceCell(highest - size)];
+}
+
+/**
+ * The `reading` table: per body, timing and variant, the band's share and bound (see
+ * {@link bandCells}), the lowest and highest reading's distance from the size, or for a body of no
+ * known size the lowest and highest reading, the calls per sample
+ * the pass started and ended at, the pass's median wall time, and a process's highest peak
+ * resident memory.
+ *
+ * @param lines - Every kept line.
+ * @returns The table's lines; none when no line is `reading`'s.
+ */
+function readingTable(lines: readonly KeptLine[]): string[] {
+  const rows = groupsOf(lines, "reading").map((group) => {
+    const { body, timing, variant } = valueAt(group, 0);
+    const size = sizeOf("reading", body);
+    const read = readLines(group);
+    const costed = costedLines(read);
+    const [inBand, bound] = size === null ? ["-", "-"] : bandCells(size, read);
+    const [lowest, highest] = distanceCells(size, read);
+    const peaks = costed.map(({ peakResidentBytes }) => peakResidentBytes);
+    return [
+      body,
+      timing === "after-timing" ? "timed" : timing,
+      variant,
+      inBand,
+      bound,
+      lowest,
+      highest,
+      rangeCell(costed.map(({ startCalls }) => startCalls)),
+      rangeCell(read.map(({ callsPerSample }) => callsPerSample)),
+      costed.length === 0 ? "n/a" : secondsCell(medianOf(costed.map(({ wallMs }) => wallMs))),
+      peaks.length === 0 ? "n/a" : (Math.max(...peaks) / MIB).toFixed(0),
+    ];
+  });
+  if (rows.length === 0) return [];
+  const header = ["body", "timing", "variant", "in band", "bound", "low", "high"];
+  return [
+    "# reading: k of n in band, 95 % bound, distance from size, or reading if none; timed: after timing",
+    ...aligned([...header, "start", "end", "s", "MiB"], rows),
   ];
 }
 
@@ -566,6 +595,7 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
   return {
     collection: () => collectionTable(kept),
     start: () => startTable(kept),
+    reading: () => readingTable(kept),
     rejected: () => rejectedTable(acceptedRounds(dir), triesOf(header)),
   };
 }
@@ -583,17 +613,17 @@ function failuresOf(dir: string): string[] {
 
 /**
  * Runs one process of the series with `memory-pass-variants-child.ts` on Node, with the flags
- * repset's children start with, and `tsx` as the module it imports first.
+ * repset's children start with, then the process's own, and `tsx` as the module it imports first.
  *
  * @param passProcess - The process to run.
  * @returns How the process ended, once it ends; the event loop runs meanwhile, so a signal is heard.
  * @throws Error naming the process when it cannot start.
  */
 export function runBuiltProcess(passProcess: PassProcess): Promise<RunEnd> {
-  const { measure, body, timing, variant, readingPath } = passProcess;
+  const { measure, body, timing, variant, fill, flags, readingPath } = passProcess;
   return runChild(
     "node",
-    [CHILD_ENTRY, measure, body, timing, variant, readingPath],
+    [...flags, CHILD_ENTRY, measure, body, timing, variant, String(fill), readingPath],
     processName(passProcess),
   );
 }
@@ -617,10 +647,15 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     filePattern: ROUND_FILE,
     headerLines: ({ measure, variants }) => [
       `# measure ${measure}: variants ${variants.join(", ")}`,
+      ...(measure === "reading" ? [`# ${BUDGET_BODY} also: ${BUDGET_VARIANTS.join(", ")}`] : []),
       `# timings ${TIMINGS.join(", ")}: runtime node`,
-      `# bodies ${BODIES.map(({ name, bytesPerCall }) =>
-        bytesPerCall === null ? name : `${name} (${String(bytesPerCall)} B)`,
-      ).join(", ")}`,
+      ...wrapped(
+        "# bodies",
+        bodiesOf(measure).map(({ name, bytesPerCall }) =>
+          bytesPerCall === null ? name : `${name} (${String(bytesPerCall)} B)`,
+        ),
+        HEADER_WIDTH - 1,
+      ).map((line, index) => (index === 0 ? line : `#${line}`)),
     ],
     measure: (measurement, dir, round) => measureRound(measurement, dir, round, context),
     tablesOf,

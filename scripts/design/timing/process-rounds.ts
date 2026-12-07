@@ -182,6 +182,27 @@ export function parsedLine(text: string): unknown {
 }
 
 /**
+ * Reads one kept line: what it names, then what its pass read or the error it holds.
+ *
+ * @param text - The line.
+ * @param identityOf - Reads what the parsed line names, `undefined` when it does not name its file.
+ * @param outcomeOf - Reads what the parsed line holds, given what it names, `undefined` when it
+ *   holds neither a reading nor an error alone.
+ * @returns The line, or `undefined` when it is not JSON or either reader returns `undefined`.
+ */
+export function parsedKeptLine<Identity extends object, Outcome extends object>(
+  text: string,
+  identityOf: (value: unknown) => Identity | undefined,
+  outcomeOf: (value: unknown, identity: Identity) => Outcome | undefined,
+): (Identity & Outcome) | undefined {
+  const value = parsedLine(text);
+  const identity = identityOf(value);
+  if (identity === undefined) return undefined;
+  const outcome = outcomeOf(value, identity);
+  return outcome === undefined ? undefined : { ...identity, ...outcome };
+}
+
+/**
  * Reads the error of a kept line that holds an error alone.
  *
  * @param value - The parsed line.

@@ -24,7 +24,7 @@ import { hodgesLehmann, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned } from "../../../src/utils.js";
+import { aligned, wrapped } from "../../../src/utils.js";
 import {
   analysisOptions,
   type AnalysisOptions,
@@ -135,6 +135,7 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
       ...wrapped(
         `  tie in run ${run}: p ${pair.p.toPrecision(3)}, repetitions`,
         ratios.map(percent),
+        WIDTH,
       ),
     );
   }
@@ -166,34 +167,6 @@ function cellsOf(reports: readonly ReadReport[]): Map<string, Cell> {
 }
 
 /**
- * Lays out `items` after `head`, comma-separated, over as many lines as keep each within
- * {@link WIDTH}, every line after the first indented under `head`.
- *
- * @param head - The start of the first line.
- * @param items - The items to list, `none` printed when there are none.
- * @returns The lines.
- */
-function wrapped(head: string, items: readonly string[]): string[] {
-  const pieces =
-    items.length === 0
-      ? ["none"]
-      : items.map((item, index) => (index < items.length - 1 ? `${item},` : item));
-  const indent = `${" ".repeat(head.length - head.trimStart().length)}  `;
-  const lines: string[] = [];
-  let line = head;
-  for (const piece of pieces) {
-    if (line.length + 1 + piece.length > WIDTH && line.trim() !== "") {
-      lines.push(line);
-      line = `${indent}${piece}`;
-    } else {
-      line = `${line} ${piece}`;
-    }
-  }
-  lines.push(line);
-  return lines;
-}
-
-/**
  * Prints one contest's calls, its gap over every repetition, the spread and the outliers.
  *
  * @param key - The contest's runtime and name.
@@ -219,6 +192,7 @@ function cellLines(key: string, cell: Cell): string[] {
     ...wrapped(
       `  ${outliers.length} repetitions more than ${OUTLIER_PERCENT} % from the estimate:`,
       outliers,
+      WIDTH,
     ),
     ...cell.ties,
   ];

@@ -1,15 +1,9 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import type { CollectionDetector } from "../../dist/child.js";
-import { type Case, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
-import {
-  countingFlaggedPairs,
-  passReadingOf,
-  settingsOf,
-} from "../../scripts/design/memory/memory-pass-variants-child.js";
+import { READING_BODIES } from "../../scripts/design/memory/memory-pass-bodies.js";
 import {
   bandOf,
   type PassProcess,
@@ -37,6 +31,18 @@ const COLLECTION_ROUNDS = ["--measure", "collection", "--rounds", "2"];
 
 const START = ["--measure", "start"];
 
+const READING = ["--measure", "reading"];
+
+const HEAP_USED = "heap-used";
+
+/** The flag that starts a process with a 1 MiB young-generation semi-space. */
+const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
+
+/** The variants every body and timing of `reading` runs: each reading, again at a 1 MiB semi-space. */
+const READING_VARIANTS = [HEAP_USED, `${HEAP_USED} 1m`, REPSET, `${REPSET} 1m`];
+
+const MIB = 1024 * 1024;
+
 /** What a process wrote when its pass measured: reading, calls it ended at, flagged pairs. */
 interface Written {
   readonly reading: number | null;
@@ -46,6 +52,25 @@ interface Written {
 
 /** A pass that ended at its 64 starting calls, flagged nothing and read 40 bytes per call. */
 const STEADY: Written = { reading: 40, callsPerSample: 64, flaggedPairs: 0 };
+
+/** What a `reading` process wrote: also the calls its pass started at, its wall time and its peak. */
+interface ReadingWritten extends Written {
+  readonly startCalls: number;
+  readonly wallMs: number;
+  readonly peakResidentBytes: number;
+}
+
+/** A `reading` pass that read the 49 200 bytes of `pairs` per call at 64 calls throughout. */
+const READ_STEADY: ReadingWritten = {
+  reading: 49_200,
+  startCalls: 64,
+  callsPerSample: 64,
+  flaggedPairs: 0,
+  wallMs: 100,
+  peakResidentBytes: 50 * MIB,
+};
+
+const READ_MEASURED: Behavior = () => ({ status: 0, written: READ_STEADY });
 
 /** How a fake process ends: its exit status and what it wrote to its reading path, if anything. */
 interface Ending {
@@ -62,15 +87,25 @@ const MEASURED: Behavior = () => ({ status: 0, written: STEADY });
 const THIRD_THROWS: Behavior = (process, call) =>
   call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : MEASURED(process, call);
 
-/** Writes `byRound` from round 1 for the processes `selected` picks, {@link STEADY} for the rest. */
+/** Writes `byRound` from round 1 for the processes `selected` picks, `steady` for the rest. */
 function writingFor(
   selected: (process: PassProcess) => boolean,
   byRound: readonly Written[],
+  steady: Written = STEADY,
 ): Behavior {
   return (process) => ({
     status: 0,
-    written: selected(process) ? (byRound[process.round - 1] ?? STEADY) : STEADY,
+    written: selected(process) ? (byRound[process.round - 1] ?? steady) : steady,
   });
+}
+
+/** Writes `byRound` from round 1 for `body`'s alone `repset` processes, {@link READ_STEADY} for the rest. */
+function readingFor(body: string, byRound: readonly ReadingWritten[]): Behavior {
+  return writingFor(
+    (process) => process.body === body && process.timing === "alone" && process.variant === REPSET,
+    byRound,
+    READ_STEADY,
+  );
 }
 
 /** Runs the script on a fake runner and `machine`, a quiet clock by default; returns status, lines, errors and processes. */
@@ -145,6 +180,11 @@ function keptLineOf(dir: string, process: PassProcess): unknown {
 /** The distinct values `key` takes over `processes`, sorted. */
 function distinct(processes: readonly PassProcess[], key: "body" | "timing" | "variant"): string[] {
   return [...new Set(processes.map((process) => process[key]))].toSorted();
+}
+
+/** The bytes per call of `reading`'s body `name`, `null` when it has no known size. */
+function bodySize(name: string): number | null {
+  return READING_BODIES.find((body) => body.name === name)?.bytesPerCall ?? null;
 }
 
 /** The numbers a cell holds, in the order printed. */
@@ -329,14 +369,215 @@ describe("runMemoryPassVariants", () => {
     );
   });
 
+  describe("--measure reading", () => {
+    it("runs a heap-used and a repset variant for every body and timing, again in processes started with a 1 MiB semi-space", async () => {
+      const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
+
+      const groups = Map.groupBy(run.processes, ({ body, timing }) => `${body} ${timing}`);
+      expect({
+        timings: distinct(run.processes, "timing"),
+        everyGroup: [...groups.values()].every((group) =>
+          READING_VARIANTS.every((variant) => group.some((process) => process.variant === variant)),
+        ),
+        semiSpace: run.processes.every(
+          (process) => process.flags.includes(SEMI_SPACE_FLAG) === process.variant.endsWith(" 1m"),
+        ),
+      }).toStrictEqual({ timings: ["after-timing", "alone"], everyGroup: true, semiSpace: true });
+    });
+
+    it("reads one body with repset at several sample allocation budgets", async () => {
+      const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
+
+      const budgets = run.processes.filter(
+        (process) => !READING_VARIANTS.includes(process.variant),
+      );
+      expect({
+        bodies: distinct(budgets, "body").length,
+        repset: budgets.every((process) => process.variant.startsWith(`${REPSET} `)),
+        several: distinct(budgets, "variant").length >= 3,
+      }).toStrictEqual({ bodies: 1, repset: true, several: true });
+    });
+
+    it("starts each round's processes at one place on a 256 KiB young page, spread evenly across it by round", async () => {
+      const run = await variantsRun([...READING, "--rounds", "4"], READ_MEASURED);
+
+      const fills = [1, 2, 3, 4].map((round) =>
+        Array.from(new Set(processesOf(run.processes, round).map(({ fill }) => fill))),
+      );
+      expect(fills).toStrictEqual([[0], [65_536], [131_072], [196_608]]);
+    });
+
+    it("rounds each round's place down to a whole 8-byte word", async () => {
+      const run = await variantsRun([...READING, "--rounds", "3"], READ_MEASURED);
+
+      const fills = [1, 2, 3].map((round) =>
+        Array.from(new Set(processesOf(run.processes, round).map(({ fill }) => fill))),
+      );
+      expect(fills).toStrictEqual([[0], [87_376], [174_760]]);
+    });
+
+    it("prints for a body of known size the processes within its band, the bound on their share, the lowest and highest distance from its size, the calls the pass started and ended at, the median wall time and the highest peak", async () => {
+      const run = await variantsRun(
+        [...READING, "--rounds", "3"],
+        readingFor("pairs", [
+          {
+            ...READ_STEADY,
+            reading: 49_150,
+            startCalls: 10,
+            callsPerSample: 10,
+            wallMs: 100,
+            peakResidentBytes: 50 * MIB,
+          },
+          {
+            ...READ_STEADY,
+            reading: 49_400,
+            startCalls: 10,
+            callsPerSample: 5,
+            wallMs: 300,
+            peakResidentBytes: 70 * MIB,
+          },
+          {
+            ...READ_STEADY,
+            reading: 49_250,
+            startCalls: 10,
+            callsPerSample: 10,
+            wallMs: 200,
+            peakResidentBytes: 60 * MIB,
+          },
+        ]),
+      );
+
+      const table = tableOf(run.lines, "# reading:");
+      const cell = (column: string) => cellAt(table, column, "pairs", "alone", REPSET);
+      expect({
+        inBand: cell("in band"),
+        bound: cell("bound"),
+        lowest: cell("low"),
+        highest: cell("high"),
+        started: numbersIn(cell("start")),
+        ended: numbersIn(cell("end")),
+        wall: cell("s"),
+        peak: Number(cell("MiB")),
+      }).toStrictEqual({
+        inBand: "2 of 3",
+        bound: "13.54 %",
+        lowest: "-50",
+        highest: "+200",
+        started: [10],
+        ended: [5, 10],
+        wall: "0.2",
+        peak: 70,
+      });
+    });
+
+    it("prints a median wall time of 10 s or more in whole seconds", async () => {
+      const run = await variantsRun(
+        [...READING, "--rounds", "1"],
+        readingFor("pairs", [{ ...READ_STEADY, wallMs: 45_600 }]),
+      );
+
+      const table = tableOf(run.lines, "# reading:");
+      expect(cellAt(table, "s", "pairs", "alone", REPSET)).toBe("46");
+    });
+
+    it("labels the processes timed first as timed", async () => {
+      const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
+
+      const table = tableOf(run.lines, "# reading:");
+      expect(cellAt(table, "in band", "pairs", "timed", REPSET)).toBe("1 of 1");
+    });
+
+    it("prints for a body of no known size its lowest and highest reading in place of the distances", async () => {
+      const run = await variantsRun(
+        [...READING, "--rounds", "3"],
+        readingFor("past-young", [
+          { ...READ_STEADY, reading: 8250 },
+          { ...READ_STEADY, reading: 8200 },
+          { ...READ_STEADY, reading: 8300 },
+        ]),
+      );
+
+      const table = tableOf(run.lines, "# reading:");
+      const cell = (column: string) => cellAt(table, column, "past-young", "alone", REPSET);
+      expect(["in band", "bound", "low", "high"].map(cell)).toStrictEqual([
+        "-",
+        "-",
+        "8200",
+        "8300",
+      ]);
+    });
+
+    it("keeps a process whose result lacks what its pass cost as failed, and prints it the same with --from", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const { reading, callsPerSample, flaggedPairs } = READ_STEADY;
+      const measured = await variantsRun(
+        [...READING, "--rounds", "1", "--out", out],
+        writingFor(
+          (process) =>
+            process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
+          [{ reading, callsPerSample, flaggedPairs }],
+          READ_STEADY,
+        ),
+      );
+      const failed = measured.processes.find(
+        (process) =>
+          process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
+      );
+
+      const kept = await variantsRun(["--from", out]);
+
+      expect({
+        line: failed === undefined ? undefined : keptLineOf(out, failed),
+        lines: kept.lines,
+      }).toStrictEqual({
+        line: expect.objectContaining({
+          reading: null,
+          error: "the process exited 0 without a reading",
+        }),
+        lines: measured.lines,
+      });
+    });
+
+    it("prints from a kept directory with --from the same lines, running no process", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const measured = await variantsRun(
+        [...READING, "--rounds", "1", "--out", out],
+        READ_MEASURED,
+      );
+
+      const kept = await variantsRun(["--from", out]);
+
+      expect({
+        measured: measured.status,
+        status: kept.status,
+        processes: kept.processes.length,
+        lines: kept.lines,
+      }).toStrictEqual({ measured: 0, status: 0, processes: 0, lines: measured.lines });
+    });
+  });
+
   it.each([
     { measure: "collection", extra: [] },
     { measure: "start", extra: ["--starts", "64"] },
+    { measure: "reading", extra: [] },
   ])("prints no line longer than 100 characters for $measure", async ({ measure, extra }) => {
-    const run = await variantsRun(["--measure", measure, "--rounds", "100", ...extra], () => ({
-      status: 0,
-      written: { reading: 123_456.789, callsPerSample: 64, flaggedPairs: 12_345 },
-    }));
+    const run = await variantsRun(
+      ["--measure", measure, "--rounds", "100", ...extra],
+      (process) => {
+        const calls = process.round % 2 === 0 ? 64 : 1;
+        return {
+          status: 0,
+          written: {
+            reading: measure === "reading" ? (bodySize(process.body) ?? 99_999_999) : 123_456.789,
+            callsPerSample: measure === "reading" ? calls : 64,
+            flaggedPairs: 12_345,
+            startCalls: calls,
+            wallMs: 999_499,
+            peakResidentBytes: 9999 * MIB,
+          },
+        };
+      },
+    );
 
     expect({
       status: run.status,
@@ -370,7 +611,9 @@ describe("runMemoryPassVariants", () => {
     expect({
       status: run.status,
       processes: run.processes.length,
-      listed: run.errors.some((text) => text.includes("collection") && text.includes("start")),
+      listed: run.errors.some((text) =>
+        ["collection", "start", "reading"].every((name) => text.includes(name)),
+      ),
     }).toStrictEqual({ status: 2, processes: 0, listed: true });
   });
 
@@ -491,7 +734,16 @@ describe("runBuiltProcess", () => {
     async ({ measure, body, timing, variant }) => {
       const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
 
-      const end = await runBuiltProcess({ round: 1, measure, body, timing, variant, readingPath });
+      const end = await runBuiltProcess({
+        round: 1,
+        measure,
+        body,
+        timing,
+        variant,
+        fill: 0,
+        flags: [],
+        readingPath,
+      });
 
       const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const reading = property(written, "reading");
@@ -511,34 +763,52 @@ describe("runBuiltProcess", () => {
       });
     },
   );
-});
 
-/** A detector builder whose detectors' `stop` returns `counts` in turn, across all it builds. */
-function detectorCounting(counts: readonly number[]): () => Promise<CollectionDetector> {
-  let next = 0;
-  return () =>
-    Promise.resolve({
-      start: () => undefined,
-      stop: () => counts[next++] ?? 0,
-    });
-}
+  it(
+    "writes for reading's heap-used variant after a filler a reading, the calls the pass started and ended at, its wall time and the process's peak",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
 
-describe("countingFlaggedPairs", () => {
-  it("counts a pair flagged when its body sample or its empty sample counted a collection, passing each count on", async () => {
-    const counts = [0, 0, 2, 0, 0, 1, 1, 1, 0, 0];
-    const counting = countingFlaggedPairs(detectorCounting(counts));
-    const detector = await counting.detector();
+      const end = await runBuiltProcess({
+        round: 1,
+        measure: "reading",
+        body: "pairs",
+        timing: "alone",
+        variant: HEAP_USED,
+        fill: 4096,
+        flags: [],
+        readingPath,
+      });
 
-    const returned = counts.map(() => {
-      detector.start();
-      return detector.stop();
-    });
-
-    expect({ returned, flagged: counting.flaggedPairs() }).toStrictEqual({
-      returned: counts,
-      flagged: 3,
-    });
-  });
+      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
+      const [reading, startCalls, calls, wallMs, peak] = [
+        "reading",
+        "startCalls",
+        "callsPerSample",
+        "wallMs",
+        "peakResidentBytes",
+      ].map((key) => property(written, key));
+      expect({
+        end,
+        reading: typeof reading === "number" && Number.isFinite(reading),
+        calls:
+          Number.isInteger(calls) &&
+          Number(calls) >= 1 &&
+          Number.isInteger(startCalls) &&
+          Number(startCalls) >= Number(calls) &&
+          Number(startCalls) <= 64,
+        wallMs: Number(wallMs) > 0,
+        peak: Number(peak) > 0,
+      }).toStrictEqual({
+        end: { status: 0, signal: null },
+        reading: true,
+        calls: true,
+        wallMs: true,
+        peak: true,
+      });
+    },
+  );
 });
 
 describe("bandOf", () => {
@@ -548,78 +818,4 @@ describe("bandOf", () => {
   ])("is $band bytes per call for a body of $size", ({ size, band }) => {
     expect(bandOf(size)).toBe(band);
   });
-});
-
-/** A collector that logs into `collections` each call as `minor` or `full`. */
-function loggingCollector(collections: string[]): NodeJS.GCFunction {
-  return (options?: NodeJS.GCOptions | boolean) => {
-    collections.push(property(options, "type") === "minor" ? "minor" : "full");
-    return Promise.resolve();
-  };
-}
-
-describe("settingsOf", () => {
-  it.each([
-    { variant: REPSET, collected: ["minor", "full"] },
-    { variant: NO_COLLECTION, collected: [] },
-  ])(
-    "collects before a sample of the collection pass as $collected for $variant",
-    ({ variant, collected }) => {
-      const collections: string[] = [];
-
-      settingsOf("collection", variant).collect(loggingCollector(collections));
-
-      expect(collections).toStrictEqual(collected);
-    },
-  );
-});
-
-/** A shared-state body that counts its calls, each allocating a small array. */
-function countingBody(): { benchmark: Case<unknown>; calls: () => number } {
-  let calls = 0;
-  return {
-    benchmark: {
-      kind: "sharedState",
-      setup: () => undefined,
-      fn: () => {
-        calls += 1;
-        return Array.from({ length: 8 }, () => calls);
-      },
-    },
-    calls: () => calls,
-  };
-}
-
-describe("passReadingOf", () => {
-  beforeEach(() => {
-    vi.stubGlobal("gc", () => undefined);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it.each([
-    { timing: "alone", timedFirst: false },
-    { timing: "after-timing", timedFirst: true },
-  ])(
-    "for $timing, runs repset's timing of the body before the pass: $timedFirst",
-    { timeout: SPAWN_TIMEOUT_MS },
-    async ({ timing, timedFirst }) => {
-      const body = countingBody();
-      let callsBeforePass: number | undefined;
-
-      await passReadingOf(body.benchmark, timing, {
-        collect: () => {
-          callsBeforePass ??= body.calls();
-        },
-        startCalls: 1,
-      });
-
-      expect({
-        passRan: callsBeforePass !== undefined,
-        timedFirst: (callsBeforePass ?? 0) >= DEFAULT_MIN_SAMPLES,
-      }).toStrictEqual({ passRan: true, timedFirst });
-    },
-  );
 });

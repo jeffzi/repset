@@ -1,12 +1,14 @@
 // The bodies `memory-pass-variants.ts` runs the memory pass on, each a plain case with the bytes it
 // allocates per call when that is known. A body renamed here is renamed in every kept file name and
-// table row.
+// table row. `BODIES` are the `collection` and `start` measures' bodies and `memory-spread.bench.ts`'s;
+// `READING_BODIES` are the `reading` measure's.
 //
-// The two known sizes are those the suite's memory tests pin (`tests/fixtures/child/memory.ts`): a
-// body that sums a few thousand numbers allocates nothing, and a two-field object of small integers
-// is 40 bytes on Node's 64-bit heap. The array is enough garbage per call that, without the forced
-// collection, a collection lands inside a sample (memory record 4); the update step walks state
-// spread over many pages.
+// The known sizes are those the suite's memory tests pin (`tests/fixtures/child/memory.ts`): a body
+// that sums a few thousand numbers allocates nothing, a two-field object of small integers is 40
+// bytes on Node's 64-bit heap, and an array created at its final length is a 32-byte header and a
+// 16-byte store header beside 8 bytes per slot. The array is enough garbage per call that, without
+// the forced collection, a collection lands inside a sample (memory record 4); the update step walks
+// state spread over many pages.
 import type { Case } from "../../../dist/measure/measure.js";
 
 /** One body of the pass: its name, its case, and its bytes per call, `null` when unknown. */
@@ -33,6 +35,15 @@ interface Mover {
 
 /** Where a per-call body keeps the object it built, since repset discards a per-call result. */
 const sink: { value: unknown } = { value: undefined };
+
+/** The last value a `pairs` call stored, a small integer, so no field holds a heap number. */
+let pairCount = 0;
+
+/** A fresh two-field object holding the next count, declared once so a call allocates no closure. */
+function nextPair(): { a: number; b: number } {
+  pairCount = (pairCount + 1) & 0x3fffffff;
+  return { a: pairCount, b: pairCount };
+}
 
 /** The movers the update step's latest `setup` built. */
 let movers: Mover[] = [];
@@ -104,6 +115,114 @@ export const BODIES: readonly PassBody[] = [
         }));
       },
       fn: () => step(movers),
+    },
+  },
+];
+
+/**
+ * The lengths of the `reading` bodies' arrays, kept outside the bodies so a call allocates nothing
+ * else: about 2, 8, 32 and 96 KiB, the largest still under the 128 KiB past which an array goes to
+ * the large-object space instead of the young generation.
+ */
+const SLOTS_256 = { length: 256 };
+const SLOTS_1024 = { length: ARRAY_LENGTH };
+const SLOTS_4096 = { length: 4096 };
+const SLOTS_12288 = { length: 12_288 };
+
+/** The two-field objects a `objects` call allocates. */
+const MANY_OBJECTS = 100_000;
+
+/**
+ * The two-field objects a `past-young` call allocates: 40 000 000 bytes, more than the young
+ * generation holds, so a collection lands inside every sample.
+ */
+const PAST_YOUNG_OBJECTS = 1_000_000;
+
+/** Where the object bodies store each object, by index, so no store can be dropped. */
+const ring: object[] = Array.from({ length: 1024 }, () => ({}));
+
+/** The bytes of an array of `slots` slots created at its final length. */
+function arrayBytes(slots: number): number {
+  return 48 + 8 * slots;
+}
+
+/** A shared-state body that builds an array of `slots.length` slots per call. */
+function arrayBody(name: string, slots: { readonly length: number }): PassBody {
+  return {
+    name,
+    bytesPerCall: arrayBytes(slots.length),
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => {
+        sink.value = Array.from(slots);
+      },
+    },
+  };
+}
+
+/**
+ * Stores `count` fresh two-field objects of small integers, 40 bytes each, in the ring.
+ *
+ * @param count - How many objects to allocate.
+ * @returns The ring, so the body returns a value that depends on the loop.
+ */
+function storeObjects(count: number): readonly object[] {
+  for (let index = 0; index < count; index++) ring[index & 1023] = { a: index, b: 1 };
+  return ring;
+}
+
+/**
+ * The `reading` measure's bodies: `pairs`, the shape the suite pins at 49 200 bytes per call (1024
+ * two-field objects in an array created at its final length); single arrays of about 2, 8, 32 and
+ * 96 KiB and the 8 KiB one per call; `past-young`, which allocates past the young generation within
+ * one call; and `objects`, 100 000 objects per call, which repset's sample allocation budget
+ * starts below 64 calls. `past-young`'s size is left unknown: the table prints its readings, which
+ * the collections inside each sample move.
+ */
+export const READING_BODIES: readonly PassBody[] = [
+  {
+    name: "pairs",
+    bytesPerCall: 49_200,
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => {
+        sink.value = Array.from(SLOTS_1024, nextPair);
+      },
+    },
+  },
+  arrayBody("array-256", SLOTS_256),
+  arrayBody("array-1024", SLOTS_1024),
+  arrayBody("array-4096", SLOTS_4096),
+  arrayBody("array-12288", SLOTS_12288),
+  {
+    name: "call-1024",
+    bytesPerCall: arrayBytes(ARRAY_LENGTH),
+    benchmark: {
+      kind: "perCall",
+      setup: () => undefined,
+      fn: () => {
+        sink.value = Array.from(SLOTS_1024);
+      },
+    },
+  },
+  {
+    name: "past-young",
+    bytesPerCall: null,
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => storeObjects(PAST_YOUNG_OBJECTS),
+    },
+  },
+  {
+    name: "objects",
+    bytesPerCall: 40 * MANY_OBJECTS,
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => storeObjects(MANY_OBJECTS),
     },
   },
 ];

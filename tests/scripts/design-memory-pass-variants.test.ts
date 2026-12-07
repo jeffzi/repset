@@ -43,6 +43,9 @@ const READING_VARIANTS = [HEAP_USED, `${HEAP_USED} 1m`, REPSET, `${REPSET} 1m`];
 
 const MIB = 1024 * 1024;
 
+/** A hundred rounds of every body, timing and variant, each a fake process, on a slow CI runner. */
+const HUNDRED_ROUNDS_TIMEOUT_MS = 60_000;
+
 /** What a process wrote when its pass measured: reading, calls it ended at, flagged pairs. */
 interface Written {
   readonly reading: number | null;
@@ -560,30 +563,34 @@ describe("runMemoryPassVariants", () => {
     { measure: "collection", extra: [] },
     { measure: "start", extra: ["--starts", "64"] },
     { measure: "reading", extra: [] },
-  ])("prints no line longer than 100 characters for $measure", async ({ measure, extra }) => {
-    const run = await variantsRun(
-      ["--measure", measure, "--rounds", "100", ...extra],
-      (process) => {
-        const calls = process.round % 2 === 0 ? 64 : 1;
-        return {
-          status: 0,
-          written: {
-            reading: measure === "reading" ? (bodySize(process.body) ?? 99_999_999) : 123_456.789,
-            callsPerSample: measure === "reading" ? calls : 64,
-            flaggedPairs: 12_345,
-            startCalls: calls,
-            wallMs: 999_499,
-            peakResidentBytes: 9999 * MIB,
-          },
-        };
-      },
-    );
+  ])(
+    "prints no line longer than 100 characters for $measure",
+    { timeout: HUNDRED_ROUNDS_TIMEOUT_MS },
+    async ({ measure, extra }) => {
+      const run = await variantsRun(
+        ["--measure", measure, "--rounds", "100", ...extra],
+        (process) => {
+          const calls = process.round % 2 === 0 ? 64 : 1;
+          return {
+            status: 0,
+            written: {
+              reading: measure === "reading" ? (bodySize(process.body) ?? 99_999_999) : 123_456.789,
+              callsPerSample: measure === "reading" ? calls : 64,
+              flaggedPairs: 12_345,
+              startCalls: calls,
+              wallMs: 999_499,
+              peakResidentBytes: 9999 * MIB,
+            },
+          };
+        },
+      );
 
-    expect({
-      status: run.status,
-      long: run.lines.filter((line) => line.length > 100),
-    }).toStrictEqual({ status: 0, long: [] });
-  });
+      expect({
+        status: run.status,
+        long: run.lines.filter((line) => line.length > 100),
+      }).toStrictEqual({ status: 0, long: [] });
+    },
+  );
 
   it("returns 2 naming bun and its missing heap reading when bun is asked for, before any process", async () => {
     const run = await variantsRun([...COLLECTION_ROUNDS, "--runtime", "node,bun"]);

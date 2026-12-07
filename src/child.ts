@@ -284,14 +284,18 @@ export async function sampledHeapReading(): Promise<SampleReading> {
     });
     if (failure !== null) throw failure ?? new Error("the profiler did not answer startSampling");
   };
+  // The answer stays in variables. An object holding each fresh profile changes its field's type
+  // every sample, so V8 drops this function's optimized code and compiles it again every sample,
+  // and a compile that lands inside a sample adds its bytes to that sample's reading.
   const stop = (): unknown => {
-    let answer: { error: Error | null; profile: unknown } | undefined;
+    let failure: Error | null | undefined;
+    let answer: unknown;
     session.post("HeapProfiler.stopSampling", (error, result) => {
-      answer = { error, profile: property(result, "profile") };
+      failure = error;
+      answer = result;
     });
-    if (answer === undefined) throw new Error("the profiler did not answer stopSampling");
-    if (answer.error !== null) throw answer.error;
-    return answer.profile;
+    if (failure !== null) throw failure ?? new Error("the profiler did not answer stopSampling");
+    return property(answer, "profile");
   };
   return {
     start,

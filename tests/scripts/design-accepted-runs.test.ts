@@ -1,9 +1,9 @@
-import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { waitForQuiet } from "../../scripts/design/contests/accepted-runs.js";
+import { loadText, waitForQuiet } from "../../scripts/design/contests/accepted-runs.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { RepsetRun } from "../../scripts/design/contests/run.js";
 import {
@@ -31,6 +31,12 @@ function setFilesIn(dir: string): string[] {
   return readdirSync(dir).filter((name) => name !== "rejected" && !RUN_FILE_PATTERN.test(name));
 }
 
+/** The files the series in `out` set aside under `rejected/`, sorted; none when it has no such directory. */
+function rejectedFilesIn(out: string): string[] {
+  const rejected = join(out, "rejected");
+  return existsSync(rejected) ? readdirSync(rejected).toSorted() : [];
+}
+
 /** The file name of the report each run of `runs` was asked to write. */
 function reportNames(runs: readonly (readonly string[])[]): string[] {
   return runs.map((args) => basename(args[args.indexOf("-o") + 1] ?? ""));
@@ -38,8 +44,14 @@ function reportNames(runs: readonly (readonly string[])[]): string[] {
 
 const QUIET = 0.5;
 
-/** A machine whose load reads 0.5 at first and after any sleep, and each run's end load in turn, the last one forever, once that run returns. */
-function fakeMachine(endLoads: readonly number[]) {
+/**
+ * A machine whose load reads 0.5 at first and after any sleep, and each run's end load in turn, the
+ * last one forever, once that run returns; `repset` runs each command, a listing included.
+ */
+function fakeMachine(
+  endLoads: readonly number[],
+  repset: (args: readonly string[]) => RepsetRun = repsetExiting(0),
+) {
   let load = QUIET;
   let now = 0;
   const runs: (readonly string[])[] = [];
@@ -58,7 +70,8 @@ function fakeMachine(endLoads: readonly number[]) {
       },
     },
     runRepset: (args: readonly string[]): RepsetRun => {
-      const ended = repsetExiting(0)(args);
+      if (args.includes("--list")) return repset(args);
+      const ended = repset(args);
       load = endLoads[Math.min(runs.length, endLoads.length - 1)] ?? QUIET;
       runs.push(args);
       return ended;
@@ -67,8 +80,12 @@ function fakeMachine(endLoads: readonly number[]) {
 }
 
 /** Runs a series of banana.bench.ts with `args` on a machine whose runs end at `endLoads`, under idle workers. */
-async function machineSeries(endLoads: readonly number[], args: readonly string[]) {
-  const machine = fakeMachine(endLoads);
+async function machineSeries(
+  endLoads: readonly number[],
+  args: readonly string[],
+  repset?: (args: readonly string[]) => RepsetRun,
+) {
+  const machine = fakeMachine(endLoads, repset);
   const out = temporaryDir(RUN_DIR_PREFIX);
   const series = await seriesStreams(
     ["banana.bench.ts", "--out", out, ...args],
@@ -151,6 +168,21 @@ describe("runSeries", () => {
 
         const header = readFileSync(join(series.out, "rejected", "banana-01-try1.txt"), "utf8");
         expect(header.includes(series.out)).toBe(false);
+      });
+    });
+
+    describe("when a run kept as failed ends with the load at 3.0", () => {
+      it("moves it to rejected/ and measures it again", async () => {
+        const series = await machineSeries(
+          [3, QUIET],
+          ["--wait-quiet", "--keep-going"],
+          repsetExitingOne(true),
+        );
+
+        expect({
+          rejected: rejectedFilesIn(series.out),
+          runs: series.runs.length,
+        }).toStrictEqual({ rejected: ["banana-01-try1.json", "banana-01-try1.txt"], runs: 2 });
       });
     });
 
@@ -399,5 +431,14 @@ describe("waitForQuiet", () => {
     await waitForQuiet(() => {}, clock);
 
     expect(sleeps.reduce((total, ms) => total + ms, 0)).toBe(20 * 60 * 1000);
+  });
+});
+
+describe("loadText", () => {
+  it.each([
+    { load: 2.996, text: "2.99" },
+    { load: 2.3, text: "2.30" },
+  ])("prints $load as $text, never above the load it reads", ({ load, text }) => {
+    expect(loadText(load)).toBe(text);
   });
 });

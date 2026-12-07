@@ -59,8 +59,7 @@ import {
 } from "../../check-timing-accuracy.js";
 import { readReport } from "../../read-report.js";
 import {
-  buildLine,
-  machineLine,
+  loadText,
   type QuietClock,
   REJECTED_DIR,
   type RunOutcome,
@@ -74,6 +73,7 @@ import {
   SYSTEM_CLOCK,
   waitEnded,
 } from "./accepted-runs.js";
+import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
 import { parseSeries, PROGRAM, type SeriesArgs, USAGE } from "./run-args.js";
 
@@ -238,7 +238,7 @@ async function runOnce(
     buildLine(context.root),
     conditionsLine(series, target),
     `# command: node ${[CLI, ...repsetOptions, reportFile].join(" ")}`,
-    `# start load: ${startLoad.toFixed(2)}`,
+    `# start load: ${loadText(startLoad)}`,
   ];
   const ended = await repset.run([...repsetOptions, join(series.out, reportFile)]);
   const status = ended.signal ?? String(ended.status);
@@ -249,7 +249,7 @@ async function runOnce(
       ...header,
       `${ended.stderr}${ended.stdout}`.trimEnd(),
       `exit ${status}`,
-      `# end load: ${endLoad.toFixed(2)} — ${new Date().toISOString()}`,
+      `# end load: ${loadText(endLoad)} — ${new Date().toISOString()}`,
       "",
     ].join("\n"),
   );

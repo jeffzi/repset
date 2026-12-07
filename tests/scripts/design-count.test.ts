@@ -493,12 +493,12 @@ describe("runCount", () => {
       }).toStrictEqual({ tree: true, dist: true });
     });
 
-    it("names per round how its quiet wait ended and its start and end load", async () => {
-      const run = await loadedCount([1.5, 0.75], ["--wait-quiet"]);
+    it("names per round how its quiet wait ended and its start and end load, rounded down", async () => {
+      const run = await loadedCount([1.5, 2.996], ["--wait-quiet"]);
 
       expect(
         headerLines(run.out).some((line) =>
-          wordsInOrder("round", 2, "quiet at", "1.50", "1.50", "0.75").test(line),
+          wordsInOrder("round", 2, "quiet at", "1.50", "1.50", "2.99").test(line),
         ),
       ).toBe(true);
     });

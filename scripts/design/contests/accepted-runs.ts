@@ -5,7 +5,6 @@
  * record per start of the series. The module comments of `run.ts` and `count.ts` describe the rules
  * a series follows.
  */
-import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -13,13 +12,13 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
-  statSync,
 } from "node:fs";
-import { cpus, loadavg, release, type } from "node:os";
+import { loadavg } from "node:os";
 import { basename, extname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { cpuName, howRunEnded, type RunEnd } from "../../check-timing-accuracy.js";
+import { howRunEnded, type RunEnd } from "../../check-timing-accuracy.js";
+import { type Build, buildMarks, buildOf } from "./build-state.js";
 
 /** How a series names its units and keeps their files in its output directory. */
 export interface SeriesLayout {
@@ -72,6 +71,17 @@ const MEASUREMENT_LOAD = 1;
 
 /** The one-minute load under which a unit must end to be kept: the quiet load and the unit's own. */
 export const END_LOAD = QUIET_LOAD + MEASUREMENT_LOAD;
+
+/** Lifts a load's hundredths past the binary error of `load * 100`, so 2.3 floors to 2.30, not 2.29. */
+const HUNDREDTHS_ERROR = 1e-9;
+
+/**
+ * Prints a one-minute load to two places, rounded down, so a load under a threshold never prints
+ * at it.
+ */
+export function loadText(load: number): string {
+  return (Math.floor(load * 100 + HUNDREDTHS_ERROR) / 100).toFixed(2);
+}
 
 /** How many times a unit is measured before it is lost; a series gets this many tries per unit asked. */
 export const TRIES_PER_RUN = 3;
@@ -183,7 +193,7 @@ export async function waitForQuiet(
   const deadline = clock.now() + QUIET_WAIT_MS;
   let load = clock.load();
   while (load >= QUIET_LOAD && clock.now() < deadline) {
-    print(`waiting for a quiet machine: one-minute load ${load.toFixed(2)}`);
+    print(`waiting for a quiet machine: one-minute load ${loadText(load)}`);
     await clock.sleep(LOAD_POLL_MS);
     load = clock.load();
   }
@@ -193,101 +203,7 @@ export async function waitForQuiet(
 /** Says how a quiet wait ended, `no wait` when the series did not wait. */
 export function waitEnded(wait: QuietWait | undefined): string {
   if (wait === undefined) return "no wait";
-  return `${wait.quiet ? "quiet" : "gave up"} at ${wait.load.toFixed(2)}`;
-}
-
-/**
- * Runs a command and reads what it prints.
- *
- * @param command - The command to run.
- * @param args - Its arguments.
- * @returns Its stdout, or `undefined` when it cannot start or exits non-zero.
- */
-function outputOf(command: string, args: readonly string[]): string | undefined {
-  const run = spawnSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  if (run.error !== undefined || run.status !== 0) return undefined;
-  return run.stdout;
-}
-
-/**
- * Runs a command and reads the first line it prints.
- *
- * @param command - The command to run.
- * @param args - Its arguments.
- * @returns Its stdout's first line, trimmed, or `absent` when it cannot start or exits non-zero.
- */
-function firstLineOf(command: string, args: readonly string[]): string {
-  return outputOf(command, args)?.split("\n")[0]?.trim() ?? "absent";
-}
-
-/**
- * Reads when the newest file under `dir` last changed.
- *
- * @param dir - The directory to search, subdirectories included.
- * @returns The newest file's modification time in milliseconds; `-Infinity` when `dir` is missing
- *   or holds no file.
- * @throws The filesystem error from reading a directory or file that exists.
- */
-function newestFileTime(dir: string): number {
-  if (!existsSync(dir)) return Number.NEGATIVE_INFINITY;
-  let newest = Number.NEGATIVE_INFINITY;
-  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isFile()) {
-      newest = Math.max(newest, statSync(join(entry.parentPath, entry.name)).mtimeMs);
-    }
-  }
-  return newest;
-}
-
-/** The repset commit and the state of its working tree and build. */
-interface Build {
-  /** The short commit, `absent` when `git` cannot be run. */
-  readonly commit: string;
-  readonly tree: "absent" | "clean" | "dirty";
-  /** Whether `dist/` is older than the newest file under `src/`. */
-  readonly stale: boolean;
-}
-
-/**
- * Reads the commit, whether the working tree has uncommitted changes, and whether `dist/` is older
- * than the newest file under `src/`.
- *
- * @param root - The repository the commit, the tree and the build are read from.
- * @returns The build; the commit and the tree read `absent` when `git` cannot be run there.
- * @throws The filesystem error from reading `src/` or `dist/`.
- */
-function buildOf(root: string): Build {
-  const commit = firstLineOf("git", ["-C", root, "rev-parse", "--short", "HEAD"]);
-  const changes = outputOf("git", ["-C", root, "status", "--porcelain"]);
-  let tree: Build["tree"] = "absent";
-  if (changes !== undefined) tree = changes === "" ? "clean" : "dirty";
-  const stale = newestFileTime(join(root, "src")) > newestFileTime(join(root, "dist"));
-  return { commit, tree, stale };
-}
-
-/** Names the repset commit with its tree and build marks, as a header line's tail. */
-function buildMarks(build: Build): string {
-  return `repset ${build.commit}, tree ${build.tree}, dist ${build.stale ? "stale" : "current"}`;
-}
-
-/**
- * Names the runtimes, the repset commit, whether the working tree has uncommitted changes, and
- * whether `dist/` is older than the newest file under `src/`, as a header line.
- *
- * @param root - The repository the commit, the tree and the build are read from.
- * @returns The line; the commit and the tree mark read `absent` when `git` cannot be run there.
- * @throws The filesystem error from reading `src/` or `dist/`.
- */
-export function buildLine(root: string): string {
-  return (
-    `# node ${process.version}, bun ${firstLineOf("bun", ["--version"])}, ` +
-    buildMarks(buildOf(root))
-  );
-}
-
-/** Names the machine's CPU and operating system, as a header line. */
-export function machineLine(): string {
-  return `# machine: ${cpuName(cpus)}, ${type()} ${release()}`;
+  return `${wait.quiet ? "quiet" : "gave up"} at ${loadText(wait.load)}`;
 }
 
 /** What every unit of a series shares: how it reads the load and the repository its header names. */
@@ -578,7 +494,7 @@ async function tryRun(
   const wait = series.waitQuiet ? await waitForQuiet(work.print, context.clock) : undefined;
   if (wait?.quiet === false && !series.allowLoaded) {
     work.printError(
-      `${work.program}: ${name} did not start: the one-minute load reads ${wait.load.toFixed(2)} after the wait`,
+      `${work.program}: ${name} did not start: the one-minute load reads ${loadText(wait.load)} after the wait`,
     );
     return "not started";
   }
@@ -614,7 +530,9 @@ async function measuredOrSetAside(
 
 /**
  * Judges a try that ran, setting it aside when a signal stopped the series during it, or when it
- * did not exit 0 and its outcome does not keep it as a failed unit.
+ * did not exit 0 and its outcome does not keep it as a failed unit. With `--wait-quiet` and without
+ * `--allow-loaded`, a try that ends with the load at {@link END_LOAD} or above is rejected, a try
+ * kept as a failed unit included.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
@@ -638,7 +556,9 @@ function judged(
     return "stopped";
   }
   const { ended, endLoad } = outcome;
+  const endedLoaded = series.waitQuiet && !series.allowLoaded && endLoad >= END_LOAD;
   if (ended.status !== 0 && outcome.keepsFailed === true) {
+    if (endedLoaded) return "rejected";
     work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; kept in the set`);
     return "failed";
   }
@@ -648,8 +568,7 @@ function judged(
     work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; see ${keptPath}`);
     return "failed";
   }
-  const judgesEndLoad = series.waitQuiet && !series.allowLoaded;
-  return judgesEndLoad && endLoad >= END_LOAD ? "rejected" : "accepted";
+  return endedLoaded ? "rejected" : "accepted";
 }
 
 /** Where a series stands: its accepted and failed units, the tries spent, and the unit under way. */

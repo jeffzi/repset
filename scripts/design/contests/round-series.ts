@@ -18,9 +18,8 @@ import { parseArgs } from "node:util";
 
 import { property, quotedList, thrownMessage } from "../../../src/utils.js";
 import {
-  buildLine,
-  machineLine,
   END_LOAD,
+  loadText,
   QUIET_LOAD,
   type QuietClock,
   type RunOutcome,
@@ -32,6 +31,7 @@ import {
   SYSTEM_CLOCK,
   waitEnded,
 } from "./accepted-runs.js";
+import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
 import { type CONSOLE_OUTPUT, countOption } from "./command.js";
 import { triesOf } from "./count-tables.js";
@@ -370,7 +370,7 @@ function judgingLine(rounds: Rounds): string {
 function tryLine(target: RunTarget, startLoad: number, endLoad: number): string {
   return (
     `# round ${String(target.index)}, try ${String(target.attempt)}: ${waitEnded(target.wait)}, ` +
-    `start load ${startLoad.toFixed(2)}, end load ${endLoad.toFixed(2)}\n`
+    `start load ${loadText(startLoad)}, end load ${loadText(endLoad)}\n`
   );
 }
 

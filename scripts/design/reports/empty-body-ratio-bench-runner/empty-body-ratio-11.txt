@@ -1,0 +1,68 @@
+# empty-body-ratio-11 — 2026-12-06T23:40:33.234Z
+# machine: AMD EPYC 9V45 96-Core Processor, Linux 7.0.0-1020-azure
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# conditions: 0 busy workers, no wait
+# command: node dist/cli.js scripts/design/timing/empty-body-ratio.bench.ts --node-import tsx --runtime node,bun -o empty-body-ratio-11.json
+# start load: 1.50
+listing scripts/design/timing/empty-body-ratio.bench.ts
+measuring object-1 on node
+measuring object-2 on node
+measuring object-4 on node
+measuring object-8 on node
+measuring roots-1 on node
+measuring roots-2 on node
+measuring roots-4 on node
+measuring counter on node
+measuring nothing on node
+measuring roots-4-unused on node
+measuring per-call-sort on node
+measuring per-call-nothing on node
+measuring object-1 on bun
+measuring object-2 on bun
+measuring object-4 on bun
+measuring object-8 on bun
+measuring roots-1 on bun
+measuring roots-2 on bun
+measuring roots-4 on bun
+measuring counter on bun
+measuring nothing on bun
+measuring roots-4-unused on bun
+measuring per-call-sort on bun
+measuring per-call-nothing on bun
+node 26.13.1
+─────────────────┬──────────┬──────────┬──────────┬─────────┬────────
+case             │   median │     mean │      min │     max │ samples
+─────────────────┼──────────┼──────────┼──────────┼─────────┼────────
+object-1         │  3.11 ns │  3.47 ns │  2.97 ns │ 28.1 ns │   31925
+object-2         │  3.19 ns │  3.63 ns │  3.09 ns │ 25.8 ns │   37285
+object-4         │  3.38 ns │  3.91 ns │  3.27 ns │ 16.1 ns │   40172
+object-8         │  4.60 ns │  5.73 ns │  4.10 ns │  113 ns │   44589
+roots-1          │  1.06 ns │  1.09 ns │  1.05 ns │ 22.8 ns │   95798
+roots-2          │  1.07 ns │  1.08 ns │  1.05 ns │ 3.31 ns │   97139
+roots-4          │  1.07 ns │  1.08 ns │  1.05 ns │ 5.26 ns │   97510
+counter          │ 0.950 ns │ 0.961 ns │ 0.717 ns │ 18.0 ns │   72927
+nothing          │ failed in optimized-away: the body reads 0.247 ns per call, under 1.42 times the empty body's 0.275 ns: the benchmark times too little work to tell apart from the loop
+roots-4-unused   │ failed in optimized-away: the body reads 0.248 ns per call, under 1.42 times the empty body's 0.264 ns: the benchmark times too little work to tell apart from the loop
+per-call-sort    │  2.24 µs │  2.27 µs │  2.14 µs │ 28.0 µs │   49303
+per-call-nothing │ failed in optimized-away: the body's median reads 37.038 ns per call, under 1.51 times the empty body's median 35.066 ns: the benchmark times too little work to tell apart from the loop
+
+bun 1.4.4
+─────────────────┬─────────┬─────────┬─────────┬─────────┬────────
+case             │  median │    mean │     min │     max │ samples
+─────────────────┼─────────┼─────────┼─────────┼─────────┼────────
+object-1         │ failed in optimized-away: the body reads 4.526 ns per call, under 1.42 times the empty body's 3.481 ns: the benchmark times too little work to tell apart from the loop
+object-2         │ failed in optimized-away: the body reads 4.47 ns per call, under 1.42 times the empty body's 3.38 ns: the benchmark times too little work to tell apart from the loop
+object-4         │ 4.02 ns │ 4.98 ns │ 3.14 ns │  143 ns │   79128
+object-8         │ 4.59 ns │ 6.23 ns │ 4.27 ns │  363 ns │   88471
+roots-1          │ failed in optimized-away: the body reads 3.758 ns per call, under 1.42 times the empty body's 3.33 ns: the benchmark times too little work to tell apart from the loop
+roots-2          │ failed in optimized-away: the body reads 3.836 ns per call, under 1.42 times the empty body's 3.463 ns: the benchmark times too little work to tell apart from the loop
+roots-4          │ 8.05 ns │ 7.92 ns │ 6.63 ns │  149 ns │  105689
+counter          │ failed in optimized-away: the body reads 3.189 ns per call, under 1.42 times the empty body's 3.341 ns: the benchmark times too little work to tell apart from the loop
+nothing          │ failed in optimized-away: the body reads 3.553 ns per call, under 1.42 times the empty body's 3.367 ns: the benchmark times too little work to tell apart from the loop
+roots-4-unused   │ 6.12 ns │ 6.04 ns │ 4.98 ns │  127 ns │  135955
+per-call-sort    │ 1.43 µs │ 1.44 µs │ 1.38 µs │ 12.4 µs │  104187
+per-call-nothing │ failed in optimized-away: the body's median reads 31.901 ns per call, under 1.51 times the empty body's median 30.518 ns: the benchmark times too little work to tell apart from the loop
+
+Each case was measured once, in its own process. Another process of the same code can read several percent apart; a contest repeats each case in fresh processes. A verdict between revisions takes a comparison tool.
+exit 1
+# end load: 1.41 — 2026-12-06T23:41:10.986Z

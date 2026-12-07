@@ -1,0 +1,26 @@
+repset's checks.ratioToEmptyBody, and processes failed in optimized-away
+runtime  body              lowest  median   optimized-away  share high 95%
+bun      counter           1.672   1.745    0 of 59         5.0 %
+bun      nothing           n/a     n/a      59 of 59        100.0 %
+bun      object-1          2.770   3.162    0 of 59         5.0 %
+bun      object-2          3.000   3.162    0 of 59         5.0 %
+bun      object-4          3.565   3.754    0 of 59         5.0 %
+bun      object-8          4.723   5.249    0 of 59         5.0 %
+bun      per-call-nothing  n/a     n/a      59 of 59        100.0 %
+bun      per-call-sort     36.905  39.858   0 of 59         5.0 %
+bun      roots-1           3.192   3.883    0 of 59         5.0 %
+bun      roots-2           3.672   3.886    0 of 59         5.0 %
+bun      roots-4           3.423   3.883    0 of 59         5.0 %
+bun      roots-4-unused    1.987   2.149    0 of 59         5.0 %
+node     counter           2.015   2.090    0 of 59         5.0 %
+node     nothing           n/a     n/a      59 of 59        100.0 %
+node     object-1          7.984   8.302    0 of 59         5.0 %
+node     object-2          8.262   8.587    0 of 59         5.0 %
+node     object-4          8.939   9.538    0 of 59         5.0 %
+node     object-8          11.409  11.792   0 of 59         5.0 %
+node     per-call-nothing  n/a     n/a      59 of 59        100.0 %
+node     per-call-sort     79.095  115.537  0 of 59         5.0 %
+node     roots-1           3.414   3.660    0 of 59         5.0 %
+node     roots-2           3.365   3.658    0 of 59         5.0 %
+node     roots-4           2.538   3.653    0 of 59         5.0 %
+node     roots-4-unused    n/a     n/a      59 of 59        100.0 %

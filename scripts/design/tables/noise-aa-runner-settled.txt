@@ -1,0 +1,91 @@
+Record 9: reading by settled count
+runtime  body               side  calls/sample  processes  median ns  span steps  largest gap
+bun      aa-100us           a     1             100        140600     3515        -
+bun      aa-100us           b     1             100        140700     3518        -
+bun      aa-1us             a     5             16         1249       208         -
+bun      aa-1us             a     6             6          1219       244         -
+bun      aa-1us             a     7             78         1251       219         -
+bun      aa-1us             b     5             15         1244       207         -
+bun      aa-1us             b     6             9          1222       244         -
+bun      aa-1us             b     7             75         1242       217         -
+bun      aa-50ns            a     53            7          117.9      208         -
+bun      aa-50ns            a     66            9          123.2      203         -
+bun      aa-50ns            a     67            6          120.6      202         -
+bun      aa-50ns            a     68            11         120.9      206         -
+bun      aa-50ns            a     69            15         118.9      205         -
+bun      aa-50ns            a     70            33         118.9      208         -
+bun      aa-50ns            b     52            6          118.9      206         -
+bun      aa-50ns            b     53            7          118.7      210         -
+bun      aa-50ns            b     66            9          123.2      203         -
+bun      aa-50ns            b     67            13         121.1      203         -
+bun      aa-50ns            b     68            18         120.3      204         -
+bun      aa-50ns            b     69            15         118.9      205         -
+bun      aa-50ns            b     70            18         118.1      207         -
+bun      aa-50ns            b     71            7          116.7      207         -
+bun      aa-each            a     10            12         639.4      213         -
+bun      aa-each            a     13            75         647.9      211         -
+bun      aa-each            a     14            11         617.4      216         -
+bun      aa-each            b     10            7          638        213         -
+bun      aa-each            b     13            76         647.9      211         -
+bun      aa-each            b     14            15         623.1      218         -
+bun      aa-inlined         a     13            94         661.8      215         -
+bun      aa-inlined         b     12            7          671.8      202         -
+bun      aa-inlined         b     13            87         662.5      215         -
+bun      aa-setup-per-call  a     4             8          1520       152         0.3 %
+bun      aa-setup-per-call  a     5             7          1524       191         0.3 %
+bun      aa-setup-per-call  a     6             84         1520       228         0.3 %
+bun      aa-setup-per-call  b     4             14         1509       151         1.9 %
+bun      aa-setup-per-call  b     5             7          1538       192         1.9 %
+bun      aa-setup-per-call  b     6             78         1519       228         1.9 %
+node     aa-100us           a     1             100        72180      1444        -
+node     aa-100us           b     1             100        72050      1441        -
+node     aa-1us             a     12            7          735.3      221         -
+node     aa-1us             a     14            13         753.3      211         -
+node     aa-1us             a     15            57         741.1      222         -
+node     aa-1us             a     17            10         750.2      213         -
+node     aa-1us             a     18            6          732.8      220         -
+node     aa-1us             a     20            6          758.1      217         -
+node     aa-1us             b     12            6          732.4      220         -
+node     aa-1us             b     14            11         753.3      211         -
+node     aa-1us             b     15            53         741.1      222         -
+node     aa-1us             b     17            14         754.4      214         -
+node     aa-1us             b     18            10         738.6      222         -
+node     aa-1us             b     20            5          752.1      215         -
+node     aa-50ns            a     206           7          40.99      211         -
+node     aa-50ns            a     207           7          40.69      211         -
+node     aa-50ns            a     247           8          41.58      205         -
+node     aa-50ns            a     248           12         41.59      206         -
+node     aa-50ns            a     249           6          41.73      208         -
+node     aa-50ns            a     258           6          41.13      212         -
+node     aa-50ns            b     206           7          40.69      210         -
+node     aa-50ns            b     207           6          40.21      208         -
+node     aa-50ns            b     247           7          41.36      204         -
+node     aa-50ns            b     248           9          41.27      205         -
+node     aa-50ns            b     249           7          41.07      205         -
+node     aa-50ns            b     258           5          41.07      212         -
+node     aa-each            a     11            10         822.2      226         -
+node     aa-each            a     12            11         770.3      231         -
+node     aa-each            a     13            9          856.6      223         -
+node     aa-each            a     14            39         784.8      220         -
+node     aa-each            a     15            13         761.8      229         -
+node     aa-each            a     17            10         766.8      217         -
+node     aa-each            b     11            19         817.6      225         -
+node     aa-each            b     12            9          764.5      229         -
+node     aa-each            b     13            12         853.2      222         -
+node     aa-each            b     14            38         791.5      222         -
+node     aa-each            b     17            13         772.4      219         -
+node     aa-inlined         a     11            10         925.5      204         -
+node     aa-inlined         a     13            17         858.2      223         -
+node     aa-inlined         a     14            49         782.6      219         -
+node     aa-inlined         a     16            7          811.2      216         -
+node     aa-inlined         a     17            6          778.5      221         -
+node     aa-inlined         b     11            9          862.2      237         -
+node     aa-inlined         b     13            20         852.8      222         -
+node     aa-inlined         b     14            53         789.8      221         -
+node     aa-inlined         b     15            5          751.1      225         -
+node     aa-inlined         b     17            7          774.1      219         -
+node     aa-setup-per-call  a     5             87         2147       215         -
+node     aa-setup-per-call  a     6             6          2174       217         -
+node     aa-setup-per-call  a     7             6          2136       214         -
+node     aa-setup-per-call  b     5             89         2149       215         -
+node     aa-setup-per-call  b     6             7          2153       215         -

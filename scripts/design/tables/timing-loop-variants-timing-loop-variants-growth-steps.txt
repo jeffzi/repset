@@ -1,0 +1,27 @@
+# start 2026-12-06T08:19:16.649Z: repset 704a247, tree clean, dist current
+# arguments: --measure growth --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure growth: variants 10, 100, 1000
+# runtimes node,bun: bodies under-step, part-step
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.58, start load 1.58, end load 1.68
+# round 2, try 1: quiet at 1.68, start load 1.68, end load 1.83
+# round 3, try 1: quiet at 1.83, start load 1.83, end load 1.95
+# round 4, try 1: quiet at 1.95, start load 1.95, end load 1.73
+# round 5, try 1: quiet at 1.73, start load 1.73, end load 2.03
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.65
+# round 7, try 1: quiet at 1.65, start load 1.65, end load 1.75
+# round 8, try 1: quiet at 1.75, start load 1.75, end load 1.58
+# round 9, try 1: quiet at 1.58, start load 1.58, end load 1.98
+# round 10, try 1: quiet at 1.98, start load 1.98, end load 1.92
+# round 11, try 1: quiet at 1.92, start load 1.92, end load 1.78
+# round 12, try 1: quiet at 1.78, start load 1.78, end load 1.68
+
+# steps: median time per call in clock steps over every factor
+body        runtime  processes  steps
+part-step   bun      36         1.121
+under-step  bun      36         0.367
+part-step   node     36         0.360
+under-step  node     36         0.065

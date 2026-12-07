@@ -1,0 +1,68 @@
+# empty-body-ratio-54 — 2026-12-07T07:44:29.402Z
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 4f2dd9d, tree clean, dist current
+# conditions: 0 busy workers, quiet at 1.43
+# command: node dist/cli.js scripts/design/timing/empty-body-ratio.bench.ts --node-import tsx --runtime node,bun -o empty-body-ratio-54.json
+# start load: 1.43
+listing scripts/design/timing/empty-body-ratio.bench.ts
+measuring object-1 on node
+measuring object-2 on node
+measuring object-4 on node
+measuring object-8 on node
+measuring roots-1 on node
+measuring roots-2 on node
+measuring roots-4 on node
+measuring counter on node
+measuring nothing on node
+measuring roots-4-unused on node
+measuring per-call-sort on node
+measuring per-call-nothing on node
+measuring object-1 on bun
+measuring object-2 on bun
+measuring object-4 on bun
+measuring object-8 on bun
+measuring roots-1 on bun
+measuring roots-2 on bun
+measuring roots-4 on bun
+measuring counter on bun
+measuring nothing on bun
+measuring roots-4-unused on bun
+measuring per-call-sort on bun
+measuring per-call-nothing on bun
+node 26.13.1
+─────────────────┬──────────┬──────────┬──────────┬─────────┬────────
+case             │   median │     mean │      min │     max │ samples
+─────────────────┼──────────┼──────────┼──────────┼─────────┼────────
+object-1         │  3.11 ns │  3.38 ns │  2.94 ns │ 15.1 ns │   50409
+object-2         │  3.18 ns │  3.52 ns │  2.99 ns │ 24.6 ns │   56255
+object-4         │  3.50 ns │  3.96 ns │  3.28 ns │ 29.4 ns │   57854
+object-8         │  4.09 ns │  4.82 ns │  3.87 ns │ 22.3 ns │   62451
+roots-1          │  1.50 ns │  1.51 ns │  1.48 ns │ 5.38 ns │  118917
+roots-2          │  1.50 ns │  1.50 ns │  1.48 ns │ 7.44 ns │  119306
+roots-4          │  1.50 ns │  1.51 ns │  1.48 ns │ 5.53 ns │  118956
+counter          │ 0.856 ns │ 0.864 ns │ 0.847 ns │ 8.56 ns │  119366
+nothing          │ failed in optimized-away: the body reads 0.4 ns per call, under 1.42 times the empty body's 0.413 ns: the benchmark times too little work to tell apart from the loop
+roots-4-unused   │ failed in optimized-away: the body reads 0.436 ns per call, under 1.42 times the empty body's 0.412 ns: the benchmark times too little work to tell apart from the loop
+per-call-sort    │  2.41 µs │  2.43 µs │  2.31 µs │ 20.4 µs │   59883
+per-call-nothing │ failed in optimized-away: the body's median reads 20.352 ns per call, under 1.51 times the empty body's median 20.269 ns: the benchmark times too little work to tell apart from the loop
+
+bun 1.4.4
+─────────────────┬─────────┬─────────┬─────────┬─────────┬────────
+case             │  median │    mean │     min │     max │ samples
+─────────────────┼─────────┼─────────┼─────────┼─────────┼────────
+object-1         │ 3.11 ns │ 3.96 ns │ 3.02 ns │  109 ns │   92599
+object-2         │ 3.15 ns │ 4.06 ns │ 3.06 ns │  113 ns │   91562
+object-4         │ 3.47 ns │ 4.75 ns │ 3.32 ns │  121 ns │   85027
+object-8         │ 4.55 ns │ 6.73 ns │ 4.23 ns │  160 ns │   77189
+roots-1          │ 4.86 ns │ 4.88 ns │ 4.78 ns │ 20.8 ns │  118531
+roots-2          │ 4.85 ns │ 4.90 ns │ 4.80 ns │ 59.1 ns │  118357
+roots-4          │ 4.85 ns │ 4.88 ns │ 4.80 ns │ 21.7 ns │  119015
+counter          │ 2.18 ns │ 2.19 ns │ 2.15 ns │ 24.6 ns │  118207
+nothing          │ failed in optimized-away: the body reads 1.296 ns per call, under 1.42 times the empty body's 1.27 ns: the benchmark times too little work to tell apart from the loop
+roots-4-unused   │ 2.68 ns │ 2.72 ns │ 2.64 ns │ 12.7 ns │  117475
+per-call-sort    │ 1.23 µs │ 1.23 µs │ 1.20 µs │ 13.1 µs │  101669
+per-call-nothing │ failed in optimized-away: the body's median reads 30.52 ns per call, under 1.51 times the empty body's median 30.478 ns: the benchmark times too little work to tell apart from the loop
+
+Each case was measured once, in its own process. Another process of the same code can read several percent apart; a contest repeats each case in fresh processes. A verdict between revisions takes a comparison tool.
+exit 1
+# end load: 1.47 — 2026-12-07T07:45:07.004Z

@@ -1,0 +1,27 @@
+# start 2026-12-06T08:14:58.713Z: repset 704a247, tree clean, dist current
+# arguments: --measure empty --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure empty: variants repset, after-body
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 2, try 1: quiet at 1.53, start load 1.53, end load 1.94
+# round 3, try 1: quiet at 1.94, start load 1.94, end load 1.88
+# round 4, try 1: quiet at 1.88, start load 1.88, end load 1.75
+# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.69
+# round 6, try 1: quiet at 1.69, start load 1.69, end load 1.92
+# round 7, try 1: quiet at 1.92, start load 1.92, end load 2.08
+# round 8, try 1: quiet at 1.77, start load 1.77, end load 1.75
+# round 9, try 1: quiet at 1.75, start load 1.75, end load 1.65
+# round 10, try 1: quiet at 1.65, start load 1.65, end load 1.74
+# round 11, try 1: quiet at 1.74, start load 1.74, end load 2.03
+# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.58
+
+# slow counts against repset: Fisher's p, power at 0.05/4, rounds for 80 % power
+body          runtime  variant     slow      repset   p        power  rounds
+square-roots  bun      after-body  12 of 12  1 of 12  9.61e-6  1.000  7
+walk-objects  bun      after-body  12 of 12  0 of 12  7.40e-7  1.000  5
+square-roots  node     after-body  12 of 12  0 of 12  7.40e-7  1.000  5
+walk-objects  node     after-body  12 of 12  0 of 12  7.40e-7  1.000  5

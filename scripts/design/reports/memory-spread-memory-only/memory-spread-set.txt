@@ -1,0 +1,1 @@
+# start 2026-12-06T12:08:15.295Z: repset 704a247, tree clean, dist current, arguments ["scripts/design/memory/memory-spread.bench.ts","--runs","20","--wait-quiet","--runtime","node","--contest-repetition-count","1","--measure","memory"]

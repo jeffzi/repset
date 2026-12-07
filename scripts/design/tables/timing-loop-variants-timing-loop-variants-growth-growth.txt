@@ -1,0 +1,47 @@
+# start 2026-12-06T08:19:16.649Z: repset 704a247, tree clean, dist current
+# arguments: --measure growth --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure growth: variants 10, 100, 1000
+# runtimes node,bun: bodies under-step, part-step
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.58, start load 1.58, end load 1.68
+# round 2, try 1: quiet at 1.68, start load 1.68, end load 1.83
+# round 3, try 1: quiet at 1.83, start load 1.83, end load 1.95
+# round 4, try 1: quiet at 1.95, start load 1.95, end load 1.73
+# round 5, try 1: quiet at 1.73, start load 1.73, end load 2.03
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.65
+# round 7, try 1: quiet at 1.65, start load 1.65, end load 1.75
+# round 8, try 1: quiet at 1.75, start load 1.75, end load 1.58
+# round 9, try 1: quiet at 1.58, start load 1.58, end load 1.98
+# round 10, try 1: quiet at 1.98, start load 1.98, end load 1.92
+# round 11, try 1: quiet at 1.92, start load 1.92, end load 1.78
+# round 12, try 1: quiet at 1.78, start load 1.78, end load 1.68
+
+# growth: applied when warmup read no clock change; medians; warmup in ms, reading in ns/call
+body        runtime  factor  group    processes  samples  calls   warmup  reading
+part-step   bun      10      applied  0          n/a      n/a     n/a     n/a
+part-step   bun      10      other    12         29088.0  185.0   250.1   45.95
+part-step   bun      100     applied  0          n/a      n/a     n/a     n/a
+part-step   bun      100     other    12         29020.5  185.0   250.1   45.95
+part-step   bun      1000    applied  0          n/a      n/a     n/a     n/a
+part-step   bun      1000    other    12         29370.0  185.0   250.1   45.95
+under-step  bun      10      applied  0          n/a      n/a     n/a     n/a
+under-step  bun      10      other    12         28991.0  567.0   250.2   15.05
+under-step  bun      100     applied  0          n/a      n/a     n/a     n/a
+under-step  bun      100     other    12         28975.0  567.0   250.2   15.02
+under-step  bun      1000    applied  0          n/a      n/a     n/a     n/a
+under-step  bun      1000    other    12         28986.0  566.5   250.1   15.04
+part-step   node     10      applied  0          n/a      n/a     n/a     n/a
+part-step   node     10      other    12         27446.5  586.0   250.1   14.97
+part-step   node     100     applied  0          n/a      n/a     n/a     n/a
+part-step   node     100     other    12         27461.5  585.5   250.1   14.67
+part-step   node     1000    applied  0          n/a      n/a     n/a     n/a
+part-step   node     1000    other    12         27593.5  586.0   250.1   14.63
+under-step  node     10      applied  0          n/a      n/a     n/a     n/a
+under-step  node     10      other    12         29312.0  3530.5  250.1   2.68
+under-step  node     100     applied  0          n/a      n/a     n/a     n/a
+under-step  node     100     other    12         29266.5  3529.5  250.1   2.68
+under-step  node     1000    applied  0          n/a      n/a     n/a     n/a
+under-step  node     1000    other    12         29215.0  3525.5  250.1   2.68

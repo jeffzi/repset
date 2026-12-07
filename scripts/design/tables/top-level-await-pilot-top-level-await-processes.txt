@@ -1,0 +1,36 @@
+# start 2026-12-06T00:02:50.832Z: repset 704a247, tree clean, dist current
+# arguments: --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# runtimes node,bun: bodies each, inlined, square-roots
+# plain scripts/design/timing/without-top-level-await.bench.ts
+# waiting scripts/design/timing/with-top-level-await.bench.ts
+# round 1, try 1: quiet at 1.82, start load 1.82, end load 1.67
+# round 2, try 1: quiet at 1.67, start load 1.67, end load 2.00
+# round 3, try 1: quiet at 1.54, start load 1.54, end load 1.51
+# round 4, try 1: quiet at 1.51, start load 1.51, end load 1.64
+# round 5, try 1: quiet at 1.64, start load 1.64, end load 1.58
+# round 6, try 1: quiet at 1.58, start load 1.58, end load 2.07
+# round 7, try 1: quiet at 1.99, start load 1.99, end load 1.94
+# round 8, try 1: quiet at 1.94, start load 1.94, end load 1.80
+# round 9, try 1: quiet at 1.80, start load 1.80, end load 1.60
+# round 10, try 1: quiet at 1.60, start load 1.60, end load 1.51
+# round 11, try 1: quiet at 1.51, start load 1.51, end load 1.97
+# round 12, try 1: quiet at 1.97, start load 1.97, end load 3.90
+# round 12, try 2: quiet at 1.57, start load 1.57, end load 1.61
+
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant  processes  median     slow
+each          node     plain    12         929.10     0
+each          node     waiting  12         929.20     3
+each          bun      plain    12         904.20     0
+each          bun      waiting  12         904.20     0
+inlined       node     plain    12         883.30     1
+inlined       node     waiting  12         912.50     4
+inlined       bun      plain    12         904.20     0
+inlined       bun      waiting  12         904.20     0
+square-roots  node     plain    12         92584.00   0
+square-roots  node     waiting  12         92584.00   0
+square-roots  bun      plain    12         148417.00  0
+square-roots  bun      waiting  12         148645.50  0

@@ -1,0 +1,16 @@
+Calibration: calls per sample, median sample's span in clock steps, warmup, timing
+runtime  body               n    calls   span   lowest  warmup   max     ms    count
+bun      aa-100us           200  1       3817   942.8   1479     1897    1000
+bun      aa-1us             200  7       223.6  203.8   25542    26803   1000
+bun      aa-50ns            200  69      204.3  200.6   28402.5  29422   1000
+bun      aa-allocating      200  1775.5  462.9  222.6   12797    21649   1000
+bun      aa-each            200  9       213.4  208.3   28099    28166   1000
+bun      aa-inlined         200  9       213.4  200.3   28056.5  28187   1000
+bun      aa-setup-per-call  200  7       224.6  96.54   1000     1000    1000
+node     aa-100us           200  1       1224   801.7   1959     2138    1000
+node     aa-1us             200  17      210.6  205.3   11984.5  23452   1000
+node     aa-50ns            200  323     205.3  204     11075.5  24375   1000
+node     aa-allocating      200  3717    223.9  215     9400     19656   1000
+node     aa-each            200  18      209.8  202.5   72484    147771  1000
+node     aa-inlined         200  19      211.3  202     72169.5  147479  1000
+node     aa-setup-per-call  200  7       216.9  204.7   1000     1000    1000

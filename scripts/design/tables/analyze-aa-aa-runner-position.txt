@@ -1,0 +1,21 @@
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1: failed results 2
+# report 1: bun aa-allocating: a contender failed
+
+# position
+report  cell                    second/first  low      high     level    p       slower
+1       node aa-50ns            -0.06 %       -0.44 %  +0.28 %  99.64 %  0.587   49/100
+1       node aa-1us             -0.02 %       -0.27 %  +0.25 %  99.64 %  0.803   49/100
+1       node aa-100us           -0.03 %       -0.32 %  +0.24 %  99.64 %  0.745   51/100
+1       node aa-each            -0.35 %       -2.80 %  +2.39 %  99.64 %  0.731   48/100
+1       node aa-inlined         +0.41 %       -1.52 %  +2.89 %  99.64 %  0.583   48/100
+1       node aa-allocating      +0.25 %       -0.14 %  +1.06 %  99.64 %  0.0541  57/100
+1       node aa-setup-per-call  -0.15 %       -0.66 %  +0.39 %  99.64 %  0.424   43/100
+1       bun aa-50ns             +0.18 %       -0.50 %  +0.87 %  99.64 %  0.488   53/100
+1       bun aa-1us              -0.49 %       -1.23 %  +0.27 %  99.64 %  0.0577  47/100
+1       bun aa-100us            -0.12 %       -0.73 %  +0.55 %  99.64 %  0.536   43/100
+1       bun aa-each             -0.12 %       -1.00 %  +0.58 %  99.64 %  0.585   49/100
+1       bun aa-inlined          -0.15 %       -0.43 %  +0.12 %  99.64 %  0.159   48/100
+1       bun aa-setup-per-call   -0.08 %       -0.80 %  +0.73 %  99.64 %  0.744   46/100
+1       node                    -0.01 %       -0.17 %  +0.15 %  97.50 %  0.915   345/700
+1       bun                     -0.12 %       -0.31 %  +0.06 %  97.50 %  0.139   286/600

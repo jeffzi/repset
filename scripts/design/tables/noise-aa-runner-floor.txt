@@ -1,0 +1,4 @@
+Record 1: one-run floor
+runtime  p95 of one pair's gap
+bun      6.4 %
+node     11.7 %

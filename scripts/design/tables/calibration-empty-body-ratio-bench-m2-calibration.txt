@@ -1,0 +1,26 @@
+Calibration: calls per sample, median sample's span in clock steps, warmup, timing
+runtime  body              n   calls  span   lowest  warmup  max    ms    count
+bun      counter           59  3822   203.2  202.2   29543   29723  1000
+bun      nothing           0   n/a    n/a    n/a     n/a     n/a    n/a
+bun      object-1          59  2702   205.3  204.3   22654   23124  1000
+bun      object-2          59  2699   204.3  203.3   22653   23099  1000
+bun      object-4          59  2453   206.3  204.3   21043   21940  1000
+bun      object-8          59  1909   209.3  206.3   19339   19876  1000
+bun      per-call-nothing  0   n/a    n/a    n/a     n/a     n/a    n/a
+bun      per-call-sort     59  7      208.3  208.3   1000    1000   1000
+bun      roots-1           59  1713   202.2  202.2   29634   29744  1000
+bun      roots-2           59  1712   202.2  202.2   29649   29766  1000
+bun      roots-4           59  1712   203.2  202.2   29634   29742  1000
+bun      roots-4-unused    59  3101   203.2  202.2   29530   29715  1000
+node     counter           59  9641   201.2  201.2   25795   25936  1000
+node     nothing           0   n/a    n/a    n/a     n/a     n/a    n/a
+node     object-1          59  5851   453.2  424.8   12481   13072  1000
+node     object-2          59  5239   412.6  374     13622   14701  1000
+node     object-4          59  4426   373    353.7   14541   15412  1000
+node     object-8          59  3269   328.2  295.7   16138   17847  1000
+node     per-call-nothing  0   n/a    n/a    n/a     n/a     n/a    n/a
+node     per-call-sort     59  4      232.7  231.7   1000    1000   1000
+node     roots-1           59  5543   203.2  202.2   29740   29859  1000
+node     roots-2           59  5537   202.2  202.2   29752   29838  1000
+node     roots-4           59  5541   203.2  202.2   29741   29850  1000
+node     roots-4-unused    0   n/a    n/a    n/a     n/a     n/a    n/a

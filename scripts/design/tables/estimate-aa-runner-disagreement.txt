@@ -1,0 +1,5 @@
+Record 6: the median of per-repetition ratios against the test
+runtime  windows of 7  median against signed rank  test passes  against, test passes
+bun      84            6                           2            0
+node     98            8                           5            0
+all      182           14                          7            0

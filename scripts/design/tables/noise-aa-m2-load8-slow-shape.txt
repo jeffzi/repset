@@ -1,0 +1,16 @@
+Record 4: slow shape, far beyond 3 robust SD of ln(b / a)
+runtime  body               reps  robust SD  far share  far dist  1-proc share  1-proc dist
+bun      aa-100us           100   2.81 %     36.0 %     7.4       23.5 %        10.5
+bun      aa-1us             100   n/a        n/a        n/a       n/a           n/a
+bun      aa-50ns            100   n/a        n/a        n/a       n/a           n/a
+bun      aa-allocating      100   16.21 %    10.0 %     5.2       5.3 %         7.3
+bun      aa-each            100   n/a        n/a        n/a       n/a           n/a
+bun      aa-inlined         100   n/a        n/a        n/a       n/a           n/a
+bun      aa-setup-per-call  100   0.02 %     46.0 %     28.2      35.9 %        39.8
+node     aa-100us           100   0.06 %     0.0 %      n/a       0.0 %         n/a
+node     aa-1us             100   0.12 %     13.0 %     4.0       7.0 %         5.7
+node     aa-50ns            100   0.07 %     21.0 %     5.5       11.9 %        7.8
+node     aa-allocating      100   0.87 %     2.0 %      3.5       1.0 %         4.9
+node     aa-each            100   4.67 %     8.0 %      5.7       4.2 %         8.0
+node     aa-inlined         100   4.88 %     13.0 %     5.2       7.0 %         7.4
+node     aa-setup-per-call  100   0.86 %     0.0 %      n/a       0.0 %         n/a

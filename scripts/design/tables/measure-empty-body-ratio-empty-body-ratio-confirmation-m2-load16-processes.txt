@@ -1,0 +1,351 @@
+# start 2026-12-06T13:09:20.190Z: repset 704a247, tree clean, dist current
+# arguments: --load 16
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: no quiet wait, none rejected for its end load
+# load: 16 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 1, try 1: no wait, start load 23.37, end load 74.44
+# round 2, try 1: no wait, start load 23.37, end load 76.81
+# round 3, try 1: no wait, start load 23.37, end load 72.07
+# round 4, try 1: no wait, start load 23.37, end load 70.02
+# round 5, try 1: no wait, start load 23.37, end load 68.64
+# round 6, try 1: no wait, start load 23.37, end load 72.90
+# round 7, try 1: no wait, start load 23.37, end load 69.61
+# round 8, try 1: no wait, start load 23.37, end load 67.96
+# round 9, try 1: no wait, start load 23.37, end load 67.22
+# round 10, try 1: no wait, start load 23.37, end load 65.89
+# round 11, try 1: no wait, start load 23.37, end load 64.41
+# round 12, try 1: no wait, start load 23.37, end load 68.39
+# round 13, try 1: no wait, start load 23.37, end load 69.12
+# round 14, try 1: no wait, start load 23.37, end load 70.52
+# round 15, try 1: no wait, start load 23.37, end load 67.89
+# round 16, try 1: no wait, start load 23.37, end load 57.56
+# round 17, try 1: no wait, start load 23.37, end load 51.98
+# round 18, try 1: no wait, start load 23.37, end load 51.34
+# round 19, try 1: no wait, start load 23.37, end load 43.67
+# round 20, try 1: no wait, start load 23.37, end load 41.67
+# round 21, try 1: no wait, start load 23.37, end load 47.30
+# round 22, try 1: no wait, start load 23.37, end load 54.02
+# round 23, try 1: no wait, start load 23.37, end load 50.62
+# round 24, try 1: no wait, start load 23.37, end load 45.89
+# round 25, try 1: no wait, start load 23.37, end load 50.40
+# round 26, try 1: no wait, start load 23.37, end load 55.36
+# round 27, try 1: no wait, start load 23.37, end load 48.70
+# round 28, try 1: no wait, start load 23.37, end load 42.65
+# round 29, try 1: no wait, start load 23.37, end load 42.61
+# round 30, try 1: no wait, start load 23.37, end load 42.92
+# round 31, try 1: no wait, start load 23.37, end load 54.15
+# round 32, try 1: no wait, start load 23.37, end load 66.08
+# round 33, try 1: no wait, start load 23.37, end load 62.18
+# round 34, try 1: no wait, start load 23.37, end load 60.78
+# round 35, try 1: no wait, start load 23.37, end load 53.89
+# round 36, try 1: no wait, start load 23.37, end load 50.65
+# round 37, try 1: no wait, start load 23.37, end load 46.28
+# round 38, try 1: no wait, start load 23.37, end load 39.85
+# round 39, try 1: no wait, start load 23.37, end load 35.46
+# round 40, try 1: no wait, start load 23.37, end load 34.01
+# round 41, try 1: no wait, start load 23.37, end load 35.09
+# round 42, try 1: no wait, start load 23.37, end load 36.42
+# round 43, try 1: no wait, start load 23.37, end load 36.19
+# round 44, try 1: no wait, start load 23.37, end load 33.53
+# round 45, try 1: no wait, start load 23.37, end load 32.99
+# round 46, try 1: no wait, start load 23.37, end load 32.27
+# round 47, try 1: no wait, start load 23.37, end load 29.78
+# round 48, try 1: no wait, start load 23.37, end load 30.59
+# round 49, try 1: no wait, start load 23.37, end load 30.91
+# round 50, try 1: no wait, start load 23.37, end load 31.81
+# round 51, try 1: no wait, start load 23.37, end load 31.05
+# round 52, try 1: no wait, start load 23.37, end load 29.39
+# round 53, try 1: no wait, start load 23.37, end load 33.39
+# round 54, try 1: no wait, start load 23.37, end load 48.34
+# round 55, try 1: no wait, start load 23.37, end load 48.47
+# round 56, try 1: no wait, start load 23.37, end load 55.99
+# round 57, try 1: no wait, start load 23.37, end load 61.33
+# round 58, try 1: no wait, start load 23.37, end load 54.21
+# round 59, try 1: no wait, start load 23.37, end load 50.63
+# round 60, try 1: no wait, start load 23.37, end load 51.46
+# round 61, try 1: no wait, start load 23.37, end load 46.11
+# round 62, try 1: no wait, start load 23.37, end load 46.63
+# round 63, try 1: no wait, start load 23.37, end load 49.93
+# round 64, try 1: no wait, start load 23.37, end load 52.73
+# round 65, try 1: no wait, start load 23.37, end load 58.20
+# round 66, try 1: no wait, start load 23.37, end load 65.59
+# round 67, try 1: no wait, start load 23.37, end load 68.01
+# round 68, try 1: no wait, start load 23.37, end load 60.90
+# round 69, try 1: no wait, start load 23.37, end load 49.30
+# round 70, try 1: no wait, start load 23.37, end load 59.39
+# round 71, try 1: no wait, start load 23.37, end load 62.75
+# round 72, try 1: no wait, start load 23.37, end load 61.74
+# round 73, try 1: no wait, start load 23.37, end load 60.37
+# round 74, try 1: no wait, start load 23.37, end load 59.06
+# round 75, try 1: no wait, start load 23.37, end load 55.79
+# round 76, try 1: no wait, start load 23.37, end load 46.87
+# round 77, try 1: no wait, start load 23.37, end load 51.59
+# round 78, try 1: no wait, start load 23.37, end load 56.16
+# round 79, try 1: no wait, start load 23.37, end load 58.07
+# round 80, try 1: no wait, start load 23.37, end load 49.02
+# round 81, try 1: no wait, start load 23.37, end load 41.74
+# round 82, try 1: no wait, start load 23.37, end load 36.89
+# round 83, try 1: no wait, start load 23.37, end load 39.95
+# round 84, try 1: no wait, start load 23.37, end load 40.55
+# round 85, try 1: no wait, start load 23.37, end load 37.61
+# round 86, try 1: no wait, start load 23.37, end load 40.56
+# round 87, try 1: no wait, start load 23.37, end load 43.29
+# round 88, try 1: no wait, start load 23.37, end load 45.87
+# round 89, try 1: no wait, start load 23.37, end load 44.73
+# round 90, try 1: no wait, start load 23.37, end load 49.80
+# round 91, try 1: no wait, start load 23.37, end load 55.40
+# round 92, try 1: no wait, start load 23.37, end load 52.56
+# round 93, try 1: no wait, start load 23.37, end load 53.52
+# round 94, try 1: no wait, start load 23.37, end load 48.14
+# round 95, try 1: no wait, start load 23.37, end load 45.89
+# round 96, try 1: no wait, start load 23.37, end load 42.29
+# round 97, try 1: no wait, start load 23.37, end load 43.87
+# round 98, try 1: no wait, start load 23.37, end load 34.31
+# round 99, try 1: no wait, start load 23.37, end load 27.87
+# round 100, try 1: no wait, start load 23.37, end load 25.80
+# round 101, try 1: no wait, start load 23.37, end load 32.77
+# round 102, try 1: no wait, start load 23.37, end load 38.17
+# round 103, try 1: no wait, start load 23.37, end load 43.92
+# round 104, try 1: no wait, start load 23.37, end load 52.00
+# round 105, try 1: no wait, start load 23.37, end load 49.04
+# round 106, try 1: no wait, start load 23.37, end load 42.12
+# round 107, try 1: no wait, start load 23.37, end load 38.71
+# round 108, try 1: no wait, start load 23.37, end load 33.79
+# round 109, try 1: no wait, start load 23.37, end load 37.64
+# round 110, try 1: no wait, start load 23.37, end load 35.49
+# round 111, try 1: no wait, start load 23.37, end load 36.65
+# round 112, try 1: no wait, start load 23.37, end load 35.46
+# round 113, try 1: no wait, start load 23.37, end load 34.19
+# round 114, try 1: no wait, start load 23.37, end load 32.66
+# round 115, try 1: no wait, start load 23.37, end load 31.32
+# round 116, try 1: no wait, start load 23.37, end load 30.41
+# round 117, try 1: no wait, start load 23.37, end load 29.61
+# round 118, try 1: no wait, start load 23.37, end load 32.25
+# round 119, try 1: no wait, start load 23.37, end load 46.66
+# round 120, try 1: no wait, start load 23.37, end load 50.99
+# round 121, try 1: no wait, start load 23.37, end load 51.23
+# round 122, try 1: no wait, start load 23.37, end load 59.09
+# round 123, try 1: no wait, start load 23.37, end load 57.31
+# round 124, try 1: no wait, start load 23.37, end load 64.31
+# round 125, try 1: no wait, start load 23.37, end load 64.38
+# round 126, try 1: no wait, start load 23.37, end load 59.28
+# round 127, try 1: no wait, start load 23.37, end load 61.67
+# round 128, try 1: no wait, start load 23.37, end load 52.77
+# round 129, try 1: no wait, start load 23.37, end load 40.53
+# round 130, try 1: no wait, start load 23.37, end load 42.82
+# round 131, try 1: no wait, start load 23.37, end load 40.92
+# round 132, try 1: no wait, start load 23.37, end load 39.38
+# round 133, try 1: no wait, start load 23.37, end load 38.69
+# round 134, try 1: no wait, start load 23.37, end load 41.40
+# round 135, try 1: no wait, start load 23.37, end load 40.90
+# round 136, try 1: no wait, start load 23.37, end load 40.04
+# round 137, try 1: no wait, start load 23.37, end load 36.16
+# round 138, try 1: no wait, start load 23.37, end load 35.24
+# round 139, try 1: no wait, start load 23.37, end load 32.51
+# round 140, try 1: no wait, start load 23.37, end load 36.28
+# round 141, try 1: no wait, start load 23.37, end load 40.86
+# start 2026-12-06T14:57:46.422Z: repset 704a247, tree clean, dist current
+# arguments: --load 16
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: no quiet wait, none rejected for its end load
+# load: 16 busy workers
+# runtimes node,bun: 12 bodies of scripts/design/timing/empty-body-ratio.bench.ts
+# round 142, try 1: no wait, start load 1.65, end load 20.38
+# round 143, try 1: no wait, start load 1.65, end load 29.43
+# round 144, try 1: no wait, start load 1.65, end load 35.00
+# round 145, try 1: no wait, start load 1.65, end load 39.81
+# round 146, try 1: no wait, start load 1.65, end load 36.68
+# round 147, try 1: no wait, start load 1.65, end load 38.24
+# round 148, try 1: no wait, start load 1.65, end load 36.81
+# round 149, try 1: no wait, start load 1.65, end load 33.05
+# round 150, try 1: no wait, start load 1.65, end load 32.40
+# round 151, try 1: no wait, start load 1.65, end load 31.90
+# round 152, try 1: no wait, start load 1.65, end load 30.40
+# round 153, try 1: no wait, start load 1.65, end load 29.04
+# round 154, try 1: no wait, start load 1.65, end load 31.52
+# round 155, try 1: no wait, start load 1.65, end load 32.65
+# round 156, try 1: no wait, start load 1.65, end load 39.98
+# round 157, try 1: no wait, start load 1.65, end load 45.57
+# round 158, try 1: no wait, start load 1.65, end load 51.43
+# round 159, try 1: no wait, start load 1.65, end load 50.27
+# round 160, try 1: no wait, start load 1.65, end load 46.81
+# round 161, try 1: no wait, start load 1.65, end load 41.76
+# round 162, try 1: no wait, start load 1.65, end load 40.93
+# round 163, try 1: no wait, start load 1.65, end load 39.57
+# round 164, try 1: no wait, start load 1.65, end load 43.09
+# round 165, try 1: no wait, start load 1.65, end load 57.56
+# round 166, try 1: no wait, start load 1.65, end load 65.04
+# round 167, try 1: no wait, start load 1.65, end load 59.42
+# round 168, try 1: no wait, start load 1.65, end load 58.87
+# round 169, try 1: no wait, start load 1.65, end load 60.27
+# round 170, try 1: no wait, start load 1.65, end load 54.53
+# round 171, try 1: no wait, start load 1.65, end load 48.34
+# round 172, try 1: no wait, start load 1.65, end load 42.02
+# round 173, try 1: no wait, start load 1.65, end load 38.35
+# round 174, try 1: no wait, start load 1.65, end load 36.41
+# round 175, try 1: no wait, start load 1.65, end load 33.02
+# round 176, try 1: no wait, start load 1.65, end load 29.57
+# round 177, try 1: no wait, start load 1.65, end load 33.16
+# round 178, try 1: no wait, start load 1.65, end load 33.03
+# round 179, try 1: no wait, start load 1.65, end load 31.07
+# round 180, try 1: no wait, start load 1.65, end load 30.37
+# round 181, try 1: no wait, start load 1.65, end load 31.39
+# round 182, try 1: no wait, start load 1.65, end load 30.85
+# round 183, try 1: no wait, start load 1.65, end load 27.88
+# round 184, try 1: no wait, start load 1.65, end load 26.59
+# round 185, try 1: no wait, start load 1.65, end load 25.73
+# round 186, try 1: no wait, start load 1.65, end load 24.83
+# round 187, try 1: no wait, start load 1.65, end load 28.50
+# round 188, try 1: no wait, start load 1.65, end load 26.93
+# round 189, try 1: no wait, start load 1.65, end load 27.36
+# round 190, try 1: no wait, start load 1.65, end load 31.03
+# round 191, try 1: no wait, start load 1.65, end load 29.67
+# round 192, try 1: no wait, start load 1.65, end load 32.22
+# round 193, try 1: no wait, start load 1.65, end load 30.25
+# round 194, try 1: no wait, start load 1.65, end load 28.12
+# round 195, try 1: no wait, start load 1.65, end load 27.23
+# round 196, try 1: no wait, start load 1.65, end load 25.53
+# round 197, try 1: no wait, start load 1.65, end load 33.33
+# round 198, try 1: no wait, start load 1.65, end load 38.60
+# round 199, try 1: no wait, start load 1.65, end load 40.02
+# round 200, try 1: no wait, start load 1.65, end load 38.22
+# round 201, try 1: no wait, start load 1.65, end load 35.53
+# round 202, try 1: no wait, start load 1.65, end load 33.59
+# round 203, try 1: no wait, start load 1.65, end load 43.33
+# round 204, try 1: no wait, start load 1.65, end load 36.76
+# round 205, try 1: no wait, start load 1.65, end load 32.67
+# round 206, try 1: no wait, start load 1.65, end load 39.32
+# round 207, try 1: no wait, start load 1.65, end load 34.76
+# round 208, try 1: no wait, start load 1.65, end load 32.26
+# round 209, try 1: no wait, start load 1.65, end load 29.12
+# round 210, try 1: no wait, start load 1.65, end load 30.55
+# round 211, try 1: no wait, start load 1.65, end load 35.48
+# round 212, try 1: no wait, start load 1.65, end load 34.44
+# round 213, try 1: no wait, start load 1.65, end load 36.58
+# round 214, try 1: no wait, start load 1.65, end load 46.96
+# round 215, try 1: no wait, start load 1.65, end load 49.61
+# round 216, try 1: no wait, start load 1.65, end load 48.98
+# round 217, try 1: no wait, start load 1.65, end load 41.62
+# round 218, try 1: no wait, start load 1.65, end load 34.74
+# round 219, try 1: no wait, start load 1.65, end load 33.22
+# round 220, try 1: no wait, start load 1.65, end load 28.85
+# round 221, try 1: no wait, start load 1.65, end load 27.97
+# round 222, try 1: no wait, start load 1.65, end load 30.95
+# round 223, try 1: no wait, start load 1.65, end load 32.45
+# round 224, try 1: no wait, start load 1.65, end load 34.04
+# round 225, try 1: no wait, start load 1.65, end load 31.09
+# round 226, try 1: no wait, start load 1.65, end load 29.34
+# round 227, try 1: no wait, start load 1.65, end load 31.04
+# round 228, try 1: no wait, start load 1.65, end load 30.20
+# round 229, try 1: no wait, start load 1.65, end load 30.60
+# round 230, try 1: no wait, start load 1.65, end load 30.87
+# round 231, try 1: no wait, start load 1.65, end load 32.59
+# round 232, try 1: no wait, start load 1.65, end load 33.29
+# round 233, try 1: no wait, start load 1.65, end load 36.09
+# round 234, try 1: no wait, start load 1.65, end load 36.93
+# round 235, try 1: no wait, start load 1.65, end load 47.16
+# round 236, try 1: no wait, start load 1.65, end load 50.43
+# round 237, try 1: no wait, start load 1.65, end load 43.41
+# round 238, try 1: no wait, start load 1.65, end load 43.39
+# round 239, try 1: no wait, start load 1.65, end load 47.37
+# round 240, try 1: no wait, start load 1.65, end load 42.23
+# round 241, try 1: no wait, start load 1.65, end load 40.50
+# round 242, try 1: no wait, start load 1.65, end load 37.48
+# round 243, try 1: no wait, start load 1.65, end load 44.83
+# round 244, try 1: no wait, start load 1.65, end load 46.14
+# round 245, try 1: no wait, start load 1.65, end load 43.90
+# round 246, try 1: no wait, start load 1.65, end load 48.46
+# round 247, try 1: no wait, start load 1.65, end load 50.30
+# round 248, try 1: no wait, start load 1.65, end load 59.48
+# round 249, try 1: no wait, start load 1.65, end load 66.51
+# round 250, try 1: no wait, start load 1.65, end load 63.41
+# round 251, try 1: no wait, start load 1.65, end load 62.65
+# round 252, try 1: no wait, start load 1.65, end load 61.78
+# round 253, try 1: no wait, start load 1.65, end load 61.53
+# round 254, try 1: no wait, start load 1.65, end load 62.29
+# round 255, try 1: no wait, start load 1.65, end load 68.28
+# round 256, try 1: no wait, start load 1.65, end load 68.17
+# round 257, try 1: no wait, start load 1.65, end load 65.01
+# round 258, try 1: no wait, start load 1.65, end load 67.30
+# round 259, try 1: no wait, start load 1.65, end load 72.35
+# round 260, try 1: no wait, start load 1.65, end load 71.06
+# round 261, try 1: no wait, start load 1.65, end load 68.41
+# round 262, try 1: no wait, start load 1.65, end load 66.61
+# round 263, try 1: no wait, start load 1.65, end load 70.71
+# round 264, try 1: no wait, start load 1.65, end load 69.06
+# round 265, try 1: no wait, start load 1.65, end load 68.05
+# round 266, try 1: no wait, start load 1.65, end load 67.39
+# round 267, try 1: no wait, start load 1.65, end load 66.88
+# round 268, try 1: no wait, start load 1.65, end load 66.72
+# round 269, try 1: no wait, start load 1.65, end load 62.18
+# round 270, try 1: no wait, start load 1.65, end load 59.10
+# round 271, try 1: no wait, start load 1.65, end load 66.14
+# round 272, try 1: no wait, start load 1.65, end load 69.55
+# round 273, try 1: no wait, start load 1.65, end load 66.98
+# round 274, try 1: no wait, start load 1.65, end load 64.27
+# round 275, try 1: no wait, start load 1.65, end load 60.02
+# round 276, try 1: no wait, start load 1.65, end load 54.87
+# round 277, try 1: no wait, start load 1.65, end load 50.08
+# round 278, try 1: no wait, start load 1.65, end load 48.20
+# round 279, try 1: no wait, start load 1.65, end load 46.19
+# round 280, try 1: no wait, start load 1.65, end load 53.81
+# round 281, try 1: no wait, start load 1.65, end load 58.87
+# round 282, try 1: no wait, start load 1.65, end load 55.44
+# round 283, try 1: no wait, start load 1.65, end load 49.36
+# round 284, try 1: no wait, start load 1.65, end load 48.22
+# round 285, try 1: no wait, start load 1.65, end load 50.69
+# round 286, try 1: no wait, start load 1.65, end load 55.27
+# round 287, try 1: no wait, start load 1.65, end load 56.17
+# round 288, try 1: no wait, start load 1.65, end load 54.32
+# round 289, try 1: no wait, start load 1.65, end load 56.61
+# round 290, try 1: no wait, start load 1.65, end load 56.68
+# round 291, try 1: no wait, start load 1.65, end load 53.29
+# round 292, try 1: no wait, start load 1.65, end load 55.03
+# round 293, try 1: no wait, start load 1.65, end load 52.28
+# round 294, try 1: no wait, start load 1.65, end load 47.46
+# round 295, try 1: no wait, start load 1.65, end load 49.53
+# round 296, try 1: no wait, start load 1.65, end load 48.04
+# round 297, try 1: no wait, start load 1.65, end load 52.11
+# round 298, try 1: no wait, start load 1.65, end load 53.08
+# round 299, try 1: no wait, start load 1.65, end load 55.60
+# round 300, try 1: no wait, start load 1.65, end load 58.55
+# round 301, try 1: no wait, start load 1.65, end load 53.32
+# round 302, try 1: no wait, start load 1.65, end load 43.56
+# round 303, try 1: no wait, start load 1.65, end load 48.61
+# round 304, try 1: no wait, start load 1.65, end load 45.90
+# round 305, try 1: no wait, start load 1.65, end load 60.23
+# round 306, try 1: no wait, start load 1.65, end load 70.01
+# round 307, try 1: no wait, start load 1.65, end load 75.30
+# round 308, try 1: no wait, start load 1.65, end load 68.68
+# round 309, try 1: no wait, start load 1.65, end load 67.07
+# round 310, try 1: no wait, start load 1.65, end load 63.10
+
+# one process per runtime and body each round, over 310 accepted rounds
+runtime  body              processes  failed
+node     object-1          310        0
+node     object-2          310        0
+node     object-4          310        0
+node     object-8          310        0
+node     roots-1           310        0
+node     roots-2           310        0
+node     roots-4           310        0
+node     counter           310        0
+node     nothing           310        0
+node     roots-4-unused    310        0
+node     per-call-sort     310        0
+node     per-call-nothing  310        0
+bun      object-1          310        0
+bun      object-2          310        0
+bun      object-4          310        0
+bun      object-8          310        0
+bun      roots-1           310        0
+bun      roots-2           310        0
+bun      roots-4           310        0
+bun      counter           310        0
+bun      nothing           310        0
+bun      roots-4-unused    310        0
+bun      per-call-sort     310        0
+bun      per-call-nothing  310        0

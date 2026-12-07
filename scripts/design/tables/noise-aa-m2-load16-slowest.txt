@@ -1,0 +1,4 @@
+Record 4: slowest process
+runtime  processes  slowest (log)  slowest above its median
+bun      1400       64.65 %        91 %
+node     1400       37.90 %        46 %

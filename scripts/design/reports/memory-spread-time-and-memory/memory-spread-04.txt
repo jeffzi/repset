@@ -1,0 +1,62 @@
+# memory-spread-04 — 2026-12-06T12:03:06.201Z
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# conditions: 0 busy workers, quiet at 1.91
+# command: node dist/cli.js scripts/design/memory/memory-spread.bench.ts --node-import tsx --runtime node --contest-repetition-count 1 --measure time,memory -o memory-spread-04.json
+# start load: 1.91
+listing scripts/design/memory/memory-spread.bench.ts
+measuring zero/a on node
+measuring zero/b on node
+measuring object/b on node
+measuring object/a on node
+measuring array/b on node
+measuring array/a on node
+measuring per-call/a on node
+measuring per-call/b on node
+measuring update-step/a on node
+measuring update-step/b on node
+node 26.13.1
+
+zero · 1 repetition
+──────────┬─────────┬───────
+contender │  median │ memory
+──────────┼─────────┼───────
+b         │ 2.15 µs │ 0.00 B
+a         │ 2.17 µs │ 0.00 B
+not judged: 1 repetition
+
+object · 1 repetition
+──────────┬─────────┬───────
+contender │  median │ memory
+──────────┼─────────┼───────
+b         │ 1.99 µs │ 40.0 B
+a         │ 2.18 µs │ 40.0 B
+not judged: 1 repetition
+
+array · 1 repetition
+──────────┬─────────┬────────
+contender │  median │  memory
+──────────┼─────────┼────────
+a         │ 25.4 µs │ 8.46 kB
+b         │ 25.8 µs │ 8.46 kB
+not judged: 1 repetition
+
+per-call · 1 repetition
+──────────┬─────────┬───────
+contender │  median │ memory
+──────────┼─────────┼───────
+a         │ 2.07 µs │ 40.0 B
+b         │ 2.18 µs │ 40.0 B
+not judged: 1 repetition
+
+update-step · 1 repetition
+──────────┬─────────┬────────
+contender │  median │  memory
+──────────┼─────────┼────────
+a         │ 11.1 µs │ 65.5 kB
+b         │ 11.1 µs │ 65.5 kB
+not judged: 1 repetition
+
+No contest was judged: a verdict needs more repetitions than these contests ran. Without a verdict, these medians do not order the contenders.
+exit 0
+# end load: 1.79 — 2026-12-06T12:03:22.613Z

@@ -1,0 +1,19 @@
+# report 1, aa-01.json.gz: seed 1949697419, joint level 1 − 0.05/14
+# report 1: failed results 0
+
+# cells
+report  cell                    reps  b/a      low      high     p       1×  verdict
+1       node aa-50ns            100   +0.00 %  -0.01 %  +0.01 %  0.507   in  tie repetitions
+1       node aa-1us             100   +0.00 %  -0.00 %  +0.00 %  0.912   in  tie repetitions
+1       node aa-100us           100   -0.02 %  -0.02 %  +0.00 %  0.0277  in  tie timer
+1       node aa-each            100   +0.00 %  -0.01 %  +0.31 %  0.734   in  tie repetitions
+1       node aa-inlined         100   +0.00 %  -0.47 %  +0.47 %  0.863   in  tie repetitions
+1       node aa-allocating      100   -0.07 %  -0.30 %  +0.17 %  0.456   in  tie repetitions
+1       node aa-setup-per-call  100   -0.19 %  -0.40 %  +0.19 %  0.197   in  tie repetitions
+1       bun aa-50ns             100   +0.00 %  +0.00 %  +0.14 %  0.0320  in  tie timer
+1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.0468  in  tie timer
+1       bun aa-100us            100   -0.00 %  -0.92 %  +0.08 %  0.765   in  tie repetitions
+1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.855   in  tie repetitions
+1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.672   in  tie repetitions
+1       bun aa-allocating       100   -0.02 %  -0.30 %  +0.25 %  0.780   in  tie repetitions
+1       bun aa-setup-per-call   100   -0.00 %  -0.01 %  +0.00 %  0.0853  in  tie repetitions

@@ -1,0 +1,55 @@
+# memory-spread-01 — 2026-12-06T12:08:45.301Z
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# conditions: 0 busy workers, quiet at 1.58
+# command: node dist/cli.js scripts/design/memory/memory-spread.bench.ts --node-import tsx --runtime node --contest-repetition-count 1 --measure memory -o memory-spread-01.json
+# start load: 1.58
+listing scripts/design/memory/memory-spread.bench.ts
+measuring zero/b on node
+measuring zero/a on node
+measuring object/b on node
+measuring object/a on node
+measuring array/b on node
+measuring array/a on node
+measuring per-call/a on node
+measuring per-call/b on node
+measuring update-step/a on node
+measuring update-step/b on node
+node 26.13.1
+
+zero · 1 repetition
+──────────┬───────
+contender │ memory
+──────────┼───────
+a         │ 0.00 B
+b         │ 0.00 B
+
+object · 1 repetition
+──────────┬───────
+contender │ memory
+──────────┼───────
+a         │ 40.0 B
+b         │ 40.0 B
+
+array · 1 repetition
+──────────┬────────
+contender │  memory
+──────────┼────────
+a         │ 8.46 kB
+b         │ 8.46 kB
+
+per-call · 1 repetition
+──────────┬───────
+contender │ memory
+──────────┼───────
+a         │ 40.0 B
+b         │ 40.0 B
+
+update-step · 1 repetition
+──────────┬────────
+contender │  memory
+──────────┼────────
+a         │  24.3 B
+b         │ 65.5 kB
+exit 0
+# end load: 1.58 — 2026-12-06T12:08:47.046Z

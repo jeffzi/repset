@@ -1,0 +1,35 @@
+# 20 runs
+# run 1: scripts/design/reports/gaps-m2/gaps-01.json.gz
+# run 2: scripts/design/reports/gaps-m2/gaps-02.json.gz
+# run 3: scripts/design/reports/gaps-m2/gaps-03.json.gz
+# run 4: scripts/design/reports/gaps-m2/gaps-04.json.gz
+# run 5: scripts/design/reports/gaps-m2/gaps-05.json.gz
+# run 6: scripts/design/reports/gaps-m2/gaps-06.json.gz
+# run 7: scripts/design/reports/gaps-m2/gaps-07.json.gz
+# run 8: scripts/design/reports/gaps-m2/gaps-08.json.gz
+# run 9: scripts/design/reports/gaps-m2/gaps-09.json.gz
+# run 10: scripts/design/reports/gaps-m2/gaps-10.json.gz
+# run 11: scripts/design/reports/gaps-m2/gaps-11.json.gz
+# run 12: scripts/design/reports/gaps-m2/gaps-12.json.gz
+# run 13: scripts/design/reports/gaps-m2/gaps-13.json.gz
+# run 14: scripts/design/reports/gaps-m2/gaps-14.json.gz
+# run 15: scripts/design/reports/gaps-m2/gaps-15.json.gz
+# run 16: scripts/design/reports/gaps-m2/gaps-16.json.gz
+# run 17: scripts/design/reports/gaps-m2/gaps-17.json.gz
+# run 18: scripts/design/reports/gaps-m2/gaps-18.json.gz
+# run 19: scripts/design/reports/gaps-m2/gaps-19.json.gz
+# run 20: scripts/design/reports/gaps-m2/gaps-20.json.gz
+
+# calls
+node gap-2: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
+  slow/base: +1.94 %, interval +1.94 % to +1.94 % (95.00 %), p 1.43e-42, n 140
+  per-repetition sd 0.23 %, scaled MAD 0.00 %
+  0 repetitions more than 5 % from the estimate: none
+node gap-5: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
+  slow/base: +5.07 %, interval +5.07 % to +5.07 % (95.00 %), p 1.43e-42, n 140
+  per-repetition sd 0.27 %, scaled MAD 0.00 %
+  0 repetitions more than 5 % from the estimate: none
+node gap-15: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
+  slow/base: +15.21 %, interval +14.95 % to +15.21 % (95.00 %), p 1.43e-42, n 140
+  per-repetition sd 0.31 %, scaled MAD 0.00 %
+  0 repetitions more than 5 % from the estimate: none

@@ -28,11 +28,11 @@ export function calls(): unknown[] {
   return recorded;
 }
 
-/** Mirrors `PASS_PAIRS` in `src/measure/memory-pairs.ts`: the pairs a clean pass takes. */
+/**
+ * Mirrors `PASS_PAIRS` in `src/measure/memory-pairs.ts`: the pairs a clean pass takes, and the
+ * retained readings it takes.
+ */
 export const PAIRS = 21;
-
-/** Mirrors `RETAINED_READINGS` in `src/child.ts`: the retained readings a pass takes. */
-export const RETAINED_READINGS = 21;
 
 /** Mirrors `PASS_CALLS` in `src/child.ts`, the calls per sample before any halving. */
 export const START_CALLS = 64;

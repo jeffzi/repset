@@ -39,6 +39,7 @@ import {
 import {
   type Collector,
   lastSampleBytes,
+  PASS_PAIRS,
   type PassSampler,
   type PassWindow,
   type PerCallRun,
@@ -564,11 +565,8 @@ function halvedCalls(calls: number): number {
   return Math.max(1, Math.floor(calls / 2));
 }
 
-/** The retained readings the pass takes; see the retained record in docs/design/memory.md. */
-const RETAINED_READINGS = 21;
-
 /**
- * Takes {@link RETAINED_READINGS} retained readings at `calls` calls per sample. Each takes a body sample
+ * Takes {@link PASS_PAIRS} retained readings at `calls` calls per sample. Each takes a body sample
  * and an empty sample at `calls` and at twice `calls`, and reads the body's bytes less the empty's
  * at twice the count, less the same difference at the count, over `calls`: what every sample retains
  * whatever its calls, such as a state the body replaces on each call, cancels. No reading is
@@ -581,8 +579,8 @@ const RETAINED_READINGS = 21;
  * @throws What a sample throws.
  */
 function takeRetained(sampler: PassSampler, window: PassWindow, calls: number): MeasuredRetained {
-  const readings = new Float64Array(RETAINED_READINGS);
-  for (let index = 0; index < RETAINED_READINGS; index++) {
+  const readings = new Float64Array(PASS_PAIRS);
+  for (let index = 0; index < PASS_PAIRS; index++) {
     const atCalls = retainedDifference(sampler, window, calls);
     const atTwiceCalls = retainedDifference(sampler, window, 2 * calls);
     readings[index] = (atTwiceCalls - atCalls) / calls;

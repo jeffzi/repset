@@ -31,7 +31,6 @@ import {
   liveAtReads,
   PAIRS,
   READ,
-  RETAINED_READINGS,
   samples,
   START_CALLS,
   useCallList,
@@ -766,7 +765,7 @@ describe("measureCase", () => {
       expect(result).toMatchObject({
         status: "ok",
         retained: {
-          stats: { min: 40, median: 40, max: 40, sampleCount: RETAINED_READINGS },
+          stats: { min: 40, median: 40, max: 40, sampleCount: PAIRS },
           sampling: { callsPerSample: START_CALLS / 2 },
           rawSamples: null,
         },
@@ -779,11 +778,7 @@ describe("measureCase", () => {
       const bodyCalls = samples(calls(), RETAINED_READ).map((sample) => count(sample, " fn"));
       expect({ result, bodyCalls: bodyCalls.toSorted((a, b) => a - b) }).toMatchObject({
         result: { retained: { sampling: { callsPerSample: 1 } } },
-        bodyCalls: [
-          ...repeated(0, 2 * RETAINED_READINGS),
-          ...repeated(1, RETAINED_READINGS),
-          ...repeated(2, RETAINED_READINGS),
-        ],
+        bodyCalls: [...repeated(0, 2 * PAIRS), ...repeated(1, PAIRS), ...repeated(2, PAIRS)],
       });
     });
 
@@ -791,8 +786,8 @@ describe("measureCase", () => {
       await passOn("quiet-per-call", retainedProbe(), RETAINED_ONLY);
 
       expect(liveAtReads(calls(), RETAINED_READ).toSorted((a, b) => a - b)).toStrictEqual([
-        ...repeated(START_CALLS / 2, 4 * RETAINED_READINGS),
-        ...repeated(START_CALLS, 4 * RETAINED_READINGS),
+        ...repeated(START_CALLS / 2, 4 * PAIRS),
+        ...repeated(START_CALLS, 4 * PAIRS),
       ]);
     });
 
@@ -810,7 +805,7 @@ describe("measureCase", () => {
       expect(result).toMatchObject({
         memory: { stats: null, sampling: { callsPerSample: 1 } },
         retained: {
-          stats: { median: 40, sampleCount: RETAINED_READINGS },
+          stats: { median: 40, sampleCount: PAIRS },
           sampling: { callsPerSample: START_CALLS / 2 },
         },
       });
@@ -831,13 +826,13 @@ describe("measureCase", () => {
         request: MEMORY_AND_RETAINED,
         expected: {
           samples: DOUBLING_CALLS.length + 2 * PAIRS,
-          retainedSamples: 4 * RETAINED_READINGS,
+          retainedSamples: 4 * PAIRS,
         },
       },
       {
         asked: "retained alone",
         request: RETAINED_ONLY,
-        expected: { samples: DOUBLING_CALLS.length, retainedSamples: 4 * RETAINED_READINGS },
+        expected: { samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS },
       },
     ])("takes the doubling samples once when $asked is asked", async ({ request, expected }) => {
       await passOn("quiet", retainedProbe(), request);

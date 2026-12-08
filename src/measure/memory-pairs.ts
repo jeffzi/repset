@@ -13,8 +13,11 @@ import {
   tearDownCatching,
 } from "./measure.js";
 
-/** The clean pairs the pass keeps at one count, and the extra pairs it may take at one call. */
-const PASS_PAIRS = 21;
+/**
+ * The clean pairs the pass keeps at one count, the extra pairs it may take at one call, and the
+ * retained readings it takes; see the retained record in docs/design/memory.md.
+ */
+export const PASS_PAIRS = 21;
 
 /** The exposed collector, which the pass requires and hands to its forced collection. */
 export type Collector = NonNullable<typeof globalThis.gc>;

@@ -1,0 +1,17 @@
+# start 2026-12-06T08:07:57.598Z: repset 704a247, tree clean, dist current
+# arguments: --runtime node --case shared-state-1us --counts 1,2,5,9,18,36 --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.56, start load 1.56, end load 1.55
+# round 2, try 1: quiet at 1.55, start load 1.55, end load 1.57
+# round 3, try 1: quiet at 1.57, start load 1.57, end load 1.72
+# round 4, try 1: quiet at 1.72, start load 1.72, end load 1.85
+# round 5, try 1: quiet at 1.85, start load 1.85, end load 1.80
+# round 6, try 1: quiet at 1.80, start load 1.80, end load 1.76
+# round 7, try 1: quiet at 1.76, start load 1.76, end load 1.94
+# round 8, try 1: quiet at 1.94, start load 1.94, end load 1.80
+# round 9, try 1: quiet at 1.80, start load 1.80, end load 1.67
+# round 10, try 1: quiet at 1.67, start load 1.67, end load 1.73
+# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.62
+# round 12, try 1: quiet at 1.62, start load 1.62, end load 1.75

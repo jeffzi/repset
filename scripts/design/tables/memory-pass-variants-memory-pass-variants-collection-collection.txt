@@ -1,0 +1,22 @@
+# collection: calls per sample ended at (lowest, median); median bytes per call
+body         timing        variant        processes  lowest  median  under 64  flagged  bytes
+zero         after-timing  repset         59         64      64      0         0        0.0
+zero         after-timing  no-collection  59         64      64      0         0        0.0
+zero         alone         repset         59         64      64      0         0        0.0
+zero         alone         no-collection  59         64      64      0         0        0.0
+object       after-timing  repset         59         64      64      0         0        40.0
+object       after-timing  no-collection  59         64      64      0         0        40.0
+object       alone         repset         59         64      64      0         0        40.0
+object       alone         no-collection  59         64      64      0         0        40.0
+array        after-timing  repset         59         64      64      0         0        8455.1
+array        after-timing  no-collection  59         16      16      59        118      8353.5
+array        alone         repset         59         64      64      0         0        8455.1
+array        alone         no-collection  59         16      16      59        118      8351.5
+per-call     after-timing  repset         59         64      64      0         0        40.0
+per-call     after-timing  no-collection  59         64      64      0         0        40.0
+per-call     alone         repset         59         64      64      0         0        40.0
+per-call     alone         no-collection  59         64      64      0         0        40.0
+update-step  after-timing  repset         59         32      32      59        59       65530.5
+update-step  after-timing  no-collection  59         2       2       59        295      65528.0
+update-step  alone         repset         59         32      32      59        59       24.3
+update-step  alone         no-collection  59         2       2       59        295      65528.0

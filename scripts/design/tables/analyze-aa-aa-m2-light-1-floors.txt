@@ -1,0 +1,7 @@
+# report 1, aa-01.json.gz: seed 1949697419, joint level 1 − 0.05/14
+# report 1: failed results 0
+
+# floors
+report  1×  1.25×  1.5×  2×
+1       4   4      4     3
+total   4   4      4     3

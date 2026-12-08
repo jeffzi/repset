@@ -1,0 +1,221 @@
+name: Design evidence
+
+# Measures the design records' evidence on a shared runner and keeps the files as artifacts. Start
+# it from the Actions tab, or add the `design-evidence` label to a pull request. Every job reads the
+# runner's CPU first and ends red there, naming the model, on any CPU other than an AMD EPYC 9V45:
+# the records compare figures from that CPU alone.
+on:
+  workflow_dispatch:
+    inputs:
+      resume-run:
+        description:
+          The id of an earlier run whose memory series the memory job continues, at that run's
+          commit; the other jobs skip. Empty starts every job afresh.
+        required: false
+        default: ""
+  pull_request:
+    types: [labeled]
+
+# A superseded run's figures would describe a commit that is no longer the ref's head, so a later
+# start on the same ref cancels it. The label is part of the group, so adding any other label
+# starts a run of its own that cancels nothing.
+concurrency:
+  group: design-evidence-${{ github.event.label.name || 'dispatch' }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  aa:
+    name: A/A contests and empty-body runs
+    if:
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '') ||
+      github.event.label.name == 'design-evidence' }}
+    permissions:
+      contents: read
+    # 7 contests of 2 contenders at 100 repetitions on 2 runtimes, then 59 runs of the empty-body
+    # bench, under GitHub's limit of 6 hours.
+    timeout-minutes: 350
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      # The pull request's head commit, not GitHub's merge of it with main, so a set's header names
+      # a commit of the branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node bun aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      - name: A/A contests on Node and Bun
+        env:
+          OUT: ${{ runner.temp }}/design-evidence/aa
+        run: >-
+          node --import tsx scripts/design/contests/run.ts scripts/design/contests/aa.bench.ts --out
+          "$OUT" --runtime node,bun --contest-repetition-count 100
+
+      # Runs after a red A/A step too; the job still ends red when either step does. A wrong CPU
+      # ends the job at its first step, so this step and the upload wait for that one to pass.
+      - name: Empty-body bench on Node and Bun
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        env:
+          OUT: ${{ runner.temp }}/design-evidence/empty-body
+        run: >-
+          node --import tsx scripts/design/contests/run.ts
+          scripts/design/timing/empty-body-ratio.bench.ts --out "$OUT" --runs 59 --keep-going
+          --runtime node,bun
+
+      - name: Upload the reports
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-aa
+          path: ${{ runner.temp }}/design-evidence
+          if-no-files-found: error
+
+  empty-body-probe:
+    name: Empty-body ratio probe
+    if:
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '') ||
+      github.event.label.name == 'design-evidence' }}
+    permissions:
+      contents: read
+    # 310 rounds of 12 bodies on 2 runtimes, one process each: 3.3 to 4.3 hours, under GitHub's
+    # limit of 6 hours.
+    timeout-minutes: 350
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node bun aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      - name: Empty-body ratio probe on Node and Bun
+        env:
+          OUT: ${{ runner.temp }}/empty-body-probe
+        run: node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --out "$OUT"
+
+      - name: Upload the kept files
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-empty-body-probe
+          path: ${{ runner.temp }}/empty-body-probe
+          if-no-files-found: error
+
+  memory:
+    name: Memory pass readings
+    if:
+      ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'design-evidence'
+      }}
+    permissions:
+      actions: read # the earlier run's artifact, when resuming
+      contents: read
+    # 59 rounds take about 6 hours at 6 minutes a round, past GitHub's limit of 6 hours. The series
+    # step stops at 330 minutes so the upload still runs; a run started again with this run's id as
+    # `resume-run` continues the series after its last accepted round, until it holds 59.
+    timeout-minutes: 350
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      # A resumed series must run at its first start's commit, which the earlier run names.
+      - name: Commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_RUN: ${{ inputs.resume-run }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$RESUME_RUN" ]; then
+            echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$RESUME_RUN" in
+            *[!0-9]*) echo "::error::resume-run is $RESUME_RUN, not a run id"; exit 1 ;;
+          esac
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME_RUN" --jq .head_sha)
+          echo "Resuming run $RESUME_RUN at $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      - name: Earlier run's series
+        if: ${{ inputs.resume-run != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: design-evidence-memory
+          path: ${{ runner.temp }}/memory-pass-variants-reading
+          run-id: ${{ inputs.resume-run }}
+          github-token: ${{ github.token }}
+
+      - name: Memory pass readings on Node
+        timeout-minutes: 330
+        env:
+          OUT: ${{ runner.temp }}/memory-pass-variants-reading
+          RESUME_RUN: ${{ inputs.resume-run }}
+        run: |
+          args=(--measure reading --rounds 59 --out "$OUT")
+          if [ -n "$RESUME_RUN" ]; then args+=(--resume); fi
+          node --import tsx scripts/design/memory/memory-pass-variants.ts "${args[@]}"
+
+      - name: Upload the kept files
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-memory
+          path: ${{ runner.temp }}/memory-pass-variants-reading
+          if-no-files-found: error

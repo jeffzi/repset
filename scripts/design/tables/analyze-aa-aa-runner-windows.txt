@@ -1,0 +1,8 @@
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1: failed results 2
+# report 1: bun aa-allocating: a contender failed
+
+# windows
+report  windows  passable  pass  rate
+1       182      182       7     3.85 %
+total   182      182       7     3.85 %

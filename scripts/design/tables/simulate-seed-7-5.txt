@@ -1,0 +1,58 @@
+Record 5: 4 contenders at 8 repetitions; point: normal part, slow share, slow shift in SDs
+model         total spread  rule              false   all 1 %  tested 1 %  all 5 %  tested 5 %
+point 0.02 %, 21.7 %, 39.4
+contaminated  0.33 %        none              17.2 %  100 %    100 %       100 %    100 %
+normal        0.02 %        none              16.9 %  100 %    100 %       100 %    100 %
+contaminated  0.33 %        Holm, every pair  4.5 %   100 %    100 %       100 %    100 %
+normal        0.02 %        Holm, every pair  3.8 %   100 %    100 %       100 %    100 %
+contaminated  0.33 %        Holm, neighbors   1.3 %   50 %     100 %       50 %     100 %
+normal        0.02 %        Holm, neighbors   1.0 %   50 %     100 %       50 %     100 %
+point 0.02 %, 22.6 %, 117.5
+contaminated  0.98 %        none              19.7 %  93 %     93 %        100 %    100 %
+normal        0.02 %        none              18.2 %  100 %    100 %       100 %    100 %
+contaminated  0.98 %        Holm, every pair  4.8 %   84 %     84 %        100 %    100 %
+normal        0.02 %        Holm, every pair  4.7 %   100 %    100 %       100 %    100 %
+contaminated  0.98 %        Holm, neighbors   1.8 %   34 %     68 %        50 %     100 %
+normal        0.02 %        Holm, neighbors   1.5 %   50 %     100 %       50 %     100 %
+point 0.02 %, 31.3 %, 598.0
+contaminated  5.55 %        none              17.8 %  16 %     16 %        88 %     88 %
+normal        0.02 %        none              18.4 %  100 %    100 %       100 %    100 %
+contaminated  5.55 %        Holm, every pair  3.7 %   15 %     15 %        76 %     76 %
+normal        0.02 %        Holm, every pair  4.9 %   100 %    100 %       100 %    100 %
+contaminated  5.55 %        Holm, neighbors   1.5 %   6 %      12 %        27 %     55 %
+normal        0.02 %        Holm, neighbors   1.5 %   50 %     100 %       50 %     100 %
+point 0.71 %, 22.6 %, 20.3
+contaminated  6.07 %        none              17.5 %  21 %     21 %        62 %     62 %
+normal        0.71 %        none              17.1 %  94 %     94 %        100 %    100 %
+contaminated  6.07 %        Holm, every pair  3.9 %   17 %     17 %        42 %     42 %
+normal        0.71 %        Holm, every pair  4.0 %   92 %     92 %        100 %    100 %
+contaminated  6.07 %        Holm, neighbors   1.8 %   8 %      17 %        13 %     26 %
+normal        0.71 %        Holm, neighbors   1.1 %   42 %     85 %        50 %     100 %
+point 0.75 %, 3.6 %, 5.7
+contaminated  1.09 %        none              17.9 %  81 %     81 %        100 %    100 %
+normal        0.75 %        none              18.1 %  92 %     92 %        100 %    100 %
+contaminated  1.09 %        Holm, every pair  4.0 %   69 %     69 %        100 %    100 %
+normal        0.75 %        Holm, every pair  5.0 %   89 %     89 %        100 %    100 %
+contaminated  1.09 %        Holm, neighbors   1.2 %   30 %     59 %        50 %     100 %
+normal        0.75 %        Holm, neighbors   0.9 %   40 %     80 %        50 %     100 %
+point 1.72 %, 0.5 %, 4.4
+contaminated  1.80 %        none              16.9 %  51 %     51 %        100 %    100 %
+normal        1.72 %        none              17.6 %  53 %     53 %        100 %    100 %
+contaminated  1.80 %        Holm, every pair  4.4 %   27 %     27 %        100 %    100 %
+normal        1.72 %        Holm, every pair  4.5 %   28 %     28 %        100 %    100 %
+contaminated  1.80 %        Holm, neighbors   1.5 %   6 %      13 %        50 %     100 %
+normal        1.72 %        Holm, neighbors   1.1 %   7 %      14 %        50 %     100 %
+point 7.93 %, 0.5 %, 4.4
+contaminated  8.30 %        none              19.4 %  7 %      7 %         55 %     55 %
+normal        7.93 %        none              17.5 %  6 %      6 %         56 %     56 %
+contaminated  8.30 %        Holm, every pair  4.5 %   2 %      2 %         31 %     31 %
+normal        7.93 %        Holm, every pair  4.5 %   2 %      2 %         31 %     31 %
+contaminated  8.30 %        Holm, neighbors   1.2 %   0 %      1 %         8 %      15 %
+normal        7.93 %        Holm, neighbors   1.3 %   0 %      1 %         8 %      16 %
+point 0.91 %, 16.1 %, 12.4
+contaminated  4.25 %        none              17.0 %  29 %     29 %        91 %     91 %
+normal        0.91 %        none              19.1 %  84 %     84 %        100 %    100 %
+contaminated  4.25 %        Holm, every pair  4.0 %   22 %     22 %        85 %     85 %
+normal        0.91 %        Holm, every pair  4.3 %   75 %     75 %        100 %    100 %
+contaminated  4.25 %        Holm, neighbors   1.6 %   9 %      19 %        36 %     72 %
+normal        0.91 %        Holm, neighbors   1.0 %   29 %     58 %        50 %     100 %

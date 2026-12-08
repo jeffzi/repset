@@ -1,9 +1,4 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { Readable } from "node:stream";
-import { text } from "node:stream/consumers";
 import { setImmediate } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,16 +6,17 @@ import { type ChildResult, failedResult, parseRequest } from "../src/child-proto
 import {
   listCases,
   measureCase,
+  measureMemory,
   runOnce,
   type CollectionDetector,
   type MemoryProbe,
+  type SampleReading,
 } from "../src/child.js";
-import { MeasureError } from "../src/measure/measure.js";
+import { collectGarbage, MeasureError, type Case } from "../src/measure/measure.js";
 import { property } from "../src/utils.js";
-import { fixturePath, ROOT } from "./helpers/fixture-path.js";
+import { fixturePath } from "./helpers/fixture-path.js";
 import { resetRegistry } from "./helpers/registry.js";
 import { repeated } from "./helpers/repeated.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./helpers/spawn-limits.js";
 import { trappedProxy } from "./helpers/thrown-values.js";
 import { enabledGc } from "./measure/fixtures.js";
 
@@ -237,7 +233,7 @@ describe("listCases", () => {
 /** What the fake heap records in the call list at each reading. */
 const READ = "read";
 
-/** Mirrors `PASS_PAIRS` in `src/child.ts`: the samples counted below follow it. */
+/** Mirrors `PASS_PAIRS` in `src/measure/memory-pairs.ts`: the samples counted below follow it. */
 const PAIRS = 21;
 
 /** Mirrors `PASS_CALLS` in `src/child.ts`, the calls per sample before any halving. */
@@ -307,8 +303,7 @@ function fakeDetector(
     start: () => undefined,
     stop: () => {
       const log = calls();
-      const end = log.lastIndexOf(READ);
-      const bodyCalls = count(log.slice(log.lastIndexOf(READ, end - 1), end), " fn");
+      const bodyCalls = count(log.slice(log.lastIndexOf(READ)), " fn");
       if (bodyCalls === 0) {
         empties++;
         return flagsEmpty(empties - 1) ? 1 : 0;
@@ -320,9 +315,32 @@ function fakeDetector(
   });
 }
 
+/**
+ * A fake reading of each sample: how far `heap` grew between the sample's start and stop, and
+ * `allocations` for the one call whose allocations the pass counts.
+ */
+function fakeReading(heap: () => number, allocations = 1): () => Promise<SampleReading> {
+  let started = 0;
+  return async () => ({
+    start: () => {
+      started = heap();
+    },
+    stop: () => heap() - started,
+    allocations: (call) => {
+      call();
+      return allocations;
+    },
+  });
+}
+
+/** Throws `apricot`, the failure a fake reading or detector raises. */
+function apricot(): never {
+  throw new Error("apricot");
+}
+
 /** A probe whose heap grows `bytesPerCall` per body call and whose detector flags nothing. */
 function cleanProbe(bytesPerCall = 0): MemoryProbe {
-  return { heapUsed: fakeHeap(bytesPerCall), detector: fakeDetector() };
+  return { reading: fakeReading(fakeHeap(bytesPerCall)), detector: fakeDetector() };
 }
 
 /** The slot where the `hooked-per-call` case of the lifecycle fixture finds the hook its callbacks call. */
@@ -555,7 +573,7 @@ describe("measureCase", () => {
 
       it("runs each empty sample at its body sample's halved count", async () => {
         const probe = {
-          heapUsed: fakeHeap(0),
+          reading: fakeReading(fakeHeap(0)),
           detector: fakeDetector((bodyCalls, nth) => bodyCalls === START_CALLS && nth === 0),
         };
 
@@ -580,7 +598,7 @@ describe("measureCase", () => {
           await setImmediate();
 
           const result = await passOn("hooked-per-call", {
-            heapUsed: fakeHeap(0),
+            reading: fakeReading(fakeHeap(0)),
             detector: fakeDetector(flags),
           });
 
@@ -595,7 +613,7 @@ describe("measureCase", () => {
 
     describe("when no sample is flagged", () => {
       it("reads the paired difference per call, signed, below 0 when the deltas are below the empty sample's", async () => {
-        const probe = { heapUsed: fakeHeap(0, () => 512), detector: fakeDetector() };
+        const probe = { reading: fakeReading(fakeHeap(0, () => 512)), detector: fakeDetector() };
 
         const result = await passOn("quiet", probe);
 
@@ -604,7 +622,7 @@ describe("measureCase", () => {
 
       it("summarizes every pair's difference per call", async () => {
         const probe = {
-          heapUsed: fakeHeap(40, (emptyIndex) => emptyIndex * START_CALLS),
+          reading: fakeReading(fakeHeap(40, (emptyIndex) => emptyIndex * START_CALLS)),
           detector: fakeDetector(),
         };
 
@@ -632,7 +650,7 @@ describe("measureCase", () => {
           callsPerSample: 1,
         },
       ])("halves the calls per sample when $why", async ({ flags, callsPerSample }) => {
-        const probe = { heapUsed: fakeHeap(40), detector: fakeDetector(flags) };
+        const probe = { reading: fakeReading(fakeHeap(40)), detector: fakeDetector(flags) };
 
         const result = await passOn("quiet", probe);
 
@@ -643,7 +661,7 @@ describe("measureCase", () => {
 
       it("halves the calls per sample when the empty sample of a pair is flagged", async () => {
         const probe = {
-          heapUsed: fakeHeap(40),
+          reading: fakeReading(fakeHeap(40)),
           detector: fakeDetector(undefined, (nth) => nth === 0),
         };
 
@@ -656,7 +674,7 @@ describe("measureCase", () => {
 
       it("discards the pairs kept at a count when a later pair at it is flagged", async () => {
         const probe = {
-          heapUsed: fakeHeap(40, () => 640),
+          reading: fakeReading(fakeHeap(40, () => 640)),
           detector: fakeDetector((bodyCalls, nth) => bodyCalls === START_CALLS && nth === 12),
         };
 
@@ -684,7 +702,7 @@ describe("measureCase", () => {
       ])("keeps $kept pairs when $why, taking at most 21 again", async ({ flaggedAtOne, kept }) => {
         const flags = (bodyCalls: number, nth: number): boolean =>
           bodyCalls > 1 ? nth === 0 : flaggedAtOne(nth);
-        const probe = { heapUsed: fakeHeap(40), detector: fakeDetector(flags) };
+        const probe = { reading: fakeReading(fakeHeap(40)), detector: fakeDetector(flags) };
 
         const result = await passOn("quiet", probe);
 
@@ -694,7 +712,7 @@ describe("measureCase", () => {
       });
 
       it("reads null statistics when every pair at one call is flagged", async () => {
-        const probe = { heapUsed: fakeHeap(40), detector: fakeDetector(() => true) };
+        const probe = { reading: fakeReading(fakeHeap(40)), detector: fakeDetector(() => true) };
 
         const result = await passOn("quiet", probe);
 
@@ -703,6 +721,41 @@ describe("measureCase", () => {
           time: null,
           memory: { stats: null, sampling: { callsPerSample: 1 }, rawSamples: null },
         });
+      });
+    });
+
+    describe("when one call's allocations bound a sample's", () => {
+      it.each([
+        { allocations: 15_000, callsPerSample: START_CALLS },
+        { allocations: 30_000, callsPerSample: 33 },
+        // 64 calls of this count make exactly the budget, which a sample must stay under.
+        { allocations: 15_625, callsPerSample: 63 },
+        { allocations: 2_000_000, callsPerSample: 1 },
+      ])(
+        "starts at $callsPerSample calls per sample when one call allocates $allocations times",
+        async ({ allocations, callsPerSample }) => {
+          const probe = {
+            reading: fakeReading(fakeHeap(40), allocations),
+            detector: fakeDetector(),
+          };
+
+          const result = await passOn("quiet", probe);
+
+          expect(result).toMatchObject({
+            memory: { stats: { median: 40, sampleCount: PAIRS }, sampling: { callsPerSample } },
+          });
+        },
+      );
+
+      it("halves from the count the allocations allow", async () => {
+        const probe = {
+          reading: fakeReading(fakeHeap(40), 30_000),
+          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 33 && nth === 0),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 16 } } });
       });
     });
 
@@ -776,20 +829,24 @@ describe("measureCase", () => {
       });
 
       it.each([
-        { reading: "a sample's first", throwsOn: 1 },
-        { reading: "a sample's second", throwsOn: 2 },
-      ])("fails in phase child when $reading heap reading throws", async ({ throwsOn }) => {
-        let reads = 0;
-        const probe = {
-          heapUsed: () => {
-            reads++;
-            if (reads === throwsOn) throw new Error("apricot");
-            return 0;
+        { step: "start", failing: { start: apricot } },
+        { step: "stop", failing: { stop: apricot } },
+        { step: "allocation count", failing: { allocations: apricot } },
+      ])("fails in phase child when the supplied reading's $step throws", async ({ failing }) => {
+        const reading: SampleReading = {
+          start: () => undefined,
+          stop: () => 0,
+          allocations: (call) => {
+            call();
+            return 1;
           },
-          detector: fakeDetector(),
+          ...failing,
         };
 
-        const result = await passOn("quiet", probe);
+        const result = await passOn("quiet", {
+          reading: async () => reading,
+          detector: fakeDetector(),
+        });
 
         expect(result).toMatchObject({
           status: "failed",
@@ -806,14 +863,16 @@ describe("measureCase", () => {
         expect(result).toMatchObject({ status: "failed", error: { phase } });
       });
 
-      it("fails in phase child when the collection detector cannot be loaded", async () => {
-        const probe = {
-          heapUsed: fakeHeap(0),
-          detector: async () => {
-            throw new Error("apricot");
-          },
-        };
-
+      it.each([
+        {
+          what: "collection detector",
+          probe: { reading: fakeReading(fakeHeap(0)), detector: async () => apricot() },
+        },
+        {
+          what: "sample reading",
+          probe: { reading: async () => apricot(), detector: fakeDetector() },
+        },
+      ])("fails in phase child when the $what cannot be built", async ({ probe }) => {
         const result = await passOn("quiet", probe);
 
         expect(result).toMatchObject({
@@ -821,6 +880,81 @@ describe("measureCase", () => {
           error: { phase: "child", message: "apricot" },
         });
       });
+    });
+  });
+});
+
+/** The bytes of one `new Array(1024)` on Node's 64-bit heap: its header and its 1024-slot store. */
+const ARRAY_BYTES = 8240;
+
+/** Memory record 12's band for a body of `bytes` per call: 8 bytes, or 0.2 % of the size if larger. */
+function band(bytes: number): number {
+  return Math.max(8, bytes * 0.002);
+}
+
+/** Where the array body and the filler keep what they built, so the engine cannot drop it. */
+const held: { value: unknown } = { value: undefined };
+
+const ARRAY_LENGTH = { length: 1024 };
+
+/** A shared-state body allocating one 1024-slot array per call. */
+const ARRAY_BODY: Case<undefined> = {
+  kind: "sharedState",
+  setup: () => undefined,
+  fn: () => {
+    held.value = Array.from(ARRAY_LENGTH);
+  },
+};
+
+/** The filler sizes in KiB the sweep allocates before each sample: 0 to 64 in 1 KiB steps. */
+const FILLER_KIB = Array.from({ length: 65 }, (_, kib) => ({ kib }));
+
+describe("measureMemory", () => {
+  describe(
+    "when the step before each sample leaves young allocations",
+    { timeout: MEASURE_TIMEOUT_MS },
+    () => {
+      beforeEach(() => {
+        vi.stubGlobal("gc", enabledGc());
+      });
+
+      it.each(FILLER_KIB)(
+        "reads a 1024-slot array body within its band after a $kib KiB filler",
+        async ({ kib }) => {
+          const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
+            collectGarbage(gc);
+            held.value = Array.from({ length: kib * 128 });
+          };
+
+          const memory = await measureMemory(ARRAY_BODY, {}, collect, START_CALLS);
+
+          expect(Math.abs((memory.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
+            band(ARRAY_BYTES),
+          );
+        },
+      );
+    },
+  );
+
+  describe("when handed a sample allocation budget", () => {
+    beforeEach(() => {
+      vi.stubGlobal("gc", enabledGc());
+    });
+
+    it("starts at the most calls whose allocations stay under that budget", async () => {
+      const probe: MemoryProbe = {
+        reading: fakeReading(() => 0, 50_000),
+        detector: async () => ({ start: () => undefined, stop: () => 0 }),
+      };
+
+      const memory = await measureMemory(
+        ARRAY_BODY,
+        { ...probe, sampleAllocations: 2_000_000 },
+        collectGarbage,
+        START_CALLS,
+      );
+
+      expect(memory.sampling.callsPerSample).toBe(39);
     });
   });
 });
@@ -849,176 +983,6 @@ describe("runOnce", () => {
       await runOnce(CONTEST, "sort/merge");
 
       expect(calls()).toStrictEqual(["merge fn"]);
-    });
-  });
-});
-
-// ---------------------------------------------------------------------------
-// The child started as a process
-// ---------------------------------------------------------------------------
-
-const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
-
-/** The bytes the `loud.ts` fixture prints to each stream, its newline included. */
-const LOUD_STREAM_BYTES = 1024 * 1024;
-
-const LOUD = fixture("loud.ts");
-
-/** The node flags the child entry needs: an exposed collector and tsx to load TypeScript. */
-const NODE_ARGS = ["--expose-gc", "--import", "tsx"];
-
-interface ChildRun {
-  readonly status: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly fd3: string;
-}
-
-/** Starts the child entry on node with `request` as JSON and gathers its exit and output. */
-async function spawnChild(request: object): Promise<ChildRun> {
-  const child = spawn(process.execPath, [...NODE_ARGS, CHILD, JSON.stringify(request)], {
-    cwd: ROOT,
-    stdio: ["ignore", "pipe", "pipe", "pipe"],
-    timeout: KILL_AFTER_MS,
-  });
-  const [, stdout, stderr, fd3] = child.stdio;
-  if (!(stdout instanceof Readable && stderr instanceof Readable && fd3 instanceof Readable)) {
-    throw new Error("the child's stdout, stderr and fd 3 are not all readable pipes");
-  }
-
-  const [out, err, result, [status]] = await Promise.all([
-    text(stdout),
-    text(stderr),
-    text(fd3),
-    once(child, "close"),
-  ]);
-
-  return {
-    status: typeof status === "number" ? status : null,
-    stdout: out,
-    stderr: err,
-    fd3: result,
-  };
-}
-
-/** A request to time the case `id` of the `memory.ts` fixture, then read its memory. */
-function measuringMemory(id: string): object {
-  return {
-    mode: "measure",
-    file: fixture("memory.ts"),
-    id,
-    ...SHORT_RUN,
-    time: true,
-    memory: true,
-  };
-}
-
-/** The median of a child result's memory statistics; throws when the result holds none. */
-function memoryMedian(result: unknown): number {
-  const median = property(property(property(result, "memory"), "stats"), "median");
-  if (typeof median !== "number") {
-    throw new Error(`no memory median in ${JSON.stringify(result).slice(0, 400)}`);
-  }
-  return median;
-}
-
-/** The JSON of the one newline-terminated line `fd3` holds; throws when it holds anything else. */
-function resultLine(fd3: string): unknown {
-  const line = /^([^\n]*)\n$/.exec(fd3)?.[1];
-  if (line === undefined)
-    throw new Error(`fd 3 holds no single result line: ${JSON.stringify(fd3.slice(0, 200))}`);
-  return JSON.parse(line);
-}
-
-describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  describe("when the file leaves an interval open", () => {
-    it("exits 0 after the result line", async () => {
-      const run = await spawnChild({
-        mode: "list",
-        file: fixture("open-interval.ts"),
-      });
-
-      expect(run.status).toBe(0);
-      expect(resultLine(run.fd3)).toStrictEqual({
-        status: "ok",
-        cases: [{ id: "orange", setupPerCall: false, name: "orange", contender: null }],
-      });
-    });
-  });
-
-  describe("when the file prints a megabyte to stdout and stderr", () => {
-    it("hands the parent every byte", async () => {
-      const run = await spawnChild({ mode: "list", file: LOUD });
-
-      expect({
-        stdout: run.stdout === `${"o".repeat(LOUD_STREAM_BYTES - 1)}\n`,
-        stderr: run.stderr === `${"e".repeat(LOUD_STREAM_BYTES - 1)}\n`,
-      }).toStrictEqual({ stdout: true, stderr: true });
-    });
-  });
-
-  describe("when the file's name holds a hash", () => {
-    it("imports it by its file URL", async () => {
-      const run = await spawnChild({ mode: "list", file: fixture("hash#name.ts") });
-
-      expect(resultLine(run.fd3)).toStrictEqual({
-        status: "ok",
-        cases: [{ id: "found", setupPerCall: false, name: "found", contender: null }],
-      });
-    });
-  });
-
-  describe("when a measure request asks time and memory", () => {
-    it.each([
-      { id: "zero", bytes: 0, within: 0 },
-      { id: "object", bytes: 40, within: 1 },
-      { id: "zero-per-call", bytes: 0, within: 0 },
-      { id: "object-per-call", bytes: 40, within: 1 },
-    ])(
-      "reads $id at $bytes bytes per call, within $within, after timing",
-      async ({ id, bytes, within }) => {
-        const run = await spawnChild(measuringMemory(id));
-
-        expect(Math.abs(memoryMedian(resultLine(run.fd3)) - bytes)).toBeLessThanOrEqual(within);
-      },
-    );
-
-    // Without the collection forced before each sample, a collection lands inside the samples
-    // of this body and the pass halves its calls per sample. That holds only while V8's young
-    // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
-    // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
-    // release starts with, so the test keeps catching a removed collection.
-    it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
-      vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
-
-      const run = await spawnChild(measuringMemory("array"));
-
-      expect(resultLine(run.fd3)).toMatchObject({
-        status: "ok",
-        memory: { sampling: { callsPerSample: 64 } },
-      });
-    });
-
-    describe("when every call collects", () => {
-      it("reads null statistics at one call per sample", async () => {
-        const run = await spawnChild(measuringMemory("collect"));
-
-        expect(resultLine(run.fd3)).toMatchObject({
-          status: "ok",
-          memory: { stats: null, sampling: { callsPerSample: 1 } },
-        });
-      });
-    });
-  });
-
-  describe("when the case fails", () => {
-    it("writes the failed result of a once request", async () => {
-      const run = await spawnChild({ mode: "once", file: LIFECYCLE, id: "fn-throws" });
-
-      expect(resultLine(run.fd3)).toMatchObject({
-        status: "failed",
-        error: { phase: "fn", message: "kiwi" },
-      });
     });
   });
 });

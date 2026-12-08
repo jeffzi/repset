@@ -1,0 +1,20 @@
+# start 2026-12-05T23:29:41.328Z: repset 704a247, tree clean, dist current
+# arguments: --measure order --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure order: variants repset, empty-first, collection-first
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.76, start load 1.76, end load 2.14
+# round 2, try 1: quiet at 1.92, start load 1.92, end load 2.29
+# round 3, try 1: quiet at 1.85, start load 1.85, end load 2.18
+# round 4, try 1: quiet at 1.91, start load 1.91, end load 2.01
+# round 5, try 1: quiet at 1.66, start load 1.66, end load 1.59
+# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.42
+# round 7, try 1: quiet at 1.42, start load 1.42, end load 1.48
+# round 8, try 1: quiet at 1.48, start load 1.48, end load 1.37
+# round 9, try 1: quiet at 1.37, start load 1.37, end load 1.50
+# round 10, try 1: quiet at 1.50, start load 1.50, end load 1.47
+# round 11, try 1: quiet at 1.47, start load 1.47, end load 1.76
+# round 12, try 1: quiet at 1.76, start load 1.76, end load 1.76

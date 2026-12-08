@@ -1,0 +1,12 @@
+Memory record 16: bytes per call across runs of --measure time,memory
+runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
+node     array        a          20    8455.1    8455.1    8455.1     1         1.000
+node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     object       a          20    40.0      40.0      40.0       1         1.000
+node     object       b          20    40.0      40.0      40.0       1         1.000
+node     per-call     a          20    40.0      40.0      40.0       1         1.000
+node     per-call     b          20    40.0      40.0      40.0       1         1.000
+node     update-step  a          20    65530.5   65530.5   65530.5    1         1.000
+node     update-step  b          20    65530.5   65530.5   65530.5    1         1.000
+node     zero         a          20    0.0       0.0       0.0        1         n/a
+node     zero         b          20    0.0       0.0       0.0        1         n/a

@@ -1,0 +1,26 @@
+# growth: applied when warmup read no clock change; medians; warmup in ms, reading in ns/call
+body        runtime  factor  group    processes  samples  calls   warmup  reading
+part-step   bun      10      applied  0          n/a      n/a     n/a     n/a
+part-step   bun      10      other    12         29088.0  185.0   250.1   45.95
+part-step   bun      100     applied  0          n/a      n/a     n/a     n/a
+part-step   bun      100     other    12         29020.5  185.0   250.1   45.95
+part-step   bun      1000    applied  0          n/a      n/a     n/a     n/a
+part-step   bun      1000    other    12         29370.0  185.0   250.1   45.95
+under-step  bun      10      applied  0          n/a      n/a     n/a     n/a
+under-step  bun      10      other    12         28991.0  567.0   250.2   15.05
+under-step  bun      100     applied  0          n/a      n/a     n/a     n/a
+under-step  bun      100     other    12         28975.0  567.0   250.2   15.02
+under-step  bun      1000    applied  0          n/a      n/a     n/a     n/a
+under-step  bun      1000    other    12         28986.0  566.5   250.1   15.04
+part-step   node     10      applied  0          n/a      n/a     n/a     n/a
+part-step   node     10      other    12         27446.5  586.0   250.1   14.97
+part-step   node     100     applied  0          n/a      n/a     n/a     n/a
+part-step   node     100     other    12         27461.5  585.5   250.1   14.67
+part-step   node     1000    applied  0          n/a      n/a     n/a     n/a
+part-step   node     1000    other    12         27593.5  586.0   250.1   14.63
+under-step  node     10      applied  0          n/a      n/a     n/a     n/a
+under-step  node     10      other    12         29312.0  3530.5  250.1   2.68
+under-step  node     100     applied  0          n/a      n/a     n/a     n/a
+under-step  node     100     other    12         29266.5  3529.5  250.1   2.68
+under-step  node     1000    applied  0          n/a      n/a     n/a     n/a
+under-step  node     1000    other    12         29215.0  3525.5  250.1   2.68

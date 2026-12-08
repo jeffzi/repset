@@ -1,8 +1,15 @@
-import { isAbsolute } from "node:path";
+import { spawnSync } from "node:child_process";
+import { isAbsolute, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { baselineMedian, baselineSpawn, runCheck } from "../../scripts/check-timing-accuracy.js";
+import {
+  baselineMedian,
+  baselineSpawn,
+  repsetEnv,
+  runCheck,
+  throwSpawnError,
+} from "../../scripts/check-timing-accuracy.js";
 import type { BaselineRun, Readers } from "../../scripts/check-timing-accuracy.js";
 import {
   BASELINE_CALLS_VAR,
@@ -11,8 +18,10 @@ import {
 } from "../../scripts/check-timing-accuracy/bodies.js";
 import { judgeScenario } from "../../scripts/check-timing-accuracy/verdict.js";
 import type { Pairs } from "../../scripts/check-timing-accuracy/verdict.js";
+import { RESULT_FD } from "../../src/result-fd.js";
 import { errorOf } from "../helpers/error-of.js";
 import { failureLine, FN_KIWI } from "../helpers/fake-children.js";
+import { ROOT } from "../helpers/fixture-path.js";
 import { READING } from "../helpers/repset-reading.js";
 import { cpu } from "../helpers/run-here.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -182,6 +191,55 @@ describe("baselineMedian", () => {
   });
 });
 
+/** Runs the inlined baseline case once in the built child, as the check does, with `env` over its own. */
+function runBaseline(env: NodeJS.ProcessEnv): BaselineRun {
+  const spawned = baselineSpawn("inlined", { callsPerSample: 1, sampleCount: 1 });
+  const run = spawnSync(
+    process.execPath,
+    ["--expose-gc", "--import", "tsx", join(ROOT, "dist", "child.js"), JSON.stringify(REQUEST)],
+    {
+      cwd: ROOT,
+      encoding: "utf8",
+      env: { ...spawned.env, ...env },
+      stdio: ["ignore", ...Array.from({ length: RESULT_FD }, () => "pipe" as const)],
+    },
+  );
+  return {
+    status: run.status,
+    signal: run.signal,
+    written: run.output[RESULT_FD] ?? "",
+    stdout: run.stdout,
+    stderr: run.stderr,
+  };
+}
+
+describe("the baseline case", () => {
+  describe("when a count is not decimal digits", () => {
+    it("fails naming the variable and its value", () => {
+      const run = runBaseline({ [BASELINE_CALLS_VAR]: "0x10" });
+
+      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
+
+      expect(error.message).toMatch(wordsInOrder(BASELINE_CALLS_VAR, "0x10"));
+    });
+  });
+});
+
+describe("throwSpawnError", () => {
+  describe("when the command printed past spawnSync's buffer", () => {
+    it("names the subject without saying it could not start", () => {
+      const overflow = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
+
+      const error = errorOf(() => {
+        throwSpawnError("repset", overflow);
+      });
+
+      expect(error.message).toMatch(/^repset /u);
+      expect(error.message).not.toMatch(/cannot start/u);
+    });
+  });
+});
+
 describe("baselineSpawn", () => {
   it("asks for the body's baseline case with each count in its own variable", () => {
     const { request, env } = baselineSpawn("inlined", { callsPerSample: 7, sampleCount: 64 });
@@ -190,6 +248,28 @@ describe("baselineSpawn", () => {
     expect(isAbsolute(request.file)).toBe(true);
     expect(env[BASELINE_CALLS_VAR]).toBe("7");
     expect(env[BASELINE_SAMPLES_VAR]).toBe("64");
+  });
+});
+
+describe("repsetEnv", () => {
+  it("leaves REPSET_CALLS_PER_SAMPLE out of the inherited environment and keeps the rest", () => {
+    vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
+    vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
+
+    const env = repsetEnv();
+
+    expect(env).not.toHaveProperty("REPSET_CALLS_PER_SAMPLE");
+    expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
+  });
+
+  it("sets REPSET_CALLS_PER_SAMPLE to the fixed count over the inherited value", () => {
+    vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
+    vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
+
+    const env = repsetEnv(4);
+
+    expect(env["REPSET_CALLS_PER_SAMPLE"]).toBe("4");
+    expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
   });
 });
 

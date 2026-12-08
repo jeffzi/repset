@@ -1,0 +1,14 @@
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant  processes  median     slow
+each          node     plain    100        929.10     6
+each          node     waiting  100        929.10     7
+each          bun      plain    100        904.20     0
+each          bun      waiting  100        904.20     0
+inlined       node     plain    100        883.30     5
+inlined       node     waiting  100        883.40     16
+inlined       bun      plain    100        904.20     0
+inlined       bun      waiting  100        904.20     0
+square-roots  node     plain    100        92584.00   0
+square-roots  node     waiting  100        92584.00   0
+square-roots  bun      plain    100        148833.00  0
+square-roots  bun      waiting  100        148833.00  0

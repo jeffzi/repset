@@ -1,0 +1,42 @@
+# start: k of n in band, exact 95 % lower bound, widest miss; no known size: reading range
+body         timing        start  in band             bound    miss  lowest  median
+zero         after-timing  1      59 of 59            95.05 %  0.0   1       1
+zero         after-timing  4      59 of 59            95.05 %  0.0   4       4
+zero         after-timing  16     59 of 59            95.05 %  0.0   16      16
+zero         after-timing  64     59 of 59            95.05 %  0.0   64      64
+zero         alone         1      59 of 59            95.05 %  0.0   1       1
+zero         alone         4      59 of 59            95.05 %  0.0   4       4
+zero         alone         16     59 of 59            95.05 %  0.0   16      16
+zero         alone         64     59 of 59            95.05 %  0.0   64      64
+object       after-timing  1      59 of 59            95.05 %  0.0   1       1
+object       after-timing  4      59 of 59            95.05 %  0.0   4       4
+object       after-timing  16     59 of 59            95.05 %  0.0   16      16
+object       after-timing  64     59 of 59            95.05 %  0.0   64      64
+object       alone         1      0 of 59             0.00 %   16.0  1       1
+object       alone         4      0 of 59             0.00 %   16.0  4       4
+object       alone         16     0 of 59             0.00 %   16.0  16      16
+object       alone         64     59 of 59            95.05 %  0.0   64      64
+array        after-timing  1      8344.0 to 8344.0    -        -     1       1
+array        after-timing  4      8344.0 to 8344.0    -        -     4       4
+array        after-timing  16     8368.0 to 8368.0    -        -     16      16
+array        after-timing  64     8455.1 to 8455.1    -        -     64      64
+array        alone         1      8344.0 to 9104.0    -        -     1       1
+array        alone         4      8344.0 to 8344.0    -        -     4       4
+array        alone         16     8344.0 to 8344.0    -        -     16      16
+array        alone         64     8455.1 to 8455.1    -        -     64      64
+per-call     after-timing  1      59 of 59            95.05 %  0.0   1       1
+per-call     after-timing  4      59 of 59            95.05 %  0.0   4       4
+per-call     after-timing  16     59 of 59            95.05 %  0.0   16      16
+per-call     after-timing  64     59 of 59            95.05 %  0.0   64      64
+per-call     alone         1      0 of 59             0.00 %   16.0  1       1
+per-call     alone         4      0 of 59             0.00 %   16.0  4       4
+per-call     alone         16     0 of 59             0.00 %   16.0  16      16
+per-call     alone         64     59 of 59            95.05 %  0.0   64      64
+update-step  after-timing  1      65536.0 to 65536.0  -        -     1       1
+update-step  after-timing  4      65532.0 to 65532.0  -        -     4       4
+update-step  after-timing  16     65531.0 to 65531.0  -        -     16      16
+update-step  after-timing  64     65530.5 to 65530.5  -        -     32      32
+update-step  alone         1      16.0 to 65536.0     -        -     1       1
+update-step  alone         4      16.0 to 16.0        -        -     4       4
+update-step  alone         16     16.0 to 16.0        -        -     16      16
+update-step  alone         64     24.3 to 65530.5     -        -     32      32

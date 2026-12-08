@@ -9,7 +9,8 @@ records by topic:
 - [Contests](#contests), and how they use memory
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again.
+and some say when to measure the choice again. Terms such as band, sweep, clean pair and sink are
+defined in the [glossary](README.md#glossary).
 
 ## The pass
 
@@ -17,21 +18,32 @@ and some say when to measure the choice again.
 
 The memory pass runs after timing, with samples of its own.
 
-**Why.** A memory sample forces a collection, reads the heap, calls `fn` a number of times and reads
-the heap again. Timing forbids both the collection and the heap reads inside its samples (see
-[timing](timing.md#1-nothing-encloses-the-timed-calls)), so neither measurement runs inside the
-other's samples.
+**Why.** A memory sample forces a collection, starts counting allocations, calls `fn` a number of
+times and stops counting. These records call that start and stop the sample's two marks. Timing
+forbids both the collection and the count inside its samples (see
+[nothing encloses the timed calls](timing.md#1-nothing-encloses-the-timed-calls)), so neither
+measurement runs inside the other's samples.
 
 **Tried instead.** Reading the heap around timing samples, as mitata does (see
-[the reading](#2-the-reading-is-heapused)).
+[the reading](#2-the-reading-is-an-allocation-count)).
 
-### 2. The reading is `heapUsed`
+### 2. The reading is an allocation count
 
-The memory pass reads the heap with `process.memoryUsage().heapUsed`.
+The memory pass counts the bytes each sample allocates with V8's sampling heap profiler, on a
+`node:inspector` session, at a 1-byte sampling interval. It counts the objects a collection inside
+the sample frees too. The session connects when the pass starts, after timing. The profiler starts
+after the [collection check](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it) starts and
+stops after the check stops: stopping the profiler forces a full collection, which the check would
+otherwise flag in every sample. When the session cannot connect, as under `--permission` without
+`--allow-inspector`, the pass fails in phase `child`.
 
-**Why.** It is the one Node reading that held every test body within its band from 64 calls per
-sample. It counts the JavaScript heap only: an `ArrayBuffer`'s backing store lives outside it, so a
-1 KiB `Uint8Array` reads its 200 bytes on the heap.
+**Why.** A count holds only the objects the sample allocated. `heapUsed` was the reading before it.
+It also counted the room V8 leaves unused at the end of a young-generation page when the next
+allocation does not fit. Once V8 allocates a body's objects in old space, it also counted the room
+left at the end of old-space allocation buffers. A `heapUsed` reading therefore moved with where a
+sample started on its page. The count covers the JavaScript heap only: an `ArrayBuffer`'s backing
+store lives outside it. The measurements that compare the two readings are on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
@@ -42,7 +54,7 @@ sample. It counts the JavaScript heap only: an `ArrayBuffer`'s backing store liv
   batches. It read a 40-byte object at half its size, and a body allocating 256 KiB per call at
   under 1 % of it.
 
-**Revisit when** a Node major changes `memoryUsage()`.
+**Revisit when** a Node major changes the sampling heap profiler.
 
 ### 3. Node only
 
@@ -57,25 +69,30 @@ body.
 ### 4. A forced collection before every sample
 
 Before every memory sample, the pass runs a minor collection, then a full one, starts the
-[collection check](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it), then reads the heap.
+[collection check](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it), then starts the
+count.
 
-**Why.** The collection empties the young generation, so every sample starts at the same point on
-its page. That makes a clean sample's reading repeat exactly from process to process. Without it, a
-body that allocates a 1024-element array per call filled the young generation sooner. The pass then
-halved its calls per sample from 64 to 16 on collections it would not have met. No recorded
-measurement backs that halving, so it is on the list of figures
+**Why.** The collection empties the young generation, so a sample meets a collection only when its
+own calls fill it. Without it, a body that allocates a 1024-element array per call filled the young
+generation sooner. The pass then halved its calls per sample twice, from 64 to 16, on collections it
+would not have met. No recorded measurement backs that halving, so it is on the list of figures
 [not yet measured](README.md#not-yet-measured).
 
 **Revisit when** a Node major changes the young generation's sizing.
 
 ### 5. 64 calls per sample, with no warmup calls
 
-The pass starts at 64 calls per sample and makes no warmup calls. Before its first sample, one call
-of `fn` checks that it returns nothing with a callable `then`, such as a Promise.
+The pass starts at 64 calls per sample, or fewer under an allocation budget, and makes no warmup
+calls. Before its first sample, the pass calls `fn` once, under the profiler, to check that its
+result has no callable `then`, as a Promise does, and to count that call's allocations. The budget
+is 1 000 000 allocations per sample. When 64 calls of that many allocations would reach it, the pass
+starts at the most calls that keep a sample under it, at least 1.
 
 **Why.** That was the smallest setting that held every test body within its band, both after timing
 and alone. At 64 calls a per-call case also holds at most 64 states at once (see
-[per-call states](#10-per-call-states-are-built-before-the-first-reading)).
+[per-call states](#10-per-call-states-are-built-before-the-first-mark)). The profiler's time and
+native memory grow with each allocation it records, so the budget bounds both per sample. The
+budget's figure is on the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
@@ -86,7 +103,7 @@ and alone. At 64 calls a per-call case also holds at most 64 states at once (see
   [not yet measured](README.md#not-yet-measured).
 - **12 800 warmup calls,** the first design. Its readings turned out to measure two artifacts: a
   benchmark's accumulator that had outgrown a small integer (see
-  [the sink advice](#13-keep-a-sink-that-lives-across-calls-within-a-small-integer)), and
+  [the sink advice](#13-keep-a-sink-that-lives-across-calls-in-the-small-integer-range)), and
   collections inside samples.
 
 **Revisit when** a sweep starts the pass under 64 calls with the subtraction on. A lower count would
@@ -96,10 +113,10 @@ make the pass cheaper (see [the cost](#15-memory-is-opt-in)).
 
 The pass reads the median of 21 clean pairs of samples.
 
-**Why.** A process's first 6 samples read high, so with 11 samples the median landed among them, at
-56 bytes per call for a body that allocates nothing. 21 samples put them safely in the tail.
+**Why.** A process's first 6 pairs read high, so with 11 pairs the median landed among them, at 56
+bytes per call for a body that allocates nothing. 21 pairs put them safely in the tail.
 
-**Tried instead.** 11 samples, which failed. 41, which held but costs twice as much.
+**Tried instead.** 11 pairs, which failed. 41, which held but costs twice as much.
 
 **Revisit when** a Node release changes how many early samples read high.
 
@@ -117,12 +134,14 @@ nothing reads exactly 0, and a 40-byte object reads exactly 40.
 
 ### 8. A `GCProfiler` per sample detects a collection inside it
 
-A fresh `GCProfiler` per sample counts the collections between the sample's two heap readings.
-repset loads `node:v8` only when the pass runs.
+A fresh `GCProfiler` per sample counts the collections between the sample's two marks. repset loads
+`node:v8` only when the pass runs.
 
-**Why.** A minor collection between a sample's two readings frees the sample's own garbage, so the
-difference reads too low. Checked against `--trace-gc` over 7560 samples, it flagged exactly the
-interrupted ones.
+**Why.** Under `heapUsed`, the reading before the allocation count, a minor collection between a
+sample's two marks freed the sample's own garbage, so the difference read too low. Checked against
+`--trace-gc` over 7560 samples, the check flagged exactly the interrupted ones. The count includes
+the objects a collection frees, so whether the check is still needed is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Tried instead.** `gc` performance entries. They flag the same samples but need a timer turn
 between samples: over 30 cells they added 25 times the wall time `GCProfiler` added.
@@ -148,67 +167,65 @@ call per sample it retakes up to 21 extra pairs. A case with no clean pair reads
 
 **Revisit when** users report bodies that halve down to one call.
 
-### 10. Per-call states are built before the first reading
+### 10. Per-call states are built before the first mark
 
-With `setupPerCall`, the pass builds every state a sample uses before the sample's first reading,
-and tears them down after the second.
+With `setupPerCall`, the pass builds every state a sample uses before the sample's first mark, and
+tears them down after the second.
 
-**Why.** Only `fn` then allocates between the two readings. Starting at 64 calls caps the states
-alive at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls,
-against nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its
-collection cannot land between a later sample's readings.
+**Why.** Only `fn` then allocates between the two marks. Starting at 64 calls caps the states alive
+at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls, against
+nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its collection
+cannot land between a later sample's marks.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 
 **Revisit when** per-call states grow far past 0.4 MiB each.
 
-### 11. A shared-state return value is stored after the second reading
+### 11. A shared-state return value is stored after the second mark
 
-As in [timing](timing.md#8-the-return-sink), a shared-state body's result goes into a local and is
-stored once per sample, after the second heap reading. A per-call body's result is discarded, as in
-timing.
+As in [the timing return sink](timing.md#8-the-return-sink), a shared-state body's result goes into
+a local and is stored once per sample, after the second mark. A per-call body's result is discarded,
+as in timing.
 
-**Why.** The engine cannot drop the body, and the store adds nothing between the readings.
+**Why.** The engine cannot drop the body, and the store adds nothing between the marks.
 
 ## The accuracy promise
 
 ### 12. Within 8 bytes per call, or 0.2 % of the body's size
 
 repset promises that a clean reading lands within the larger of 8 bytes per call and 0.2 % of what
-the body allocates. Nothing checks the promise at run time. The test suite holds bodies that
-allocate nothing at exactly 0, and 40-byte objects within 1 byte per call. It checks each as a
-shared-state and as a per-call case. No test pins the 0.2 % fraction, so it is on the list of
-figures [not yet measured](README.md#not-yet-measured).
+the body allocates. Nothing checks the promise at run time. The test suite holds bodies of known
+size within their band, from 0 to 49 200 bytes per call, as shared-state and as per-call cases, at
+64 calls per sample. It also holds the 49 200-byte body within its band with V8's young-generation
+semi-space capped at 1 MB (`--max-semi-space-size=1`), where V8 allocates its objects in old space.
 
-**Why.** A clean sample reads a little more than its body allocates. V8 allocates young objects in
-order through 256 KiB pages. An allocation that does not fit the room left on a page starts the next
-one, and that room is never used. `heapUsed` counts it as used. A page of small objects loses 8 to
-40 bytes. The pass cannot see page positions from JavaScript, so it cannot subtract these tails.
-Instead, repset promises a band around the body's size.
+**Why.** The band is the promise repset makes, wider than any reading the pass has shown, so a
+reading inside it says the body allocates about that much.
 
-- **The 8-byte floor.** The smallest allocation is a 16-byte heap number. 8 is the largest floor at
-  which the band around 0 and the band around 16 do not overlap, so one extra number per call always
-  shows.
-- **The 0.2 % fraction.** The worst clean reading was 0.098 % over its body's size, on a body
-  allocating 49 200 bytes per call. 0.1 % would leave about a byte per call of margin, and one probe
-  of the same body read 0.129 %. 0.2 % is the smallest candidate above every clean reading recorded.
+- **The 8-byte floor.** The smallest allocation is a 16-byte heap number. At an 8-byte floor, the
+  bands around 0 and around 16 meet only at 8, so one extra number per call shows unless the reading
+  lands exactly halfway.
+- **The 0.2 % fraction.** The pass's worst clean reading was 0.098 % over its body's size, on a body
+  allocating 49 200 bytes per call, at 512 calls per sample. 0.1 % would leave about a byte per call
+  of margin. A probe outside the pass read the same body up to 0.132 % over; that probe adds 4640
+  bytes of its own to each sample. 0.2 % is the next tenth of a percent above every reading
+  recorded; no other fraction was measured. All of them were `heapUsed` readings.
 
 **Tried instead.**
 
-- **Subtracting the tails with a page model.** A model of 256 KiB pages predicted all 15 clean
-  shared-state readings to the byte. The pass still cannot read page positions, so the model
-  explains the excess without removing it.
-- **Tracing the per-call excess.** In the per-call lifecycle, the first allocation's place on its
-  page moves with the calls per sample, and no explanation matched every reading. The band replaced
-  that work.
+- **Subtracting the tails with a page model,** while the pass read `heapUsed`. A model of 256 KiB
+  pages predicted all 15 clean shared-state readings to the byte. The pass could not read page
+  positions, so the model explained the excess without removing it.
+- **Tracing the per-call excess,** while the pass read `heapUsed`. In the per-call lifecycle, the
+  first allocation's place on its page moved with the calls per sample, and no explanation matched
+  every reading. The band replaced that work.
 
-**Revisit when** a Node major changes the young generation's pages, or a body reads outside its
-band.
+**Revisit when** a Node major changes the sampling heap profiler, or a body reads outside its band.
 
-### 13. Keep a sink that lives across calls within a small integer
+### 13. Keep a sink that lives across calls in the small-integer range
 
-repset advises users to keep a number that a body adds into across calls within a small integer, for
-example by masking it.
+When a body adds into a number it keeps across calls, repset advises keeping that number in the
+small-integer range, for example by masking it.
 
 **Why.** A body that adds into a number kept across calls, such as a module-level sink never reset,
 allocates once that number outgrows a small integer. On Node, past 2³¹ − 1 every add allocates 16
@@ -252,10 +269,11 @@ that. A project that keeps allocation budgets asks for it with `--measure time,m
 A contest reads each contender's memory in its first repetition only. A contest measured for memory
 alone runs one repetition.
 
-**Why.** Repetitions exist to order timings, which vary from process to process. Read after timing,
-every body with a known size read the same bytes per call in every process, so one read is enough.
-Ranks and verdicts come from time only. A contest measured for memory alone runs once and judges
-nothing.
+**Why.** Repetitions exist to order timings, which vary from process to process. A test body with a
+known size has bytes per call known in advance, such as a body that allocates nothing or one 40-byte
+object. Read after timing, every such body read the same bytes per call in every process, so one
+read is enough. Ranks and verdicts come from time only. A contest measured for memory alone runs
+once and judges nothing.
 
 That agreement does not cover every body. After timing, a few larger benchmarks with no known size
 still varied across processes. One update step over a few thousand objects read from about 19 900 to

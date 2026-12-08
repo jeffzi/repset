@@ -1,0 +1,15 @@
+Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
+shared-state  pure body  m2-light  bun  1 of 310 removed
+shared-state  pure body  m2-light  node  removed
+shared-state  pure body  m2-load16  bun  not removed here
+shared-state  pure body  m2-load16  node  285 of 310 removed
+shared-state  pure body  runner  bun  19 of 310 removed
+shared-state  pure body  runner  node  removed
+shared-state  ratio  N  4.344
+shared-state  ratio  L  object-2  0.822  does not qualify
+shared-state  difference  N  3.536
+shared-state  difference  L  object-2  -0.136  does not qualify
+shared-state  outcome  nothing separates
+per-call  ratio  N  1.502
+per-call  ratio  L  per-call-sort  26.793  qualifies
+per-call  outcome  threshold 1.51

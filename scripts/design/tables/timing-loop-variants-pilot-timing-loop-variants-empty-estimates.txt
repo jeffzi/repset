@@ -1,0 +1,6 @@
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/4
+body          runtime  variant     ratio      low        high
+square-roots  bun      after-body  +40.85 %   +38.11 %   +46.95 %
+walk-objects  bun      after-body  +36.77 %   +35.06 %   +38.33 %
+square-roots  node     after-body  +809.28 %  +796.88 %  +815.19 %
+walk-objects  node     after-body  +802.19 %  +781.95 %  +821.48 %

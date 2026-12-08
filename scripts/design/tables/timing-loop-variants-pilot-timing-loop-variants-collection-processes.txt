@@ -1,0 +1,6 @@
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant    processes  median   slow
+square-roots  node     full-only  12         958.33   0
+square-roots  node     repset     12         958.33   0
+walk-objects  node     full-only  12         3520.67  0
+walk-objects  node     repset     12         3514.00  0

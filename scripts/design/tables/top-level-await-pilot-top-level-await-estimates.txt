@@ -1,0 +1,8 @@
+# estimates: waiting over plain, ratio over the paired rounds, interval at the joint level
+body          runtime  ratio    low      high      level   p       slower
+each          node     +2.61 %  -2.13 %  +14.04 %  99.2 %  0.147   7 of 12
+each          bun      +0.00 %  -0.00 %  +1.37 %   99.2 %  0.531   4 of 12
+inlined       node     +6.02 %  -7.41 %  +19.70 %  99.2 %  0.0840  8 of 12
+inlined       bun      +0.00 %  -1.35 %  +0.23 %   99.2 %  0.375   1 of 12
+square-roots  node     -0.02 %  -0.09 %  +0.05 %   99.2 %  0.519   5 of 12
+square-roots  bun      +0.00 %  -0.49 %  +0.49 %   99.2 %  0.846   5 of 12

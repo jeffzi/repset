@@ -26,6 +26,10 @@ tasks:
       # Vitest's type check covers scripts/, which imports the built entry, and the children tests
       # start a child from dist/.
       - task: build
+      # pytest creates tests/scripts/__pycache__, which bumps that directory's mtime. Run it before
+      # vitest so the coverage report is the newest file under tests/, or the quality check calls
+      # the report stale.
+      - "{{.MISE}} uv run --locked pytest tests/scripts/"
       # A partial coverage report would skew the quality check.
       - "{{.MISE}} npx vitest run {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--coverage{{end}}"
 
@@ -41,8 +45,8 @@ tasks:
     desc: Run the checks, fixing what they can; ONLY=<names> runs some, files after -- narrow them
     vars:
       STEPS:
-        '{{.ONLY | default "docs mise-lock lint md fmt links types spelling actions quality security
-        secrets"}}'
+        '{{.ONLY | default "design-tables docs mise-lock lint md fmt links types spelling actions
+        quality security secrets"}}'
     cmds:
       - for:
           var: STEPS
@@ -62,6 +66,39 @@ tasks:
     cmds:
       - "{{.MISE}} uv run --locked scripts/signed-rank-fixtures.py tests/fixtures/signed-rank.json"
       - "{{.MISE}} npx oxfmt tests/fixtures/signed-rank.json"
+
+  design-tables:
+    desc:
+      Regenerate the design records' tables under scripts/design/tables/ from the published report
+      sets, when a script, a report set, src/ or a lock file changed
+    deps: [_deps]
+    # sources skips an unchanged run only locally: its checksums live in the untracked .task/, so CI
+    # regenerates every table whatever this list holds.
+    sources:
+      - scripts/design-tables.ts
+      - scripts/design/**/*
+      - scripts/check-timing-accuracy.ts
+      - scripts/check-timing-accuracy/**/*
+      - scripts/check-memory-timing-bodies.ts
+      - scripts/read-report.ts
+      - src/**/*.ts
+      - package-lock.json
+      - mise.lock
+      - uv.lock
+      - exclude: scripts/design/tables/**/*
+      - exclude: scripts/design/**/__pycache__/**/*
+    cmds:
+      # The measuring scripts and the bench files import the built entry from dist/.
+      - task: build
+      - "{{.MISE}} node --import tsx scripts/design-tables.ts"
+
+  prepare-design-reports:
+    desc:
+      Refuse a report set under scripts/design/reports/ that holds an absolute path, then format and
+      gzip its reports (the set after --)
+    deps: [_deps]
+    cmds:
+      - "{{.MISE}} node --import tsx scripts/prepare-design-reports.ts {{.CLI_ARGS}}"
 
   check-timing-accuracy:
     desc: Build, then compare repset's timings with a baseline loop
@@ -112,6 +149,10 @@ tasks:
 
   # Runs CMD on existing, non-ignored files matching PATTERN (narrowed by the files after --), and
   # skips it when none match.
+  #
+  # xargs runs CMD on batches of at most 64 KiB of paths. `npx` joins its arguments into the single
+  # string it hands `sh -c`, and Linux refuses any one argument over 128 KiB, so one command line
+  # holding every path fails there once the matching paths pass that size.
   _on-files:
     internal: true
     vars:
@@ -122,8 +163,15 @@ tasks:
           ls-files --deleted -- {{.PATHS}}) && { printf '%s\n' "$listed" | grep -E '{{.PATTERN}}' |
           grep -vxF -e "$deleted" || true; }
     cmds:
-      - cmd: "{{.CMD}} {{range .FILES | splitLines}}{{if .}}{{. | shellQuote}} {{end}}{{end}}"
+      - cmd: >-
+          printf '%s\0' {{range .FILES | splitLines}}{{if .}}{{. | shellQuote}} {{end}}{{end}} |
+          xargs -0 -s 65536 {{.CMD}}
         if: "{{if .FILES}}true{{else}}false{{end}}"
+
+  _design-tables:
+    internal: true
+    cmds:
+      - task: design-tables
 
   _mise-lock:
     internal: true

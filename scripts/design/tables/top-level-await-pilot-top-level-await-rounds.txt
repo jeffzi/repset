@@ -1,0 +1,8 @@
+# rounds each comparison needs for its interval to fit the 1 % margin
+body          runtime  rounds  margin  half-width  needed
+each          node     12      1.00 %  8.08 %      785
+each          bun      12      1.00 %  0.68 %      6
+inlined       node     12      1.00 %  13.56 %     2205
+inlined       bun      12      1.00 %  0.79 %      8
+square-roots  node     12      1.00 %  0.07 %      1
+square-roots  bun      12      1.00 %  0.49 %      3

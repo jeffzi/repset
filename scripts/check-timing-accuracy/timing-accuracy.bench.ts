@@ -36,17 +36,20 @@ function isBunJsc(value: object | undefined): value is BunJsc {
 }
 
 /**
- * Reads one of the baseline's counts from the environment.
+ * Reads one of the baseline's counts from the environment, as repset reads a count: decimal digits
+ * only. It keeps its own copy of that rule, since importing repset's command-line module would load
+ * it into the baseline's child (timing record 20).
  *
  * @param name - The environment variable that holds the count.
  * @returns The count.
- * @throws Error naming `name` when the variable is missing or not a positive integer.
+ * @throws Error naming `name` and its value when the variable is missing or not decimal digits
+ *   naming a safe integer of 1 or more.
  */
 function countFromEnv(name: string): number {
   const text = process.env[name];
-  const count = Number(text);
-  if (text === undefined || text === "" || !Number.isSafeInteger(count) || count < 1) {
-    throw new Error(`${name} must be a positive integer, got ${JSON.stringify(text)}`);
+  const count = text !== undefined && /^\d+$/u.test(text) ? Number(text) : Number.NaN;
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new Error(`${name} must be a whole number of 1 or more, got ${JSON.stringify(text)}`);
   }
   return count;
 }

@@ -1,0 +1,8 @@
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1: failed results 2
+# report 1: bun aa-allocating: a contender failed
+
+# floors
+report  1×  1.25×  1.5×  2×
+1       7   7      6     6
+total   7   7      6     6

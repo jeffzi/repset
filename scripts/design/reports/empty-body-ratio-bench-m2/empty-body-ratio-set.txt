@@ -1,0 +1,1 @@
+# start 2026-12-07T06:44:10.531Z: repset 4f2dd9d, tree clean, dist current, arguments ["scripts/design/timing/empty-body-ratio.bench.ts","--runs","59","--keep-going","--wait-quiet","--runtime","node,bun"]

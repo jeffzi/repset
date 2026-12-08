@@ -1,0 +1,10 @@
+# slow counts against repset: Fisher's p, power at 0.05/8, rounds for 80 % power
+body          runtime  variant           slow     repset   p     power  rounds
+square-roots  bun      collection-first  0 of 12  0 of 12  1.00  0.000  200
+square-roots  bun      empty-first       0 of 12  0 of 12  1.00  0.000  200
+walk-objects  bun      collection-first  0 of 12  0 of 12  1.00  0.000  200
+walk-objects  bun      empty-first       0 of 12  0 of 12  1.00  0.000  200
+square-roots  node     collection-first  0 of 12  0 of 12  1.00  0.000  200
+square-roots  node     empty-first       0 of 12  0 of 12  1.00  0.000  200
+walk-objects  node     collection-first  0 of 12  0 of 12  1.00  0.000  200
+walk-objects  node     empty-first       1 of 12  0 of 12  1.00  0.000  135

@@ -1,0 +1,4 @@
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/2
+body          runtime  variant    ratio    low      high
+square-roots  node     full-only  +0.00 %  -0.00 %  +0.00 %
+walk-objects  node     full-only  +0.00 %  -0.19 %  +0.38 %

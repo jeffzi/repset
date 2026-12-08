@@ -1,0 +1,316 @@
+import gzip
+import json
+import math
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+
+import estimate
+import noise
+import pytest
+import reports
+import simulate
+from conftest import ContenderResult, ReportFile
+from reports import Cell, Pair, Process, Repetition
+
+
+# ---------------------------------------------------------------------------
+# load
+# ---------------------------------------------------------------------------
+
+
+def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    plain_case = contender_result("kiwi", None, [(None, None, 7.0)])
+    path = report_file(
+        [
+            contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
+            contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
+            plain_case,
+        ]
+    )
+
+    cells = reports.load([path])
+
+    assert cells == {
+        Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0, 1), Repetition(0, 2): Process(12.0, 2)},
+        Cell("apple", "node", "b"): {Repetition(0, 1): Process(11.0, 2), Repetition(0, 2): Process(13.0, 1)},
+    }
+
+
+def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_without_calling_it_missing(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    result = {**contender_result("apple", "a", [(1, 1, 10.0)]), "measurements": None}
+    path = report_file([result])
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+    assert "lacks" not in str(error_info.value)
+
+
+def test_load_when_report_is_gzipped_does_return_what_its_json_returns(
+    contender_result: ContenderResult, report_file: ReportFile, tmp_path: Path
+):
+    path = report_file(
+        [
+            contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
+            contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
+        ]
+    )
+    gzipped = tmp_path / "report.json.gz"
+    gzipped.write_bytes(gzip.compress(path.read_bytes()))
+    plain = reports.load([path])
+
+    cells = reports.load([gzipped])
+
+    assert plain
+    assert cells == plain
+
+
+def _truncated(content: bytes) -> bytes:
+    """The first half of `content` gzipped: a stream that ends before its end marker."""
+    compressed = gzip.compress(content)
+    return compressed[: len(compressed) // 2]
+
+
+def _corrupted(content: bytes) -> bytes:
+    """`content` gzipped with every byte of its deflate stream flipped, header and trailer kept."""
+    compressed = gzip.compress(content)
+    return compressed[:10] + bytes(byte ^ 0xFF for byte in compressed[10:-8]) + compressed[-8:]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        pytest.param(lambda content: content, id="plain"),
+        pytest.param(_truncated, id="truncated"),
+        pytest.param(_corrupted, id="corrupted"),
+    ],
+)
+def test_load_when_a_gz_file_is_not_gzip_does_raise_naming_the_path(
+    contender_result: ContenderResult,
+    report_file: ReportFile,
+    tmp_path: Path,
+    broken: Callable[[bytes], bytes],
+):
+    plain = report_file([contender_result("apple", "a", [(1, 1, 10.0)])])
+    path = tmp_path / "banana.json.gz"
+    path.write_bytes(broken(plain.read_bytes()))
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(b"banana", id="not-json"),
+        pytest.param(b"\xff\xfe", id="not-utf8"),
+    ],
+)
+def test_read_report_when_file_cannot_be_read_or_decoded_does_raise_naming_the_path(
+    tmp_path: Path, content: bytes | None
+):
+    path = tmp_path / "banana.json"
+    if content is not None:
+        path.write_bytes(content)
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.read_report(path)
+
+    assert str(path) in str(error_info.value)
+
+
+def test_load_when_a_contender_failed_does_drop_its_processes(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    failed = {
+        **contender_result("apple", "c", [(1, 3, 9.0)]),
+        "status": "failed",
+        "measurements": [
+            {"repetition": 1, "orderInRepetition": 3, "time": {"stats": {"median": 9.0}}, "memory": None},
+            {"repetition": 2, "orderInRepetition": 3, "time": None, "memory": None},
+        ],
+    }
+    path = report_file(
+        [
+            contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
+            contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
+            failed,
+        ]
+    )
+
+    cells = reports.load([path])
+
+    assert cells == {
+        Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0, 1), Repetition(0, 2): Process(12.0, 2)},
+        Cell("apple", "node", "b"): {Repetition(0, 1): Process(11.0, 2), Repetition(0, 2): Process(13.0, 1)},
+    }
+
+
+def test_load_when_report_was_interrupted_does_raise_naming_the_path(
+    contender_result: ContenderResult, tmp_path: Path
+):
+    path = tmp_path / "report.json"
+    report = {
+        "schema": 1,
+        "interrupted": True,
+        "results": [contender_result("apple", "a", [(1, 1, 10.0)])],
+        "contests": [],
+    }
+    path.write_text(json.dumps(report), encoding="utf8")
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+
+
+@pytest.mark.parametrize(
+    ("measurement", "field"),
+    [
+        pytest.param({"repetition": 1, "orderInRepetition": 1, "median": 0.0}, "median", id="median-zero"),
+        pytest.param({"repetition": 1, "orderInRepetition": 1, "median": math.inf}, "median", id="median-infinite"),
+        pytest.param({"repetition": 1, "orderInRepetition": 1, "median": math.nan}, "median", id="median-nan"),
+        pytest.param({"repetition": 1, "orderInRepetition": 1, "median": None}, "median", id="median-null"),
+        pytest.param({"repetition": True, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-true"),
+        pytest.param(
+            {"repetition": 1, "orderInRepetition": True, "median": 10.0}, "orderInRepetition", id="position-true"
+        ),
+        pytest.param({"repetition": 1.5, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-fraction"),
+        pytest.param(
+            {"repetition": 1, "orderInRepetition": 1.5, "median": 10.0}, "orderInRepetition", id="position-fraction"
+        ),
+    ],
+)
+def test_load_when_a_measurement_holds_an_impossible_value_does_raise_naming_the_path_and_field(
+    contender_result: ContenderResult, report_file: ReportFile, measurement: dict[str, float | None], field: str
+):
+    result = {
+        **contender_result("apple", "a", []),
+        "measurements": [
+            {
+                "repetition": measurement["repetition"],
+                "orderInRepetition": measurement["orderInRepetition"],
+                "time": {"stats": {"median": measurement["median"]}},
+            }
+        ],
+    }
+    path = report_file([result])
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+    assert field in str(error_info.value)
+
+
+@pytest.mark.parametrize("value", [["banana"], {"banana": 1}], ids=["array", "object"])
+def test_load_when_a_contender_is_not_a_name_does_raise_naming_the_path(
+    contender_result: ContenderResult, report_file: ReportFile, value: object
+):
+    path = report_file([{**contender_result("apple", "a", [(1, 1, 10.0)]), "contender": value}])
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+
+
+def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetitions_apart(
+    contender_result: ContenderResult, report_file: ReportFile, tmp_path: Path
+):
+    first = report_file(
+        [
+            contender_result("apple", "a", [(1, 1, 10.0)]),
+            contender_result("apple", "b", [(1, 2, 11.0)]),
+        ]
+    ).rename(tmp_path / "first.json")
+    second = report_file(
+        [
+            contender_result("apple", "a", [(1, 1, 20.0)]),
+            contender_result("apple", "b", [(1, 2, 22.0)]),
+        ]
+    )
+
+    cells = reports.load([first, second])
+
+    assert cells == {
+        Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0, 1), Repetition(1, 1): Process(20.0, 1)},
+        Cell("apple", "node", "b"): {Repetition(0, 1): Process(11.0, 2), Repetition(1, 1): Process(22.0, 2)},
+    }
+
+
+# ---------------------------------------------------------------------------
+# main
+# ---------------------------------------------------------------------------
+
+
+def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    path = tmp_path / "banana.json"
+    path.write_text(json.dumps({"fruit": "banana"}), encoding="utf8")
+
+    code = noise.main([str(path)])
+
+    assert code == 2
+    assert str(path) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("script", "flag", "value"),
+    [
+        pytest.param(noise, "--slow-threshold", "0", id="noise-slow-threshold-0"),
+        pytest.param(estimate, "--window", "-1", id="estimate-window-negative"),
+    ],
+)
+def test_main_when_a_flag_is_out_of_range_does_exit_2(
+    report_file: ReportFile, script: ModuleType, flag: str, value: str
+):
+    path = report_file([])
+
+    with pytest.raises(SystemExit) as exit_info:
+        script.main([flag, value, str(path)])
+
+    assert exit_info.value.code == 2
+
+
+@pytest.mark.parametrize("value", ["1", "0"])
+def test_main_when_a_share_is_not_between_0_and_1_does_exit_2(value: str):
+    with pytest.raises(SystemExit) as exit_info:
+        simulate.main(["--slow-share", value])
+
+    assert exit_info.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# require_pairs
+# ---------------------------------------------------------------------------
+
+
+def test_require_pairs_when_one_contender_missed_a_repetition_does_pair_only_shared_repetitions():
+    cells = {
+        Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0, 1), Repetition(0, 2): Process(12.0, 2)},
+        Cell("apple", "node", "b"): {Repetition(0, 2): Process(13.0, 1)},
+    }
+
+    paired = reports.require_pairs(cells, [Path("kiwi.json")])
+
+    assert paired == {("apple", "node"): [Pair(Process(12.0, 2), Process(13.0, 1))]}
+
+
+def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_name_order():
+    cells = {
+        Cell("apple", "node", "slow"): {Repetition(0, 1): Process(11.0, 1)},
+        Cell("apple", "node", "base"): {Repetition(0, 1): Process(10.0, 2)},
+    }
+
+    paired = reports.require_pairs(cells, [Path("kiwi.json")])
+
+    assert paired == {("apple", "node"): [Pair(Process(10.0, 2), Process(11.0, 1))]}

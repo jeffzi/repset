@@ -1,12 +1,14 @@
 import type { ChildPhase } from "../../src/child-protocol.js";
 import type { StrictOmit } from "../../src/command-line.js";
 import type {
+  CaseMeasurement,
   Contest,
   ContestContender,
   FailedResult,
   HeadlineMemory,
   HeadlineTime,
   MeasuredResult,
+  Report,
   Result,
   ResultError,
 } from "../../src/report.js";
@@ -116,6 +118,141 @@ export function contenderResult(
 ): MeasuredResult {
   const stats = median === null ? null : flatStats(median);
   return { ...measured(`${name}/${key}`, runtime, stats, memory), name, contender: key };
+}
+
+/** One process of a contender: its repetition, its order in it, and its median. */
+export interface Process {
+  readonly repetition: number;
+  readonly order: number;
+  readonly median: number;
+}
+
+/** The processes of a contender that ran at `order` in every repetition, at `medians` from repetition 1. */
+export function processesAt(
+  order: number,
+  medians: readonly [number, ...number[]],
+): [Process, ...Process[]] {
+  const [first, ...rest] = medians;
+  return [
+    { repetition: 1, order, median: first },
+    ...rest.map((median, index) => ({ repetition: index + 2, order, median })),
+  ];
+}
+
+/** The processes of a contender that ran first in each `[repetition, median]` entry, in the order given. */
+export function processesOf(
+  entries: readonly [readonly [number, number], ...(readonly [number, number])[]],
+): [Process, ...Process[]] {
+  const [[firstRepetition, firstMedian], ...rest] = entries;
+  return [
+    { repetition: firstRepetition, order: 1, median: firstMedian },
+    ...rest.map(([repetition, median]) => ({ repetition, order: 1, median })),
+  ];
+}
+
+/** The headline's resolution, a fake child's step unless given. */
+interface ContenderOptions {
+  readonly resolution?: number | undefined;
+}
+
+/** The median of `values`, the mean of the two middle values when their count is even. */
+function medianOf(values: readonly number[]): number {
+  const sorted = values.toSorted((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  const upper = sorted[middle] ?? Number.NaN;
+  if (sorted.length % 2 === 1) return upper;
+  const lower = sorted[middle - 1] ?? Number.NaN;
+  return (lower + upper) / 2;
+}
+
+/** The measurement of `process`, timed by a fake child's timer. */
+function processMeasurement({ repetition, order, median }: Process): CaseMeasurement {
+  return {
+    repetition,
+    orderInRepetition: order,
+    time: measuredChild(median).time,
+    memory: null,
+  };
+}
+
+/** What every result of contender `key` of contest `name` on Node holds, measured or failed. */
+export function contenderBase(name: string, key: string): ResultBase {
+  return { ...resultBase(`${name}/${key}`, "node"), name, contender: key };
+}
+
+/** Contender `key` of contest `name` on Node, measured in `processes` in the order given, its headline the median of their medians. */
+export function contenderOver(
+  name: string,
+  key: string,
+  processes: readonly [Process, ...Process[]],
+  { resolution }: ContenderOptions = {},
+): MeasuredResult {
+  const [first, ...rest] = processes;
+  return {
+    ...contenderBase(name, key),
+    status: "ok",
+    error: null,
+    time: nsPerCall(medianOf(processes.map(({ median }) => median)), resolution),
+    memory: null,
+    measurements: [processMeasurement(first), ...rest.map(processMeasurement)],
+  };
+}
+
+/** Contender `key` of contest `name` on Node, measured in `processes` and failed in the repetition after them. */
+export function failedContender(
+  name: string,
+  key: string,
+  processes: readonly Process[],
+): FailedResult {
+  return {
+    ...failed(`${name}/${key}`, "fn", "kiwi"),
+    name,
+    contender: key,
+    measurements: [
+      ...processes.map((process) => processMeasurement(process)),
+      { repetition: processes.length + 1, orderInRepetition: 1, time: null, memory: null },
+    ],
+  };
+}
+
+/** A schema-1 report of `results` and `contests`, started at `startedAt`, run on `runtimes` with `seed`. */
+export function reportOf(
+  results: readonly Result[],
+  {
+    contests = [],
+    runtimes = ["node"],
+    seed = null,
+    startedAt = "2026-11-30T09:00:00.000Z",
+  }: {
+    contests?: readonly Contest[];
+    runtimes?: Report["options"]["runtimes"];
+    seed?: number | null;
+    startedAt?: string;
+  } = {},
+): Report {
+  return {
+    schema: 1,
+    repset: "0.3.0",
+    startedAt,
+    interrupted: false,
+    options: {
+      runtimes,
+      measure: ["time"],
+      files: null,
+      filter: null,
+      minTime: 1000,
+      minSampleCount: 64,
+      contestRepetitionCount: null,
+      debug: false,
+      seed,
+      timeout: 600_000,
+      nodeImport: null,
+      rawSamples: false,
+    },
+    host: { os: "darwin", arch: "arm64", cpu: "Apple M4", coreCount: 10 },
+    results,
+    contests,
+  };
 }
 
 /** Contender `id` of a contest entry, with its median, and its ratio and rank once judged (null otherwise). */

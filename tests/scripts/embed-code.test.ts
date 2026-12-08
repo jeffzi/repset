@@ -115,6 +115,17 @@ describe("embedCode", () => {
         `${FENCE}ts\n// benchmarks/x.bench.ts\nexport const x = 1;\n${FENCE}`,
       );
     });
+
+    it("writes the fence in the language its lang option names", async () => {
+      const dir = createProject({
+        "x.txt": "plain words\n",
+        "README.md": `${codeBlock("./x.txt", "", ' lang="text"')}\n`,
+      });
+
+      await embedCode([join(dir, "README.md")]);
+
+      expect(codeBlockContent(read(dir, "README.md"))).toBe(`${FENCE}text\nplain words\n${FENCE}`);
+    });
   });
 
   describe("when a CODE block's content is stale", () => {

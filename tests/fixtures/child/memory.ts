@@ -18,6 +18,36 @@ export let objectSink: object = {};
 /** Where the `array` body keeps the array it built, so the engine cannot drop the allocation. */
 export let arraySink: readonly number[] = [];
 
+/** The two-field object a `pairs` body allocates, one per slot of its array. */
+interface Pair {
+  a: number;
+  b: number;
+}
+
+/** Where a `pairs` body keeps the array it built, so the engine cannot drop the allocation. */
+export let pairsSink: readonly Pair[] = [];
+
+/** The last value a `pairs` body stored, a small integer, so no field holds a heap number. */
+let pairCount = 0;
+
+/** The length of a `pairs` body's array, kept outside the body so a call allocates no length object. */
+const PAIRS_LENGTH = { length: 1024 };
+
+/** A fresh pair holding the next count, declared once so a call allocates no closure. */
+function nextPair(): Pair {
+  pairCount = (pairCount + 1) & 0x3fffffff;
+  return { a: pairCount, b: pairCount };
+}
+
+/**
+ * 1024 two-field objects of 40 bytes each, in an array created at its final length: 49 200 bytes
+ * per call on Node's 64-bit heap, 40 960 in the objects and 8240 in the array and its store, which
+ * never grows or reallocates mid-call.
+ */
+function pairs(): readonly Pair[] {
+  return Array.from(PAIRS_LENGTH, nextPair);
+}
+
 /** The sum of `values`, read with an indexed loop that allocates no iterator. */
 function sum(values: readonly number[]): number {
   let total = 0;
@@ -45,6 +75,19 @@ bench("collect", () => {
   globalThis.gc?.();
 });
 
+bench("pairs", () => {
+  pairsSink = pairs();
+  return pairsSink;
+});
+
+bench("pairs-per-call", {
+  setup: () => undefined,
+  fn: () => {
+    pairsSink = pairs();
+  },
+  setupPerCall: true,
+});
+
 bench("zero-per-call", {
   setup: () => VALUES,
   fn: (values) => {
@@ -59,4 +102,51 @@ bench("object-per-call", {
     objectSink = { a: sum(values), b: 1 };
   },
   setupPerCall: true,
+});
+
+/** Where an array body keeps the array it built, so the engine cannot drop the allocation. */
+export let slotsSink: readonly unknown[] = [];
+
+/** The lengths of the array bodies' arrays, kept outside the bodies so a call allocates nothing else. */
+const SLOTS_1024 = { length: 1024 };
+const SLOTS_4096 = { length: 4096 };
+
+// A 1024-slot array is 8240 bytes on Node's 64-bit heap, and a 4096-slot one 32 816: a 32-byte
+// header and a 16-byte store header beside 8 bytes per slot.
+bench("array-1024", () => {
+  slotsSink = Array.from(SLOTS_1024);
+  return slotsSink;
+});
+
+bench("array-4096", () => {
+  slotsSink = Array.from(SLOTS_4096);
+  return slotsSink;
+});
+
+bench("array-1024-per-call", {
+  setup: () => undefined,
+  fn: () => {
+    slotsSink = Array.from(SLOTS_1024);
+  },
+  setupPerCall: true,
+});
+
+bench("array-4096-per-call", {
+  setup: () => undefined,
+  fn: () => {
+    slotsSink = Array.from(SLOTS_4096);
+  },
+  setupPerCall: true,
+});
+
+/** The objects one `many-objects` call allocates. */
+const MANY_OBJECTS = 100_000;
+
+/** Where a `many-objects` call stores each object, by index, so no store can be dropped. */
+const ring: object[] = Array.from({ length: 1024 }, () => ({}));
+
+// 100 000 two-field objects of small integers per call, 40 bytes each: 4 000 000 bytes.
+bench("many-objects", () => {
+  for (let index = 0; index < MANY_OBJECTS; index++) ring[index & 1023] = { a: index, b: 1 };
+  return ring;
 });

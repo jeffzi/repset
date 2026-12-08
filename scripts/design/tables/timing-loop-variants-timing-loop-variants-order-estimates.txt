@@ -1,0 +1,10 @@
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/8
+body          runtime  variant           ratio    low      high
+square-roots  bun      collection-first  +0.00 %  -0.00 %  +0.00 %
+square-roots  bun      empty-first       +0.00 %  +0.00 %  +0.00 %
+walk-objects  bun      collection-first  +0.42 %  +0.21 %  +0.43 %
+walk-objects  bun      empty-first       +0.64 %  +0.42 %  +0.85 %
+square-roots  node     collection-first  +0.00 %  +0.00 %  +0.00 %
+square-roots  node     empty-first       +0.00 %  -0.00 %  +0.00 %
+walk-objects  node     collection-first  +2.93 %  +2.14 %  +3.76 %
+walk-objects  node     empty-first       +3.94 %  +2.77 %  +5.29 %

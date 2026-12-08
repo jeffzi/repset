@@ -1,0 +1,14 @@
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body        runtime  variant  processes  median  slow
+part-step   bun      10       12         45.95   3
+part-step   bun      100      12         45.95   2
+part-step   bun      1000     12         45.95   2
+under-step  bun      10       12         15.05   0
+under-step  bun      100      12         15.02   0
+under-step  bun      1000     12         15.04   0
+part-step   node     10       12         14.97   0
+part-step   node     100      12         14.67   0
+part-step   node     1000     12         14.63   0
+under-step  node     10       12         2.68    0
+under-step  node     100      12         2.68    0
+under-step  node     1000     12         2.68    1

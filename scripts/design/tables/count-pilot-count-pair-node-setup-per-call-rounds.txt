@@ -1,0 +1,3 @@
+# the rounds each comparison needs for its interval to fit the 1 % margin
+count  rounds run  margin  half-width  rounds for margin
+    2          12  1.00 %      0.74 %                  7

@@ -6,7 +6,7 @@ some say when to measure the choice again.
 
 | Document                | What it covers                                                                       |
 | ----------------------- | ------------------------------------------------------------------------------------ |
-| [Timing](timing.md)     | How a child times one case, from the clock probe to the checks that keep it honest   |
+| [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest |
 | [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults    |
 | [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates, and what it promises |
 
@@ -33,11 +33,13 @@ below it to one number.
 2. **A timing attempt** is a run of samples, long enough to fill `minTime` (1000 ms by default) and
    `minSampleCount` (64 by default). For a [shared-state case](#shared-state-and-per-call-case) at a
    [calibrated count](#calibrated-and-fixed-count), repset keeps an attempt only when its median
-   sample spans at least 200 [clock steps](#clock-step). Otherwise it grows the count and times
-   again. Every other case keeps its first attempt.
-3. **A process** warms the body up, times attempts until one is kept, and reports that attempt's
-   median sample, as time per call. repset starts a fresh process for every case, so no case reads
-   after another.
+   sample spans at least 200 [clock steps](#clock-step). Otherwise, or when the attempt fills its
+   sample buffer before `minTime` and `minSampleCount` are met, it grows the count and times again,
+   up to three attempts. A third discarded attempt fails the case in `calibration`. Every other case
+   keeps its first attempt.
+3. **A process** warms the body up, times attempts until one is kept or the third is discarded, and
+   reports the kept attempt's median sample, as time per call. repset starts a fresh process for
+   every case, so no case reads after another.
 4. **A repetition** starts one fresh process per contender, back to back, in a random order. It
    yields one number per pair of contenders: the log ratio `ln(median_b / median_a)` of the two
    processes' medians.
@@ -46,9 +48,9 @@ below it to one number.
    [Holm's method](contests.md#5-holm-over-every-pair-of-a-contest) across the pairs. A pair the
    test proves gets a verdict, unless its ratio sits within the contest's
    [timer floor](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied). The ratio the
-   contest shows is the
+   contest shows is e raised to the
    [Hodges–Lehmann estimate](contests.md#6-the-effect-a-hodgeslehmann-ratio-with-an-exact-interval)
-   of the pair's log ratio.
+   of the pair's log ratios.
 
 A case outside a contest stops at the process: it runs once per runtime, and its reading is that
 process's median.
@@ -65,7 +67,7 @@ flowchart TB
 
     contest -->|"over every repetition"| repetition
     repetition -->|"one fresh process per contender"| process
-    process -->|"until an attempt is kept"| attempt
+    process -->|"up to three attempts"| attempt
     attempt -->|"until minTime and minSampleCount"| sample
 ```
 
@@ -82,55 +84,122 @@ explain how repset avoids both, and what that costs.
 ## Where the numbers come from
 
 The figures come from measurements run while repset was built, mostly on one Apple M2 Max with Node
-26 and Bun 1.4. Contests were also checked on a GitHub-hosted runner, and the timing gate was
-calibrated on GitHub's AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran
-in alternating back-to-back pairs, or with the order of the variants rotated each round. Apart from
-the runs meant to test noise, on a shared runner or under deliberate load, nothing else heavy on the
-central processing unit (CPU) ran alongside.
+26 and Bun 1.4. The `Timing gate calibration` workflow calibrated the timing gate on GitHub's AMD
+EPYC runners.
+
+The contest records, and the timing records that embed a table, read report sets committed under
+`scripts/design/reports/`. A set holds the runs of one command line at one commit.
+[The sets' README](../../scripts/design/reports/README.md) gives each set's script, arguments,
+machine and load, and each set's header gives every run's one-minute load. `task design-tables` runs
+each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
+embeds the tables it quotes, and quotes no measured figure they do not show. Those sets ran on Node
+26.13.1 and Bun 1.4.4, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2
+Max, a lightly loaded run waited for a one-minute load under 2.0 before it started; other runs ran
+beside 8 or 16 busy workers.
+
+The other figures come from measurements kept in no report set. Each ran one process at a time.
+Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
+round. Apart from the runs meant to test noise, nothing else heavy on the CPU ran alongside. The
+contests records' worked example reads one run of `examples/compare.bench.ts`.
 
 Two limits apply throughout:
 
 - **One machine.** Another CPU can move a figure, as the timing gate's calibration shows across
   runner models. A decision's reasoning holds; its exact numbers may not.
-- **Memory figures belong to one V8.** Page sizes, the pass's own bytes and the small-integer range
-  are Node 26's. A Node release that changes them can move every memory figure.
+- **Memory figures belong to one V8,** the JavaScript engine inside Node. Page sizes, the pass's own
+  bytes and the small-integer range are Node 26's. A Node release that changes them can move every
+  memory figure.
 
 ## Glossary
 
 The records use these terms without defining them. Engine terms are written for a reader who knows
 no compiler internals.
 
-### Clock step
+### A/A contest
 
-The smallest change the clock can show. Each process probes it once, at startup. On an Apple M2 Max
-it is 41 ns. repset sets the shortest a sample may be, and a contest's timer floor, in clock steps;
-its warmup and timing budgets are fixed milliseconds.
+An A/A contest pits two copies of one function against each other.
 
-### Warmup
+### Band
 
-The calls repset runs before timing starts. They let the engine compile the body, and let repset
-settle the calls per sample before any sample counts.
+The accuracy the memory pass promises: a clean reading lands within the larger of 8 bytes per call
+and 0.2 % of what the body allocates.
 
-### Timing window
+### Body and case
 
-The span in which a process takes its timed samples, after warmup.
+A body is the function a benchmark times, its `fn`. A case is one registered benchmark: a body with
+its name, its `setup` and `teardown`, and its settings. A contest's contenders are cases. In an A/A
+set, each body is one contest of two identical cases.
+
+### Calibrated and fixed count
+
+A calibrated count of calls per sample is one repset settles itself, during warmup, by growing it
+until a sample spans 200 clock steps. A fixed count is one the user sets with the
+`REPSET_CALLS_PER_SAMPLE` environment variable; repset runs it as given.
 
 ### Calls per sample
 
 How many calls of the body one sample times together. A short body needs many calls per sample, so
 that a sample spans enough clock steps to be read accurately.
 
-### Sweep, cell
+### Clean sample and clean pair
 
-A sweep is a measurement run that varies one setting, such as a count or a warmup, over several
-bodies and many fresh processes, to see where a reading changes. A cell is one combination in a
-sweep, such as one body on one runtime at one setting.
+A memory sample is clean when no garbage collection ran between its two heap readings. A clean pair
+is a body sample and the empty-body sample that follows it, both clean. A sample that is not clean
+is flagged.
 
-### P value and two-sided test
+### Clock step
 
-A p value is the probability of a result at least as extreme as the one observed, if the two
-contenders were in fact equal. A two-sided test counts extremes in both directions, faster and
-slower, because repset does not assume which contender is faster.
+The smallest change the clock can show. Each measuring process probes it once, when timing starts.
+On an Apple M2 Max it is 41 ns. repset sets the shortest a sample may be, and a contest's timer
+floor, in clock steps; its warmup and timing budgets are fixed milliseconds.
+
+### Dead-code elimination
+
+Removing work whose result nothing uses. A body that returns a value nobody reads can lose that work
+to the optimizer, and its reading then measures less than the body does.
+
+### Empty body
+
+A function that does nothing, timed the same way as the body. Its reading is the cost of the timing
+loop alone. repset compares the body against it to catch a body the engine reduced to nothing, and
+the memory pass subtracts it to cancel the pass's own bytes.
+
+### Exception region
+
+Code inside a `try`, `catch` or `finally` block. An engine can compile a loop differently when it
+sits inside one.
+
+### Family error rate
+
+The probability that a contest makes at least one false claim across all its pairs. Holm's
+correction holds it at 0.05, however many pairs a contest has.
+
+### Inlining
+
+Copying a called function's body into its caller, so the call itself disappears. The engine does it
+to save the cost of a call. When the engine copies the body into the timing loop, the reading no
+longer separates the body from the loop.
+
+### Log median
+
+The natural logarithm of a process's median time per call. A repetition's log ratio is the
+difference of its two processes' log medians.
+
+### Memory pass
+
+The part of a process that reads how many heap bytes one call allocates, when `--measure` includes
+`memory`. It runs after timing, with samples of its own.
+
+### Metric and compare, in gymrat
+
+[gymrat](https://github.com/jeffzi/gymrat) times two revisions and compares them. A compare is one
+such comparison run. A metric is one reading it compares, such as one body's time on one runtime.
+Its noise band is the range of change it treats as noise rather than as a regression.
+
+### Minor and full collection
+
+A garbage collection frees memory the program no longer uses. A minor collection sweeps only the
+young generation and is quick. A full collection sweeps the whole heap.
 
 ### Null distribution
 
@@ -139,39 +208,22 @@ repetition's log ratio is as likely to be positive as negative. Every pattern of
 signs on the ranks is then equally likely, so the signed-rank test finds its null distribution by
 counting those patterns.
 
-### Family error rate
+### One-minute load
 
-The probability that a contest makes at least one false claim across all its pairs. Holm's
-correction holds it at 0.05, however many pairs a contest has.
+An exponentially weighted average of the number of runnable threads, with a time constant of one
+minute, as the operating system reports it. The load at the end of a run longer than a minute
+describes mostly its last minute.
 
-### Metric and compare, in gymrat
+### P value and two-sided test
 
-[gymrat](https://github.com/jeffzi/gymrat) times two revisions and compares them. A compare is one
-such comparison run. A metric is one reading it compares, such as one body's time on one runtime.
-Its noise band is the range of change it treats as noise rather than as a regression.
+A p value is the probability of a result at least as extreme as the one observed, if the two
+contenders were in fact equal. A two-sided test counts extremes in both directions, faster and
+slower, because repset does not assume which contender is faster.
 
-### Calibrated and fixed count
+### Page
 
-A calibrated count of calls per sample is one repset settles itself, during warmup, by growing it
-until a sample spans 200 clock steps. A fixed count is one the user sets with the
-`REPSET_CALLS_PER_SAMPLE` environment variable; repset runs it as given.
-
-### Shared-state and per-call case
-
-A shared-state case builds its state once with `setup`, and every call of `fn` reuses it. A per-call
-case sets `setupPerCall: true`: each call gets a fresh state, built before the call and torn down
-after it, off the clock.
-
-### Quantized reading
-
-A reading that can only take whole multiples of the clock step. When a sample spans few clock steps,
-one step more or less is a large share of it, and the reading jumps between a few values.
-
-### Timing attempt
-
-One run of samples, timed after warmup and a forced collection. A process can discard an attempt and
-time another; the one it keeps gives the reading. The report's `timingAttemptCount` says how many
-attempts a process took.
+A fixed-size block of memory the engine places objects in. V8 fills the young generation's 256 KiB
+pages in order, so where an object lands depends on what was allocated before it.
 
 ### Phase
 
@@ -179,49 +231,10 @@ The step a case failed in, as the report and the table name it: `failed in calib
 case failed while repset was settling its count. The records name phases such as `calibration`,
 `optimized-away` and `child`.
 
-### Empty body
+### Pointer compression
 
-A function that does nothing, timed the same way as the body. Its reading is the cost of the timing
-loop alone. repset compares the body against it to catch a body the engine reduced to nothing, and
-the memory pass subtracts it to cancel the pass's own bytes.
-
-### Memory pass
-
-The part of a process that reads how many heap bytes one call allocates, when `--measure` includes
-`memory`. It runs after timing, with samples of its own.
-
-### Clean sample and clean pair
-
-A memory sample is clean when no garbage collection ran between its two heap readings. A clean pair
-is a body sample and the empty-body sample that follows it, both clean. A sample that is not clean
-is flagged.
-
-### Band
-
-The accuracy the memory pass promises: a clean reading lands within the larger of 8 bytes per call
-and 0.2 % of what the body allocates.
-
-### Sink
-
-A place a body's result is stored so the engine cannot treat the work as unused. repset keeps one
-for shared-state cases; a benchmark can also keep its own, such as a module-level number it adds
-into.
-
-### Exception region
-
-Code inside a `try`, `catch` or `finally` block. An engine can compile a loop differently when it
-sits inside one.
-
-### Minor and full collection
-
-A garbage collection frees memory the program no longer uses. A minor collection sweeps only the
-young generation and is quick. A full collection sweeps the whole heap.
-
-### Young and old generation
-
-V8, the engine inside Node, splits its heap in two. New objects start in the young generation, which
-is small and collected often. Objects that survive collections move to the old generation, which is
-large and collected rarely.
+A way to build V8 that stores each reference to an object in 32 bits instead of 64, to save memory.
+Chrome builds V8 with it, which leaves a small integer 31 bits instead of 32.
 
 ### Promotion
 
@@ -229,32 +242,27 @@ Moving a surviving object from the young generation to the old one. Where the ob
 old generation decides how close together they sit in memory, which can change how fast a body walks
 them.
 
-### Tier-up
+### Quantized reading
 
-An engine first runs a function through a quick, simple compiler. Once the function has run often
-enough, the engine compiles it again with an optimizing compiler, and it runs faster. That switch is
-the tier-up, and it can happen partway through a measurement.
-
-### Inlining
-
-Copying a called function's body into its caller, so the call itself disappears. The engine does it
-to save the cost of a call. When the engine copies the body into the timing loop, the reading no
-longer separates the body from the loop.
-
-### Dead-code elimination
-
-Removing work whose result nothing uses. A body that returns a value nobody reads can lose that work
-to the optimizer, and its reading then measures less than the body does.
-
-### Page
-
-A fixed-size block of memory the engine places objects in. V8 fills the young generation's 256 KiB
-pages in order, so where an object lands depends on what was allocated before it.
+A reading that can only take whole multiples of the clock step. When a sample spans few clock steps,
+one step more or less is a large share of it, and the reading jumps between a few values.
 
 ### Resident memory
 
 The memory the operating system holds for a process: the engine's heap and everything else the
 process uses.
+
+### Shared-state and per-call case
+
+A shared-state case builds its state once with `setup`, and every call of `fn` reuses it. A per-call
+case sets `setupPerCall: true`: each call gets a fresh state, built before the call and torn down
+after it, off the clock.
+
+### Sink
+
+A place a body's result is stored so the engine cannot treat the work as unused. repset keeps one
+for shared-state cases; a benchmark can also keep its own, such as a module-level number it adds
+into.
 
 ### Small integer
 
@@ -262,10 +270,62 @@ An integer small enough that V8 stores it in place, inside the variable, with no
 Past that range, V8 stores the number as a separate 16-byte heap number, so every change to it
 allocates.
 
-### Pointer compression
+### Spread
 
-A way to build V8 that stores each reference to an object in 32 bits instead of 64, to save memory.
-Chrome builds V8 with it, which leaves a small integer 31 bits instead of 32.
+The standard deviation of a repetition's log ratio. The simulation of
+[contests record 4](contests.md#4-an-exact-signed-rank-test) sets it to a stated value.
+
+### Sweep, cell
+
+A sweep is a measurement run that varies one setting, such as a count or a warmup, over several
+bodies and many fresh processes, to see where a reading changes. A cell is one combination in a
+sweep, such as one body on one runtime at one setting. An A/A set varies no setting, so its cell is
+one body on one runtime, as its tables' `cell` column names it.
+
+### Tier-up
+
+An engine first runs a function through a quick, simple compiler. Once the function has run often
+enough, the engine compiles it again with an optimizing compiler, and it runs faster. That switch is
+the tier-up, and it can happen partway through a measurement.
+
+### Timing attempt
+
+One run of samples, timed after warmup and a forced collection. A process can discard an attempt and
+time another; the one it keeps gives the reading. The report's `timingAttemptCount` says how many
+attempts a process took.
+
+### Timing window
+
+The span in which a process takes its timed samples, after warmup.
+
+### V8
+
+The JavaScript engine inside Node and Chrome. Bun runs a different engine, JavaScriptCore.
+
+### Verdict words
+
+- **Proven:** the signed-rank test passed for a pair, after Holm's correction.
+- **Tied:** a pair got no verdict. The report's `tie` says why: `repetitions` when the test did not
+  pass, `timer` when the timer floor withheld the verdict of a proven pair.
+- **Found:** in a simulation, a test proved a real gap with the slower contender named slower.
+- **Called:** a rule named one contender slower, rightly or not.
+
+### Warmup
+
+The calls repset runs before timing starts. They let the engine compile the body, and let repset
+settle the calls per sample before any sample counts.
+
+### Window of repetitions
+
+A block of consecutive repetitions read as a contest of its own. The A/A analyses cut each contest
+of 100 repetitions into windows of the default count, 7, to see how often a contest of that size
+passes. A window of repetitions is not a timing window.
+
+### Young and old generation
+
+V8, the engine inside Node, splits its heap in two. New objects start in the young generation, which
+is small and collected often. Objects that survive collections move to the old generation, which is
+large and collected rarely.
 
 ## Which principles the records apply
 
@@ -291,7 +351,7 @@ decide most records:
   [a contest's fresh processes](contests.md#1-repetitions-of-fresh-processes-one-per-contender-back-to-back).
 - **#8, Diagnose loudly:**
   [the timing attempt that fails in `calibration`](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again),
-  [the empty-body check](timing.md#11-a-body-under-142-times-the-empty-body-fails),
+  [the empty-body check](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails),
   [`--expose-gc` in every child](timing.md#19-every-child-runs-with---expose-gc),
   [the tie on the timer](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied) and
   [memory on Node only](memory.md#3-node-only).
@@ -301,17 +361,39 @@ decide most records:
 These figures and rules appear in a record with no measurement behind them. Each keeps its record
 until a measurement backs it or replaces it.
 
-- [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the count of 200 clock steps was
-  never swept.
-- [Timing #10](timing.md#10-the-collection-is-a-minor-one-then-a-full-one): no recorded measurement
-  shows a body reading 2.3 times slower after a full collection alone.
-- [Timing #12](timing.md#12-the-body-runs-first-and-the-empty-run-has-loops-of-its-own): no recorded
-  measurement shows the 78 % slowdown or the empty body reading six times slow.
-- [Contests #4](contests.md#4-an-exact-signed-rank-test): no recorded measurement backs the judging
-  times of 0.1 s at 200 repetitions and 7 s at 800.
+- [Timing #3](timing.md#3-the-clock-step-is-probed-once-when-timing-starts): how often the probe
+  reads the true clock step. No report set holds the probe's readings.
+- [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the factor of 100 that grows a
+  count whose samples read no clock change. `timing-loop-variants-growth` ran the factors 10, 100
+  and 1000, but no process read a sample with no clock change, so the factor never acted. On Bun's 1
+  µs case, the count sweep read +0.00 % at every count, with intervals reaching +1.40 %, so a shift
+  under 1.40 % is not ruled out at 200 clock steps.
+- [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
+  does to the median, and to the mean of a body that allocates.
+- [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
+  at 1.42, for shared-state cases and fixed counts, comes from pmndrs/labs. The decision set found
+  nothing that separates a removed shared-state body from a real one, so no table places it.
+- [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
+  module code that never runs moves a Bun reading.
+- [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`
+  read −0.00 % to +1.69 %, so a shift under 1.69 % is not ruled out.
+- [Contests #4](contests.md#4-an-exact-signed-rank-test): the contaminated model's share of slow
+  processes, 5 %, and their shift, 5 standard deviations of the normal part. The A/A sets'
+  slow-shape tables measure both per cell, and record 5's grid uses them; records 1, 4 and 8 still
+  use 5 % and 5.
+- [Contests #7](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied): the floor's factor of
+  1.25 is gymrat's. `floor-m2` found no wrong verdict at any factor from 1 to 2, and its gaps did
+  not separate neighboring factors.
 - [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
-  the pass halving its calls from 64 to 16 without the collection.
+  the pass halving its calls twice, from 64 to 16, without the collection.
+- [Memory #2](memory.md#2-the-reading-is-an-allocation-count): no recorded measurement compares the
+  allocation count with `heapUsed`: none shows the count reading each body at its size, or
+  `heapUsed` moving with where a sample starts on its page.
 - [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
-  under 64 calls since the empty-body subtraction was added.
-- [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no test pins the 0.2
-  % fraction.
+  under 64 calls since the empty-body subtraction was added, and none sets the budget of 1 000 000
+  allocations per sample from the profiler's time and native memory per allocation.
+- [Memory #8](memory.md#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): no recorded
+  measurement shows whether a collection inside a sample still moves the allocation count, which
+  counts the objects a collection frees.
+- [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
+  measurement reads the allocation count against the band.

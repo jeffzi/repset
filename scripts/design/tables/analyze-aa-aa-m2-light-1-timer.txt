@@ -1,0 +1,19 @@
+# report 1, aa-01.json.gz: seed 1949697419, joint level 1 − 0.05/14
+# report 1: failed results 0
+
+# timer
+report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+1       node aa-50ns            49.1744 ns  36     27/200    0.488 %     0.609 %  0.000 %  0
+1       node aa-1us             958.333 ns  41     10/200    0.475 %     0.594 %  0.000 %  0
+1       node aa-100us           92584.0 ns  10     26/200    0.044 %     0.055 %  0.022 %  0
+1       node aa-each            929.200 ns  21     39/200    0.630 %     0.788 %  0.000 %  200
+1       node aa-inlined         883.400 ns  5      48/200    0.663 %     0.829 %  0.000 %  200
+1       node aa-allocating      4.67794 ns  0      191/200   0.297 %     0.371 %  0.073 %  0
+1       node aa-setup-per-call  2468.75 ns  3      120/200   0.415 %     0.519 %  0.191 %  0
+1       bun aa-50ns             116.319 ns  34     17/200    0.518 %     0.648 %  0.000 %  0
+1       bun aa-1us              1255.86 ns  64     10/200    0.466 %     0.583 %  0.000 %  0
+1       bun aa-100us            152667 ns   4      33/200    0.027 %     0.034 %  0.000 %  0
+1       bun aa-each             929.200 ns  64     5/200     0.490 %     0.613 %  0.000 %  0
+1       bun aa-inlined          929.200 ns  79     4/200     0.490 %     0.613 %  0.000 %  0
+1       bun aa-allocating       4.17723 ns  0      153/200   0.489 %     0.611 %  0.025 %  0
+1       bun aa-setup-per-call   1255.86 ns  9      30/200    0.466 %     0.583 %  0.005 %  0

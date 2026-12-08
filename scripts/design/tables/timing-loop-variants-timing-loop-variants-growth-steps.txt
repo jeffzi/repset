@@ -1,0 +1,6 @@
+# steps: median time per call in clock steps over every factor
+body        runtime  processes  steps
+part-step   bun      36         1.121
+under-step  bun      36         0.367
+part-step   node     36         0.360
+under-step  node     36         0.065

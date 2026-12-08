@@ -1,0 +1,6 @@
+# rounds rejected for their end load: each try's start and end one-minute load
+round  try  start load  end load
+  124    1        1.89      3.66
+  154    1        2.00      3.09
+  184    1        1.94      3.09
+  244    1        1.85      3.21

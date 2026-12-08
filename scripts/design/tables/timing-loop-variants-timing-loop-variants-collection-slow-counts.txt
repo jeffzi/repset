@@ -1,0 +1,4 @@
+# slow counts against repset: Fisher's p, power at 0.05/2, rounds for 80 % power
+body          runtime  variant    slow      repset    p     power  rounds
+square-roots  node     full-only  0 of 100  0 of 100  1.00  0.000  200
+walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  200

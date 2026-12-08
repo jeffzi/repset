@@ -1,0 +1,73 @@
+# gaps-11 — 2026-12-06T05:37:49.597Z
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# conditions: 0 busy workers, quiet at 1.73
+# command: node dist/cli.js scripts/design/contests/gaps.bench.ts --node-import tsx -o gaps-11.json
+# start load: 1.73
+listing scripts/design/contests/gaps.bench.ts
+measuring gap-2/slow on node
+measuring gap-2/base on node
+measuring gap-2/slow on node
+measuring gap-2/base on node
+measuring gap-2/base on node
+measuring gap-2/slow on node
+measuring gap-2/slow on node
+measuring gap-2/base on node
+measuring gap-2/slow on node
+measuring gap-2/base on node
+measuring gap-2/base on node
+measuring gap-2/slow on node
+measuring gap-2/slow on node
+measuring gap-2/base on node
+measuring gap-5/base on node
+measuring gap-5/slow on node
+measuring gap-5/base on node
+measuring gap-5/slow on node
+measuring gap-5/slow on node
+measuring gap-5/base on node
+measuring gap-5/base on node
+measuring gap-5/slow on node
+measuring gap-5/slow on node
+measuring gap-5/base on node
+measuring gap-5/slow on node
+measuring gap-5/base on node
+measuring gap-5/base on node
+measuring gap-5/slow on node
+measuring gap-15/slow on node
+measuring gap-15/base on node
+measuring gap-15/slow on node
+measuring gap-15/base on node
+measuring gap-15/slow on node
+measuring gap-15/base on node
+measuring gap-15/base on node
+measuring gap-15/slow on node
+measuring gap-15/slow on node
+measuring gap-15/base on node
+measuring gap-15/slow on node
+measuring gap-15/base on node
+measuring gap-15/base on node
+measuring gap-15/slow on node
+node 26.13.1
+
+gap-2 · 7 repetitions
+──────────┬────────┬───────┬─────
+contender │ median │ ratio │ rank
+──────────┼────────┼───────┼─────
+base      │ 958 ns │ 1.00× │    1
+slow      │ 977 ns │ 1.02× │    2
+
+gap-5 · 7 repetitions
+──────────┬─────────┬───────┬─────
+contender │  median │ ratio │ rank
+──────────┼─────────┼───────┼─────
+base      │  958 ns │ 1.00× │    1
+slow      │ 1.01 µs │ 1.05× │    2
+
+gap-15 · 7 repetitions
+──────────┬─────────┬───────┬─────
+contender │  median │ ratio │ rank
+──────────┼─────────┼───────┼─────
+base      │  958 ns │ 1.00× │    1
+slow      │ 1.10 µs │ 1.15× │    2
+exit 0
+# end load: 1.53 — 2026-12-06T05:38:56.983Z

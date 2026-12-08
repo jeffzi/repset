@@ -1,0 +1,4 @@
+Record 1: body size against spread
+runtime  bodies  size rank corr  smallest corr off zero at 0.05
+bun      6       +0.77           0.886
+node     7       -0.21           0.786

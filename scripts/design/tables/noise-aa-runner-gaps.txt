@@ -1,0 +1,4 @@
+Record 1: two processes of identical code
+runtime  pairs  largest gap  quietest body   noisiest body            noisiest/quietest
+bun      600    37.1 %       aa-50ns 2.3 %   aa-setup-per-call 5.0 %  2x
+node     700    29.4 %       aa-100us 1.1 %  aa-each 9.1 %            8x

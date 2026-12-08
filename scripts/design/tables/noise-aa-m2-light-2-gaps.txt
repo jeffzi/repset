@@ -1,0 +1,4 @@
+Record 1: two processes of identical code
+runtime  pairs  largest gap  quietest body     noisiest body      noisiest/quietest
+bun      700    10.0 %       aa-inlined 0.0 %  aa-100us 1.6 %     108x
+node     700    59.7 %       aa-1us 0.2 %      aa-inlined 10.1 %  65x

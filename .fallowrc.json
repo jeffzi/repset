@@ -4,6 +4,9 @@
   "supportEntry": [
     "scripts/*.ts",
     "scripts/timing-gate/*.ts",
+    "scripts/design/contests/*.ts",
+    "scripts/design/timing/*.ts",
+    "scripts/design/memory/*.ts",
     "scripts/check-timing-accuracy/timing-accuracy.bench.ts",
     "examples/*.ts",
     "docs/snippets/*.ts",

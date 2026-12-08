@@ -1,0 +1,4 @@
+Record 1: two processes of identical code
+runtime  pairs  largest gap  quietest body  noisiest body         noisiest/quietest
+bun      700    50.6 %       aa-each 0.0 %  aa-allocating 19.5 %  405x
+node     700    46.1 %       aa-50ns 0.2 %  aa-each 7.0 %         39x

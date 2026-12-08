@@ -1,0 +1,14 @@
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant           processes  median   slow
+square-roots  bun      collection-first  12         1220.29  0
+square-roots  bun      empty-first       12         1220.29  0
+square-roots  bun      repset            12         1220.29  0
+walk-objects  bun      collection-first  12         4875.00  0
+walk-objects  bun      empty-first       12         4885.50  0
+walk-objects  bun      repset            12         4854.25  0
+square-roots  node     collection-first  12         958.33   0
+square-roots  node     empty-first       12         958.33   0
+square-roots  node     repset            12         958.33   0
+walk-objects  node     collection-first  12         3583.33  0
+walk-objects  node     empty-first       12         3680.33  1
+walk-objects  node     repset            12         3514.00  0

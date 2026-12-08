@@ -1,0 +1,4 @@
+# each count's processes over 12 rounds
+count  processes  median ns/call  log spread  distinct medians  clock steps
+    2         12         1250.00      0.84 %                 5         61.0
+    4         12         1255.13      0.43 %                 4        122.5

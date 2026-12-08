@@ -1,6 +1,7 @@
 /**
  * Embeds source files into markdown: each `<!-- docs CODE src="./x.ts" -->` block's content becomes
- * a `ts` fence holding the file at `src`, resolved from the markdown file's directory.
+ * a fence holding the file at `src`, resolved from the markdown file's directory. The fence's
+ * language is the block's `lang` option, or `ts` when it has none.
  *
  * Run as `node scripts/embed-code.ts <markdown files>`.
  */
@@ -59,7 +60,8 @@ async function fence(markdownPath: string, attributes: string): Promise<string> 
     .filter((line) => !CHECKER_DIRECTIVE.test(line));
   const header = options.get("header");
   if (header !== undefined) shown.unshift(header);
-  return [`${FENCE}ts`, ...shown, FENCE].join("\n");
+  const lang = options.get("lang") ?? "ts";
+  return [`${FENCE}${lang}`, ...shown, FENCE].join("\n");
 }
 
 async function embedFile(markdownPath: string, markdown: string): Promise<string> {
@@ -87,10 +89,11 @@ async function embedFile(markdownPath: string, markdown: string): Promise<string
 }
 
 /**
- * Rewrite each `CODE` block in the given markdown files to a `ts` fence holding its source file,
- * without the lines that hold only an oxlint or fallow directive, under the block's `header` option
- * if any. Markers other than `CODE` are left as they are, and the newlines around a block's content
- * are kept as written. No file is written until every file has been embedded.
+ * Rewrite each `CODE` block in the given markdown files to a fence holding its source file, in the
+ * language its `lang` option names or `ts` when it names none, without the lines that hold only an
+ * oxlint or fallow directive, under the block's `header` option if any. Markers other than `CODE`
+ * are left as they are, and the newlines around a block's content are kept as written. No file is
+ * written until every file has been embedded.
  *
  * @param files - Paths of the markdown files to rewrite.
  * @returns The markdown files that changed.

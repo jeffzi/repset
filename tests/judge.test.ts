@@ -1,73 +1,47 @@
 import { describe, expect, it } from "vitest";
 
-import { contestOf, hodgesLehmann, holm, signedRankInterval, signedRankP } from "../src/judge.js";
-import type {
-  CaseMeasurement,
-  ContestPair,
-  FailedResult,
-  MeasuredResult,
-  Result,
-} from "../src/report.js";
+import {
+  contestOf,
+  hodgesLehmann,
+  holm,
+  isTimed,
+  logRatios as judgedLogRatios,
+  signedRankInterval,
+  signedRankP,
+  type TimedResult,
+} from "../src/judge.js";
+import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
 import { errorOf } from "./helpers/error-of.js";
-import { measured, memoryOf, runtimeOf } from "./helpers/fake-children.js";
+import { memoryOf, runtimeOf } from "./helpers/fake-children.js";
 import { repeated } from "./helpers/repeated.js";
-import { bytesPerCall, nsPerCall } from "./helpers/report-results.js";
+import {
+  bytesPerCall,
+  contenderBase,
+  contenderOver,
+  failedContender,
+  nsPerCall,
+  processesAt,
+  processesOf,
+} from "./helpers/report-results.js";
 
-/** What every result of contender `key` of contest `concat` on Node holds. */
-function base(
-  key: string,
-): Pick<Result, "id" | "name" | "contender" | "params" | "file" | "runtime" | "setupPerCall"> {
-  return {
-    id: `concat/${key}`,
-    name: "concat",
-    contender: key,
-    params: {},
-    file: "concat.bench.ts",
-    runtime: runtimeOf("node"),
-    setupPerCall: false,
-  };
-}
-
-/** The measurement of repetition `repetition` timed at `median`. */
-function timedIn(repetition: number, median: number): CaseMeasurement {
-  return { repetition, orderInRepetition: 1, time: measured(median).time, memory: null };
-}
-
-/** The median of `values`, the mean of the two middle values when their count is even. */
-function medianOf(values: readonly number[]): number {
-  const sorted = values.toSorted((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] ?? Number.NaN)
-    : ((sorted[middle - 1] ?? Number.NaN) + (sorted[middle] ?? Number.NaN)) / 2;
-}
+const CONTEST = "concat";
 
 /** Contender `key`, timed in repetition `i + 1` at `medians[i]`, its headline at `resolution` or `nsPerCall`'s default. */
 function timed(key: string, medians: readonly number[], resolution?: number): MeasuredResult {
-  const [first, ...rest] = medians.map((median, index) => timedIn(index + 1, median));
+  const [first, ...rest] = medians;
   if (first === undefined) throw new RangeError("a timed contender needs one repetition");
-  return {
-    ...base(key),
-    status: "ok",
-    error: null,
-    time: nsPerCall(medianOf(medians), resolution),
-    memory: null,
-    measurements: [first, ...rest],
-  };
+  return contenderOver(CONTEST, key, processesAt(1, [first, ...rest]), { resolution });
 }
 
 /** Contender `key`, timed at `median` in each repetition of `repetitions`. */
 function timedOver(key: string, repetitions: readonly number[], median: number): MeasuredResult {
-  const [first, ...rest] = repetitions.map((repetition) => timedIn(repetition, median));
+  const [first, ...rest] = repetitions;
   if (first === undefined) throw new RangeError("a timed contender needs one repetition");
-  return {
-    ...base(key),
-    status: "ok",
-    error: null,
-    time: nsPerCall(median),
-    memory: null,
-    measurements: [first, ...rest],
-  };
+  return contenderOver(
+    CONTEST,
+    key,
+    processesOf([[first, median], ...rest.map((repetition) => [repetition, median] as const)]),
+  );
 }
 
 /** The repetitions from `first` to `last`, both included. */
@@ -79,17 +53,24 @@ function span(first: number, last: number): number[] {
 function naming(key: string, repetitions: readonly number[]): RegExp {
   return new RegExp(
     [
-      `concat/${key}`,
+      `${CONTEST}/${key}`,
       ...repetitions.map((repetition) => String.raw`\b${String(repetition)}\b`),
     ].join("[^/]*"),
     "u",
   );
 }
 
+/** Contender `key` as the judge's timed result, measured in one process per `[repetition, median]` entry, in the order given. */
+function timedResult(key: string, entries: Parameters<typeof processesOf>[0]): TimedResult {
+  const result = contenderOver(CONTEST, key, processesOf(entries));
+  if (!isTimed(result)) throw new RangeError("contenderOver times every process");
+  return result;
+}
+
 /** Contender `key`, measured in repetition 1 for its memory alone, `bytes` per call. */
 function memoryOnly(key: string, bytes: number): MeasuredResult {
   return {
-    ...base(key),
+    ...contenderBase(CONTEST, key),
     status: "ok",
     error: null,
     time: null,
@@ -100,17 +81,8 @@ function memoryOnly(key: string, bytes: number): MeasuredResult {
 
 /** Contender `key`, timed at `medians` in the repetitions before the one it failed in. */
 function failed(key: string, medians: readonly number[]): FailedResult {
-  return {
-    ...base(key),
-    status: "failed",
-    error: { phase: "fn", message: "kiwi", stack: null, teardownError: null, output: "" },
-    time: null,
-    memory: null,
-    measurements: [
-      ...medians.map((median, index) => timedIn(index + 1, median)),
-      { repetition: medians.length + 1, orderInRepetition: 1, time: null, memory: null },
-    ],
-  };
+  const [first, ...rest] = medians;
+  return failedContender(CONTEST, key, first === undefined ? [] : processesAt(1, [first, ...rest]));
 }
 
 /** The contest of one timed contender per key of `byKey`, in key order, each at its key's entry of `resolutions`. */
@@ -514,6 +486,47 @@ describe("contestOf", () => {
         { id: "concat/loop", ratio: null, rank: null },
         { id: "concat/join", ratio: null, rank: null },
       ]);
+    });
+  });
+});
+
+describe("logRatios", () => {
+  it("returns ln(median_b / median_a) per repetition, in repetition order", () => {
+    const a = timedResult("a", [
+      [2, 200],
+      [3, 400],
+      [1, 100],
+    ]);
+    const b = timedResult("b", [
+      [3, 360],
+      [1, 110],
+      [2, 220],
+    ]);
+
+    const ratios = judgedLogRatios(a, b);
+
+    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
+  });
+
+  describe("when the contenders ran different repetitions", () => {
+    it("names each contender's lone repetitions in ascending order, whatever order they were measured in", () => {
+      const a = timedResult("a", [
+        [9, 100],
+        [1, 100],
+        [2, 100],
+        [7, 100],
+      ]);
+      const b = timedResult("b", [
+        [1, 200],
+        [8, 200],
+        [2, 200],
+        [6, 200],
+      ]);
+
+      const error = errorOf(() => judgedLogRatios(a, b));
+
+      expect(error).toHaveProperty("message", expect.stringMatching(naming("a", [7, 9])));
+      expect(error).toHaveProperty("message", expect.stringMatching(naming("b", [6, 8])));
     });
   });
 });

@@ -1,7 +1,7 @@
 # Memory
 
-How `--measure memory` reads the heap bytes one call allocates, and why. This document groups the
-records by topic:
+How `--measure memory` reads the heap bytes one call allocates, how `--measure retained` reads the
+bytes a call leaves alive, and why. This document groups the records by topic:
 
 - [The pass](#the-pass) itself
 - [The accuracy promise](#the-accuracy-promise)
@@ -323,12 +323,13 @@ not heap growth, since older objects the sample released are not subtracted.
 
 The profiler reads them with `includeObjectsCollectedByMajorGC` and
 `includeObjectsCollectedByMinorGC` off, so its profile holds only what is still alive. Each reading
-takes a body sample and an empty-body sample at a count and at twice that count. It subtracts the
-empty-body sample from the body sample at each count, then takes the difference at twice the count
-less the difference at the count, over the count. The count is half the calls the
-[doubling samples](#5-64-calls-per-sample-with-no-warmup-calls) leave the pairs to start at, and at
-least 1. A body that starts its pairs at 64 is therefore read at 32 and 64. The pass takes 21
-readings, as many as its [clean pairs](#6-21-clean-pairs), all at the same count.
+takes a body sample and an empty-body sample at a count `n` and at twice that count. It subtracts
+the empty-body sample from the body sample at each count. The reading is that difference at twice
+the count, less the difference at the count, all divided by the count: `(D(2n) − D(n)) / n`, where
+`D(c)` is the body sample's bytes less the empty-body sample's at `c` calls. The count is half the
+calls the [doubling samples](#5-64-calls-per-sample-with-no-warmup-calls) leave the pairs to start
+at, and at least 1. A body that starts its pairs at 64 is therefore read at 32 and 64. The pass
+takes 21 readings, as many as its [clean pairs](#6-21-clean-pairs), all at the same count.
 
 **Why.** A body's retained bytes have a part that grows with the calls and a part that does not. The
 part that does not grow is state the body replaces, such as a fixed ring it refills. It also

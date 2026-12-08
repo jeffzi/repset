@@ -121,7 +121,8 @@ An A/A contest pits two copies of one function against each other.
 
 ### Allocation removal
 
-The optimizer proves that an object never leaves the function and stops allocating it.
+The optimizer proves that no code outside a function can reach an object the function creates (the
+function neither returns it nor stores it anywhere outside), and then stops allocating that object.
 
 ### Band
 

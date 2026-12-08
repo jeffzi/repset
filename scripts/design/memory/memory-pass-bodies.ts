@@ -132,6 +132,12 @@ const SLOTS_12288 = { length: 12_288 };
 /** The two-field objects a `objects` call allocates. */
 const MANY_OBJECTS = 100_000;
 
+/** The two-field objects a `objects-10k` call allocates. */
+const TEN_THOUSAND_OBJECTS = 10_000;
+
+/** The heap numbers a `numbers` call allocates, 16 bytes each: 992 000 bytes, just under 1 MB. */
+const HEAP_NUMBERS = 62_000;
+
 /**
  * The two-field objects a `past-young` call allocates: 40 000 000 bytes, more than the young
  * generation holds, so a collection lands inside every sample.
@@ -140,6 +146,12 @@ const PAST_YOUNG_OBJECTS = 1_000_000;
 
 /** Where the object bodies store each object, by index, so no store can be dropped. */
 const ring: object[] = Array.from({ length: 1024 }, () => ({}));
+
+/**
+ * Where the `numbers` body stores each number, by index. It starts holding objects, so its slots
+ * stay tagged and each fractional number stored is boxed as a fresh heap number.
+ */
+const numberRing: unknown[] = Array.from({ length: 1024 }, () => ({}));
 
 /** The bytes of an array of `slots` slots created at its final length. */
 function arrayBytes(slots: number): number {
@@ -162,6 +174,17 @@ function arrayBody(name: string, slots: { readonly length: number }): PassBody {
 }
 
 /**
+ * Stores `count` fresh heap numbers, 16 bytes each, in the number ring.
+ *
+ * @param count - How many numbers to allocate.
+ * @returns The number ring, so the body returns a value that depends on the loop.
+ */
+function storeNumbers(count: number): readonly unknown[] {
+  for (let index = 0; index < count; index++) numberRing[index & 1023] = index + 0.5;
+  return numberRing;
+}
+
+/**
  * Stores `count` fresh two-field objects of small integers, 40 bytes each, in the ring.
  *
  * @param count - How many objects to allocate.
@@ -176,9 +199,10 @@ function storeObjects(count: number): readonly object[] {
  * The `reading` measure's bodies: `pairs`, the shape the suite pins at 49 200 bytes per call (1024
  * two-field objects in an array created at its final length); single arrays of about 2, 8, 32 and
  * 96 KiB and the 8 KiB one per call; `past-young`, which allocates past the young generation within
- * one call; and `objects`, 100 000 objects per call, which repset's sample allocation budget
- * starts below 64 calls. `past-young`'s size is left unknown: the table prints its readings, which
- * the collections inside each sample move.
+ * one call; and `numbers`, 62 000 heap numbers per call, `objects-10k`, 10 000 objects per call,
+ * and `objects`, 100 000 objects per call, which repset's sample byte budget starts below 64 calls.
+ * `past-young`'s size is left unknown: the table prints its readings, which the collections inside
+ * each sample move.
  */
 export const READING_BODIES: readonly PassBody[] = [
   {
@@ -214,6 +238,24 @@ export const READING_BODIES: readonly PassBody[] = [
       kind: "sharedState",
       setup: () => undefined,
       fn: () => storeObjects(PAST_YOUNG_OBJECTS),
+    },
+  },
+  {
+    name: "numbers",
+    bytesPerCall: 16 * HEAP_NUMBERS,
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => storeNumbers(HEAP_NUMBERS),
+    },
+  },
+  {
+    name: "objects-10k",
+    bytesPerCall: 40 * TEN_THOUSAND_OBJECTS,
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => storeObjects(TEN_THOUSAND_OBJECTS),
     },
   },
   {

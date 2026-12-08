@@ -5,6 +5,7 @@ import { type Case, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
 import {
   countingFlaggedPairs,
   passReadingOf,
+  readingPassOf,
   readingSettingsOf,
   settingsOf,
 } from "../../scripts/design/memory/memory-pass-variants-child.js";
@@ -29,11 +30,13 @@ function detectorCounting(counts: readonly number[]): () => Promise<CollectionDe
 describe("countingFlaggedPairs", () => {
   it("counts a pair flagged when its body sample or its empty sample counted a collection, passing each count on", async () => {
     const counts = [0, 0, 2, 0, 0, 1, 1, 1, 0, 0];
-    const counting = countingFlaggedPairs(detectorCounting(counts));
+    let bodyCalls = 0;
+    const counting = countingFlaggedPairs(detectorCounting(counts), () => bodyCalls);
     const detector = await counting.detector();
 
-    const returned = counts.map(() => {
+    const returned = counts.map((_, index) => {
       detector.start();
+      if (index % 2 === 0) bodyCalls += 1;
       return detector.stop();
     });
 
@@ -137,6 +140,98 @@ describe("passReadingOf", () => {
         passRan: callsBeforePass !== undefined,
         timedFirst: (callsBeforePass ?? 0) >= DEFAULT_MIN_SAMPLES,
       }).toStrictEqual({ passRan: true, timedFirst });
+    },
+  );
+});
+
+/** A shared-state body allocating 10 000 two-field objects per call, past the default budget at 64 calls. */
+function objectsBody(): Case<unknown> {
+  return {
+    kind: "sharedState",
+    setup: () => undefined,
+    fn: () => Array.from({ length: 10_000 }, (_, index) => ({ index, next: index + 1 })),
+  };
+}
+
+/** The body's call inside the doubling's 8-call sample, calls 8 to 15. */
+const DOUBLING_CALL = 12;
+
+/** The body's call inside the first pair's body sample, calls 16 to 19 when the pairs start at 4. */
+const FIRST_PAIR_CALL = 18;
+
+/** A shared-state body that runs `gc` on each of the `collectAt` calls. */
+function collectingOnCalls(gc: () => void, collectAt: readonly number[]): Case<unknown> {
+  let calls = 0;
+  return {
+    kind: "sharedState",
+    setup: () => undefined,
+    fn: () => {
+      calls += 1;
+      if (collectAt.includes(calls)) gc();
+      return calls;
+    },
+  };
+}
+
+describe("readingPassOf", () => {
+  const fullGc = enabledGc();
+
+  beforeEach(() => {
+    vi.stubGlobal("gc", () => {
+      fullGc();
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it(
+    "starts heap-used at 64 calls on a body past the byte budget",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const written = await readingPassOf(
+        objectsBody(),
+        "alone",
+        readingSettingsOf("heap-used", "0"),
+      );
+
+      expect(written.startCalls).toBe(64);
+    },
+  );
+
+  it(
+    "reports the calls the pairs started at, not those of a doubling sample a collection ended",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const written = await readingPassOf(
+        collectingOnCalls(fullGc, [DOUBLING_CALL]),
+        "alone",
+        readingSettingsOf(REPSET, "0"),
+      );
+
+      expect(written.startCalls).toBe(4);
+    },
+  );
+
+  it.each([
+    { collected: "only a doubling sample", collectAt: [DOUBLING_CALL], flaggedPairs: 0 },
+    {
+      collected: "a doubling sample and the first pair's body sample",
+      collectAt: [DOUBLING_CALL, FIRST_PAIR_CALL],
+      flaggedPairs: 1,
+    },
+  ])(
+    "counts $flaggedPairs flagged pairs when a collection lands in $collected",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async ({ collectAt, flaggedPairs }) => {
+      const written = await readingPassOf(
+        collectingOnCalls(fullGc, collectAt),
+        "alone",
+        readingSettingsOf(REPSET, "0"),
+      );
+
+      expect(written.flaggedPairs).toBe(flaggedPairs);
     },
   );
 });

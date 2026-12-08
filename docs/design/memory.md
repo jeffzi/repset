@@ -82,17 +82,31 @@ would not have met. No recorded measurement backs that halving, so it is on the 
 
 ### 5. 64 calls per sample, with no warmup calls
 
-The pass starts at 64 calls per sample, or fewer under an allocation budget, and makes no warmup
-calls. Before its first sample, the pass calls `fn` once, under the profiler, to check that its
-result has no callable `then`, as a Promise does, and to count that call's allocations. The budget
-is 1 000 000 allocations per sample. When 64 calls of that many allocations would reach it, the pass
-starts at the most calls that keep a sample under it, at least 1.
+The pass starts its pairs at 64 calls per sample, or fewer under a budget of 16 000 000 bytes per
+sample. Before its first sample, the pass calls `fn` once, outside the profiler, to check that its
+result has no callable `then`, as a Promise does. It then takes body samples at 1, 2, 4 and so on
+calls, each taken as any sample is, and doubles while the last sample had no collection inside and
+twice its bytes stay under the budget, up to 64 calls. The pairs start at the last count taken. A
+doubling sample that a collection lands inside, or that reads the budget or more, ends the doubling,
+and the pairs start at half its calls, at least 1. These are up to seven samples, 127 calls of the
+body at most, and the pass makes no other warmup calls. A body that allocates 250 000 bytes or more
+per call starts under 64 calls.
 
-**Why.** That was the smallest setting that held every test body within its band, both after timing
-and alone. At 64 calls a per-call case also holds at most 64 states at once (see
-[per-call states](#10-per-call-states-are-built-before-the-first-mark)). The profiler's time and
-native memory grow with each allocation it records, so the budget bounds both per sample. The
-budget's figure is on the list of figures [not yet measured](README.md#not-yet-measured).
+**Why.** 64 calls was the smallest setting that held every test body within its band, both after
+timing and alone. At 64 calls a per-call case also holds at most 64 states at once (see
+[per-call states](#10-per-call-states-are-built-before-the-first-mark)).
+
+The budget bounds the profile entries a sample records, which the profiler's time and resident
+memory grow with. It counts bytes, not entries, because one call's count of entries moves with V8's
+JIT state: in some optimized code one entry stands for several objects, its size scaled to match,
+while the bytes stay the same. No entry is smaller than 16 bytes, the size of a heap number, so 16
+000 000 bytes hold a sample to at most 1 000 000 entries.
+
+The pass doubles from 1 call instead of sizing its start from one call, because no single call
+bounds the calls after it. A cold body can allocate little in an early call, while V8 replaces its
+loop midway, and then allocate in full in the calls that follow. Doubling meets those calls at 1 or
+2 calls per sample, where they cost about one call's entries. The budget's figure is on the list of
+figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
@@ -173,9 +187,18 @@ With `setupPerCall`, the pass builds every state a sample uses before the sample
 tears them down after the second.
 
 **Why.** Only `fn` then allocates between the two marks. Starting at 64 calls caps the states alive
-at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls, against
-nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its collection
-cannot land between a later sample's marks.
+at once. On the pass that read `heapUsed`, before the profiler, the heaviest per-call cases peaked
+at about 200 MiB of resident memory at 64 calls, against nearly 2 GiB at 4096. That figure leaves
+out the profiler's own cost. Every torn-down state is released before the next sample, so its
+collection cannot land between a later sample's marks. The doubling samples build and tear down
+their states the same way.
+
+The profiler's resident memory grows with the entries a sample records, most of it when the profile
+is read back through the inspector. For a body whose bytes per call are steady, the
+[byte budget](#5-64-calls-per-sample-with-no-warmup-calls) bounds that cost per sample. A body whose
+one call allocates past the budget costs memory in proportion, at one call per sample, since no
+sample holds fewer calls. A cold body can cost about one such call before the optimizer removes its
+allocations.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 

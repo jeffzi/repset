@@ -390,8 +390,12 @@ until a measurement backs it or replaces it.
   allocation count with `heapUsed`: none shows the count reading each body at its size, or
   `heapUsed` moving with where a sample starts on its page.
 - [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
-  under 64 calls since the empty-body subtraction was added, and none sets the budget of 1 000 000
-  allocations per sample from the profiler's time and native memory per allocation.
+  under 64 calls since the empty-body subtraction was added, and none sets the budget of 16 000 000
+  bytes per sample from the profiler's time and resident memory per profile entry. No recorded
+  measurement shows what the doubling start costs on a cold body.
+- [Memory #10](memory.md#10-per-call-states-are-built-before-the-first-mark): no recorded
+  measurement gives the profiler's resident memory per profile entry, or a process's peak at the
+  byte budget.
 - [Memory #8](memory.md#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): no recorded
   measurement shows whether a collection inside a sample still moves the allocation count, which
   counts the objects a collection frees.

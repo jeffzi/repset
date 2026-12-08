@@ -259,6 +259,12 @@ revisions takes a comparison tool.
 - **When a collection interferes.** When a garbage collection runs inside a sample, repset halves
   the calls per sample and starts its count of clean samples again. A row reads `no clean pair` when
   every sample was disturbed.
+- **What it costs.** The profiler costs resident memory in proportion to what a sample allocates.
+  repset keeps a sample under 16 MB of allocations, fewer calls per sample for a heavier body, but
+  one call is the floor: a body that allocates tens of megabytes per call can cost hundreds of MiB.
+- **Without `time`.** `--measure memory` reads each body cold, before V8 has optimized it. An
+  unoptimized call can allocate objects the optimizer later removes, so it can read more bytes, and
+  cost one such call's memory, than the same body read after timing.
 - **With `setupPerCall`.** To read memory, repset sets up every call of a sample before it runs the
   first, so one sample's per-call states are alive together. To read an empty call, it also sets up
   and tears down states it never passes to `fn`. State shared across calls, such as a pool or a

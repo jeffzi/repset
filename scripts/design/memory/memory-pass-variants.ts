@@ -17,9 +17,10 @@
  * - `start`: the pass from each starting calls per sample `--starts` lists, whole numbers of 1 or
  *   more (default 1,4,16,64), one variant per start, named by it.
  * - `reading`: on the bodies of `READING_BODIES`, the pass reading `heapUsed` around each sample,
- *   `heap-used`, against repset's own pass and its allocation count, `repset`, both from 64 calls;
+ *   `heap-used`, which starts every body at 64 calls, against repset's own pass, `repset`, which
+ *   doubles its samples up to 64 calls under its byte budget;
  *   each again, `heap-used 1m` and `repset 1m`, in processes started with
- *   `--max-semi-space-size=1`; and on `objects`, `repset <budget>` at each sample allocation
+ *   `--max-semi-space-size=1`; and on `objects-10k`, `repset <budget>` at each sample byte
  *   budget of `SAMPLE_BUDGETS`. A `heapUsed` reading moves with where a sample starts on its 256 KiB
  *   young-generation page, so before each sample a process allocates a young filler after the
  *   forced collection: round r of n starts every sample of its processes (r - 1) / n of a page
@@ -156,7 +157,7 @@ const READING_VARIANTS = ["heap-used", "repset", "heap-used 1m", "repset 1m"];
 const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
 
 /** The body `reading` also reads with repset at each budget of `SAMPLE_BUDGETS`. */
-const BUDGET_BODY = "objects";
+const BUDGET_BODY = "objects-10k";
 
 /** `reading`'s variants on {@link BUDGET_BODY} beside its own: repset at each sample budget. */
 const BUDGET_VARIANTS = [...SAMPLE_BUDGETS.keys()].map((budget) => `repset ${budget}`);

@@ -200,14 +200,14 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
     // past the spawn timeout.
-    it("reads a body of 100 000 objects per call within its band at fewer calls per sample", async () => {
+    it("reads a body of 100 000 objects per call within its band at no more than 2 calls per sample", async () => {
       const run = await spawnChild(measuringMemory("many-objects"));
 
       const result = resultLine(run.fd3);
       expect({
         within: Math.abs(memoryMedian(result) - 4_000_000) <= 8000,
-        reduced: Number(memoryCalls(result)) < 64,
-      }).toStrictEqual({ within: true, reduced: true });
+        atMostTwo: Number(memoryCalls(result)) <= 2,
+      }).toStrictEqual({ within: true, atMostTwo: true });
     });
 
     describe("when the child may not connect to the inspector", () => {

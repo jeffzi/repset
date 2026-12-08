@@ -28,7 +28,7 @@ export interface PassWindow {
   readonly collect: (gc: Collector) => void;
   readonly reading: SampleReading;
   readonly detector: CollectionDetector;
-  /** The last sample's bytes, then the allocations of the body's first call. */
+  /** The last sample's bytes. */
   readonly readings: Float64Array;
 }
 
@@ -50,23 +50,26 @@ function emptyBody(): void {
 }
 
 /**
- * Takes pairs of a body sample and an empty sample until {@link PASS_PAIRS} are clean. A flagged
- * pair halves the calls per sample and starts the count again; at one call, it is taken again, up
- * to {@link PASS_PAIRS} extra pairs.
+ * Takes pairs of a body sample and an empty sample until {@link PASS_PAIRS} are clean, starting at
+ * the calls per sample the doubling samples allow (see {@link doubledCalls}). A flagged pair halves
+ * the calls per sample and starts the count again; at one call, it is taken again, up to
+ * {@link PASS_PAIRS} extra pairs.
  *
  * @param sampler - Takes the case's samples.
  * @param window - Holds each sample's readings.
- * @param startCalls - The calls per sample the first pair takes.
+ * @param mostCalls - The most calls per sample the first pair takes: a whole number of 1 or more.
+ * @param budget - The bytes one sample may read, which bound the calls the first pair takes.
  * @returns The `memory` block of the pairs kept at the final calls per sample.
  * @throws What a sample throws.
  */
 export function takePairs(
   sampler: PassSampler,
   window: PassWindow,
-  startCalls: number,
+  mostCalls: number,
+  budget: number,
 ): MeasuredMemory {
   const differences = new Float64Array(PASS_PAIRS);
-  let calls = startCalls;
+  let calls = doubledCalls(sampler, window, mostCalls, budget);
   let kept = 0;
   let extras = 0;
   while (kept < PASS_PAIRS) {
@@ -90,6 +93,39 @@ export function takePairs(
     sampling: { callsPerSample: calls },
     rawSamples: null,
   };
+}
+
+/**
+ * The calls per sample the pairs start at, read from body samples of 1, 2, 4 and so on calls.
+ *
+ * The doubling goes on while the last sample had no collection inside, twice its bytes stay under
+ * `budget`, and its calls are under `mostCalls`; the pairs then start at its calls. A sample that a
+ * collection lands inside, or that reads `budget` or more, ends the doubling and sends the pairs to
+ * half its calls, at least one. A doubling sample is not paired with an empty one, so its bytes
+ * include the pass's own, which only lowers the start.
+ *
+ * @param sampler - Takes the case's samples.
+ * @param window - Holds each sample's readings.
+ * @param mostCalls - The most calls per sample: a whole number of 1 or more.
+ * @param budget - The bytes one sample may read; when infinite, no doubling sample is taken.
+ * @returns The calls per sample the pairs start at, from 1 to `mostCalls`.
+ * @throws What a sample throws.
+ */
+function doubledCalls(
+  sampler: PassSampler,
+  window: PassWindow,
+  mostCalls: number,
+  budget: number,
+): number {
+  if (budget === Number.POSITIVE_INFINITY) return mostCalls;
+  let calls = 1;
+  for (;;) {
+    const flagged = sampler.body(calls);
+    const bytes = sampleBytes(window);
+    if (flagged || bytes >= budget) return Math.max(1, Math.floor(calls / 2));
+    if (calls >= mostCalls || 2 * bytes >= budget) return calls;
+    calls = Math.min(2 * calls, mostCalls);
+  }
 }
 
 function sampleBytes(window: PassWindow): number {

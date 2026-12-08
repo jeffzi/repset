@@ -388,7 +388,7 @@ describe("runMemoryPassVariants", () => {
       }).toStrictEqual({ timings: ["after-timing", "alone"], everyGroup: true, semiSpace: true });
     });
 
-    it("reads one body with repset at several sample allocation budgets", async () => {
+    it("reads one body with repset at several sample byte budgets", async () => {
       const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
 
       const budgets = run.processes.filter(

@@ -2,7 +2,7 @@ import { setImmediate } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type ChildResult, failedResult, parseRequest } from "../src/child-protocol.js";
+import { type ChildResult } from "../src/child-protocol.js";
 import {
   listCases,
   measureCase,
@@ -12,12 +12,11 @@ import {
   type MemoryProbe,
   type SampleReading,
 } from "../src/child.js";
-import { collectGarbage, MeasureError, type Case } from "../src/measure/measure.js";
+import { collectGarbage, type Case } from "../src/measure/measure.js";
 import { property } from "../src/utils.js";
 import { fixturePath } from "./helpers/fixture-path.js";
 import { resetRegistry } from "./helpers/registry.js";
 import { repeated } from "./helpers/repeated.js";
-import { trappedProxy } from "./helpers/thrown-values.js";
 import { enabledGc } from "./measure/fixtures.js";
 
 /** The slot where the `lifecycle.ts` and `contest.ts` fixtures record each callback they run. */
@@ -51,8 +50,6 @@ const MEMORY_ONLY = { ...SHORT_RUN, time: false, memory: true };
 /** How long a short measurement may take on a slow CI runner. */
 const MEASURE_TIMEOUT_MS = 15_000;
 
-const MEASURE_REQUEST = { mode: "measure", file: FILE, id: "alpha", ...TIME_ONLY };
-
 const LIFECYCLE = fixture("lifecycle.ts");
 
 /** A plain benchmark, then the contest `sort` of the contenders `quick` and `merge`. */
@@ -78,116 +75,6 @@ beforeEach(() => {
 
 afterEach(() => {
   Reflect.deleteProperty(globalThis, CALLS);
-});
-
-describe("parseRequest", () => {
-  describe("when the request is complete", () => {
-    const unfixed = { ...MEASURE_REQUEST, callsPerSample: undefined };
-    const fixed = { ...MEASURE_REQUEST, callsPerSample: 200 };
-    it.each([
-      {
-        why: "a list request",
-        request: { mode: "list", file: FILE },
-        expected: { mode: "list", file: FILE },
-      },
-      {
-        why: "a once request",
-        request: { mode: "once", file: FILE, id: "alpha" },
-        expected: { mode: "once", file: FILE, id: "alpha" },
-      },
-      { why: "a measure request", request: MEASURE_REQUEST, expected: unfixed },
-      { why: "a measure request with its calls per sample", request: fixed, expected: fixed },
-    ])("returns $why", ({ request, expected }) => {
-      const parsed = parseRequest(JSON.stringify(request));
-
-      expect(parsed).toStrictEqual(expected);
-    });
-  });
-
-  describe("when the request is malformed", () => {
-    it.each([
-      { why: "not an object", error: /\b3\b/, argument: "3" },
-      { why: "null", error: /\bnull\b/, argument: "null" },
-      {
-        why: "an unknown mode",
-        error: /"walk"/,
-        argument: JSON.stringify({ mode: "walk", file: FILE }),
-      },
-      {
-        why: "a file that is not a string",
-        error: /file/,
-        argument: JSON.stringify({ mode: "list", file: 7 }),
-      },
-      {
-        why: "a relative file",
-        error: /bench\/sort\.ts/,
-        argument: JSON.stringify({ mode: "list", file: "bench/sort.ts" }),
-      },
-      {
-        why: "a callsPerSample that is a string",
-        error: /\bcallsPerSample\b.*"200"/,
-        argument: JSON.stringify({ ...MEASURE_REQUEST, callsPerSample: "200" }),
-      },
-      {
-        why: "a measure request with no time",
-        error: /\btime\b/,
-        argument: JSON.stringify({ ...MEASURE_REQUEST, time: undefined }),
-      },
-    ])("throws a TypeError for $why", ({ argument, error }) => {
-      const parse = (): unknown => parseRequest(argument);
-
-      expect(parse).toThrow(TypeError);
-      expect(parse).toThrow(error);
-    });
-  });
-});
-
-describe("failedResult", () => {
-  describe("when the thrown value is an Error", () => {
-    it("encodes it in the phase given, with its message and stack", () => {
-      const error = new Error("banana");
-
-      const result = failedResult("load", error);
-
-      expect(result).toStrictEqual({
-        status: "failed",
-        error: { phase: "load", message: "banana", stack: error.stack, teardownError: null },
-      });
-    });
-  });
-
-  describe("when the thrown value is a MeasureError", () => {
-    it("takes its own phase and message, and the stack of its cause", () => {
-      const cause = new Error("kiwi");
-
-      const result = failedResult("child", new MeasureError("fn", cause));
-
-      expect(result).toStrictEqual({
-        status: "failed",
-        error: { phase: "fn", message: "kiwi", stack: cause.stack, teardownError: null },
-      });
-    });
-
-    it("encodes its teardown failure as the message and stack of the Error it threw", () => {
-      const melon = new Error("melon");
-      const thrown = new MeasureError("fn", new Error("lime"), new MeasureError("teardown", melon));
-
-      const result = failedResult("child", thrown);
-
-      expect(result.error.teardownError).toStrictEqual({ message: "melon", stack: melon.stack });
-    });
-  });
-
-  describe("when the thrown value's instanceof check throws", () => {
-    it("encodes it in the phase given", () => {
-      const result = failedResult("load", trappedProxy());
-
-      expect(result).toMatchObject({
-        status: "failed",
-        error: { phase: "load", stack: null, teardownError: null },
-      });
-    });
-  });
 });
 
 describe("listCases", () => {
@@ -239,6 +126,9 @@ const PAIRS = 21;
 /** Mirrors `PASS_CALLS` in `src/child.ts`, the calls per sample before any halving. */
 const START_CALLS = 64;
 
+/** The `nth` of the first pair at a count the doubling reached: its doubling sample comes first. */
+const FIRST_PAIR = 1;
+
 /** How many entries of `entries` are fixture records ending in `suffix`. */
 function count(entries: readonly unknown[], suffix: string): number {
   return entries.filter((entry) => typeof entry === "string" && entry.endsWith(suffix)).length;
@@ -289,9 +179,9 @@ function fakeHeap(
 
 /**
  * A fake detector that flags a body sample when `flags(calls, nth)` holds, `calls` being the body
- * calls the sample ran and `nth` how many body samples ran at that count before it, and flags an
- * empty sample, one with no body call, when `flagsEmpty(nth)` holds, `nth` counting the empty
- * samples before it.
+ * calls the sample ran and `nth` how many body samples ran at that count before it, the doubling
+ * sample at that count included, and flags an empty sample, one with no body call, when
+ * `flagsEmpty(nth)` holds, `nth` counting the empty samples before it.
  */
 function fakeDetector(
   flags: (calls: number, nth: number) => boolean = () => false,
@@ -315,23 +205,37 @@ function fakeDetector(
   });
 }
 
-/**
- * A fake reading of each sample: how far `heap` grew between the sample's start and stop, and
- * `allocations` for the one call whose allocations the pass counts.
- */
-function fakeReading(heap: () => number, allocations = 1): () => Promise<SampleReading> {
+/** A fake reading of each sample: how far `heap` grew between the sample's start and stop. */
+function fakeReading(heap: () => number): () => Promise<SampleReading> {
   let started = 0;
   return async () => ({
     start: () => {
       started = heap();
     },
     stop: () => heap() - started,
-    allocations: (call) => {
-      call();
-      return allocations;
+  });
+}
+
+/**
+ * A fake reading that records each read as the fake heap does and reads `bytes(sampleCalls)` for a
+ * sample of `sampleCalls` body calls.
+ */
+function bytesByCalls(bytes: (sampleCalls: number) => number): () => Promise<SampleReading> {
+  return async () => ({
+    start: () => {
+      calls().push(READ);
+    },
+    stop: () => {
+      const log = calls();
+      const bodyCalls = count(log.slice(log.lastIndexOf(READ)), " fn");
+      log.push(READ);
+      return bytes(bodyCalls);
     },
   });
 }
+
+/** The calls of each doubling sample of a pass starting at `START_CALLS`: 1, 2, 4 up to it. */
+const DOUBLING_CALLS = Array.from({ length: Math.log2(START_CALLS) + 1 }, (_, power) => 2 ** power);
 
 /** Throws `apricot`, the failure a fake reading or detector raises. */
 function apricot(): never {
@@ -546,14 +450,17 @@ describe("measureCase", () => {
         }).toStrictEqual({ before: 0, after: 1 });
       });
 
-      it("takes 21 pairs of a 64-call body sample and an empty sample", async () => {
+      it("takes doubling samples of 1 to 64 calls, then 21 pairs of a 64-call body sample and an empty sample", async () => {
         await passOn("quiet");
 
         const bodyCalls = samples(calls()).map((sample) => count(sample, " fn"));
-        expect(bodyCalls.toSorted((a, b) => a - b)).toStrictEqual([
-          ...repeated(0, PAIRS),
-          ...repeated(START_CALLS, PAIRS),
-        ]);
+        expect({
+          doubling: bodyCalls.slice(0, DOUBLING_CALLS.length),
+          pairs: bodyCalls.slice(DOUBLING_CALLS.length).toSorted((a, b) => a - b),
+        }).toStrictEqual({
+          doubling: DOUBLING_CALLS,
+          pairs: [...repeated(0, PAIRS), ...repeated(START_CALLS, PAIRS)],
+        });
       });
     });
 
@@ -561,7 +468,10 @@ describe("measureCase", () => {
       it("holds as many states at each heap reading as the sample's calls", async () => {
         await passOn("quiet-per-call");
 
-        expect(liveAtReads(calls())).toStrictEqual(repeated(START_CALLS, 4 * PAIRS));
+        expect(liveAtReads(calls())).toStrictEqual([
+          ...DOUBLING_CALLS.flatMap((sampleCalls) => repeated(sampleCalls, 2)),
+          ...repeated(START_CALLS, 4 * PAIRS),
+        ]);
       });
 
       it("tears every state down by the end of the pass", async () => {
@@ -574,7 +484,9 @@ describe("measureCase", () => {
       it("runs each empty sample at its body sample's halved count", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(0)),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === START_CALLS && nth === 0),
+          detector: fakeDetector(
+            (bodyCalls, nth) => bodyCalls === START_CALLS && nth === FIRST_PAIR,
+          ),
         };
 
         await passOn("quiet-per-call", probe);
@@ -588,7 +500,8 @@ describe("measureCase", () => {
         { why: "no sample is flagged", flags: () => false },
         {
           why: "the calls per sample halve",
-          flags: (bodyCalls: number, nth: number) => bodyCalls === START_CALLS && nth === 0,
+          flags: (bodyCalls: number, nth: number) =>
+            bodyCalls === START_CALLS && nth === FIRST_PAIR,
         },
       ])(
         "lets each torn-down state be collected before the next sample's states are built when $why",
@@ -641,12 +554,13 @@ describe("measureCase", () => {
       it.each([
         {
           why: "the first pair at 64 calls is flagged",
-          flags: (bodyCalls: number, nth: number) => bodyCalls === START_CALLS && nth === 0,
+          flags: (bodyCalls: number, nth: number) =>
+            bodyCalls === START_CALLS && nth === FIRST_PAIR,
           callsPerSample: 32,
         },
         {
           why: "the first pair at every count above 1 is flagged",
-          flags: (bodyCalls: number, nth: number) => bodyCalls > 1 && nth === 0,
+          flags: (bodyCalls: number, nth: number) => bodyCalls > 1 && nth === FIRST_PAIR,
           callsPerSample: 1,
         },
       ])("halves the calls per sample when $why", async ({ flags, callsPerSample }) => {
@@ -675,7 +589,9 @@ describe("measureCase", () => {
       it("discards the pairs kept at a count when a later pair at it is flagged", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(40, () => 640)),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === START_CALLS && nth === 12),
+          detector: fakeDetector(
+            (bodyCalls, nth) => bodyCalls === START_CALLS && nth === FIRST_PAIR + 12,
+          ),
         };
 
         const result = await passOn("quiet", probe);
@@ -701,7 +617,7 @@ describe("measureCase", () => {
         },
       ])("keeps $kept pairs when $why, taking at most 21 again", async ({ flaggedAtOne, kept }) => {
         const flags = (bodyCalls: number, nth: number): boolean =>
-          bodyCalls > 1 ? nth === 0 : flaggedAtOne(nth);
+          bodyCalls > 1 ? nth === FIRST_PAIR : nth >= FIRST_PAIR && flaggedAtOne(nth - FIRST_PAIR);
         const probe = { reading: fakeReading(fakeHeap(40)), detector: fakeDetector(flags) };
 
         const result = await passOn("quiet", probe);
@@ -724,38 +640,88 @@ describe("measureCase", () => {
       });
     });
 
-    describe("when one call's allocations bound a sample's", () => {
+    describe("when one call's bytes bound a sample's", () => {
       it.each([
-        { allocations: 15_000, callsPerSample: START_CALLS },
-        { allocations: 30_000, callsPerSample: 33 },
-        // 64 calls of this count make exactly the budget, which a sample must stay under.
-        { allocations: 15_625, callsPerSample: 63 },
-        { allocations: 2_000_000, callsPerSample: 1 },
+        { bytesPerCall: 15_000, callsPerSample: START_CALLS },
+        { bytesPerCall: 250_000, callsPerSample: 32 },
+        { bytesPerCall: 500_000, callsPerSample: 16 },
+        { bytesPerCall: 4_000_000, callsPerSample: 2 },
+        { bytesPerCall: 20_000_000, callsPerSample: 1 },
       ])(
-        "starts at $callsPerSample calls per sample when one call allocates $allocations times",
-        async ({ allocations, callsPerSample }) => {
-          const probe = {
-            reading: fakeReading(fakeHeap(40), allocations),
-            detector: fakeDetector(),
-          };
+        "starts at $callsPerSample calls per sample when one call allocates $bytesPerCall bytes",
+        async ({ bytesPerCall, callsPerSample }) => {
+          const probe = { reading: fakeReading(fakeHeap(bytesPerCall)), detector: fakeDetector() };
 
           const result = await passOn("quiet", probe);
 
           expect(result).toMatchObject({
-            memory: { stats: { median: 40, sampleCount: PAIRS }, sampling: { callsPerSample } },
+            memory: {
+              stats: { median: bytesPerCall, sampleCount: PAIRS },
+              sampling: { callsPerSample },
+            },
           });
         },
       );
 
-      it("halves from the count the allocations allow", async () => {
+      it("halves from the count the bytes allow", async () => {
         const probe = {
-          reading: fakeReading(fakeHeap(40), 30_000),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 33 && nth === 0),
+          reading: fakeReading(fakeHeap(250_000)),
+          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 32 && nth === FIRST_PAIR),
         };
 
         const result = await passOn("quiet", probe);
 
         expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 16 } } });
+      });
+
+      it("stops doubling once twice the last sample's bytes make exactly the budget", async () => {
+        const probe = {
+          reading: bytesByCalls((bodyCalls) =>
+            bodyCalls === 64 ? 15_000_000 : bodyCalls * 250_000,
+          ),
+          detector: fakeDetector(),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 32 } } });
+      });
+
+      it("starts at half the calls of a doubling sample that reads exactly the budget", async () => {
+        const probe = {
+          reading: bytesByCalls((bodyCalls) => (bodyCalls === 4 ? 16_000_000 : bodyCalls * 1000)),
+          detector: fakeDetector(),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 2 } } });
+      });
+
+      it("starts at half the calls of a doubling sample that reads the budget or more", async () => {
+        const probe = {
+          reading: bytesByCalls((bodyCalls) => (bodyCalls === 2 ? 60_000_000 : bodyCalls * 50_000)),
+          detector: fakeDetector(),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({
+          memory: { stats: { median: 50_000 }, sampling: { callsPerSample: 1 } },
+        });
+      });
+
+      it("starts at half the calls of the first doubling sample a collection lands inside", async () => {
+        const probe = {
+          reading: fakeReading(fakeHeap(40)),
+          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === 0),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({
+          memory: { stats: { median: 40, sampleCount: PAIRS }, sampling: { callsPerSample: 4 } },
+        });
       });
     });
 
@@ -800,7 +766,8 @@ describe("measureCase", () => {
         },
         {
           why: "fn throws inside a sample and a cleanup teardown throws",
-          options: { fnThrowsAt: 10, teardownThrowsAt: 3 },
+          // Both inside the 8-call doubling sample, whose states are the 8th to the 15th.
+          options: { fnThrowsAt: 10, teardownThrowsAt: 9 },
           error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
         },
       ])("tears each state down exactly once when $why", async ({ options, error }) => {
@@ -831,17 +798,8 @@ describe("measureCase", () => {
       it.each([
         { step: "start", failing: { start: apricot } },
         { step: "stop", failing: { stop: apricot } },
-        { step: "allocation count", failing: { allocations: apricot } },
       ])("fails in phase child when the supplied reading's $step throws", async ({ failing }) => {
-        const reading: SampleReading = {
-          start: () => undefined,
-          stop: () => 0,
-          allocations: (call) => {
-            call();
-            return 1;
-          },
-          ...failing,
-        };
+        const reading: SampleReading = { start: () => undefined, stop: () => 0, ...failing };
 
         const result = await passOn("quiet", {
           reading: async () => reading,
@@ -906,6 +864,15 @@ const ARRAY_BODY: Case<undefined> = {
   },
 };
 
+/** A shared-state body recording each call in the call list, so the fake heap and detector count it. */
+const RECORDED_BODY: Case<undefined> = {
+  kind: "sharedState",
+  setup: () => undefined,
+  fn: () => {
+    calls().push("recorded fn");
+  },
+};
+
 /** The filler sizes in KiB the sweep allocates before each sample: 0 to 64 in 1 KiB steps. */
 const FILLER_KIB = Array.from({ length: 65 }, (_, kib) => ({ kib }));
 
@@ -936,25 +903,42 @@ describe("measureMemory", () => {
     },
   );
 
-  describe("when handed a sample allocation budget", () => {
+  describe("when handed a sample byte budget", () => {
     beforeEach(() => {
       vi.stubGlobal("gc", enabledGc());
     });
 
-    it("starts at the most calls whose allocations stay under that budget", async () => {
+    it.each([
+      { sampleBytes: 1_000_000, callsPerSample: 2 },
+      { sampleBytes: 32_000_000, callsPerSample: START_CALLS },
+    ])(
+      "starts at $callsPerSample calls, the most whose bytes stay under $sampleBytes",
+      async ({ sampleBytes, callsPerSample }) => {
+        const probe: MemoryProbe = {
+          reading: fakeReading(fakeHeap(400_000)),
+          detector: fakeDetector(),
+          sampleBytes,
+        };
+
+        const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
+
+        expect(memory.sampling.callsPerSample).toBe(callsPerSample);
+      },
+    );
+
+    it("takes no doubling sample under an infinite budget, starting at the most calls given", async () => {
       const probe: MemoryProbe = {
-        reading: fakeReading(() => 0, 50_000),
-        detector: async () => ({ start: () => undefined, stop: () => 0 }),
+        reading: fakeReading(fakeHeap(40)),
+        detector: fakeDetector(),
+        sampleBytes: Number.POSITIVE_INFINITY,
       };
 
-      const memory = await measureMemory(
-        ARRAY_BODY,
-        { ...probe, sampleAllocations: 2_000_000 },
-        collectGarbage,
-        START_CALLS,
-      );
+      const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
 
-      expect(memory.sampling.callsPerSample).toBe(39);
+      expect({
+        callsPerSample: memory.sampling.callsPerSample,
+        samples: samples(calls()).length,
+      }).toStrictEqual({ callsPerSample: START_CALLS, samples: 2 * PAIRS });
     });
   });
 });

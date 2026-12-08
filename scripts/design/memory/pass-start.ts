@@ -1,7 +1,7 @@
 // The calls per sample the memory pass starts at. `REPSET_START` must stay equal to `PASS_CALLS` in
 // `src/child.ts`, or the `repset` variant no longer runs repset's own pass. The budgets bound the
-// start by the allocations a sample may record; repset's own, `SAMPLE_ALLOCATIONS` in
-// `src/child.ts`, is 1 000 000, and the sweep keeps values on both sides of it.
+// start by the bytes a sample may read; repset's own, `SAMPLE_BYTES` in `src/child.ts`, is
+// 16 000 000, and the sweep keeps values on both sides of it.
 
 /** The calls per sample repset's own pass starts at, which `collection` starts both variants at. */
 export const REPSET_START = 64;
@@ -10,13 +10,13 @@ export const REPSET_START = 64;
 export const START = /^[1-9]\d*$/u;
 
 /**
- * The sample allocation budgets `reading`'s `repset` variant sweeps on one body, each by the name
- * that follows `repset ` in its variant.
+ * The sample byte budgets `reading`'s `repset` variant sweeps on one body, each by the name that
+ * follows `repset ` in its variant.
  */
 export const SAMPLE_BUDGETS: ReadonlyMap<string, number> = new Map([
-  ["250k", 250_000],
-  ["500k", 500_000],
-  ["2M", 2_000_000],
-  ["4M", 4_000_000],
-  ["8M", 8_000_000],
+  ["1MB", 1_000_000],
+  ["2MB", 2_000_000],
+  ["4MB", 4_000_000],
+  ["8MB", 8_000_000],
+  ["32MB", 32_000_000],
 ]);

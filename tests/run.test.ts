@@ -23,6 +23,7 @@ import {
   measuredOutcome,
   memoryOf,
   ranOnce,
+  retainedOf,
   type StartChild,
   startsNoChild,
   stopped,
@@ -236,7 +237,7 @@ describe("run", () => {
       const echoCount = starter((request) =>
         failedOutcome(
           "fn",
-          request.mode === "measure" && "callsPerSample" in request
+          request.mode === "measure" && request.callsPerSample !== undefined
             ? String(request.callsPerSample)
             : "none",
         ),
@@ -314,7 +315,7 @@ describe("run", () => {
         time: null,
         memory: null,
         retained: { unit: "B/call", median: 16 },
-        measurement: { time: null, memory: null, retained: memoryOf(16) },
+        measurement: { time: null, memory: null, retained: retainedOf(16) },
       },
     ])(
       "gives a measured result under the measure option $measure its time $time, memory $memory and retained $retained",
@@ -342,7 +343,7 @@ describe("run", () => {
     );
   });
 
-  describe("when measure holds memory or retained", () => {
+  describe("when measure holds memory", () => {
     it("gives a null memory median when the child kept no clean pair", async () => {
       const noCleanPair = starter((request) => answered(request, { memory: null }));
 

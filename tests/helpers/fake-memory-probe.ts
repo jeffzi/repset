@@ -16,7 +16,12 @@ export function useCallList(): void {
   });
 }
 
-/** The callbacks the fixtures recorded since the test began. */
+/**
+ * The callbacks the fixtures recorded since the test began.
+ *
+ * @returns The live call list; pushing to it records a callback.
+ * @throws {Error} When `useCallList` has not installed a call list for the running test.
+ */
 export function calls(): unknown[] {
   const recorded: unknown = Reflect.get(globalThis, CALLS);
   if (!Array.isArray(recorded)) throw new Error("no call list installed");
@@ -25,6 +30,9 @@ export function calls(): unknown[] {
 
 /** Mirrors `PASS_PAIRS` in `src/measure/memory-pairs.ts`: the pairs a clean pass takes. */
 export const PAIRS = 21;
+
+/** Mirrors `RETAINED_READINGS` in `src/child.ts`: the retained readings a pass takes. */
+export const RETAINED_READINGS = 21;
 
 /** Mirrors `PASS_CALLS` in `src/child.ts`, the calls per sample before any halving. */
 export const START_CALLS = 64;
@@ -35,6 +43,12 @@ export const READ = "read";
 /** The suffix a child fixture records after each body call it runs. */
 const BODY_CALL = " fn";
 
+/** The suffix a child fixture records after each setup it runs. */
+const SETUP = " setup";
+
+/** The suffix a child fixture records after each teardown it runs. */
+const TEARDOWN = " teardown";
+
 /** How many entries of `entries` are fixture records ending in `suffix`. */
 export function count(entries: readonly unknown[], suffix: string): number {
   return entries.filter((entry) => typeof entry === "string" && entry.endsWith(suffix)).length;
@@ -44,9 +58,9 @@ function readIndices(log: readonly unknown[], marker = READ): number[] {
   return log.flatMap((entry, index) => (entry === marker ? [index] : []));
 }
 
-/** The body calls the call list records since the last read. */
-function bodyCallsSinceRead(log: readonly unknown[]): number {
-  return count(log.slice(log.lastIndexOf(READ)), BODY_CALL);
+/** The body calls `log` records since its last reading recorded as `marker`. */
+export function bodyCallsSinceRead(log: readonly unknown[], marker = READ): number {
+  return count(log.slice(log.lastIndexOf(marker)), BODY_CALL);
 }
 
 /** The entries between each sample's two readings recorded as `marker`, one list per sample, in order. */
@@ -61,7 +75,7 @@ export function samples(log: readonly unknown[], marker = READ): unknown[][] {
 export function liveAtReads(log: readonly unknown[], marker = READ): number[] {
   return readIndices(log, marker).map((read) => {
     const before = log.slice(0, read);
-    return count(before, " setup") - count(before, " teardown");
+    return count(before, SETUP) - count(before, TEARDOWN);
   });
 }
 

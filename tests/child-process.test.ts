@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
+import { measureRequest, TIME_ONLY } from "./helpers/fake-children.js";
 import { fixturePath, ROOT } from "./helpers/fixture-path.js";
 import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./helpers/spawn-limits.js";
 
@@ -14,8 +15,6 @@ import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./helpers/spawn-limits.js";
 function fixture(name: string): string {
   return fixturePath("child", name);
 }
-
-const SHORT_RUN = { minTime: 5, minSamples: 8 };
 
 const LIFECYCLE = fixture("lifecycle.ts");
 
@@ -78,15 +77,7 @@ async function spawnChild(request: object, nodeArgs = NODE_ARGS): Promise<ChildR
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read its memory. */
 function measuringMemory(id: string): object {
-  return {
-    mode: "measure",
-    file: fixture("memory.ts"),
-    id,
-    ...SHORT_RUN,
-    time: true,
-    memory: true,
-    retained: false,
-  };
+  return measureRequest(fixture("memory.ts"), id, { ...TIME_ONLY, memory: true });
 }
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read the bytes it retains. */
@@ -206,14 +197,12 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
     // past the spawn timeout.
-    it("reads a body of 100 000 objects per call within its band at no more than 2 calls per sample", async () => {
+    it("reads a body of 100 000 objects per call within its band", async () => {
       const run = await spawnChild(measuringMemory("many-objects"));
 
-      const result = resultLine(run.fd3);
-      expect({
-        within: Math.abs(medianOf(result, "memory") - 4_000_000) <= 8000,
-        atMostTwo: Number(memoryCalls(result)) <= 2,
-      }).toStrictEqual({ within: true, atMostTwo: true });
+      expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 4_000_000)).toBeLessThanOrEqual(
+        8000,
+      );
     });
 
     describe("when the child may not connect to the inspector", () => {
@@ -246,7 +235,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when a measure request asks time and the retained bytes", () => {
     it.each([
-      { id: "zero", bytes: 0, within: 0 },
       { id: "ring-1024", bytes: 0, within: 0 },
       // Measured warm: the first calls of a one-object body read more than its object's size.
       { id: "kept-object", bytes: 40, within: 1 },

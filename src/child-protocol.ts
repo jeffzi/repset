@@ -85,11 +85,16 @@ export interface MeasuredTime extends Measurement {
  * A measurement's `memory` or `retained` block: the bytes per call the memory pass read, allocated
  * or kept alive.
  */
-export interface MeasuredMemory {
+export interface MeasuredBytes {
   /** The per-call statistics of the kept readings, or `null` when no pair was clean. */
   readonly stats: Statistics | null;
   readonly sampling: { readonly callsPerSample: number };
   readonly rawSamples: null;
+}
+
+/** A measurement's `retained` block, whose statistics are never `null`: no retained reading is dropped. */
+export interface MeasuredRetained extends MeasuredBytes {
+  readonly stats: Statistics;
 }
 
 /**
@@ -100,8 +105,8 @@ export interface MeasuredMemory {
 export interface Measured {
   readonly status: "ok";
   readonly time: MeasuredTime | null;
-  readonly memory: MeasuredMemory | null;
-  readonly retained: MeasuredMemory | null;
+  readonly memory: MeasuredBytes | null;
+  readonly retained: MeasuredRetained | null;
 }
 
 /** A once child's result: the case ran, and nothing was timed. */

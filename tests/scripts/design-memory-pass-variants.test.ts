@@ -10,6 +10,7 @@ import {
   runBuiltProcess,
   runMemoryPassVariants,
 } from "../../scripts/design/memory/memory-pass-variants.js";
+import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
 import { builtProject, fakeClock } from "../helpers/design-series.js";
@@ -824,5 +825,14 @@ describe("bandOf", () => {
     { size: 10_000, band: 20 },
   ])("is $band bytes per call for a body of $size", ({ size, band }) => {
     expect(bandOf(size)).toBe(band);
+  });
+});
+
+describe("budgetsAround", () => {
+  it.each([
+    { why: "none above", budgets: new Map([["1MB", 1_000_000]]) },
+    { why: "none below", budgets: new Map([["32MB", 32_000_000]]) },
+  ])("throws naming the sample bytes when the budgets hold $why them", ({ budgets }) => {
+    expect(() => budgetsAround(budgets, 16_000_000)).toThrow(/\b16000000\b/u);
   });
 });

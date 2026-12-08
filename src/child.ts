@@ -19,7 +19,8 @@ import {
   failedResult,
   type Listed,
   type Measured,
-  type MeasuredMemory,
+  type MeasuredBytes,
+  type MeasuredRetained,
   type MeasureRequest,
   parseRequest,
   type Ran,
@@ -37,12 +38,11 @@ import {
 } from "./measure/measure.js";
 import {
   type Collector,
-  PASS_PAIRS,
+  lastSampleBytes,
   type PassSampler,
   type PassWindow,
   type PerCallRun,
   perCallSampler,
-  sampleBytes,
   sharedStateSampler,
   takePairs,
   tearDownStates,
@@ -202,14 +202,14 @@ async function withSelectedCase<T>(
 // `docs/design/memory.md`.
 
 /** The calls per sample the pass starts at, before any halving. */
-const PASS_CALLS = 64;
+export const PASS_CALLS = 64;
 
 /**
  * The bytes one sample may read. The profiler costs time and native memory per recorded
  * allocation, and no allocation it records is smaller than 16 bytes, so this holds a sample of a
  * body whose bytes per call are steady to at most 1 000 000 recorded allocations.
  */
-const SAMPLE_BYTES = 16_000_000;
+export const SAMPLE_BYTES = 16_000_000;
 
 /** Counts the collections that run inside one sample, around its calls. */
 export interface CollectionDetector {
@@ -437,7 +437,7 @@ export async function measureMemory<State>(
   probe: MemoryProbe,
   collect: (gc: Collector) => void,
   startCalls: number,
-): Promise<MeasuredMemory> {
+): Promise<MeasuredBytes> {
   return readHeap(benchmark, probe, { collect, startCalls, retained: false }, (readings) =>
     readings.pairs(),
   );
@@ -456,12 +456,12 @@ interface HeapPass {
 /** What a heap pass reads once its doubling samples are taken, each taken when called. */
 interface HeapReadings {
   /** Takes the pairs, starting at the calls the doubling allows. */
-  readonly pairs: () => MeasuredMemory;
+  readonly pairs: () => MeasuredBytes;
   /**
    * Takes the retained readings at half the calls the doubling allows, at least one, or returns
    * `null` when the pass reads no retained bytes.
    */
-  readonly retained: () => MeasuredMemory | null;
+  readonly retained: () => MeasuredRetained | null;
 }
 
 /** The windows a heap pass samples through, and what bounds the calls its doubling reaches. */
@@ -505,7 +505,7 @@ async function readHeap<State, T>(
       collect: pass.collect,
       reading,
       detector,
-      readings: new Float64Array(1),
+      lastBytes: new Float64Array(1),
     };
     const open: OpenPass = {
       allocated,
@@ -552,15 +552,23 @@ function doubledCalls(
   let calls = 1;
   for (;;) {
     const flagged = sampler.body(calls);
-    const bytes = sampleBytes(window);
-    if (flagged || bytes >= budget) return Math.max(1, Math.floor(calls / 2));
+    const bytes = lastSampleBytes(window);
+    if (flagged || bytes >= budget) return halvedCalls(calls);
     if (calls >= mostCalls || 2 * bytes >= budget) return calls;
     calls = Math.min(2 * calls, mostCalls);
   }
 }
 
+/** Half of `calls`, rounded down, and at least one. */
+function halvedCalls(calls: number): number {
+  return Math.max(1, Math.floor(calls / 2));
+}
+
+/** The retained readings the pass takes; see the retained record in docs/design/memory.md. */
+const RETAINED_READINGS = 21;
+
 /**
- * Takes {@link PASS_PAIRS} retained readings at `calls` calls per sample. Each takes a body sample
+ * Takes {@link RETAINED_READINGS} retained readings at `calls` calls per sample. Each takes a body sample
  * and an empty sample at `calls` and at twice `calls`, and reads the body's bytes less the empty's
  * at twice the count, less the same difference at the count, over `calls`: what every sample retains
  * whatever its calls, such as a state the body replaces on each call, cancels. No reading is
@@ -572,11 +580,12 @@ function doubledCalls(
  * @returns The `retained` block of the readings, in bytes per call.
  * @throws What a sample throws.
  */
-function takeRetained(sampler: PassSampler, window: PassWindow, calls: number): MeasuredMemory {
-  const readings = new Float64Array(PASS_PAIRS);
-  for (let index = 0; index < PASS_PAIRS; index++) {
-    const once = retainedDifference(sampler, window, calls);
-    readings[index] = (retainedDifference(sampler, window, 2 * calls) - once) / calls;
+function takeRetained(sampler: PassSampler, window: PassWindow, calls: number): MeasuredRetained {
+  const readings = new Float64Array(RETAINED_READINGS);
+  for (let index = 0; index < RETAINED_READINGS; index++) {
+    const atCalls = retainedDifference(sampler, window, calls);
+    const atTwiceCalls = retainedDifference(sampler, window, 2 * calls);
+    readings[index] = (atTwiceCalls - atCalls) / calls;
   }
   return {
     stats: statisticsOfSorted(readings.toSorted()),
@@ -588,35 +597,35 @@ function takeRetained(sampler: PassSampler, window: PassWindow, calls: number): 
 /** The bytes a body sample of `calls` calls retains less those an empty sample of as many retains. */
 function retainedDifference(sampler: PassSampler, window: PassWindow, calls: number): number {
   sampler.body(calls);
-  const body = sampleBytes(window);
+  const body = lastSampleBytes(window);
   sampler.empty(calls);
-  return body - sampleBytes(window);
+  return body - lastSampleBytes(window);
 }
 
 /**
  * Takes the doubling samples, then hands `read` the pairs and the retained readings to take.
  *
- * @param sampler - Builds the case's sampler on a window.
+ * @param samplerOn - Builds the case's sampler on a window.
  * @param open - The windows, and what bounds the doubling.
  * @param read - Takes what the caller asked of the pass.
  * @returns What `read` returned.
  * @throws What a sample throws.
  */
 function readSamples<T>(
-  sampler: (window: PassWindow) => PassSampler,
+  samplerOn: (window: PassWindow) => PassSampler,
   open: OpenPass,
   read: (readings: HeapReadings) => T,
 ): T {
-  const allocatedSampler = sampler(open.allocated);
+  const allocatedSampler = samplerOn(open.allocated);
   const pairCalls = doubledCalls(allocatedSampler, open.allocated, open.startCalls, open.budget);
   const retainedWindow = open.retained;
-  const retainedCalls = Math.max(1, Math.floor(pairCalls / 2));
+  const retainedCalls = halvedCalls(pairCalls);
   return read({
     pairs: () => takePairs(allocatedSampler, open.allocated, pairCalls),
     retained: () =>
       retainedWindow === null
         ? null
-        : takeRetained(sampler(retainedWindow), retainedWindow, retainedCalls),
+        : takeRetained(samplerOn(retainedWindow), retainedWindow, retainedCalls),
   });
 }
 

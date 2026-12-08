@@ -360,7 +360,7 @@ function measureRequest(
     id: selected.id,
     minTime: resolved.minTime,
     minSamples: resolved.minSampleCount,
-    ...(callsPerSample === undefined ? {} : { callsPerSample }),
+    callsPerSample,
     time: resolved.measure.includes("time"),
     memory: readsHeap && resolved.measure.includes("memory"),
     retained: readsHeap && resolved.measure.includes("retained"),

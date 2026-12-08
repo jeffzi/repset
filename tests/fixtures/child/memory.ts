@@ -145,22 +145,30 @@ bench("array-4096-per-call", {
 /** The objects one `many-objects` call allocates. */
 const MANY_OBJECTS = 100_000;
 
-/** The slots of each ring below; the `& (RING_SLOTS - 1)` masks rely on it being a power of two. */
+/** The slots of each ring below; a power of two, which `RING_MASK` relies on. */
 const RING_SLOTS = 1024;
 
+/** Wraps an index into a ring's slots; exact only because RING_SLOTS is a power of two. */
+const RING_MASK = RING_SLOTS - 1;
+
+/** A ring of RING_SLOTS empty placeholder objects, which the bodies overwrite. */
+function emptyRing(): object[] {
+  return Array.from({ length: RING_SLOTS }, () => ({}));
+}
+
 /** Where a `many-objects` call stores each object, by index, so no store can be dropped. */
-const ring: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
+const manyObjectsRing: object[] = emptyRing();
 
 // 100 000 two-field objects of small integers per call, 40 bytes each: 4 000 000 bytes.
 bench("many-objects", () => {
   for (let index = 0; index < MANY_OBJECTS; index++) {
-    ring[index & (RING_SLOTS - 1)] = { a: index, b: 1 };
+    manyObjectsRing[index & RING_MASK] = { a: index, b: 1 };
   }
-  return ring;
+  return manyObjectsRing;
 });
 
-/** Where a `ring-1024` call stores each object, by index, so every call replaces all 1024. */
-const replacedRing: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
+/** Where a `ring-1024` call stores each object, by index, so every call replaces all RING_SLOTS. */
+const replacedRing: object[] = emptyRing();
 
 // The ring holds RING_SLOTS objects whatever the calls, so a retained reading of this body is 0
 // bytes per call.
@@ -174,7 +182,7 @@ bench("ring-1024", () => {
  * every object a sample keeps is still alive when it ends, while the heap stays bounded across the
  * millions of calls timing makes.
  */
-const keptRing: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
+const keptRing: object[] = emptyRing();
 
 /** How many objects the `kept-object` body has kept, a small integer, so no field holds a heap number. */
 let keptCount = 0;
@@ -184,6 +192,6 @@ let keptCount = 0;
 bench("kept-object", () => {
   keptCount = (keptCount + 1) & SMALL_INT_MASK;
   const kept = { a: keptCount, b: 1 };
-  keptRing[keptCount & (RING_SLOTS - 1)] = kept;
+  keptRing[keptCount & RING_MASK] = kept;
   return kept;
 });

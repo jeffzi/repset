@@ -36,7 +36,7 @@
  */
 import { writeFileSync } from "node:fs";
 
-import type { MeasuredMemory } from "../../../dist/child-protocol.js";
+import type { MeasuredBytes } from "../../../dist/child-protocol.js";
 import {
   type CollectionDetector,
   gcProfilerDetector,
@@ -367,7 +367,7 @@ function countingCalls(benchmark: Case<unknown>): {
  * @returns The wrapping reading's builder, and the calls the pairs started at, 0 before the first
  *   pair's empty sample.
  */
-function countingSampleCalls(
+function pairsStartReading(
   calls: () => number,
   build: () => Promise<SampleReading>,
 ): {
@@ -420,12 +420,12 @@ export async function readingPassOf(
   await timeFirst(benchmark, timing);
   const callCount = countingCalls(benchmark);
   const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
-  const pairsStartReading = countingSampleCalls(callCount.calls, settings.reading);
+  const pairsStart = pairsStartReading(callCount.calls, settings.reading);
   const began = performance.now();
   const memory = await measureMemory(
     callCount.benchmark,
     {
-      reading: pairsStartReading.reading,
+      reading: pairsStart.reading,
       detector: flagCount.detector,
       sampleBytes: settings.sampleBytes,
     },
@@ -435,14 +435,14 @@ export async function readingPassOf(
   const wallMs = performance.now() - began;
   return {
     ...writtenOf(memory, flagCount),
-    startCalls: pairsStartReading.pairsStart(),
+    startCalls: pairsStart.pairsStart(),
     wallMs,
     peakResidentBytes: process.resourceUsage().maxRSS * 1024,
   };
 }
 
 /** What a pass read: the median of the kept pairs, the calls it ended at and the pairs it flagged. */
-function writtenOf(memory: MeasuredMemory, counting: FlagCount): Written {
+function writtenOf(memory: MeasuredBytes, counting: FlagCount): Written {
   return {
     reading: memory.stats?.median ?? null,
     callsPerSample: memory.sampling.callsPerSample,

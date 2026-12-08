@@ -6,7 +6,13 @@
  * `schema` and never a key.
  */
 
-import type { ChildError, ListedCase, MeasuredMemory, MeasuredTime } from "./child-protocol.js";
+import type {
+  ChildError,
+  ListedCase,
+  MeasuredBytes,
+  MeasuredRetained,
+  MeasuredTime,
+} from "./child-protocol.js";
 import type { Runtime } from "./measure/runtime.js";
 import type { Measure } from "./options.js";
 import { isRecord } from "./utils.js";
@@ -65,8 +71,8 @@ interface MeasurementPlace {
  */
 export interface CaseMeasurement extends MeasurementPlace {
   readonly time: MeasuredTime | null;
-  readonly memory: MeasuredMemory | null;
-  readonly retained: MeasuredMemory | null;
+  readonly memory: MeasuredBytes | null;
+  readonly retained: MeasuredRetained | null;
 }
 
 /** The measurement of the measuring child that failed, holding `null` for what it did not read. */
@@ -90,8 +96,8 @@ export interface HeadlineTime {
 
 /**
  * A case's headline memory or retained bytes: the median heap bytes one call allocates, or that
- * each further call leaves alive, from the measurement that read them, or `null` when no pair of
- * samples was clean.
+ * each further call leaves alive, from the measurement that read them. A memory median is `null`
+ * when no pair of samples was clean; a retained median never is.
  */
 export interface HeadlineMemory {
   readonly unit: "B/call";

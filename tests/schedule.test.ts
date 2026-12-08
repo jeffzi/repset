@@ -11,6 +11,7 @@ import {
   failsLoopInRepetitionTwo,
   measuredOutcome,
   measuringStarter,
+  TIME_ONLY,
 } from "./helpers/fake-children.js";
 import { HERE, JOIN, LOOP, PLUS, SEED } from "./helpers/run-here.js";
 
@@ -60,9 +61,7 @@ async function schedule(
       id: selected.id,
       minTime: 0,
       minSamples: 1,
-      time: true,
-      memory: false,
-      retained: false,
+      ...TIME_ONLY,
     }),
     {
       passed: (_options, planned, formed) => {

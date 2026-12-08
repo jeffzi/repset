@@ -178,8 +178,8 @@ function isMeasured(
   const { time, memory, retained } = value;
   return (
     (asked.time ? isMeasuredTime(time) : time === null) &&
-    answersHeapBlock(memory, asked.memory) &&
-    answersHeapBlock(retained, asked.retained)
+    answersBytesBlock(memory, asked.memory, true) &&
+    answersBytesBlock(retained, asked.retained, false)
   );
 }
 
@@ -204,22 +204,35 @@ function isMeasuredTime(time: unknown): boolean {
 }
 
 /**
- * Whether `memory` is a well-formed `memory` or `retained` block, its statistics `null` when no
- * pair was clean.
+ * Whether `block` is a well-formed `memory` or `retained` block.
+ *
+ * @param block - The parsed result's `memory` or `retained` field.
+ * @param nullStats - Whether its statistics may be `null`: a `memory` block's are when no pair was
+ *   clean, a `retained` block's never are.
+ * @returns Whether it holds numeric statistics, or `null` ones when `nullStats` allows, its calls per
+ *   sample, and no raw samples.
  */
-function isMeasuredMemory(memory: unknown): boolean {
-  if (!isRecord(memory)) return false;
-  const { stats, sampling, rawSamples } = memory;
+function isMeasuredBytes(block: unknown, nullStats: boolean): boolean {
+  if (!isRecord(block)) return false;
+  const { stats, sampling, rawSamples } = block;
   return (
     rawSamples === null &&
-    (stats === null || hasNumbers(stats, STATISTICS)) &&
+    ((nullStats && stats === null) || hasNumbers(stats, STATISTICS)) &&
     hasNumbers(sampling, ["callsPerSample"])
   );
 }
 
-/** Whether `block` is `null`, or a well-formed heap block when that block was asked. */
-function answersHeapBlock(block: unknown, asked: boolean): boolean {
-  return block === null || (asked && isMeasuredMemory(block));
+/**
+ * Whether `block` is `null`, or a well-formed `memory` or `retained` block when that block was
+ * asked.
+ *
+ * @param block - The parsed result's `memory` or `retained` field.
+ * @param asked - Whether the request asked for that block.
+ * @param nullStats - Whether the block's statistics may be `null`.
+ * @returns Whether `block` answers the request.
+ */
+function answersBytesBlock(block: unknown, asked: boolean, nullStats: boolean): boolean {
+  return block === null || (asked && isMeasuredBytes(block, nullStats));
 }
 
 /** Whether `value` is a once child's result: `status` `"ok"` and nothing else. */

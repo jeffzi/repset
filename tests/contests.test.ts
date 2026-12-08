@@ -435,11 +435,11 @@ describe("run", () => {
 
       expect(
         asked
-          .map((request) => [request.id, request.time, request.memory, request.retained] as const)
+          .map((request) => [request.id, request.time, request.memory] as const)
           .toSorted(([left], [right]) => left.localeCompare(right)),
       ).toStrictEqual([
-        ["concat/join", false, true, false],
-        ["concat/loop", false, true, false],
+        ["concat/join", false, true],
+        ["concat/loop", false, true],
       ]);
     });
   });

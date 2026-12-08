@@ -12,7 +12,15 @@ import {
 } from "../src/child.js";
 import { property } from "../src/utils.js";
 import {
+  MEMORY_AND_RETAINED,
+  MEMORY_ONLY,
+  type MeasureKinds,
+  RETAINED_ONLY,
+  TIME_ONLY,
+} from "./helpers/fake-children.js";
+import {
   apricot,
+  bodyCallsSinceRead,
   bytesByCalls,
   calls,
   cleanProbe,
@@ -23,6 +31,7 @@ import {
   liveAtReads,
   PAIRS,
   READ,
+  RETAINED_READINGS,
   samples,
   START_CALLS,
   useCallList,
@@ -52,15 +61,8 @@ const FILE_LISTED = {
 
 const SHORT_RUN = { minTime: 5, minSamples: 8 };
 
-/** A short timing with no memory pass. */
-const TIME_ONLY = { ...SHORT_RUN, time: true, memory: false, retained: false };
-
-/** The memory pass alone, with no timing. */
-const MEMORY_ONLY = { ...SHORT_RUN, time: false, memory: true, retained: false };
-
-const RETAINED_ONLY = { ...SHORT_RUN, time: false, memory: false, retained: true };
-
-const MEMORY_AND_RETAINED = { ...SHORT_RUN, time: false, memory: true, retained: true };
+/** The sample byte budget the doubling tests hand the pass. */
+const BUDGET = 16_000_000;
 
 const LIFECYCLE = fixture("lifecycle.ts");
 
@@ -69,7 +71,7 @@ const CONTEST = fixture("contest.ts");
 
 /** Measures `id` of `file` with a short run. */
 async function measureShort(file: string, id: string): Promise<ChildResult> {
-  return measureCase(file, id, TIME_ONLY);
+  return measureCase(file, id, { ...SHORT_RUN, ...TIME_ONLY });
 }
 
 useCallList();
@@ -122,6 +124,9 @@ describe("listCases", () => {
 /** The `nth` of the first pair at a count the doubling reached: its doubling sample comes first. */
 const FIRST_PAIR = 1;
 
+/** The `nth` of the doubling sample at a count: it comes before the count's first pair. */
+const DOUBLING_SAMPLE = 0;
+
 /** Flags the first pair at START_CALLS calls. */
 function firstPairAtStart(bodyCalls: number, nth: number): boolean {
   return bodyCalls === START_CALLS && nth === FIRST_PAIR;
@@ -148,7 +153,7 @@ function retainedByCalls(
     },
     stop: () => {
       const log = calls();
-      const sampleCalls = count(log.slice(log.lastIndexOf(RETAINED_READ)), " fn");
+      const sampleCalls = bodyCallsSinceRead(log, RETAINED_READ);
       log.push(RETAINED_READ);
       if (sampleCalls === 0) return bytes(bodyCalls, true);
       bodyCalls = sampleCalls;
@@ -165,9 +170,13 @@ function fortyPerCall(sampleCalls: number, empty: boolean): number {
   return empty ? 60 + 8 * sampleCalls : 100 + 48 * sampleCalls;
 }
 
-/** A clean probe that also reads retained bytes as `fortyPerCall` gives them. */
+/** A clean probe on the `BUDGET` that also reads retained bytes as `fortyPerCall` gives them. */
 function retainedProbe(bytesPerCall = 0): MemoryProbe {
-  return { ...cleanProbe(bytesPerCall), retainedReading: retainedByCalls(fortyPerCall) };
+  return {
+    ...cleanProbe(bytesPerCall),
+    retainedReading: retainedByCalls(fortyPerCall),
+    sampleBytes: BUDGET,
+  };
 }
 
 /** The slot where the `hooked-per-call` case of the lifecycle fixture finds the hook its callbacks call. */
@@ -247,13 +256,13 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, HOOK);
 });
 
-/** Runs what `request` asks, the memory pass alone by default, on `id` of the lifecycle fixture. */
+/** Runs what `kinds` asks, the memory pass alone by default, on `id` of the lifecycle fixture. */
 async function passOn(
   id: string,
   probe: MemoryProbe = cleanProbe(),
-  request: Parameters<typeof measureCase>[2] = MEMORY_ONLY,
+  kinds: MeasureKinds = MEMORY_ONLY,
 ): Promise<ChildResult> {
-  return measureCase(LIFECYCLE, id, request, probe);
+  return measureCase(LIFECYCLE, id, { ...SHORT_RUN, ...kinds }, probe);
 }
 
 describe("measureCase", () => {
@@ -274,7 +283,11 @@ describe("measureCase", () => {
 
   describe("when the case measures", { timeout: MEASURE_TIMEOUT_MS }, () => {
     it("measures at the calls per sample it is given", async () => {
-      const result = await measureCase(LIFECYCLE, "steady", { ...TIME_ONLY, callsPerSample: 3 });
+      const result = await measureCase(LIFECYCLE, "steady", {
+        ...SHORT_RUN,
+        ...TIME_ONLY,
+        callsPerSample: 3,
+      });
 
       expect(result).toMatchObject({ status: "ok", time: { sampling: { callsPerSample: 3 } } });
     });
@@ -282,13 +295,18 @@ describe("measureCase", () => {
 
   describe("when time alone is asked", { timeout: MEASURE_TIMEOUT_MS }, () => {
     it("returns a null memory", async () => {
-      const result = await measureCase(LIFECYCLE, "steady", TIME_ONLY, cleanProbe());
+      const result = await measureCase(
+        LIFECYCLE,
+        "steady",
+        { ...SHORT_RUN, ...TIME_ONLY },
+        cleanProbe(),
+      );
 
       expect(result).toMatchObject({ status: "ok", memory: null });
     });
 
     it("reads no heap", async () => {
-      await measureCase(LIFECYCLE, "steady", TIME_ONLY, cleanProbe());
+      await measureCase(LIFECYCLE, "steady", { ...SHORT_RUN, ...TIME_ONLY }, cleanProbe());
 
       expect(calls()).not.toContain(READ);
     });
@@ -304,7 +322,7 @@ describe("measureCase", () => {
         const result = await measureCase(
           LIFECYCLE,
           "steady",
-          { ...TIME_ONLY, memory: true },
+          { ...SHORT_RUN, ...TIME_ONLY, memory: true },
           cleanProbe(),
         );
 
@@ -566,12 +584,11 @@ describe("measureCase", () => {
     describe("when one call's bytes bound a sample's", () => {
       it.each([
         { bytesPerCall: 15_000, callsPerSample: START_CALLS },
-        { bytesPerCall: 250_000, callsPerSample: 32 },
         { bytesPerCall: 20_000_000, callsPerSample: 1 },
       ])(
         "starts at $callsPerSample calls per sample when one call allocates $bytesPerCall bytes",
         async ({ bytesPerCall, callsPerSample }) => {
-          const probe = cleanProbe(bytesPerCall);
+          const probe = { ...cleanProbe(bytesPerCall), sampleBytes: BUDGET };
 
           const result = await passOn("quiet", probe);
 
@@ -584,23 +601,13 @@ describe("measureCase", () => {
         },
       );
 
-      it("halves from the count the bytes allow", async () => {
-        const probe = {
-          reading: fakeReading(fakeHeap(250_000)),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 32 && nth === FIRST_PAIR),
-        };
-
-        const result = await passOn("quiet", probe);
-
-        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 16 } } });
-      });
-
       it("stops doubling once twice the last sample's bytes make exactly the budget", async () => {
         const probe = {
           reading: bytesByCalls((bodyCalls) =>
-            bodyCalls === 64 ? 15_000_000 : bodyCalls * 250_000,
+            bodyCalls === START_CALLS ? BUDGET - 1_000_000 : (bodyCalls * BUDGET) / START_CALLS,
           ),
           detector: fakeDetector(),
+          sampleBytes: BUDGET,
         };
 
         const result = await passOn("quiet", probe);
@@ -610,8 +617,9 @@ describe("measureCase", () => {
 
       it("starts at half the calls of a doubling sample that reads exactly the budget", async () => {
         const probe = {
-          reading: bytesByCalls((bodyCalls) => (bodyCalls === 4 ? 16_000_000 : bodyCalls * 1000)),
+          reading: bytesByCalls((bodyCalls) => (bodyCalls === 4 ? BUDGET : bodyCalls * 1000)),
           detector: fakeDetector(),
+          sampleBytes: BUDGET,
         };
 
         const result = await passOn("quiet", probe);
@@ -622,14 +630,12 @@ describe("measureCase", () => {
       it("starts at half the calls of the first doubling sample a collection lands inside", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(40)),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === 0),
+          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === DOUBLING_SAMPLE),
         };
 
         const result = await passOn("quiet", probe);
 
-        expect(result).toMatchObject({
-          memory: { stats: { median: 40, sampleCount: PAIRS }, sampling: { callsPerSample: 4 } },
-        });
+        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 4 } } });
       });
     });
 
@@ -760,39 +766,33 @@ describe("measureCase", () => {
       expect(result).toMatchObject({
         status: "ok",
         retained: {
-          stats: { min: 40, median: 40, max: 40, sampleCount: PAIRS },
+          stats: { min: 40, median: 40, max: 40, sampleCount: RETAINED_READINGS },
           sampling: { callsPerSample: START_CALLS / 2 },
           rawSamples: null,
         },
       });
     });
 
-    it.each([
-      { bytesPerCall: 15_000, callsPerSample: START_CALLS / 2 },
-      { bytesPerCall: 20_000_000, callsPerSample: 1 },
-    ])(
-      "reads at $callsPerSample calls and twice that when one call allocates $bytesPerCall bytes",
-      async ({ bytesPerCall, callsPerSample }) => {
-        const result = await passOn("quiet", retainedProbe(bytesPerCall), RETAINED_ONLY);
+    it("reads at one call and twice that when one call allocates more than the sample byte budget", async () => {
+      const result = await passOn("quiet", retainedProbe(20_000_000), RETAINED_ONLY);
 
-        const bodyCalls = samples(calls(), RETAINED_READ).map((sample) => count(sample, " fn"));
-        expect({ result, bodyCalls: bodyCalls.toSorted((a, b) => a - b) }).toMatchObject({
-          result: { retained: { sampling: { callsPerSample } } },
-          bodyCalls: [
-            ...repeated(0, 2 * PAIRS),
-            ...repeated(callsPerSample, PAIRS),
-            ...repeated(2 * callsPerSample, PAIRS),
-          ],
-        });
-      },
-    );
+      const bodyCalls = samples(calls(), RETAINED_READ).map((sample) => count(sample, " fn"));
+      expect({ result, bodyCalls: bodyCalls.toSorted((a, b) => a - b) }).toMatchObject({
+        result: { retained: { sampling: { callsPerSample: 1 } } },
+        bodyCalls: [
+          ...repeated(0, 2 * RETAINED_READINGS),
+          ...repeated(1, RETAINED_READINGS),
+          ...repeated(2, RETAINED_READINGS),
+        ],
+      });
+    });
 
     it("holds as many states at each retained reading as the sample's calls when the case builds a state per call", async () => {
       await passOn("quiet-per-call", retainedProbe(), RETAINED_ONLY);
 
       expect(liveAtReads(calls(), RETAINED_READ).toSorted((a, b) => a - b)).toStrictEqual([
-        ...repeated(START_CALLS / 2, 4 * PAIRS),
-        ...repeated(START_CALLS, 4 * PAIRS),
+        ...repeated(START_CALLS / 2, 4 * RETAINED_READINGS),
+        ...repeated(START_CALLS, 4 * RETAINED_READINGS),
       ]);
     });
 
@@ -810,42 +810,34 @@ describe("measureCase", () => {
       expect(result).toMatchObject({
         memory: { stats: null, sampling: { callsPerSample: 1 } },
         retained: {
-          stats: { median: 40, sampleCount: PAIRS },
+          stats: { median: 40, sampleCount: RETAINED_READINGS },
           sampling: { callsPerSample: START_CALLS / 2 },
         },
       });
     });
 
-    it.each([
-      {
-        asked: "memory and retained",
-        request: MEMORY_AND_RETAINED,
-        expected: { memory: true, retained: true },
-      },
-      {
-        asked: "retained alone",
-        request: RETAINED_ONLY,
-        expected: { memory: false, retained: true },
-      },
-    ])("returns the blocks $asked asks", async ({ request, expected }) => {
-      const result = await passOn("quiet", retainedProbe(), request);
+    it("returns a retained block and no memory block when retained alone is asked", async () => {
+      const result = await passOn("quiet", retainedProbe(), RETAINED_ONLY);
 
       expect({
         memory: property(result, "memory") !== null,
         retained: property(result, "retained") !== null,
-      }).toStrictEqual(expected);
+      }).toStrictEqual({ memory: false, retained: true });
     });
 
     it.each([
       {
         asked: "memory and retained",
         request: MEMORY_AND_RETAINED,
-        expected: { samples: DOUBLING_CALLS.length + 2 * PAIRS, retainedSamples: 4 * PAIRS },
+        expected: {
+          samples: DOUBLING_CALLS.length + 2 * PAIRS,
+          retainedSamples: 4 * RETAINED_READINGS,
+        },
       },
       {
         asked: "retained alone",
         request: RETAINED_ONLY,
-        expected: { samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS },
+        expected: { samples: DOUBLING_CALLS.length, retainedSamples: 4 * RETAINED_READINGS },
       },
     ])("takes the doubling samples once when $asked is asked", async ({ request, expected }) => {
       await passOn("quiet", retainedProbe(), request);

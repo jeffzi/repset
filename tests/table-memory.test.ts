@@ -32,8 +32,10 @@ function rowAndHeader(lines: readonly string[], id: string): { row: string[]; he
 function appleRow(
   measure: Measure,
   memory: HeadlineMemory | null,
-  runtime: Runtime = "node",
-  retained: HeadlineMemory | null = null,
+  {
+    runtime = "node",
+    retained = null,
+  }: { runtime?: Runtime; retained?: HeadlineMemory | null } = {},
 ) {
   const stats = measure.includes("time") ? flatStats(812) : null;
   return rowAndHeader(
@@ -76,7 +78,7 @@ describe("formatTable", () => {
     });
 
     it("shows n/a on a Bun row, which has no heap reading", () => {
-      const { row } = appleRow(BOTH, null, "bun");
+      const { row } = appleRow(BOTH, null, { runtime: "bun" });
 
       expect(row.at(-1)).toBe("n/a");
     });
@@ -154,19 +156,16 @@ describe("formatTable", () => {
 
   describe("when retained memory was measured", () => {
     it("rows a plain case's id and retained reading only when retained is measured alone", () => {
-      const { row, header } = appleRow(["retained"], null, "node", bytesPerCall(1200));
+      const { row, header } = appleRow(["retained"], null, { retained: bytesPerCall(1200) });
 
       expect(row).toStrictEqual(["apple", "1.20 kB"]);
       expect(header).toHaveLength(2);
     });
 
     it("ends a plain case's row in the retained column after the memory column, whatever order measure names them in", () => {
-      const { row, header } = appleRow(
-        ["time", "retained", "memory"],
-        bytesPerCall(40),
-        "node",
-        bytesPerCall(1200),
-      );
+      const { row, header } = appleRow(["time", "retained", "memory"], bytesPerCall(40), {
+        retained: bytesPerCall(1200),
+      });
 
       expect(row).toStrictEqual([
         "apple",
@@ -184,7 +183,7 @@ describe("formatTable", () => {
 
   describe("when retained memory was not measured", () => {
     it("ends a plain case's row at the memory column though the result holds a retained reading", () => {
-      const { row } = appleRow(BOTH, bytesPerCall(40), "node", bytesPerCall(1200));
+      const { row } = appleRow(BOTH, bytesPerCall(40), { retained: bytesPerCall(1200) });
 
       expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64", "40.0 B"]);
     });

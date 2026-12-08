@@ -3,7 +3,8 @@ import type {
   ChildPhase,
   ListedCase,
   Measured,
-  MeasuredMemory,
+  MeasuredBytes,
+  MeasuredRetained,
   MeasuredTime,
   MeasureRequest,
   OnceRequest,
@@ -15,6 +16,7 @@ import type {
   StartOptions,
   startChild,
 } from "../../src/children.js";
+import type { Statistics } from "../../src/measure/measure.js";
 
 export type StartChild = typeof startChild;
 export type FindRuntime = typeof findRuntime;
@@ -82,32 +84,39 @@ export function measuredOutcome(median: number): Outcome {
 /** An outcome in which the child ran its case once and it passed. */
 export const ranOnce: Outcome = { status: "ok", result: { status: "ok" }, output: "" };
 
-/** A measurement's memory block whose per-call median is `median`, with no statistics when `median` is `null`. */
-export function memoryOf(median: number | null): MeasuredMemory {
+/** Statistics around `median`, as a fake `memory` or `retained` block holds them. */
+function statisticsAt(median: number): Statistics {
   return {
-    stats:
-      median === null
-        ? null
-        : {
-            min: median - 2,
-            p25: median - 1,
-            median,
-            p75: median + 1,
-            p99: median + 2,
-            max: median + 3,
-            mean: median + 0.5,
-            sampleCount: 21,
-          },
+    min: median - 2,
+    p25: median - 1,
+    median,
+    p75: median + 1,
+    p99: median + 2,
+    max: median + 3,
+    mean: median + 0.5,
+    sampleCount: 21,
+  };
+}
+
+/** A measurement's memory block whose per-call median is `median`, with no statistics when `median` is `null`. */
+export function memoryOf(median: number | null): MeasuredBytes {
+  return {
+    stats: median === null ? null : statisticsAt(median),
     sampling: { callsPerSample: 64 },
     rawSamples: null,
   };
+}
+
+/** A measurement's retained block whose per-call median is `median`. */
+export function retainedOf(median: number): MeasuredRetained {
+  return { stats: statisticsAt(median), sampling: { callsPerSample: 64 }, rawSamples: null };
 }
 
 /** The medians a fake measuring child reads: `time` in nanoseconds, `memory` and `retained` in bytes per call. */
 export interface Readings {
   readonly time?: number;
   readonly memory?: number | null;
-  readonly retained?: number | null;
+  readonly retained?: number;
 }
 
 /** An outcome measuring what `request` asks, at the medians `readings` gives (4656 ns, 40 B and 16 B by default). */
@@ -122,7 +131,7 @@ export function answered(
       status: "ok",
       time: request.time ? measured(time).time : null,
       memory: request.memory ? memoryOf(memory) : null,
-      retained: request.retained ? memoryOf(retained) : null,
+      retained: request.retained ? retainedOf(retained) : null,
     },
     output: "",
   };
@@ -191,6 +200,27 @@ export type MeasureKinds = Pick<MeasureRequest, "time" | "memory" | "retained">;
 
 /** A measure request's kinds when it asks for time alone. */
 export const TIME_ONLY: MeasureKinds = { time: true, memory: false, retained: false };
+
+/** A measure request's kinds when it asks for memory alone. */
+export const MEMORY_ONLY: MeasureKinds = { time: false, memory: true, retained: false };
+
+/** A measure request's kinds when it asks for retained bytes alone. */
+export const RETAINED_ONLY: MeasureKinds = { time: false, memory: false, retained: true };
+
+/** A measure request's kinds when it asks for memory and retained bytes. */
+export const MEMORY_AND_RETAINED: MeasureKinds = { time: false, memory: true, retained: true };
+
+/** A measure request's kinds when it asks for time and retained bytes. */
+export const TIME_AND_RETAINED: MeasureKinds = { time: true, memory: false, retained: true };
+
+/** A short measure request for the case `id` of `file`, asking for `kinds`. */
+export function measureRequest(
+  file: string,
+  id: string,
+  kinds: MeasureKinds = TIME_ONLY,
+): MeasureRequest {
+  return { mode: "measure", file, id, minTime: 5, minSamples: 8, ...kinds };
+}
 
 /** An answer that measures every request, and fails `concat/loop`'s second call in phase `fn` with `kiwi`. */
 export function failsLoopInRepetitionTwo(): (request: Asked) => Outcome {

@@ -2,21 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { failedResult, parseRequest } from "../src/child-protocol.js";
 import { MeasureError } from "../src/measure/measure.js";
+import { measureRequest } from "./helpers/fake-children.js";
 import { fixturePath } from "./helpers/fixture-path.js";
 import { trappedProxy } from "./helpers/thrown-values.js";
 
 const FILE = fixturePath("child", "three-cases.ts");
 
-const MEASURE_REQUEST = {
-  mode: "measure",
-  file: FILE,
-  id: "alpha",
-  minTime: 5,
-  minSamples: 8,
-  time: true,
-  memory: false,
-  retained: false,
-};
+const MEASURE_REQUEST = measureRequest(FILE, "alpha");
 
 describe("parseRequest", () => {
   describe("when the request is complete", () => {

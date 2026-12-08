@@ -2,7 +2,7 @@
  * The memory pass's samples: a body sample and an empty sample per pair, each between a forced
  * collection and the detector's and the reading's stops, and the pairs taken until enough are clean.
  */
-import type { MeasuredMemory } from "../child-protocol.js";
+import type { MeasuredBytes } from "../child-protocol.js";
 import type { CollectionDetector, SampleReading } from "../child.js";
 import { valueAt } from "../utils.js";
 import {
@@ -13,26 +13,23 @@ import {
   tearDownCatching,
 } from "./measure.js";
 
-/**
- * The clean pairs the pass keeps at one count, the extra pairs it may take at one call, and the
- * retained readings it takes.
- */
-export const PASS_PAIRS = 21;
+/** The clean pairs the pass keeps at one count, and the extra pairs it may take at one call. */
+const PASS_PAIRS = 21;
 
 /** The exposed collector, which the pass requires and hands to its forced collection. */
 export type Collector = NonNullable<typeof globalThis.gc>;
 
 /**
  * What the pass's samples share: the collector and the forced collection before each sample, the
- * reading and the detector, and the current sample's readings.
+ * reading and the detector, and the last sample's bytes.
  */
 export interface PassWindow {
   readonly gc: Collector;
   readonly collect: (gc: Collector) => void;
   readonly reading: SampleReading;
   readonly detector: CollectionDetector;
-  /** The last sample's bytes. */
-  readonly readings: Float64Array;
+  /** The last sample's bytes, in its one element. */
+  readonly lastBytes: Float64Array;
 }
 
 /** Takes one body sample or one empty sample of `calls` calls; returns whether it was flagged. */
@@ -58,7 +55,7 @@ function emptyBody(): void {
  * {@link PASS_PAIRS} extra pairs.
  *
  * @param sampler - Takes the case's samples.
- * @param window - Holds each sample's readings.
+ * @param window - Holds each sample's bytes.
  * @param startCalls - The calls per sample the first pair takes.
  * @returns The `memory` block of the pairs kept at the final calls per sample.
  * @throws What a sample throws.
@@ -67,17 +64,17 @@ export function takePairs(
   sampler: PassSampler,
   window: PassWindow,
   startCalls: number,
-): MeasuredMemory {
+): MeasuredBytes {
   const differences = new Float64Array(PASS_PAIRS);
   let calls = startCalls;
   let kept = 0;
   let extras = 0;
   while (kept < PASS_PAIRS) {
     const bodyFlagged = sampler.body(calls);
-    const bodyDelta = sampleBytes(window);
+    const bodyDelta = lastSampleBytes(window);
     const emptyFlagged = sampler.empty(calls);
     if (!bodyFlagged && !emptyFlagged) {
-      differences[kept] = (bodyDelta - sampleBytes(window)) / calls;
+      differences[kept] = (bodyDelta - lastSampleBytes(window)) / calls;
       kept++;
     } else if (calls > 1) {
       calls = Math.floor(calls / 2);
@@ -96,8 +93,8 @@ export function takePairs(
 }
 
 /** The bytes the window's last sample read. */
-export function sampleBytes(window: PassWindow): number {
-  return valueAt(window.readings, 0);
+export function lastSampleBytes(window: PassWindow): number {
+  return valueAt(window.lastBytes, 0);
 }
 
 /**
@@ -120,14 +117,14 @@ function openSample(window: PassWindow): void {
  * Stops the detector, then the sample's reading, whose stop may run a collection of its own that
  * the detector must not count.
  *
- * @param window - The reading, the detector and the readings.
+ * @param window - The reading, the detector and the last sample's bytes.
  * @returns Whether the detector counted a collection inside the sample.
  * @throws MeasureError in phase `child` when the reading or the detector throws.
  */
 function closeSample(window: PassWindow): boolean {
   try {
     const collections = window.detector.stop();
-    window.readings[0] = window.reading.stop();
+    window.lastBytes[0] = window.reading.stop();
     return collections > 0;
   } catch (error) {
     throw new MeasureError("child", error);
@@ -139,7 +136,7 @@ function closeSample(window: PassWindow): boolean {
  *
  * @param fn - The body.
  * @param state - The state every call runs on.
- * @param window - The collector, the reading, the detector and the readings.
+ * @param window - The collector, the reading, the detector and the last sample's bytes.
  * @returns The sampler.
  */
 export function sharedStateSampler<State>(
@@ -181,7 +178,7 @@ export interface PerCallRun<State> {
  * @param benchmark - The case.
  * @param teardown - The case's teardown, or one that keeps the state.
  * @param run - Holds the states and the callback running, for the caller's cleanup.
- * @param window - The collector, the reading, the detector and the readings.
+ * @param window - The collector, the reading, the detector and the last sample's bytes.
  * @returns The sampler.
  */
 export function perCallSampler<State>(

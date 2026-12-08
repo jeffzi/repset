@@ -17,6 +17,9 @@ const REPSET = "repset";
 
 const NO_COLLECTION = "no-collection";
 
+/** The fill that allocates no filler bytes before each sample. */
+const NO_FILL = "0";
+
 /** A detector builder whose detectors' `stop` returns `counts` in turn, across all it builds. */
 function detectorCounting(counts: readonly number[]): () => Promise<CollectionDetector> {
   let next = 0;
@@ -192,7 +195,7 @@ describe("readingPassOf", () => {
       const written = await readingPassOf(
         objectsBody(),
         "alone",
-        readingSettingsOf("heap-used", "0"),
+        readingSettingsOf("heap-used", NO_FILL),
       );
 
       expect(written.startCalls).toBe(64);
@@ -200,19 +203,30 @@ describe("readingPassOf", () => {
   );
 
   it(
-    "starts the pairs at 4 calls and counts 1 flagged pair when a collection lands in a doubling sample and the first pair's body sample",
+    "starts the pairs at half the calls of a doubling sample a collection lands in",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
       const written = await readingPassOf(
         collectingOnCalls(fullGc, [DOUBLING_CALL, FIRST_PAIR_CALL]),
         "alone",
-        readingSettingsOf(REPSET, "0"),
+        readingSettingsOf(REPSET, NO_FILL),
       );
 
-      expect({ startCalls: written.startCalls, flaggedPairs: written.flaggedPairs }).toStrictEqual({
-        startCalls: 4,
-        flaggedPairs: 1,
-      });
+      expect(written.startCalls).toBe(4);
+    },
+  );
+
+  it(
+    "flags the first pair's collection but not a doubling sample's",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const written = await readingPassOf(
+        collectingOnCalls(fullGc, [DOUBLING_CALL, FIRST_PAIR_CALL]),
+        "alone",
+        readingSettingsOf(REPSET, NO_FILL),
+      );
+
+      expect(written.flaggedPairs).toBe(1);
     },
   );
 });

@@ -7,7 +7,10 @@ import {
   failureLine,
   FN_KIWI,
   MELON,
+  MEMORY_ONLY,
   type MeasureKinds,
+  measureRequest,
+  TIME_AND_RETAINED,
   TIME_ONLY,
 } from "./helpers/fake-children.js";
 
@@ -17,20 +20,9 @@ const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };
 /** A once request; `readResult` reads only its mode. */
 const ONCE: ChildRequest = { mode: "once", file: "fruit.bench.ts", id: "apple" };
 
-const MEMORY_ONLY: MeasureKinds = { time: false, memory: true, retained: false };
-
-const TIME_AND_RETAINED: MeasureKinds = { time: true, memory: false, retained: true };
-
 /** A measure request asking for `asked`. */
 function measuring(asked: MeasureKinds = TIME_ONLY): MeasureRequest {
-  return {
-    mode: "measure",
-    file: "fruit.bench.ts",
-    id: "apple",
-    minTime: 5,
-    minSamples: 8,
-    ...asked,
-  };
+  return measureRequest("fruit.bench.ts", "apple", asked);
 }
 
 /** Listed cases as the parent accepts them: `contender` is `null` for a plain benchmark and the key for a contender. */
@@ -89,7 +81,7 @@ const MEMORY_STATS = {
 } as const;
 
 /** A `memory` block, complete in every field, with the given `stats`. */
-function memoryBlock(stats: object | null): object {
+function bytesBlock(stats: object | null): object {
   return { stats, sampling: { callsPerSample: 64 }, rawSamples: null };
 }
 
@@ -142,17 +134,17 @@ describe("readResult", () => {
       },
       {
         why: "time and memory blocks for a request asking both",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS), retained: null },
+        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: { time: true, memory: true, retained: false },
       },
       {
         why: "a null time and a memory block for a request asking memory alone",
-        fields: { time: null, memory: memoryBlock(MEMORY_STATS), retained: null },
+        fields: { time: null, memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block whose statistics are null, no pair having been clean",
-        fields: { time: null, memory: memoryBlock(null), retained: null },
+        fields: { time: null, memory: bytesBlock(null), retained: null },
         asked: MEMORY_ONLY,
       },
       {
@@ -162,7 +154,7 @@ describe("readResult", () => {
       },
       {
         why: "a time block and a retained block for a request asking time and retained",
-        fields: { time: timeBlock(null), memory: null, retained: memoryBlock(MEMORY_STATS) },
+        fields: { time: timeBlock(null), memory: null, retained: bytesBlock(MEMORY_STATS) },
         asked: TIME_AND_RETAINED,
       },
       {
@@ -234,12 +226,12 @@ describe("readResult", () => {
       },
       {
         why: "a time block for a request not asking time",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS), retained: null },
+        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block for a request not asking memory",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS), retained: null },
+        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: TIME_ONLY,
       },
       {
@@ -256,7 +248,7 @@ describe("readResult", () => {
         why: "a memory block holding raw samples",
         fields: {
           time: null,
-          memory: { ...memoryBlock(MEMORY_STATS), rawSamples: [] },
+          memory: { ...bytesBlock(MEMORY_STATS), rawSamples: [] },
           retained: null,
         },
         asked: MEMORY_ONLY,
@@ -274,19 +266,19 @@ describe("readResult", () => {
         why: "a memory block whose statistics lack the sample count",
         fields: {
           time: null,
-          memory: memoryBlock({ ...MEMORY_STATS, sampleCount: undefined }),
+          memory: bytesBlock({ ...MEMORY_STATS, sampleCount: undefined }),
           retained: null,
         },
         asked: MEMORY_ONLY,
       },
       {
         why: "a retained block for a request not asking it",
-        fields: { time: timeBlock(null), memory: null, retained: memoryBlock(MEMORY_STATS) },
+        fields: { time: timeBlock(null), memory: null, retained: bytesBlock(MEMORY_STATS) },
         asked: TIME_ONLY,
       },
       {
-        why: "no retained at all for a request asking it",
-        fields: { time: timeBlock(null), memory: null, retained: undefined },
+        why: "a retained block whose statistics are null",
+        fields: { time: timeBlock(null), memory: null, retained: bytesBlock(null) },
         asked: TIME_AND_RETAINED,
       },
     ])("returns what is wrong for $why", ({ fields, asked }) => {

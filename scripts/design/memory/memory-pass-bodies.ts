@@ -31,7 +31,10 @@ const ARRAY_LENGTH = 1024;
 /** The bytes of a two-field object of small integers on Node's 64-bit heap. */
 const OBJECT_BYTES = 40;
 
-/** The bytes of a heap number. */
+/**
+ * The bytes of a heap number, the box V8 allocates for a number a small-integer slot cannot hold,
+ * on Node's 64-bit heap.
+ */
 const HEAP_NUMBER_BYTES = 16;
 
 interface Mover {

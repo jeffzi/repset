@@ -34,8 +34,9 @@ below it to one number.
    `minSampleCount` (64 by default). For a [shared-state case](#shared-state-and-per-call-case) at a
    [calibrated count](#calibrated-and-fixed-count), repset keeps an attempt only when its median
    sample spans at least 200 [clock steps](#clock-step). Otherwise, or when the attempt fills its
-   sample buffer, it grows the count and times again, up to three attempts; a third discarded
-   attempt fails the case in `calibration`. Every other case keeps its first attempt.
+   sample buffer before `minTime` and `minSampleCount` are met, it grows the count and times again,
+   up to three attempts; a third discarded attempt fails the case in `calibration`. Every other case
+   keeps its first attempt.
 3. **A process** warms the body up, times attempts until one is kept or the third is discarded, and
    reports the kept attempt's median sample, as time per call. repset starts a fresh process for
    every case, so no case reads after another.
@@ -83,16 +84,23 @@ explain how repset avoids both, and what that costs.
 ## Where the numbers come from
 
 The figures come from measurements run while repset was built, mostly on one Apple M2 Max with Node
-26 and Bun 1.4. The contest records' runs used Node 26.13.1 and Bun 1.4.4, and their A/A contests
-also ran on a GitHub-hosted runner with an AMD EPYC 9V45. The timing gate was calibrated on GitHub's
-AMD EPYC runners. Each measurement ran one process at a time. Comparisons ran in alternating
-back-to-back pairs, or with the order of the variants rotated each round. Apart from the runs meant
-to test noise, on a shared runner or under deliberate load, nothing else heavy on the central
-processing unit (CPU) ran alongside. The contest records are the exception: their runs could not
-keep the machine quiet, so each record states its one-minute load. Every contest figure comes from a
-script under `scripts/design/contests/`, named in its record. Two exceptions apply: the worked
-example reads one run of `examples/compare.bench.ts`, and record 9 quotes an earlier, unrecorded 14
-% only to say its rerun did not reproduce it.
+26 and Bun 1.4. The timing gate was calibrated on GitHub's AMD EPYC runners.
+
+The contest records, and the timing records that embed a table, read report sets committed under
+`scripts/design/reports/`. A set holds the runs of one command line at one commit.
+[The sets' README](../../scripts/design/reports/README.md) gives each set's script, arguments,
+machine and load, and each set's header gives every run's one-minute load. `task design-tables` runs
+each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
+embeds the tables it quotes, and quotes no measured figure they do not show. Those sets ran on Node
+26.13.1 and Bun 1.4.4, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2
+Max, a lightly loaded run waited for a one-minute load under 2.0 before it started; other runs ran
+beside 8 or 16 busy workers.
+
+The other figures come from measurements kept in no report set. Each ran one process at a time.
+Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
+round. Apart from the runs meant to test noise, nothing else heavy on the central processing unit
+(CPU) ran alongside. The contests records' worked example reads one run of
+`examples/compare.bench.ts`.
 
 Two limits apply throughout:
 
@@ -109,9 +117,9 @@ no compiler internals.
 
 ### Clock step
 
-The smallest change the clock can show. Each process probes it once, at startup. On an Apple M2 Max
-it is 41 ns. repset sets the shortest a sample may be, and a contest's timer floor, in clock steps;
-its warmup and timing budgets are fixed milliseconds.
+The smallest change the clock can show. Each measuring process probes it once, when timing starts.
+On an Apple M2 Max it is 41 ns. repset sets the shortest a sample may be, and a contest's timer
+floor, in clock steps; its warmup and timing budgets are fixed milliseconds.
 
 ### Warmup
 
@@ -122,16 +130,48 @@ settle the calls per sample before any sample counts.
 
 The span in which a process takes its timed samples, after warmup.
 
+### Window of repetitions
+
+A block of consecutive repetitions read as a contest of its own. The A/A analyses cut each contest
+of 100 repetitions into windows of the default count, 7, to see how often a contest of that size
+passes. A window of repetitions is not a timing window.
+
 ### Calls per sample
 
 How many calls of the body one sample times together. A short body needs many calls per sample, so
 that a sample spans enough clock steps to be read accurately.
 
+### Body and case
+
+A body is the function a benchmark times, its `fn`. A case is one registered benchmark: a body with
+its name, its `setup` and `teardown`, and its settings. A contest's contenders are cases. In an A/A
+set, each body is one contest of two identical cases.
+
+### One-minute load
+
+An exponentially weighted average of the number of runnable threads, with a time constant of one
+minute, as the operating system reports it. The load at the end of a run longer than a minute
+describes mostly its last minute.
+
+### Log median
+
+The natural logarithm of a process's median time per call. A repetition's log ratio is the
+difference of its two processes' log medians.
+
+### Verdict words
+
+- **Proven:** the signed-rank test passed for a pair, after Holm's correction.
+- **Tied:** a pair got no verdict. The report's `tie` says why: `repetitions` when the test did not
+  pass, `timer` when the timer floor withheld the verdict of a proven pair.
+- **Found:** in a simulation, a test proved a real gap with the slower contender named slower.
+- **Called:** a rule named one contender slower, rightly or not.
+
 ### Sweep, cell
 
 A sweep is a measurement run that varies one setting, such as a count or a warmup, over several
 bodies and many fresh processes, to see where a reading changes. A cell is one combination in a
-sweep, such as one body on one runtime at one setting.
+sweep, such as one body on one runtime at one setting. An A/A set varies no setting, so its cell is
+one body on one runtime, as its tables' `cell` column names it.
 
 ### P value and two-sided test
 
@@ -321,18 +361,29 @@ decide most records:
 These figures and rules appear in a record with no measurement behind them. Each keeps its record
 until a measurement backs it or replaces it.
 
-- [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the count of 200 clock steps was
-  never swept, nor the factor of 100 that grows a count whose samples read no clock change.
-- [Timing #10](timing.md#10-the-collection-is-a-minor-one-then-a-full-one): no recorded measurement
-  shows a body reading 2.3 times slower after a full collection alone.
-- [Timing #12](timing.md#12-the-body-runs-first-and-the-empty-run-has-loops-of-its-own): no recorded
-  measurement shows the 78 % slowdown or the empty body reading six times slow.
-- [Timing #22](timing.md#22-top-level-await-is-allowed): no recorded measurement shows top-level
-  `await` moving no reading beyond normal noise.
+- [Timing #3](timing.md#3-the-clock-step-is-probed-once-when-timing-starts): how often the probe
+  reads the true clock step. No report set holds the probe's readings.
+- [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the factor of 100 that grows a
+  count whose samples read no clock change. `timing-loop-variants-growth` ran the factors 10, 100
+  and 1000, but no process read a sample with no clock change, so the factor never acted. On Bun's 1
+  µs case, the count sweep read +0.00 % at every count, with intervals reaching +1.40 %, so a shift
+  under 1.40 % is not ruled out at 200 clock steps.
+- [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
+  does to the median, and to the mean of a body that allocates.
+- [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
+  at 1.42, for shared-state cases and fixed counts, comes from pmndrs/labs. The decision set found
+  nothing that separates a removed shared-state body from a real one, so no table places it.
+- [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
+  module code that never runs moves a Bun reading.
+- [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`
+  read −0.00 % to +1.69 %, so a shift under 1.69 % is not ruled out.
 - [Contests #4](contests.md#4-an-exact-signed-rank-test): the contaminated model's share of slow
-  processes, 5 %, and their shift, 5 standard deviations of the normal part, were never measured.
-  `noise.py` reads a slow process's excess in standard deviations of the whole log median, a
-  different unit from the model's.
+  processes, 5 %, and their shift, 5 standard deviations of the normal part. The A/A sets'
+  slow-shape tables measure both per cell, and record 5's grid uses them; records 1, 4 and 8 still
+  use 5 % and 5.
+- [Contests #7](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied): the floor's factor of
+  1.25 is gymrat's. `floor-m2` found no wrong verdict at any factor from 1 to 2, and its gaps did
+  not separate neighboring factors.
 - [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
   the pass halving its calls twice, from 64 to 16, without the collection.
 - [Memory #2](memory.md#2-the-reading-is-an-allocation-count): no recorded measurement compares the

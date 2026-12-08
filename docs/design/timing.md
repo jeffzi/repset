@@ -53,39 +53,510 @@ body a call of its own without adding time.
 
 ## The clock
 
-### 3. The clock step is probed once, at startup
+### 3. The clock step is probed once, when timing starts
 
-Each process probes the clock step once, when it starts. It reads the clock through a discarded pass
+Each measuring process probes the clock step once, when timing starts: after the benchmark file's
+import and before warmup (`src/measure/measure.ts:228`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
-**Why.** repset never assumes a clock. On the M2 Max, the probe read the true 41 ns step in 2000 of
-2000 fresh processes.
+**Why.** repset never assumes a clock. No report set holds the probe's readings, so how often it
+reads the true clock step is on the list of figures [not yet measured](README.md#not-yet-measured).
 
-**Tried instead.** Probing again when the result looks too coarse. A misread, rare in earlier
-sweeps, multiplies the calls per sample by two or three but leaves the median where it was. Most
-misreads also came with a process that was slow for other reasons, which a second probe would not
-fix.
+**Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
+raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
 
-**Revisit when** repset runs on a clock other than a 41 ns step, or the probe changes.
+**Revisit when** the probe changes, or a report set records the clock step each process reads.
 
 ### 4. A sample spans at least 200 clock steps
 
-repset grows the calls per sample until one sample spans at least 200 clock steps.
+repset grows the calls per sample until one sample spans at least 200 clock steps, counted to the
+nearest whole step.
 
 **Why.** At 200 clock steps, one clock step is at most 0.5 % of a sample.
 [gymrat](https://github.com/jeffzi/gymrat) is the comparison tool repset's timing gate runs on. It
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
-[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). A per-call case at a
-calibrated count reaches it only through warmup, and repset never checks it again. A fixed count
-runs as the user set it, so its samples span 200 clock steps only when the count is large enough.
+[timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:162-164`), so
+a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
+through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
+samples span 200 clock steps only when the count is large enough.
 
-A sample that reads no clock change gives no span to scale the count by, so repset multiplies the
-count by 100 and tries again. The factor of 100 was never measured either.
+The A/A sets show where calibration lands. In `aa-m2-light-1`, on the lightly loaded M2 Max, the
+median process's median sample spanned 204.3 to 354.7 clock steps, for every body that ran more than
+one call per sample. On the runner, in `aa-runner`, it spanned 205.3 to 432.1. There one process of
+Bun's 50 ns body read 199.6 steps, which rounds to 200. Bun's per-call body read as low as 143.7:
+warmup settled its count, and nothing checked it again.
 
-**Tried instead.** 100 clock steps, the rule in use before repset. No sweep of the count itself was
-run, so 200 is on the list of figures [not yet measured](README.md#not-yet-measured).
+`count.ts` swept fixed counts on two shared-state cases, at 1/8, 1/4, 1/2, 1, 2 and 4 times the
+count each calibrates to: about 25 to 800 clock steps per sample. Against the count at 4 times, the
+50 ns case read +4.44 % on Node at 27.4 steps per sample, and +4.24 % on Bun at 26.4. At about 100
+steps it read +0.93 % on Node and +0.49 % on Bun. At its calibrated count, about 206 steps, it read
++0.43 % on Node and +0.37 % on Bun. So on the 50 ns case, at 200 clock steps the reading sits within
+the 0.5 % the rule allows on both runtimes, and at 100 it does not on Node. The 1 µs case read +0.26
+% on Node at one call, 23.4 steps, and +0.12 % at its calibrated count. On Bun it read +0.00 % at
+every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift under 1.40 % is not
+ruled out there.
+
+A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:190-204`). The next sample
+that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
+shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies under about one
+clock step per call, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on
+Bun, 0.367 and 1.121. In no process did warmup read a sample with no clock change, so the factor
+never acted, and the settled calls per sample matched across factors. The factor of 100 stays on the
+list of figures [not yet measured](README.md#not-yet-measured).
+
+**Tried instead.** 100 clock steps, the rule in use before repset. On the sweep's 50 ns case, a
+sample of about 100 steps read up to 0.93 % above one of about 800, past the 0.5 % floor of gymrat's
+noise band.
+
+The figures in this record come from `uv run scripts/design/timing/calibration.py` on
+`aa-m2-light-1` and `aa-runner`, `node --import tsx scripts/design/contests/count.ts` on the
+`count-sweep-*` sets, and `node --import tsx scripts/design/timing/timing-loop-variants.ts` on
+`timing-loop-variants-growth`. The [reports README](../../scripts/design/reports/README.md) lists
+each set's machine, commit and load.
+
+Calibration, lightly loaded and on the runner:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/calibration-aa-m2-light-1-calibration.txt"
+  lang="text"
+-->
+
+```text
+Calibration: calls per sample, median sample's span in clock steps, warmup, timing
+runtime  body               n    calls  span   lowest  warmup    max     ms    count
+bun      aa-100us           200  1      3724   3630    1616      1652    1000
+bun      aa-1us             200  7      214.4  214.4   27995.5   28037   1000
+bun      aa-50ns            200  72     204.3  201.2   29319     29665   1000
+bun      aa-allocating      200  2029   206.3  204.3   23624     24383   1000
+bun      aa-each            200  10     226.6  204.3   26543.5   29436   1000
+bun      aa-inlined         200  10     226.6  204.3   26548     29465   1000
+bun      aa-setup-per-call  200  7      214.4  213.4   1000      1000    1000
+node     aa-100us           200  1      2258   2256    2511      2532    1000
+node     aa-1us             200  9      210.4  210.4   27734.5   27832   1000
+node     aa-50ns            200  172    206.3  206.3   28051.5   28176   1000
+node     aa-allocating      200  3112   354.7  338.4   16181.5   16850   1000
+node     aa-each            200  10     226.6  204.3   145562.5  151290  1000
+node     aa-inlined         200  10     215.5  208.3   150684.5  267189  1000
+node     aa-setup-per-call  200  4      240.9  237.8   1000      1000    1000
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/calibration-aa-runner-calibration.txt"
+  lang="text"
+-->
+
+```text
+Calibration: calls per sample, median sample's span in clock steps, warmup, timing
+runtime  body               n    calls  span   lowest  warmup    max     ms    count
+bun      aa-100us           200  1      3527   735.6   1701      1986    1000
+bun      aa-1us             200  7      217.5  204.6   27484.5   39239   1000
+bun      aa-50ns            200  68     205.3  199.6   29310.5   202473  1000
+bun      aa-allocating      0    n/a    n/a    n/a     n/a       n/a     n/a
+bun      aa-each            200  13     211.2  201.8   28488     151927  1000
+bun      aa-inlined         200  13     215.1  200.6   27759.5   37420   1000
+bun      aa-setup-per-call  200  6      227.6  143.7   1000      1000    1000
+node     aa-100us           200  1      1440   711.5   3214      3375    1000
+node     aa-1us             200  15     220.7  207.1   21236.5   27572   1000
+node     aa-50ns            200  248    207    200.5   22409     95716   1000
+node     aa-allocating      200  5162   432.1  235.7   10636     15865   1000
+node     aa-each            200  14     220.6  199.7   120957.5  152039  1000
+node     aa-inlined         200  14     219.3  200.5   120886    152770  1000
+node     aa-setup-per-call  200  5      214.9  208.7   1000      1000    1000
+```
+
+<!-- /docs -->
+
+The count sweep, per case and runtime:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-node-shared-state-50ns-counts.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:05:52.275Z: repset 704a247, tree clean, dist current
+# arguments: --runtime node --case shared-state-50ns --counts 22,43,86,172,344,688 --rounds 12
+#   --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.62, start load 1.62, end load 1.52
+# round 2, try 1: quiet at 1.52, start load 1.52, end load 1.48
+# round 3, try 1: quiet at 1.48, start load 1.48, end load 1.64
+# round 4, try 1: quiet at 1.64, start load 1.64, end load 1.63
+# round 5, try 1: quiet at 1.63, start load 1.63, end load 1.53
+# round 6, try 1: quiet at 1.53, start load 1.53, end load 1.52
+# round 7, try 1: quiet at 1.52, start load 1.52, end load 1.52
+# round 8, try 1: quiet at 1.52, start load 1.52, end load 1.51
+# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
+# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.69
+# round 11, try 1: quiet at 1.69, start load 1.69, end load 1.58
+# round 12, try 1: quiet at 1.58, start load 1.58, end load 1.56
+
+# each count's processes over 12 rounds
+count  processes  median ns/call  log spread  distinct medians  clock steps
+   22         12           51.14      0.00 %                 1         27.4
+   43         12           49.42      0.00 %                 3         51.8
+   86         12           49.42      0.00 %                 1        103.7
+  172         12           49.17      0.14 %                 3        206.3
+  344         12           49.06      0.09 %                 4        411.6
+  688         12           48.99      0.10 %                 7        822.1
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-node-shared-state-50ns-ratios.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:05:52.275Z: repset 704a247, tree clean, dist current
+# arguments: --runtime node --case shared-state-50ns --counts 22,43,86,172,344,688 --rounds 12
+#   --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.62, start load 1.62, end load 1.52
+# round 2, try 1: quiet at 1.52, start load 1.52, end load 1.48
+# round 3, try 1: quiet at 1.48, start load 1.48, end load 1.64
+# round 4, try 1: quiet at 1.64, start load 1.64, end load 1.63
+# round 5, try 1: quiet at 1.63, start load 1.63, end load 1.53
+# round 6, try 1: quiet at 1.53, start load 1.53, end load 1.52
+# round 7, try 1: quiet at 1.52, start load 1.52, end load 1.52
+# round 8, try 1: quiet at 1.52, start load 1.52, end load 1.51
+# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
+# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.69
+# round 11, try 1: quiet at 1.69, start load 1.69, end load 1.58
+# round 12, try 1: quiet at 1.58, start load 1.58, end load 1.56
+
+# each count over 688: Hodges–Lehmann ratio, exact interval, signed-rank p
+count  ratio to 688      low     high   level         p
+   22       +4.44 %  +4.37 %  +4.50 %  99.0 %  0.000488
+   43       +0.93 %  +0.86 %  +0.99 %  99.0 %  0.000488
+   86       +0.93 %  +0.86 %  +0.99 %  99.0 %  0.000488
+  172       +0.43 %  +0.19 %  +0.49 %  99.0 %  0.000977
+  344       +0.19 %  +0.12 %  +0.31 %  99.0 %  0.000488
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-bun-shared-state-50ns-counts.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:10:02.906Z: repset 704a247, tree clean, dist current
+# arguments: --runtime bun --case shared-state-50ns --counts 9,18,37,73,146,292 --rounds 12
+#   --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.75, start load 1.75, end load 1.64
+# round 2, try 1: quiet at 1.64, start load 1.64, end load 1.54
+# round 3, try 1: quiet at 1.54, start load 1.54, end load 1.62
+# round 4, try 1: quiet at 1.62, start load 1.62, end load 1.60
+# round 5, try 1: quiet at 1.60, start load 1.60, end load 1.59
+# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
+# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.50
+# round 8, try 1: quiet at 1.50, start load 1.50, end load 1.57
+# round 9, try 1: quiet at 1.57, start load 1.57, end load 1.64
+# round 10, try 1: quiet at 1.64, start load 1.64, end load 1.70
+# round 11, try 1: quiet at 1.70, start load 1.70, end load 1.81
+# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.68
+
+# each count's processes over 12 rounds
+count  processes  median ns/call  log spread  distinct medians  clock steps
+    9         12          120.33      1.50 %                 4         26.4
+   18         12          118.06      0.97 %                 3         51.8
+   37         12          116.00      5.36 %                 2        104.7
+   73         12          115.86      0.00 %                 3        206.3
+  146         12          115.58      0.07 %                 4        411.6
+  292         12          115.44      0.04 %                 5        822.1
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-bun-shared-state-50ns-ratios.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:10:02.906Z: repset 704a247, tree clean, dist current
+# arguments: --runtime bun --case shared-state-50ns --counts 9,18,37,73,146,292 --rounds 12
+#   --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.75, start load 1.75, end load 1.64
+# round 2, try 1: quiet at 1.64, start load 1.64, end load 1.54
+# round 3, try 1: quiet at 1.54, start load 1.54, end load 1.62
+# round 4, try 1: quiet at 1.62, start load 1.62, end load 1.60
+# round 5, try 1: quiet at 1.60, start load 1.60, end load 1.59
+# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
+# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.50
+# round 8, try 1: quiet at 1.50, start load 1.50, end load 1.57
+# round 9, try 1: quiet at 1.57, start load 1.57, end load 1.64
+# round 10, try 1: quiet at 1.64, start load 1.64, end load 1.70
+# round 11, try 1: quiet at 1.70, start load 1.70, end load 1.81
+# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.68
+
+# each count over 292: Hodges–Lehmann ratio, exact interval, signed-rank p
+count  ratio to 292      low      high   level         p
+    9       +4.24 %  +2.25 %   +4.24 %  99.0 %  0.000488
+   18       +1.28 %  +0.29 %   +2.27 %  99.0 %  0.000488
+   37       +0.49 %  +0.42 %  +10.25 %  99.0 %  0.000488
+   73       +0.37 %  +0.31 %   +0.37 %  99.0 %  0.000488
+  146       +0.12 %  +0.00 %   +0.12 %  99.0 %   0.00146
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-node-shared-state-1us-counts.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:07:57.598Z: repset 704a247, tree clean, dist current
+# arguments: --runtime node --case shared-state-1us --counts 1,2,5,9,18,36 --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.56, start load 1.56, end load 1.55
+# round 2, try 1: quiet at 1.55, start load 1.55, end load 1.57
+# round 3, try 1: quiet at 1.57, start load 1.57, end load 1.72
+# round 4, try 1: quiet at 1.72, start load 1.72, end load 1.85
+# round 5, try 1: quiet at 1.85, start load 1.85, end load 1.80
+# round 6, try 1: quiet at 1.80, start load 1.80, end load 1.76
+# round 7, try 1: quiet at 1.76, start load 1.76, end load 1.94
+# round 8, try 1: quiet at 1.94, start load 1.94, end load 1.80
+# round 9, try 1: quiet at 1.80, start load 1.80, end load 1.67
+# round 10, try 1: quiet at 1.67, start load 1.67, end load 1.73
+# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.62
+# round 12, try 1: quiet at 1.62, start load 1.62, end load 1.75
+
+# each count's processes over 12 rounds
+count  processes  median ns/call  log spread  distinct medians  clock steps
+    1         12          959.00      1.90 %                 3         23.4
+    2         12          958.50      0.00 %                 1         46.8
+    5         12          958.40      0.33 %                 4        116.9
+    9         12          958.33      0.00 %                 3        210.4
+   18         12          958.33      0.11 %                 4        420.7
+   36         12          957.18      0.10 %                 6        840.5
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-node-shared-state-1us-ratios.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:07:57.598Z: repset 704a247, tree clean, dist current
+# arguments: --runtime node --case shared-state-1us --counts 1,2,5,9,18,36 --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.56, start load 1.56, end load 1.55
+# round 2, try 1: quiet at 1.55, start load 1.55, end load 1.57
+# round 3, try 1: quiet at 1.57, start load 1.57, end load 1.72
+# round 4, try 1: quiet at 1.72, start load 1.72, end load 1.85
+# round 5, try 1: quiet at 1.85, start load 1.85, end load 1.80
+# round 6, try 1: quiet at 1.80, start load 1.80, end load 1.76
+# round 7, try 1: quiet at 1.76, start load 1.76, end load 1.94
+# round 8, try 1: quiet at 1.94, start load 1.94, end load 1.80
+# round 9, try 1: quiet at 1.80, start load 1.80, end load 1.67
+# round 10, try 1: quiet at 1.67, start load 1.67, end load 1.73
+# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.62
+# round 12, try 1: quiet at 1.62, start load 1.62, end load 1.75
+
+# each count over 36: Hodges–Lehmann ratio, exact interval, signed-rank p
+count  ratio to 36      low     high   level         p
+    1      +0.26 %  +0.08 %  +2.43 %  99.0 %  0.000488
+    2      +0.14 %  +0.08 %  +0.26 %  99.0 %  0.000488
+    5      +0.16 %  +0.07 %  +0.56 %  99.0 %  0.000488
+    9      +0.12 %  +0.06 %  +0.24 %  99.0 %   0.00244
+   18      +0.06 %  -0.12 %  +0.24 %  99.0 %     0.146
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-bun-shared-state-1us-counts.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:11:58.490Z: repset 704a247, tree clean, dist current
+# arguments: --runtime bun --case shared-state-1us --counts 1,2,4,7,14,28 --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.68, start load 1.68, end load 1.58
+# round 2, try 1: quiet at 1.58, start load 1.58, end load 1.64
+# round 3, try 1: quiet at 1.64, start load 1.64, end load 1.78
+# round 4, try 1: quiet at 1.78, start load 1.78, end load 2.12
+# round 5, try 1: quiet at 1.70, start load 1.70, end load 1.59
+# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
+# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.42
+# round 8, try 1: quiet at 1.42, start load 1.42, end load 1.51
+# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
+# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.52
+# round 11, try 1: quiet at 1.52, start load 1.52, end load 1.56
+# round 12, try 1: quiet at 1.56, start load 1.56, end load 1.54
+
+# each count's processes over 12 rounds
+count  processes  median ns/call  log spread  distinct medians  clock steps
+    1         12         1250.00      0.00 %                 2         30.5
+    2         12         1250.00      0.86 %                 4         61.0
+    4         12         1250.00      0.84 %                 5        122.0
+    7         12         1250.00      0.69 %                 4        213.4
+   14         12         1250.00      0.99 %                 3        426.8
+   28         12         1250.00      1.08 %                 3        853.7
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/count-count-sweep-bun-shared-state-1us-ratios.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:11:58.490Z: repset 704a247, tree clean, dist current
+# arguments: --runtime bun --case shared-state-1us --counts 1,2,4,7,14,28 --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# round 1, try 1: quiet at 1.68, start load 1.68, end load 1.58
+# round 2, try 1: quiet at 1.58, start load 1.58, end load 1.64
+# round 3, try 1: quiet at 1.64, start load 1.64, end load 1.78
+# round 4, try 1: quiet at 1.78, start load 1.78, end load 2.12
+# round 5, try 1: quiet at 1.70, start load 1.70, end load 1.59
+# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
+# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.42
+# round 8, try 1: quiet at 1.42, start load 1.42, end load 1.51
+# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
+# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.52
+# round 11, try 1: quiet at 1.52, start load 1.52, end load 1.56
+# round 12, try 1: quiet at 1.56, start load 1.56, end load 1.54
+
+# each count over 28: Hodges–Lehmann ratio, exact interval, signed-rank p
+count  ratio to 28      low     high   level         p
+    1      +0.00 %  +0.00 %  +1.40 %  99.0 %    0.0151
+    2      +0.00 %  +0.00 %  +0.82 %  99.0 %  0.000488
+    4      +0.00 %  -1.26 %  +1.40 %  99.0 %    0.0781
+    7      +0.00 %  +0.00 %  +1.40 %  99.0 %  0.000488
+   14      +0.00 %  +0.00 %  +0.18 %  99.0 %  0.000488
+```
+
+<!-- /docs -->
+
+The growth factor:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-growth-steps.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:19:16.649Z: repset 704a247, tree clean, dist current
+# arguments: --measure growth --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure growth: variants 10, 100, 1000
+# runtimes node,bun: bodies under-step, part-step
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.58, start load 1.58, end load 1.68
+# round 2, try 1: quiet at 1.68, start load 1.68, end load 1.83
+# round 3, try 1: quiet at 1.83, start load 1.83, end load 1.95
+# round 4, try 1: quiet at 1.95, start load 1.95, end load 1.73
+# round 5, try 1: quiet at 1.73, start load 1.73, end load 2.03
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.65
+# round 7, try 1: quiet at 1.65, start load 1.65, end load 1.75
+# round 8, try 1: quiet at 1.75, start load 1.75, end load 1.58
+# round 9, try 1: quiet at 1.58, start load 1.58, end load 1.98
+# round 10, try 1: quiet at 1.98, start load 1.98, end load 1.92
+# round 11, try 1: quiet at 1.92, start load 1.92, end load 1.78
+# round 12, try 1: quiet at 1.78, start load 1.78, end load 1.68
+
+# steps: median time per call in clock steps over every factor
+body        runtime  processes  steps
+part-step   bun      36         1.121
+under-step  bun      36         0.367
+part-step   node     36         0.360
+under-step  node     36         0.065
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-growth-growth.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:19:16.649Z: repset 704a247, tree clean, dist current
+# arguments: --measure growth --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure growth: variants 10, 100, 1000
+# runtimes node,bun: bodies under-step, part-step
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.58, start load 1.58, end load 1.68
+# round 2, try 1: quiet at 1.68, start load 1.68, end load 1.83
+# round 3, try 1: quiet at 1.83, start load 1.83, end load 1.95
+# round 4, try 1: quiet at 1.95, start load 1.95, end load 1.73
+# round 5, try 1: quiet at 1.73, start load 1.73, end load 2.03
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.65
+# round 7, try 1: quiet at 1.65, start load 1.65, end load 1.75
+# round 8, try 1: quiet at 1.75, start load 1.75, end load 1.58
+# round 9, try 1: quiet at 1.58, start load 1.58, end load 1.98
+# round 10, try 1: quiet at 1.98, start load 1.98, end load 1.92
+# round 11, try 1: quiet at 1.92, start load 1.92, end load 1.78
+# round 12, try 1: quiet at 1.78, start load 1.78, end load 1.68
+
+# growth: applied when warmup read no clock change; medians; warmup in ms, reading in ns/call
+body        runtime  factor  group    processes  samples  calls   warmup  reading
+part-step   bun      10      applied  0          n/a      n/a     n/a     n/a
+part-step   bun      10      other    12         29088.0  185.0   250.1   45.95
+part-step   bun      100     applied  0          n/a      n/a     n/a     n/a
+part-step   bun      100     other    12         29020.5  185.0   250.1   45.95
+part-step   bun      1000    applied  0          n/a      n/a     n/a     n/a
+part-step   bun      1000    other    12         29370.0  185.0   250.1   45.95
+under-step  bun      10      applied  0          n/a      n/a     n/a     n/a
+under-step  bun      10      other    12         28991.0  567.0   250.2   15.05
+under-step  bun      100     applied  0          n/a      n/a     n/a     n/a
+under-step  bun      100     other    12         28975.0  567.0   250.2   15.02
+under-step  bun      1000    applied  0          n/a      n/a     n/a     n/a
+under-step  bun      1000    other    12         28986.0  566.5   250.1   15.04
+part-step   node     10      applied  0          n/a      n/a     n/a     n/a
+part-step   node     10      other    12         27446.5  586.0   250.1   14.97
+part-step   node     100     applied  0          n/a      n/a     n/a     n/a
+part-step   node     100     other    12         27461.5  585.5   250.1   14.67
+part-step   node     1000    applied  0          n/a      n/a     n/a     n/a
+part-step   node     1000    other    12         27593.5  586.0   250.1   14.63
+under-step  node     10      applied  0          n/a      n/a     n/a     n/a
+under-step  node     10      other    12         29312.0  3530.5  250.1   2.68
+under-step  node     100     applied  0          n/a      n/a     n/a     n/a
+under-step  node     100     other    12         29266.5  3529.5  250.1   2.68
+under-step  node     1000    applied  0          n/a      n/a     n/a     n/a
+under-step  node     1000    other    12         29215.0  3525.5  250.1   2.68
+```
+
+<!-- /docs -->
 
 **Revisit when** a comparison tool repset feeds changes its quantization threshold.
 
@@ -112,14 +583,82 @@ For a shared-state case at a calibrated count, repset discards a timing attempt 
 spans under 200 clock steps. It grows the count and times again, up to three attempts.
 
 **Why.** On Node, a body can keep getting faster after warmup ends, so samples shrink below 200
-clock steps during timing. In one sweep, 28 of 96 Node processes did this. repset checks each
-attempt after it ends, outside the timing loop. An attempt whose median sample spans under 200 clock
-steps, or that filled its buffer, is discarded. The count grows from that attempt's shortest sample,
+clock steps during timing. repset checks each attempt after it ends, outside the timing loop. An
+attempt whose median sample spans under 200 clock steps is discarded. So is one that filled its
+buffer before both `minTime` and `minSampleCount` had passed; an attempt that fills it later is kept
+(`isKept`, `src/measure/sampler.ts:443-451`). The count grows from that attempt's shortest sample,
 and repset collects and times again. A third short attempt fails the case in phase `calibration`. So
 does a count that would pass a cap set by the shortest body repset can time, 0.1 ns per call.
 
-A second attempt costs about 0.8 s and does not move the median. It does lower an allocating body's
-mean: 3 % on Node and 8 % on Bun, against a process that kept its first attempt.
+A second attempt adds one more attempt's time to the process. What it does to the median, and to the
+mean of a body that allocates, is on the list of figures
+[not yet measured](README.md#not-yet-measured).
+
+In the A/A sets, every Node process of `aa-each` and `aa-inlined` discarded its first attempt in
+`aa-m2-light-1`: 200 of 200 each. On the runner, 185 and 187 of 200 did. Elsewhere few did: on the
+runner, 10 of 200 in Bun's 50 ns body, 2 in Bun's `aa-each` and 1 in Node's 50 ns body, and none in
+the other bodies of either set.
+
+The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts` on
+`aa-m2-light-1` and `aa-runner`, its `timer` table's `retried` column:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/analyze-aa-aa-m2-light-1-timer.txt"
+  lang="text"
+-->
+
+```text
+# report 1, aa-01.json.gz: seed 1949697419, joint level 1 − 0.05/14
+# report 1: failed results 0
+
+# timer
+report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+1       node aa-50ns            49.1744 ns  36     27/200    0.488 %     0.609 %  0.000 %  0
+1       node aa-1us             958.333 ns  41     10/200    0.475 %     0.594 %  0.000 %  0
+1       node aa-100us           92584.0 ns  10     26/200    0.044 %     0.055 %  0.022 %  0
+1       node aa-each            929.200 ns  21     39/200    0.630 %     0.788 %  0.000 %  200
+1       node aa-inlined         883.400 ns  5      48/200    0.663 %     0.829 %  0.000 %  200
+1       node aa-allocating      4.67794 ns  0      191/200   0.297 %     0.371 %  0.073 %  0
+1       node aa-setup-per-call  2468.75 ns  3      120/200   0.415 %     0.519 %  0.191 %  0
+1       bun aa-50ns             116.319 ns  34     17/200    0.518 %     0.648 %  0.000 %  0
+1       bun aa-1us              1255.86 ns  64     10/200    0.466 %     0.583 %  0.000 %  0
+1       bun aa-100us            152667 ns   4      33/200    0.027 %     0.034 %  0.000 %  0
+1       bun aa-each             929.200 ns  64     5/200     0.490 %     0.613 %  0.000 %  0
+1       bun aa-inlined          929.200 ns  79     4/200     0.490 %     0.613 %  0.000 %  0
+1       bun aa-allocating       4.17723 ns  0      153/200   0.489 %     0.611 %  0.025 %  0
+1       bun aa-setup-per-call   1255.86 ns  9      30/200    0.466 %     0.583 %  0.005 %  0
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/analyze-aa-aa-runner-timer.txt"
+  lang="text"
+-->
+
+```text
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1: failed results 2
+# report 1: bun aa-allocating: a contender failed
+
+# timer
+report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+1       node aa-50ns            41.3592 ns  0      196/200   0.505 %     0.631 %  0.043 %  1
+1       node aa-1us             741.829 ns  0      162/200   0.481 %     0.602 %  0.009 %  0
+1       node aa-100us           72183.5 ns  1      173/200   0.139 %     0.173 %  0.129 %  0
+1       node aa-each            783.921 ns  0      191/200   0.595 %     0.744 %  1.153 %  185
+1       node aa-inlined         794.145 ns  0      181/200   0.581 %     0.726 %  0.572 %  187
+1       node aa-allocating      4.24643 ns  0      200/200   0.425 %     0.531 %  0.011 %  0
+1       node aa-setup-per-call  2149.10 ns  0      186/200   0.465 %     0.582 %  0.138 %  0
+1       bun aa-50ns             119.445 ns  0      182/200   0.515 %     0.644 %  0.300 %  10
+1       bun aa-1us              1248.40 ns  0      156/200   0.483 %     0.604 %  0.529 %  0
+1       bun aa-100us            140589 ns   0      197/200   0.135 %     0.169 %  0.162 %  0
+1       bun aa-each             645.923 ns  0      140/200   0.564 %     0.705 %  0.131 %  2
+1       bun aa-inlined          662.538 ns  2      107/200   0.549 %     0.686 %  0.233 %  0
+1       bun aa-setup-per-call   1520.67 ns  0      193/200   0.658 %     0.823 %  0.111 %  0
+```
+
+<!-- /docs -->
 
 **Tried instead.**
 
@@ -189,17 +728,401 @@ With one state alive, nothing moved.
 The collection before each timing attempt is a minor collection followed by a full one.
 
 **Why.** On Node, a full collection that finds the case's state still young promotes it to the old
-generation, spread over many pages. A body that walks that state then reads up to 2.3 times slower
-in that process. No recorded measurement backs the 2.3 times figure, so it is on the list of figures
-[not yet measured](README.md#not-yet-measured). A minor collection first compacts the state, so the
-full one moves it as a block. The timing accuracy check's baseline loop collects the same way.
+generation, spread over many pages. A minor collection first compacts the state, so the full one
+moves it as a block. The timing accuracy check's baseline loop collects the same way.
 
-**Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did. With the minor collection
-removed, the timing accuracy check's 1 µs bodies read slow in some Node processes. repset read at
-least 5 % above the baseline in 17 of 36 processes.
+Measured, the order made no difference. `timing-loop-variants.ts` ran 100 rounds on Node, lightly
+loaded, each with one process per variant. A body that walks a few thousand objects built in `setup`
+read +0.00 % after a full collection alone against repset's minor then full, with an interval of
+−0.19 % to +0.38 %. The 1 µs square-root loop read +0.00 %, −0.00 % to +0.00 %. No process of either
+variant read slow: 0 of 100 each. The minor collection stays because it costs nothing measured and
+keeps repset collecting as the baseline loop does.
 
-**Revisit when** a Node major changes promotion. Before then, measure a body that walks its state
-with and without the minor collection, and record the result here.
+**Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did: the measurement above.
+
+The figures in this record come from
+`node --import tsx scripts/design/timing/timing-loop-variants.ts` on
+`timing-loop-variants-collection`:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-collection-estimates.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T09:41:35.237Z: repset 704a247, tree clean, dist current
+# arguments: --measure collection --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure collection: variants repset, full-only
+# runtimes node: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.54, start load 1.54, end load 1.49
+# round 2, try 1: quiet at 1.49, start load 1.49, end load 1.61
+# round 3, try 1: quiet at 1.61, start load 1.61, end load 1.57
+# round 4, try 1: quiet at 1.57, start load 1.57, end load 1.76
+# round 5, try 1: quiet at 1.76, start load 1.76, end load 1.86
+# round 6, try 1: quiet at 1.86, start load 1.86, end load 1.87
+# round 7, try 1: quiet at 1.87, start load 1.87, end load 2.04
+# round 8, try 1: quiet at 1.93, start load 1.93, end load 1.93
+# round 9, try 1: quiet at 1.93, start load 1.93, end load 1.79
+# round 10, try 1: quiet at 1.79, start load 1.79, end load 1.73
+# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.67
+# round 12, try 1: quiet at 1.67, start load 1.67, end load 1.85
+# round 13, try 1: quiet at 1.85, start load 1.85, end load 1.79
+# round 14, try 1: quiet at 1.79, start load 1.79, end load 1.72
+# round 15, try 1: quiet at 1.72, start load 1.72, end load 1.66
+# round 16, try 1: quiet at 1.66, start load 1.66, end load 1.69
+# round 17, try 1: quiet at 1.69, start load 1.69, end load 1.64
+# round 18, try 1: quiet at 1.64, start load 1.64, end load 1.82
+# round 19, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 20, try 1: quiet at 1.76, start load 1.76, end load 1.70
+# round 21, try 1: quiet at 1.70, start load 1.70, end load 1.88
+# round 22, try 1: quiet at 1.88, start load 1.88, end load 2.05
+# round 23, try 1: quiet at 1.99, start load 1.99, end load 1.99
+# round 24, try 1: quiet at 1.99, start load 1.99, end load 4.35
+# round 24, try 2: quiet at 1.98, start load 1.98, end load 2.22
+# round 25, try 1: quiet at 1.67, start load 1.67, end load 1.64
+# round 26, try 1: quiet at 1.64, start load 1.64, end load 1.99
+# round 27, try 1: quiet at 1.99, start load 1.99, end load 1.91
+# round 28, try 1: quiet at 1.91, start load 1.91, end load 4.48
+# round 28, try 2: quiet at 1.87, start load 1.87, end load 2.04
+# round 29, try 1: quiet at 1.69, start load 1.69, end load 1.71
+# round 30, try 1: quiet at 1.71, start load 1.71, end load 1.81
+# round 31, try 1: quiet at 1.81, start load 1.81, end load 1.75
+# round 32, try 1: quiet at 1.75, start load 1.75, end load 1.69
+# round 33, try 1: quiet at 1.69, start load 1.69, end load 1.71
+# round 34, try 1: quiet at 1.71, start load 1.71, end load 1.82
+# round 35, try 1: quiet at 1.82, start load 1.82, end load 1.99
+# round 36, try 1: quiet at 1.99, start load 1.99, end load 2.15
+# round 37, try 1: quiet at 1.66, start load 1.66, end load 1.84
+# round 38, try 1: quiet at 1.84, start load 1.84, end load 1.94
+# round 39, try 1: quiet at 1.94, start load 1.94, end load 2.18
+# round 40, try 1: quiet at 1.98, start load 1.98, end load 1.90
+# round 41, try 1: quiet at 1.90, start load 1.90, end load 1.83
+# round 42, try 1: quiet at 1.83, start load 1.83, end load 1.76
+# round 43, try 1: quiet at 1.76, start load 1.76, end load 1.78
+# round 44, try 1: quiet at 1.78, start load 1.78, end load 1.72
+# round 45, try 1: quiet at 1.72, start load 1.72, end load 1.74
+# round 46, try 1: quiet at 1.74, start load 1.74, end load 1.76
+# round 47, try 1: quiet at 1.76, start load 1.76, end load 2.02
+# round 48, try 1: quiet at 1.76, start load 1.76, end load 1.86
+# round 49, try 1: quiet at 1.86, start load 1.86, end load 1.87
+# round 50, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 51, try 1: quiet at 1.80, start load 1.80, end load 1.90
+# round 52, try 1: quiet at 1.90, start load 1.90, end load 1.82
+# round 53, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 54, try 1: quiet at 1.76, start load 1.76, end load 1.64
+# round 55, try 1: quiet at 1.64, start load 1.64, end load 1.59
+# round 56, try 1: quiet at 1.59, start load 1.59, end load 1.54
+# round 57, try 1: quiet at 1.54, start load 1.54, end load 1.50
+# round 58, try 1: quiet at 1.50, start load 1.50, end load 1.46
+# round 59, try 1: quiet at 1.46, start load 1.46, end load 1.42
+# round 60, try 1: quiet at 1.42, start load 1.42, end load 1.63
+# round 61, try 1: quiet at 1.63, start load 1.63, end load 1.66
+# round 62, try 1: quiet at 1.66, start load 1.66, end load 1.68
+# round 63, try 1: quiet at 1.68, start load 1.68, end load 1.79
+# round 64, try 1: quiet at 1.79, start load 1.79, end load 1.89
+# round 65, try 1: quiet at 1.89, start load 1.89, end load 1.89
+# round 66, try 1: quiet at 1.89, start load 1.89, end load 1.82
+# round 67, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 68, try 1: quiet at 1.76, start load 1.76, end load 1.87
+# round 69, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 70, try 1: quiet at 1.80, start load 1.80, end load 1.97
+# round 71, try 1: quiet at 1.97, start load 1.97, end load 2.06
+# round 72, try 1: quiet at 1.65, start load 1.65, end load 1.60
+# round 73, try 1: quiet at 1.60, start load 1.60, end load 1.87
+# round 74, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 75, try 1: quiet at 1.80, start load 1.80, end load 1.89
+# round 76, try 1: quiet at 1.89, start load 1.89, end load 1.82
+# round 77, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 78, try 1: quiet at 1.76, start load 1.76, end load 1.78
+# round 79, try 1: quiet at 1.78, start load 1.78, end load 1.95
+# round 80, try 1: quiet at 1.95, start load 1.95, end load 2.04
+# round 81, try 1: quiet at 1.70, start load 1.70, end load 1.64
+# round 82, try 1: quiet at 1.64, start load 1.64, end load 1.77
+# round 83, try 1: quiet at 1.77, start load 1.77, end load 1.79
+# round 84, try 1: quiet at 1.79, start load 1.79, end load 1.81
+# round 85, try 1: quiet at 1.81, start load 1.81, end load 1.74
+# round 86, try 1: quiet at 1.74, start load 1.74, end load 1.68
+# round 87, try 1: quiet at 1.68, start load 1.68, end load 1.87
+# round 88, try 1: quiet at 1.87, start load 1.87, end load 1.96
+# round 89, try 1: quiet at 1.96, start load 1.96, end load 1.96
+# round 90, try 1: quiet at 1.96, start load 1.96, end load 1.96
+# round 91, try 1: quiet at 1.96, start load 1.96, end load 1.89
+# round 92, try 1: quiet at 1.89, start load 1.89, end load 2.14
+# round 93, try 1: quiet at 1.85, start load 1.85, end load 2.03
+# round 94, try 1: quiet at 1.71, start load 1.71, end load 1.65
+# round 95, try 1: quiet at 1.65, start load 1.65, end load 1.68
+# round 96, try 1: quiet at 1.68, start load 1.68, end load 1.70
+# round 97, try 1: quiet at 1.70, start load 1.70, end load 1.67
+# round 98, try 1: quiet at 1.67, start load 1.67, end load 1.61
+# round 99, try 1: quiet at 1.61, start load 1.61, end load 1.64
+# round 100, try 1: quiet at 1.64, start load 1.64, end load 1.67
+
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/2
+body          runtime  variant    ratio    low      high
+square-roots  node     full-only  +0.00 %  -0.00 %  +0.00 %
+walk-objects  node     full-only  +0.00 %  -0.19 %  +0.38 %
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-collection-processes.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T09:41:35.237Z: repset 704a247, tree clean, dist current
+# arguments: --measure collection --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure collection: variants repset, full-only
+# runtimes node: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.54, start load 1.54, end load 1.49
+# round 2, try 1: quiet at 1.49, start load 1.49, end load 1.61
+# round 3, try 1: quiet at 1.61, start load 1.61, end load 1.57
+# round 4, try 1: quiet at 1.57, start load 1.57, end load 1.76
+# round 5, try 1: quiet at 1.76, start load 1.76, end load 1.86
+# round 6, try 1: quiet at 1.86, start load 1.86, end load 1.87
+# round 7, try 1: quiet at 1.87, start load 1.87, end load 2.04
+# round 8, try 1: quiet at 1.93, start load 1.93, end load 1.93
+# round 9, try 1: quiet at 1.93, start load 1.93, end load 1.79
+# round 10, try 1: quiet at 1.79, start load 1.79, end load 1.73
+# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.67
+# round 12, try 1: quiet at 1.67, start load 1.67, end load 1.85
+# round 13, try 1: quiet at 1.85, start load 1.85, end load 1.79
+# round 14, try 1: quiet at 1.79, start load 1.79, end load 1.72
+# round 15, try 1: quiet at 1.72, start load 1.72, end load 1.66
+# round 16, try 1: quiet at 1.66, start load 1.66, end load 1.69
+# round 17, try 1: quiet at 1.69, start load 1.69, end load 1.64
+# round 18, try 1: quiet at 1.64, start load 1.64, end load 1.82
+# round 19, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 20, try 1: quiet at 1.76, start load 1.76, end load 1.70
+# round 21, try 1: quiet at 1.70, start load 1.70, end load 1.88
+# round 22, try 1: quiet at 1.88, start load 1.88, end load 2.05
+# round 23, try 1: quiet at 1.99, start load 1.99, end load 1.99
+# round 24, try 1: quiet at 1.99, start load 1.99, end load 4.35
+# round 24, try 2: quiet at 1.98, start load 1.98, end load 2.22
+# round 25, try 1: quiet at 1.67, start load 1.67, end load 1.64
+# round 26, try 1: quiet at 1.64, start load 1.64, end load 1.99
+# round 27, try 1: quiet at 1.99, start load 1.99, end load 1.91
+# round 28, try 1: quiet at 1.91, start load 1.91, end load 4.48
+# round 28, try 2: quiet at 1.87, start load 1.87, end load 2.04
+# round 29, try 1: quiet at 1.69, start load 1.69, end load 1.71
+# round 30, try 1: quiet at 1.71, start load 1.71, end load 1.81
+# round 31, try 1: quiet at 1.81, start load 1.81, end load 1.75
+# round 32, try 1: quiet at 1.75, start load 1.75, end load 1.69
+# round 33, try 1: quiet at 1.69, start load 1.69, end load 1.71
+# round 34, try 1: quiet at 1.71, start load 1.71, end load 1.82
+# round 35, try 1: quiet at 1.82, start load 1.82, end load 1.99
+# round 36, try 1: quiet at 1.99, start load 1.99, end load 2.15
+# round 37, try 1: quiet at 1.66, start load 1.66, end load 1.84
+# round 38, try 1: quiet at 1.84, start load 1.84, end load 1.94
+# round 39, try 1: quiet at 1.94, start load 1.94, end load 2.18
+# round 40, try 1: quiet at 1.98, start load 1.98, end load 1.90
+# round 41, try 1: quiet at 1.90, start load 1.90, end load 1.83
+# round 42, try 1: quiet at 1.83, start load 1.83, end load 1.76
+# round 43, try 1: quiet at 1.76, start load 1.76, end load 1.78
+# round 44, try 1: quiet at 1.78, start load 1.78, end load 1.72
+# round 45, try 1: quiet at 1.72, start load 1.72, end load 1.74
+# round 46, try 1: quiet at 1.74, start load 1.74, end load 1.76
+# round 47, try 1: quiet at 1.76, start load 1.76, end load 2.02
+# round 48, try 1: quiet at 1.76, start load 1.76, end load 1.86
+# round 49, try 1: quiet at 1.86, start load 1.86, end load 1.87
+# round 50, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 51, try 1: quiet at 1.80, start load 1.80, end load 1.90
+# round 52, try 1: quiet at 1.90, start load 1.90, end load 1.82
+# round 53, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 54, try 1: quiet at 1.76, start load 1.76, end load 1.64
+# round 55, try 1: quiet at 1.64, start load 1.64, end load 1.59
+# round 56, try 1: quiet at 1.59, start load 1.59, end load 1.54
+# round 57, try 1: quiet at 1.54, start load 1.54, end load 1.50
+# round 58, try 1: quiet at 1.50, start load 1.50, end load 1.46
+# round 59, try 1: quiet at 1.46, start load 1.46, end load 1.42
+# round 60, try 1: quiet at 1.42, start load 1.42, end load 1.63
+# round 61, try 1: quiet at 1.63, start load 1.63, end load 1.66
+# round 62, try 1: quiet at 1.66, start load 1.66, end load 1.68
+# round 63, try 1: quiet at 1.68, start load 1.68, end load 1.79
+# round 64, try 1: quiet at 1.79, start load 1.79, end load 1.89
+# round 65, try 1: quiet at 1.89, start load 1.89, end load 1.89
+# round 66, try 1: quiet at 1.89, start load 1.89, end load 1.82
+# round 67, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 68, try 1: quiet at 1.76, start load 1.76, end load 1.87
+# round 69, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 70, try 1: quiet at 1.80, start load 1.80, end load 1.97
+# round 71, try 1: quiet at 1.97, start load 1.97, end load 2.06
+# round 72, try 1: quiet at 1.65, start load 1.65, end load 1.60
+# round 73, try 1: quiet at 1.60, start load 1.60, end load 1.87
+# round 74, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 75, try 1: quiet at 1.80, start load 1.80, end load 1.89
+# round 76, try 1: quiet at 1.89, start load 1.89, end load 1.82
+# round 77, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 78, try 1: quiet at 1.76, start load 1.76, end load 1.78
+# round 79, try 1: quiet at 1.78, start load 1.78, end load 1.95
+# round 80, try 1: quiet at 1.95, start load 1.95, end load 2.04
+# round 81, try 1: quiet at 1.70, start load 1.70, end load 1.64
+# round 82, try 1: quiet at 1.64, start load 1.64, end load 1.77
+# round 83, try 1: quiet at 1.77, start load 1.77, end load 1.79
+# round 84, try 1: quiet at 1.79, start load 1.79, end load 1.81
+# round 85, try 1: quiet at 1.81, start load 1.81, end load 1.74
+# round 86, try 1: quiet at 1.74, start load 1.74, end load 1.68
+# round 87, try 1: quiet at 1.68, start load 1.68, end load 1.87
+# round 88, try 1: quiet at 1.87, start load 1.87, end load 1.96
+# round 89, try 1: quiet at 1.96, start load 1.96, end load 1.96
+# round 90, try 1: quiet at 1.96, start load 1.96, end load 1.96
+# round 91, try 1: quiet at 1.96, start load 1.96, end load 1.89
+# round 92, try 1: quiet at 1.89, start load 1.89, end load 2.14
+# round 93, try 1: quiet at 1.85, start load 1.85, end load 2.03
+# round 94, try 1: quiet at 1.71, start load 1.71, end load 1.65
+# round 95, try 1: quiet at 1.65, start load 1.65, end load 1.68
+# round 96, try 1: quiet at 1.68, start load 1.68, end load 1.70
+# round 97, try 1: quiet at 1.70, start load 1.70, end load 1.67
+# round 98, try 1: quiet at 1.67, start load 1.67, end load 1.61
+# round 99, try 1: quiet at 1.61, start load 1.61, end load 1.64
+# round 100, try 1: quiet at 1.64, start load 1.64, end load 1.67
+
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant    processes  median   slow
+square-roots  node     full-only  100        958.33   0
+square-roots  node     repset     100        958.33   0
+walk-objects  node     full-only  100        3514.00  0
+walk-objects  node     repset     100        3513.67  0
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-collection-slow-counts.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T09:41:35.237Z: repset 704a247, tree clean, dist current
+# arguments: --measure collection --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure collection: variants repset, full-only
+# runtimes node: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.54, start load 1.54, end load 1.49
+# round 2, try 1: quiet at 1.49, start load 1.49, end load 1.61
+# round 3, try 1: quiet at 1.61, start load 1.61, end load 1.57
+# round 4, try 1: quiet at 1.57, start load 1.57, end load 1.76
+# round 5, try 1: quiet at 1.76, start load 1.76, end load 1.86
+# round 6, try 1: quiet at 1.86, start load 1.86, end load 1.87
+# round 7, try 1: quiet at 1.87, start load 1.87, end load 2.04
+# round 8, try 1: quiet at 1.93, start load 1.93, end load 1.93
+# round 9, try 1: quiet at 1.93, start load 1.93, end load 1.79
+# round 10, try 1: quiet at 1.79, start load 1.79, end load 1.73
+# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.67
+# round 12, try 1: quiet at 1.67, start load 1.67, end load 1.85
+# round 13, try 1: quiet at 1.85, start load 1.85, end load 1.79
+# round 14, try 1: quiet at 1.79, start load 1.79, end load 1.72
+# round 15, try 1: quiet at 1.72, start load 1.72, end load 1.66
+# round 16, try 1: quiet at 1.66, start load 1.66, end load 1.69
+# round 17, try 1: quiet at 1.69, start load 1.69, end load 1.64
+# round 18, try 1: quiet at 1.64, start load 1.64, end load 1.82
+# round 19, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 20, try 1: quiet at 1.76, start load 1.76, end load 1.70
+# round 21, try 1: quiet at 1.70, start load 1.70, end load 1.88
+# round 22, try 1: quiet at 1.88, start load 1.88, end load 2.05
+# round 23, try 1: quiet at 1.99, start load 1.99, end load 1.99
+# round 24, try 1: quiet at 1.99, start load 1.99, end load 4.35
+# round 24, try 2: quiet at 1.98, start load 1.98, end load 2.22
+# round 25, try 1: quiet at 1.67, start load 1.67, end load 1.64
+# round 26, try 1: quiet at 1.64, start load 1.64, end load 1.99
+# round 27, try 1: quiet at 1.99, start load 1.99, end load 1.91
+# round 28, try 1: quiet at 1.91, start load 1.91, end load 4.48
+# round 28, try 2: quiet at 1.87, start load 1.87, end load 2.04
+# round 29, try 1: quiet at 1.69, start load 1.69, end load 1.71
+# round 30, try 1: quiet at 1.71, start load 1.71, end load 1.81
+# round 31, try 1: quiet at 1.81, start load 1.81, end load 1.75
+# round 32, try 1: quiet at 1.75, start load 1.75, end load 1.69
+# round 33, try 1: quiet at 1.69, start load 1.69, end load 1.71
+# round 34, try 1: quiet at 1.71, start load 1.71, end load 1.82
+# round 35, try 1: quiet at 1.82, start load 1.82, end load 1.99
+# round 36, try 1: quiet at 1.99, start load 1.99, end load 2.15
+# round 37, try 1: quiet at 1.66, start load 1.66, end load 1.84
+# round 38, try 1: quiet at 1.84, start load 1.84, end load 1.94
+# round 39, try 1: quiet at 1.94, start load 1.94, end load 2.18
+# round 40, try 1: quiet at 1.98, start load 1.98, end load 1.90
+# round 41, try 1: quiet at 1.90, start load 1.90, end load 1.83
+# round 42, try 1: quiet at 1.83, start load 1.83, end load 1.76
+# round 43, try 1: quiet at 1.76, start load 1.76, end load 1.78
+# round 44, try 1: quiet at 1.78, start load 1.78, end load 1.72
+# round 45, try 1: quiet at 1.72, start load 1.72, end load 1.74
+# round 46, try 1: quiet at 1.74, start load 1.74, end load 1.76
+# round 47, try 1: quiet at 1.76, start load 1.76, end load 2.02
+# round 48, try 1: quiet at 1.76, start load 1.76, end load 1.86
+# round 49, try 1: quiet at 1.86, start load 1.86, end load 1.87
+# round 50, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 51, try 1: quiet at 1.80, start load 1.80, end load 1.90
+# round 52, try 1: quiet at 1.90, start load 1.90, end load 1.82
+# round 53, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 54, try 1: quiet at 1.76, start load 1.76, end load 1.64
+# round 55, try 1: quiet at 1.64, start load 1.64, end load 1.59
+# round 56, try 1: quiet at 1.59, start load 1.59, end load 1.54
+# round 57, try 1: quiet at 1.54, start load 1.54, end load 1.50
+# round 58, try 1: quiet at 1.50, start load 1.50, end load 1.46
+# round 59, try 1: quiet at 1.46, start load 1.46, end load 1.42
+# round 60, try 1: quiet at 1.42, start load 1.42, end load 1.63
+# round 61, try 1: quiet at 1.63, start load 1.63, end load 1.66
+# round 62, try 1: quiet at 1.66, start load 1.66, end load 1.68
+# round 63, try 1: quiet at 1.68, start load 1.68, end load 1.79
+# round 64, try 1: quiet at 1.79, start load 1.79, end load 1.89
+# round 65, try 1: quiet at 1.89, start load 1.89, end load 1.89
+# round 66, try 1: quiet at 1.89, start load 1.89, end load 1.82
+# round 67, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 68, try 1: quiet at 1.76, start load 1.76, end load 1.87
+# round 69, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 70, try 1: quiet at 1.80, start load 1.80, end load 1.97
+# round 71, try 1: quiet at 1.97, start load 1.97, end load 2.06
+# round 72, try 1: quiet at 1.65, start load 1.65, end load 1.60
+# round 73, try 1: quiet at 1.60, start load 1.60, end load 1.87
+# round 74, try 1: quiet at 1.87, start load 1.87, end load 1.80
+# round 75, try 1: quiet at 1.80, start load 1.80, end load 1.89
+# round 76, try 1: quiet at 1.89, start load 1.89, end load 1.82
+# round 77, try 1: quiet at 1.82, start load 1.82, end load 1.76
+# round 78, try 1: quiet at 1.76, start load 1.76, end load 1.78
+# round 79, try 1: quiet at 1.78, start load 1.78, end load 1.95
+# round 80, try 1: quiet at 1.95, start load 1.95, end load 2.04
+# round 81, try 1: quiet at 1.70, start load 1.70, end load 1.64
+# round 82, try 1: quiet at 1.64, start load 1.64, end load 1.77
+# round 83, try 1: quiet at 1.77, start load 1.77, end load 1.79
+# round 84, try 1: quiet at 1.79, start load 1.79, end load 1.81
+# round 85, try 1: quiet at 1.81, start load 1.81, end load 1.74
+# round 86, try 1: quiet at 1.74, start load 1.74, end load 1.68
+# round 87, try 1: quiet at 1.68, start load 1.68, end load 1.87
+# round 88, try 1: quiet at 1.87, start load 1.87, end load 1.96
+# round 89, try 1: quiet at 1.96, start load 1.96, end load 1.96
+# round 90, try 1: quiet at 1.96, start load 1.96, end load 1.96
+# round 91, try 1: quiet at 1.96, start load 1.96, end load 1.89
+# round 92, try 1: quiet at 1.89, start load 1.89, end load 2.14
+# round 93, try 1: quiet at 1.85, start load 1.85, end load 2.03
+# round 94, try 1: quiet at 1.71, start load 1.71, end load 1.65
+# round 95, try 1: quiet at 1.65, start load 1.65, end load 1.68
+# round 96, try 1: quiet at 1.68, start load 1.68, end load 1.70
+# round 97, try 1: quiet at 1.70, start load 1.70, end load 1.67
+# round 98, try 1: quiet at 1.67, start load 1.67, end load 1.61
+# round 99, try 1: quiet at 1.61, start load 1.61, end load 1.64
+# round 100, try 1: quiet at 1.64, start load 1.64, end load 1.67
+
+# slow counts against repset: Fisher's p, power at 0.05/2, rounds for 80 % power
+body          runtime  variant    slow      repset    p     power  rounds
+square-roots  node     full-only  0 of 100  0 of 100  1.00  0.000  200
+walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  200
+```
+
+<!-- /docs -->
+
+**Revisit when** a Node major changes promotion: run `timing-loop-variants.ts --measure collection`
+again.
 
 ## The empty-body check
 
@@ -513,13 +1436,494 @@ before the body's first state is built. The empty body runs after the body, in l
 have the same shape as the body's.
 
 **Why.** On Node, running another function through the timing loops first changes how the engine
-compiles the body. So does a collection before the body's setup. Some bodies read up to 78 % slow.
-For the same reason, a timing loop that has already run the body reads the empty body about six
-times slow, so the empty run cannot share it. No recorded measurement backs either figure, so both
-are on the list of figures [not yet measured](README.md#not-yet-measured).
+compiles the body. So does a collection before the body's setup. `timing-loop-variants.ts` ran 100
+rounds, lightly loaded, with one fresh process per order. On Node, the body that walks objects read
++3.94 % slower when the empty function ran through the loops first, with an interval of +2.77 % to
++5.29 %. Of its 100 processes, 15 read slow, against 0 of 100 in repset's order, at p 3.46e-5. A
+collection before the body's setup read it +2.93 % slower, +2.14 % to +3.76 %, with 4 slow processes
+against 0 at p 0.121. On Bun the same orders read it +0.64 % and +0.42 % slower. The 1 µs
+square-root loop read +0.00 % on both runtimes. The intervals are at the joint level 1 − 0.05/8.
 
-**Tried instead.** Running the empty body first. It left the reading unchanged in the prototype
-timing loop, but repset's own timing loops read some bodies up to 78 % slow.
+For the same reason, a timing loop that has already run the body reads the empty body slow, so the
+empty run cannot share it. Over 12 rounds, that empty body read +803.19 % and +805.79 % above
+repset's own empty run on Node, 3.63 ns against 0.40 ns per call. On Bun it read +39.80 % and +36.21
+% above. All 12 of its processes read slow, on both runtimes and after both bodies.
+
+**Tried instead.** Running the empty body first, and a collection before the body's setup: the
+measurements above.
+
+The figures in this record come from
+`node --import tsx scripts/design/timing/timing-loop-variants.ts` on `timing-loop-variants-order`
+and `timing-loop-variants-empty`:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-order-estimates.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:22:55.213Z: repset 704a247, tree clean, dist current
+# arguments: --measure order --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure order: variants repset, empty-first, collection-first
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.68, start load 1.68, end load 2.22
+# round 2, try 1: quiet at 1.82, start load 1.82, end load 1.64
+# round 3, try 1: quiet at 1.64, start load 1.64, end load 1.58
+# round 4, try 1: quiet at 1.58, start load 1.58, end load 1.75
+# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.73
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.92
+# round 7, try 1: quiet at 1.92, start load 1.92, end load 1.85
+# round 8, try 1: quiet at 1.85, start load 1.85, end load 1.82
+# round 9, try 1: quiet at 1.82, start load 1.82, end load 1.86
+# round 10, try 1: quiet at 1.86, start load 1.86, end load 1.75
+# round 11, try 1: quiet at 1.75, start load 1.75, end load 2.03
+# round 12, try 1: quiet at 1.49, start load 1.49, end load 1.38
+# round 13, try 1: quiet at 1.38, start load 1.38, end load 1.41
+# round 14, try 1: quiet at 1.41, start load 1.41, end load 1.52
+# round 15, try 1: quiet at 1.52, start load 1.52, end load 1.63
+# round 16, try 1: quiet at 1.63, start load 1.63, end load 1.86
+# round 17, try 1: quiet at 1.86, start load 1.86, end load 1.97
+# round 18, try 1: quiet at 1.97, start load 1.97, end load 1.75
+# round 19, try 1: quiet at 1.75, start load 1.75, end load 1.96
+# round 20, try 1: quiet at 1.96, start load 1.96, end load 2.39
+# round 21, try 1: quiet at 1.63, start load 1.63, end load 1.49
+# round 22, try 1: quiet at 1.49, start load 1.49, end load 1.38
+# round 23, try 1: quiet at 1.38, start load 1.38, end load 1.27
+# round 24, try 1: quiet at 1.27, start load 1.27, end load 1.44
+# round 25, try 1: quiet at 1.44, start load 1.44, end load 1.65
+# round 26, try 1: quiet at 1.65, start load 1.65, end load 1.60
+# round 27, try 1: quiet at 1.60, start load 1.60, end load 1.53
+# round 28, try 1: quiet at 1.53, start load 1.53, end load 1.56
+# round 29, try 1: quiet at 1.56, start load 1.56, end load 1.46
+# round 30, try 1: quiet at 1.46, start load 1.46, end load 1.44
+# round 31, try 1: quiet at 1.44, start load 1.44, end load 1.65
+# round 32, try 1: quiet at 1.65, start load 1.65, end load 1.69
+# round 33, try 1: quiet at 1.69, start load 1.69, end load 1.54
+# round 34, try 1: quiet at 1.54, start load 1.54, end load 2.29
+# round 35, try 1: quiet at 1.77, start load 1.77, end load 1.75
+# round 36, try 1: quiet at 1.75, start load 1.75, end load 1.88
+# round 37, try 1: quiet at 1.88, start load 1.88, end load 1.82
+# round 38, try 1: quiet at 1.82, start load 1.82, end load 1.58
+# round 39, try 1: quiet at 1.58, start load 1.58, end load 1.53
+# round 40, try 1: quiet at 1.53, start load 1.53, end load 1.57
+# round 41, try 1: quiet at 1.57, start load 1.57, end load 1.41
+# round 42, try 1: quiet at 1.41, start load 1.41, end load 1.62
+# round 43, try 1: quiet at 1.62, start load 1.62, end load 1.49
+# round 44, try 1: quiet at 1.49, start load 1.49, end load 1.57
+# round 45, try 1: quiet at 1.57, start load 1.57, end load 1.37
+# round 46, try 1: quiet at 1.37, start load 1.37, end load 1.45
+# round 47, try 1: quiet at 1.45, start load 1.45, end load 1.32
+# round 48, try 1: quiet at 1.32, start load 1.32, end load 1.40
+# round 49, try 1: quiet at 1.40, start load 1.40, end load 1.53
+# round 50, try 1: quiet at 1.53, start load 1.53, end load 1.58
+# round 51, try 1: quiet at 1.58, start load 1.58, end load 1.66
+# round 52, try 1: quiet at 1.66, start load 1.66, end load 1.73
+# round 53, try 1: quiet at 1.73, start load 1.73, end load 1.74
+# round 54, try 1: quiet at 1.74, start load 1.74, end load 1.77
+# round 55, try 1: quiet at 1.77, start load 1.77, end load 1.67
+# round 56, try 1: quiet at 1.67, start load 1.67, end load 1.75
+# round 57, try 1: quiet at 1.75, start load 1.75, end load 1.66
+# round 58, try 1: quiet at 1.66, start load 1.66, end load 1.66
+# round 59, try 1: quiet at 1.66, start load 1.66, end load 1.47
+# round 60, try 1: quiet at 1.47, start load 1.47, end load 1.44
+# round 61, try 1: quiet at 1.44, start load 1.44, end load 1.55
+# round 62, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 63, try 1: quiet at 1.53, start load 1.53, end load 1.57
+# round 64, try 1: quiet at 1.57, start load 1.57, end load 1.59
+# round 65, try 1: quiet at 1.59, start load 1.59, end load 1.81
+# round 66, try 1: quiet at 1.81, start load 1.81, end load 1.99
+# round 67, try 1: quiet at 1.99, start load 1.99, end load 2.07
+# round 68, try 1: quiet at 1.91, start load 1.91, end load 1.86
+# round 69, try 1: quiet at 1.86, start load 1.86, end load 2.09
+# round 70, try 1: quiet at 1.89, start load 1.89, end load 2.25
+# round 71, try 1: quiet at 1.80, start load 1.80, end load 1.62
+# round 72, try 1: quiet at 1.62, start load 1.62, end load 1.51
+# round 73, try 1: quiet at 1.51, start load 1.51, end load 1.60
+# round 74, try 1: quiet at 1.60, start load 1.60, end load 1.46
+# round 75, try 1: quiet at 1.46, start load 1.46, end load 1.40
+# round 76, try 1: quiet at 1.40, start load 1.40, end load 1.38
+# round 77, try 1: quiet at 1.38, start load 1.38, end load 1.57
+# round 78, try 1: quiet at 1.57, start load 1.57, end load 1.66
+# round 79, try 1: quiet at 1.66, start load 1.66, end load 1.52
+# round 80, try 1: quiet at 1.52, start load 1.52, end load 1.48
+# round 81, try 1: quiet at 1.48, start load 1.48, end load 1.54
+# round 82, try 1: quiet at 1.54, start load 1.54, end load 1.70
+# round 83, try 1: quiet at 1.70, start load 1.70, end load 1.82
+# round 84, try 1: quiet at 1.82, start load 1.82, end load 2.04
+# round 85, try 1: quiet at 1.85, start load 1.85, end load 1.96
+# round 86, try 1: quiet at 1.96, start load 1.96, end load 1.83
+# round 87, try 1: quiet at 1.83, start load 1.83, end load 1.72
+# round 88, try 1: quiet at 1.72, start load 1.72, end load 2.26
+# round 89, try 1: quiet at 1.77, start load 1.77, end load 2.92
+# round 90, try 1: quiet at 1.95, start load 1.95, end load 1.82
+# round 91, try 1: quiet at 1.82, start load 1.82, end load 2.36
+# round 92, try 1: quiet at 1.74, start load 1.74, end load 1.72
+# round 93, try 1: quiet at 1.72, start load 1.72, end load 1.82
+# round 94, try 1: quiet at 1.82, start load 1.82, end load 1.70
+# round 95, try 1: quiet at 1.70, start load 1.70, end load 1.69
+# round 96, try 1: quiet at 1.69, start load 1.69, end load 1.64
+# round 97, try 1: quiet at 1.64, start load 1.64, end load 1.96
+# round 98, try 1: quiet at 1.96, start load 1.96, end load 1.97
+# round 99, try 1: quiet at 1.97, start load 1.97, end load 1.70
+# round 100, try 1: quiet at 1.70, start load 1.70, end load 1.61
+
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/8
+body          runtime  variant           ratio    low      high
+square-roots  bun      collection-first  +0.00 %  -0.00 %  +0.00 %
+square-roots  bun      empty-first       +0.00 %  +0.00 %  +0.00 %
+walk-objects  bun      collection-first  +0.42 %  +0.21 %  +0.43 %
+walk-objects  bun      empty-first       +0.64 %  +0.42 %  +0.85 %
+square-roots  node     collection-first  +0.00 %  +0.00 %  +0.00 %
+square-roots  node     empty-first       +0.00 %  -0.00 %  +0.00 %
+walk-objects  node     collection-first  +2.93 %  +2.14 %  +3.76 %
+walk-objects  node     empty-first       +3.94 %  +2.77 %  +5.29 %
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-order-processes.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:22:55.213Z: repset 704a247, tree clean, dist current
+# arguments: --measure order --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure order: variants repset, empty-first, collection-first
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.68, start load 1.68, end load 2.22
+# round 2, try 1: quiet at 1.82, start load 1.82, end load 1.64
+# round 3, try 1: quiet at 1.64, start load 1.64, end load 1.58
+# round 4, try 1: quiet at 1.58, start load 1.58, end load 1.75
+# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.73
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.92
+# round 7, try 1: quiet at 1.92, start load 1.92, end load 1.85
+# round 8, try 1: quiet at 1.85, start load 1.85, end load 1.82
+# round 9, try 1: quiet at 1.82, start load 1.82, end load 1.86
+# round 10, try 1: quiet at 1.86, start load 1.86, end load 1.75
+# round 11, try 1: quiet at 1.75, start load 1.75, end load 2.03
+# round 12, try 1: quiet at 1.49, start load 1.49, end load 1.38
+# round 13, try 1: quiet at 1.38, start load 1.38, end load 1.41
+# round 14, try 1: quiet at 1.41, start load 1.41, end load 1.52
+# round 15, try 1: quiet at 1.52, start load 1.52, end load 1.63
+# round 16, try 1: quiet at 1.63, start load 1.63, end load 1.86
+# round 17, try 1: quiet at 1.86, start load 1.86, end load 1.97
+# round 18, try 1: quiet at 1.97, start load 1.97, end load 1.75
+# round 19, try 1: quiet at 1.75, start load 1.75, end load 1.96
+# round 20, try 1: quiet at 1.96, start load 1.96, end load 2.39
+# round 21, try 1: quiet at 1.63, start load 1.63, end load 1.49
+# round 22, try 1: quiet at 1.49, start load 1.49, end load 1.38
+# round 23, try 1: quiet at 1.38, start load 1.38, end load 1.27
+# round 24, try 1: quiet at 1.27, start load 1.27, end load 1.44
+# round 25, try 1: quiet at 1.44, start load 1.44, end load 1.65
+# round 26, try 1: quiet at 1.65, start load 1.65, end load 1.60
+# round 27, try 1: quiet at 1.60, start load 1.60, end load 1.53
+# round 28, try 1: quiet at 1.53, start load 1.53, end load 1.56
+# round 29, try 1: quiet at 1.56, start load 1.56, end load 1.46
+# round 30, try 1: quiet at 1.46, start load 1.46, end load 1.44
+# round 31, try 1: quiet at 1.44, start load 1.44, end load 1.65
+# round 32, try 1: quiet at 1.65, start load 1.65, end load 1.69
+# round 33, try 1: quiet at 1.69, start load 1.69, end load 1.54
+# round 34, try 1: quiet at 1.54, start load 1.54, end load 2.29
+# round 35, try 1: quiet at 1.77, start load 1.77, end load 1.75
+# round 36, try 1: quiet at 1.75, start load 1.75, end load 1.88
+# round 37, try 1: quiet at 1.88, start load 1.88, end load 1.82
+# round 38, try 1: quiet at 1.82, start load 1.82, end load 1.58
+# round 39, try 1: quiet at 1.58, start load 1.58, end load 1.53
+# round 40, try 1: quiet at 1.53, start load 1.53, end load 1.57
+# round 41, try 1: quiet at 1.57, start load 1.57, end load 1.41
+# round 42, try 1: quiet at 1.41, start load 1.41, end load 1.62
+# round 43, try 1: quiet at 1.62, start load 1.62, end load 1.49
+# round 44, try 1: quiet at 1.49, start load 1.49, end load 1.57
+# round 45, try 1: quiet at 1.57, start load 1.57, end load 1.37
+# round 46, try 1: quiet at 1.37, start load 1.37, end load 1.45
+# round 47, try 1: quiet at 1.45, start load 1.45, end load 1.32
+# round 48, try 1: quiet at 1.32, start load 1.32, end load 1.40
+# round 49, try 1: quiet at 1.40, start load 1.40, end load 1.53
+# round 50, try 1: quiet at 1.53, start load 1.53, end load 1.58
+# round 51, try 1: quiet at 1.58, start load 1.58, end load 1.66
+# round 52, try 1: quiet at 1.66, start load 1.66, end load 1.73
+# round 53, try 1: quiet at 1.73, start load 1.73, end load 1.74
+# round 54, try 1: quiet at 1.74, start load 1.74, end load 1.77
+# round 55, try 1: quiet at 1.77, start load 1.77, end load 1.67
+# round 56, try 1: quiet at 1.67, start load 1.67, end load 1.75
+# round 57, try 1: quiet at 1.75, start load 1.75, end load 1.66
+# round 58, try 1: quiet at 1.66, start load 1.66, end load 1.66
+# round 59, try 1: quiet at 1.66, start load 1.66, end load 1.47
+# round 60, try 1: quiet at 1.47, start load 1.47, end load 1.44
+# round 61, try 1: quiet at 1.44, start load 1.44, end load 1.55
+# round 62, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 63, try 1: quiet at 1.53, start load 1.53, end load 1.57
+# round 64, try 1: quiet at 1.57, start load 1.57, end load 1.59
+# round 65, try 1: quiet at 1.59, start load 1.59, end load 1.81
+# round 66, try 1: quiet at 1.81, start load 1.81, end load 1.99
+# round 67, try 1: quiet at 1.99, start load 1.99, end load 2.07
+# round 68, try 1: quiet at 1.91, start load 1.91, end load 1.86
+# round 69, try 1: quiet at 1.86, start load 1.86, end load 2.09
+# round 70, try 1: quiet at 1.89, start load 1.89, end load 2.25
+# round 71, try 1: quiet at 1.80, start load 1.80, end load 1.62
+# round 72, try 1: quiet at 1.62, start load 1.62, end load 1.51
+# round 73, try 1: quiet at 1.51, start load 1.51, end load 1.60
+# round 74, try 1: quiet at 1.60, start load 1.60, end load 1.46
+# round 75, try 1: quiet at 1.46, start load 1.46, end load 1.40
+# round 76, try 1: quiet at 1.40, start load 1.40, end load 1.38
+# round 77, try 1: quiet at 1.38, start load 1.38, end load 1.57
+# round 78, try 1: quiet at 1.57, start load 1.57, end load 1.66
+# round 79, try 1: quiet at 1.66, start load 1.66, end load 1.52
+# round 80, try 1: quiet at 1.52, start load 1.52, end load 1.48
+# round 81, try 1: quiet at 1.48, start load 1.48, end load 1.54
+# round 82, try 1: quiet at 1.54, start load 1.54, end load 1.70
+# round 83, try 1: quiet at 1.70, start load 1.70, end load 1.82
+# round 84, try 1: quiet at 1.82, start load 1.82, end load 2.04
+# round 85, try 1: quiet at 1.85, start load 1.85, end load 1.96
+# round 86, try 1: quiet at 1.96, start load 1.96, end load 1.83
+# round 87, try 1: quiet at 1.83, start load 1.83, end load 1.72
+# round 88, try 1: quiet at 1.72, start load 1.72, end load 2.26
+# round 89, try 1: quiet at 1.77, start load 1.77, end load 2.92
+# round 90, try 1: quiet at 1.95, start load 1.95, end load 1.82
+# round 91, try 1: quiet at 1.82, start load 1.82, end load 2.36
+# round 92, try 1: quiet at 1.74, start load 1.74, end load 1.72
+# round 93, try 1: quiet at 1.72, start load 1.72, end load 1.82
+# round 94, try 1: quiet at 1.82, start load 1.82, end load 1.70
+# round 95, try 1: quiet at 1.70, start load 1.70, end load 1.69
+# round 96, try 1: quiet at 1.69, start load 1.69, end load 1.64
+# round 97, try 1: quiet at 1.64, start load 1.64, end load 1.96
+# round 98, try 1: quiet at 1.96, start load 1.96, end load 1.97
+# round 99, try 1: quiet at 1.97, start load 1.97, end load 1.70
+# round 100, try 1: quiet at 1.70, start load 1.70, end load 1.61
+
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant           processes  median   slow
+square-roots  bun      collection-first  100        1255.86  0
+square-roots  bun      empty-first       100        1255.86  0
+square-roots  bun      repset            100        1255.86  0
+walk-objects  bun      collection-first  100        4875.00  0
+walk-objects  bun      empty-first       100        4896.00  0
+walk-objects  bun      repset            100        4854.50  0
+square-roots  node     collection-first  100        958.33   0
+square-roots  node     empty-first       100        958.33   0
+square-roots  node     repset            100        958.33   0
+walk-objects  node     collection-first  100        3645.83  4
+walk-objects  node     empty-first       100        3639.00  15
+walk-objects  node     repset            100        3513.67  0
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-order-slow-counts.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:22:55.213Z: repset 704a247, tree clean, dist current
+# arguments: --measure order --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure order: variants repset, empty-first, collection-first
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.68, start load 1.68, end load 2.22
+# round 2, try 1: quiet at 1.82, start load 1.82, end load 1.64
+# round 3, try 1: quiet at 1.64, start load 1.64, end load 1.58
+# round 4, try 1: quiet at 1.58, start load 1.58, end load 1.75
+# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.73
+# round 6, try 1: quiet at 1.73, start load 1.73, end load 1.92
+# round 7, try 1: quiet at 1.92, start load 1.92, end load 1.85
+# round 8, try 1: quiet at 1.85, start load 1.85, end load 1.82
+# round 9, try 1: quiet at 1.82, start load 1.82, end load 1.86
+# round 10, try 1: quiet at 1.86, start load 1.86, end load 1.75
+# round 11, try 1: quiet at 1.75, start load 1.75, end load 2.03
+# round 12, try 1: quiet at 1.49, start load 1.49, end load 1.38
+# round 13, try 1: quiet at 1.38, start load 1.38, end load 1.41
+# round 14, try 1: quiet at 1.41, start load 1.41, end load 1.52
+# round 15, try 1: quiet at 1.52, start load 1.52, end load 1.63
+# round 16, try 1: quiet at 1.63, start load 1.63, end load 1.86
+# round 17, try 1: quiet at 1.86, start load 1.86, end load 1.97
+# round 18, try 1: quiet at 1.97, start load 1.97, end load 1.75
+# round 19, try 1: quiet at 1.75, start load 1.75, end load 1.96
+# round 20, try 1: quiet at 1.96, start load 1.96, end load 2.39
+# round 21, try 1: quiet at 1.63, start load 1.63, end load 1.49
+# round 22, try 1: quiet at 1.49, start load 1.49, end load 1.38
+# round 23, try 1: quiet at 1.38, start load 1.38, end load 1.27
+# round 24, try 1: quiet at 1.27, start load 1.27, end load 1.44
+# round 25, try 1: quiet at 1.44, start load 1.44, end load 1.65
+# round 26, try 1: quiet at 1.65, start load 1.65, end load 1.60
+# round 27, try 1: quiet at 1.60, start load 1.60, end load 1.53
+# round 28, try 1: quiet at 1.53, start load 1.53, end load 1.56
+# round 29, try 1: quiet at 1.56, start load 1.56, end load 1.46
+# round 30, try 1: quiet at 1.46, start load 1.46, end load 1.44
+# round 31, try 1: quiet at 1.44, start load 1.44, end load 1.65
+# round 32, try 1: quiet at 1.65, start load 1.65, end load 1.69
+# round 33, try 1: quiet at 1.69, start load 1.69, end load 1.54
+# round 34, try 1: quiet at 1.54, start load 1.54, end load 2.29
+# round 35, try 1: quiet at 1.77, start load 1.77, end load 1.75
+# round 36, try 1: quiet at 1.75, start load 1.75, end load 1.88
+# round 37, try 1: quiet at 1.88, start load 1.88, end load 1.82
+# round 38, try 1: quiet at 1.82, start load 1.82, end load 1.58
+# round 39, try 1: quiet at 1.58, start load 1.58, end load 1.53
+# round 40, try 1: quiet at 1.53, start load 1.53, end load 1.57
+# round 41, try 1: quiet at 1.57, start load 1.57, end load 1.41
+# round 42, try 1: quiet at 1.41, start load 1.41, end load 1.62
+# round 43, try 1: quiet at 1.62, start load 1.62, end load 1.49
+# round 44, try 1: quiet at 1.49, start load 1.49, end load 1.57
+# round 45, try 1: quiet at 1.57, start load 1.57, end load 1.37
+# round 46, try 1: quiet at 1.37, start load 1.37, end load 1.45
+# round 47, try 1: quiet at 1.45, start load 1.45, end load 1.32
+# round 48, try 1: quiet at 1.32, start load 1.32, end load 1.40
+# round 49, try 1: quiet at 1.40, start load 1.40, end load 1.53
+# round 50, try 1: quiet at 1.53, start load 1.53, end load 1.58
+# round 51, try 1: quiet at 1.58, start load 1.58, end load 1.66
+# round 52, try 1: quiet at 1.66, start load 1.66, end load 1.73
+# round 53, try 1: quiet at 1.73, start load 1.73, end load 1.74
+# round 54, try 1: quiet at 1.74, start load 1.74, end load 1.77
+# round 55, try 1: quiet at 1.77, start load 1.77, end load 1.67
+# round 56, try 1: quiet at 1.67, start load 1.67, end load 1.75
+# round 57, try 1: quiet at 1.75, start load 1.75, end load 1.66
+# round 58, try 1: quiet at 1.66, start load 1.66, end load 1.66
+# round 59, try 1: quiet at 1.66, start load 1.66, end load 1.47
+# round 60, try 1: quiet at 1.47, start load 1.47, end load 1.44
+# round 61, try 1: quiet at 1.44, start load 1.44, end load 1.55
+# round 62, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 63, try 1: quiet at 1.53, start load 1.53, end load 1.57
+# round 64, try 1: quiet at 1.57, start load 1.57, end load 1.59
+# round 65, try 1: quiet at 1.59, start load 1.59, end load 1.81
+# round 66, try 1: quiet at 1.81, start load 1.81, end load 1.99
+# round 67, try 1: quiet at 1.99, start load 1.99, end load 2.07
+# round 68, try 1: quiet at 1.91, start load 1.91, end load 1.86
+# round 69, try 1: quiet at 1.86, start load 1.86, end load 2.09
+# round 70, try 1: quiet at 1.89, start load 1.89, end load 2.25
+# round 71, try 1: quiet at 1.80, start load 1.80, end load 1.62
+# round 72, try 1: quiet at 1.62, start load 1.62, end load 1.51
+# round 73, try 1: quiet at 1.51, start load 1.51, end load 1.60
+# round 74, try 1: quiet at 1.60, start load 1.60, end load 1.46
+# round 75, try 1: quiet at 1.46, start load 1.46, end load 1.40
+# round 76, try 1: quiet at 1.40, start load 1.40, end load 1.38
+# round 77, try 1: quiet at 1.38, start load 1.38, end load 1.57
+# round 78, try 1: quiet at 1.57, start load 1.57, end load 1.66
+# round 79, try 1: quiet at 1.66, start load 1.66, end load 1.52
+# round 80, try 1: quiet at 1.52, start load 1.52, end load 1.48
+# round 81, try 1: quiet at 1.48, start load 1.48, end load 1.54
+# round 82, try 1: quiet at 1.54, start load 1.54, end load 1.70
+# round 83, try 1: quiet at 1.70, start load 1.70, end load 1.82
+# round 84, try 1: quiet at 1.82, start load 1.82, end load 2.04
+# round 85, try 1: quiet at 1.85, start load 1.85, end load 1.96
+# round 86, try 1: quiet at 1.96, start load 1.96, end load 1.83
+# round 87, try 1: quiet at 1.83, start load 1.83, end load 1.72
+# round 88, try 1: quiet at 1.72, start load 1.72, end load 2.26
+# round 89, try 1: quiet at 1.77, start load 1.77, end load 2.92
+# round 90, try 1: quiet at 1.95, start load 1.95, end load 1.82
+# round 91, try 1: quiet at 1.82, start load 1.82, end load 2.36
+# round 92, try 1: quiet at 1.74, start load 1.74, end load 1.72
+# round 93, try 1: quiet at 1.72, start load 1.72, end load 1.82
+# round 94, try 1: quiet at 1.82, start load 1.82, end load 1.70
+# round 95, try 1: quiet at 1.70, start load 1.70, end load 1.69
+# round 96, try 1: quiet at 1.69, start load 1.69, end load 1.64
+# round 97, try 1: quiet at 1.64, start load 1.64, end load 1.96
+# round 98, try 1: quiet at 1.96, start load 1.96, end load 1.97
+# round 99, try 1: quiet at 1.97, start load 1.97, end load 1.70
+# round 100, try 1: quiet at 1.70, start load 1.70, end load 1.61
+
+# slow counts against repset: Fisher's p, power at 0.05/8, rounds for 80 % power
+body          runtime  variant           slow       repset    p        power  rounds
+square-roots  bun      collection-first  0 of 100   0 of 100  1.00     0.000  200
+square-roots  bun      empty-first       0 of 100   0 of 100  1.00     0.000  200
+walk-objects  bun      collection-first  0 of 100   0 of 100  1.00     0.000  200
+walk-objects  bun      empty-first       0 of 100   0 of 100  1.00     0.000  200
+square-roots  node     collection-first  0 of 100   0 of 100  1.00     0.000  200
+square-roots  node     empty-first       0 of 100   0 of 100  1.00     0.000  200
+walk-objects  node     collection-first  4 of 100   0 of 100  0.121    0.019  200
+walk-objects  node     empty-first       15 of 100  0 of 100  3.46e-5  0.973  75
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-empty-estimates.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:14:58.713Z: repset 704a247, tree clean, dist current
+# arguments: --measure empty --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure empty: variants repset, after-body
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 2, try 1: quiet at 1.53, start load 1.53, end load 1.94
+# round 3, try 1: quiet at 1.94, start load 1.94, end load 1.88
+# round 4, try 1: quiet at 1.88, start load 1.88, end load 1.75
+# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.69
+# round 6, try 1: quiet at 1.69, start load 1.69, end load 1.92
+# round 7, try 1: quiet at 1.92, start load 1.92, end load 2.08
+# round 8, try 1: quiet at 1.77, start load 1.77, end load 1.75
+# round 9, try 1: quiet at 1.75, start load 1.75, end load 1.65
+# round 10, try 1: quiet at 1.65, start load 1.65, end load 1.74
+# round 11, try 1: quiet at 1.74, start load 1.74, end load 2.03
+# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.58
+
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/4
+body          runtime  variant     ratio      low        high
+square-roots  bun      after-body  +39.80 %   +35.02 %   +42.22 %
+walk-objects  bun      after-body  +36.21 %   +34.39 %   +37.97 %
+square-roots  node     after-body  +803.19 %  +793.08 %  +812.26 %
+walk-objects  node     after-body  +805.79 %  +794.52 %  +807.96 %
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-empty-processes.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:14:58.713Z: repset 704a247, tree clean, dist current
+# arguments: --measure empty --rounds 12 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# measure empty: variants repset, after-body
+# runtimes node,bun: bodies walk-objects, square-roots
+# bench scripts/design/timing/timing-loop-variants.bench.ts
+# round 1, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 2, try 1: quiet at 1.53, start load 1.53, end load 1.94
+# round 3, try 1: quiet at 1.94, start load 1.94, end load 1.88
+# round 4, try 1: quiet at 1.88, start load 1.88, end load 1.75
+# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.69
+# round 6, try 1: quiet at 1.69, start load 1.69, end load 1.92
+# round 7, try 1: quiet at 1.92, start load 1.92, end load 2.08
+# round 8, try 1: quiet at 1.77, start load 1.77, end load 1.75
+# round 9, try 1: quiet at 1.75, start load 1.75, end load 1.65
+# round 10, try 1: quiet at 1.65, start load 1.65, end load 1.74
+# round 11, try 1: quiet at 1.74, start load 1.74, end load 2.03
+# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.58
+
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant     processes  median  slow
+square-roots  bun      after-body  12         1.76    12
+square-roots  bun      repset      12         1.25    1
+walk-objects  bun      after-body  12         1.58    12
+walk-objects  bun      repset      12         1.15    0
+square-roots  node     after-body  12         3.63    12
+square-roots  node     repset      12         0.40    0
+walk-objects  node     after-body  12         3.63    12
+walk-objects  node     repset      12         0.40    0
+```
+
+<!-- /docs -->
 
 **Revisit when** the timing loops or the empty run change shape.
 
@@ -606,7 +2010,9 @@ the child exited before the send called back.
 
 ### 19. Every child runs with `--expose-gc`
 
-repset starts every child process with `--expose-gc`, and a child that finds no collector fails.
+repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
+collector (`exposedGc`, `src/measure/measure.ts:385`). A child that runs a case once, without timing
+it, needs none (`runOnce`, `src/child.ts:120`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -618,17 +2024,23 @@ read a different heap ([vision principle 8, Diagnose loudly](../../VISION.md#pri
 ### 20. Under Bun, the child loads as few modules as it can
 
 A child process loads only what measuring needs: the measuring code, the `bench` function, the code
-that talks to the parent, a few generic helpers and Node built-ins.
+that talks to the parent, a few generic helpers and Node built-ins. A benchmark file that imports
+`bench` from the package entry also loads `options.js`, since the entry exports its `defineConfig`
+(`src/index.ts:2`). `options.js` imports `node:fs`, `node:path` and `node:url`.
 
 **Why.** Under Bun, loaded module code moves timed calls even when it never runs, in either
-direction. On 1 µs bodies, loading a module that never ran moved readings by −44 to +14 ns.
+direction. No report set holds that measurement, so its size is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Revisit when** a sweep sizes the effect of an ordinary benchmark file's imports.
 
 ### 21. Collections are counted only on Node
 
 On Node, repset counts the `gc` performance entries that fall inside the timing window, and waits
-two timer turns for Node to deliver them. Under Bun, it counts none.
+two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
+minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
+parts of a collection, not collections of their own, so it leaves them out
+(`src/measure/collections.ts:7-20,99-101`). Under Bun, it counts none.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 so repset starts no observer there and reports no collections.
@@ -639,8 +2051,278 @@ so repset starts no observer there and reports no collections.
 
 The child awaits the benchmark file's import, so top-level `await` finishes before cases register.
 
-**Why.** A WebAssembly module's setup needs it. Measured, it moved no reading beyond normal noise on
-either runtime, so repset does not warn about it.
+**Why.** A WebAssembly module's setup needs it. `top-level-await.ts` compared a bench file that
+awaits a timer at top level with the same file without it, over 100 rounds on the M2 Max, lightly
+loaded. At the joint level of 99.2 %, the waiting file moved no reading by 1 % on five of the six
+bodies and runtimes: Node's `each` read −0.23 % to +0.91 %, the 100 µs loop −0.02 % to +0.00 % on
+Node and −0.15 % to +0.32 % on Bun, and Bun's `each` and `inlined` +0.00 %. On Node's `inlined` the
+interval ran −0.00 % to +1.69 %, so a shift under 1.69 % is not ruled out there. Of that body's
+processes, 16 of 100 waiting ones read slow and 5 of 100 plain ones; the script tests no difference
+between those counts. repset does not warn about top-level `await`, and Node's `inlined` keeps the
+item on the list of figures [not yet measured](README.md#not-yet-measured).
+
+The figures in this record come from `node --import tsx scripts/design/timing/top-level-await.ts` on
+`top-level-await`:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/top-level-await-top-level-await-estimates.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:58:16.923Z: repset 704a247, tree clean, dist current
+# arguments: --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# runtimes node,bun: bodies each, inlined, square-roots
+# plain scripts/design/timing/without-top-level-await.bench.ts
+# waiting scripts/design/timing/with-top-level-await.bench.ts
+# round 1, try 1: quiet at 1.61, start load 1.61, end load 1.51
+# round 2, try 1: quiet at 1.51, start load 1.51, end load 1.87
+# round 3, try 1: quiet at 1.87, start load 1.87, end load 2.07
+# round 4, try 1: quiet at 1.72, start load 1.72, end load 2.07
+# round 5, try 1: quiet at 1.80, start load 1.80, end load 1.67
+# round 6, try 1: quiet at 1.67, start load 1.67, end load 1.48
+# round 7, try 1: quiet at 1.48, start load 1.48, end load 1.41
+# round 8, try 1: quiet at 1.41, start load 1.41, end load 1.55
+# round 9, try 1: quiet at 1.55, start load 1.55, end load 1.65
+# round 10, try 1: quiet at 1.65, start load 1.65, end load 1.47
+# round 11, try 1: quiet at 1.47, start load 1.47, end load 1.79
+# round 12, try 1: quiet at 1.79, start load 1.79, end load 1.92
+# round 13, try 1: quiet at 1.92, start load 1.92, end load 1.78
+# round 14, try 1: quiet at 1.78, start load 1.78, end load 1.63
+# round 15, try 1: quiet at 1.63, start load 1.63, end load 1.82
+# round 16, try 1: quiet at 1.82, start load 1.82, end load 2.05
+# round 17, try 1: quiet at 1.79, start load 1.79, end load 1.71
+# round 18, try 1: quiet at 1.71, start load 1.71, end load 1.85
+# round 19, try 1: quiet at 1.85, start load 1.85, end load 1.76
+# round 20, try 1: quiet at 1.76, start load 1.76, end load 1.57
+# round 21, try 1: quiet at 1.57, start load 1.57, end load 1.61
+# round 22, try 1: quiet at 1.61, start load 1.61, end load 1.63
+# round 23, try 1: quiet at 1.63, start load 1.63, end load 1.71
+# round 24, try 1: quiet at 1.71, start load 1.71, end load 1.72
+# round 25, try 1: quiet at 1.72, start load 1.72, end load 2.03
+# round 26, try 1: quiet at 1.59, start load 1.59, end load 1.49
+# round 27, try 1: quiet at 1.49, start load 1.49, end load 1.39
+# round 28, try 1: quiet at 1.39, start load 1.39, end load 1.49
+# round 29, try 1: quiet at 1.49, start load 1.49, end load 1.42
+# round 30, try 1: quiet at 1.42, start load 1.42, end load 1.56
+# round 31, try 1: quiet at 1.56, start load 1.56, end load 1.37
+# round 32, try 1: quiet at 1.37, start load 1.37, end load 1.34
+# round 33, try 1: quiet at 1.34, start load 1.34, end load 1.44
+# round 34, try 1: quiet at 1.44, start load 1.44, end load 1.59
+# round 35, try 1: quiet at 1.59, start load 1.59, end load 1.42
+# round 36, try 1: quiet at 1.42, start load 1.42, end load 1.46
+# round 37, try 1: quiet at 1.46, start load 1.46, end load 1.33
+# round 38, try 1: quiet at 1.33, start load 1.33, end load 1.80
+# round 39, try 1: quiet at 1.80, start load 1.80, end load 1.73
+# round 40, try 1: quiet at 1.73, start load 1.73, end load 1.75
+# round 41, try 1: quiet at 1.75, start load 1.75, end load 1.89
+# round 42, try 1: quiet at 1.89, start load 1.89, end load 2.81
+# round 43, try 1: quiet at 1.91, start load 1.91, end load 1.81
+# round 44, try 1: quiet at 1.81, start load 1.81, end load 1.80
+# round 45, try 1: quiet at 1.80, start load 1.80, end load 1.81
+# round 46, try 1: quiet at 1.81, start load 1.81, end load 1.89
+# round 47, try 1: quiet at 1.89, start load 1.89, end load 2.21
+# round 48, try 1: quiet at 1.73, start load 1.73, end load 1.74
+# round 49, try 1: quiet at 1.74, start load 1.74, end load 2.03
+# round 50, try 1: quiet at 1.97, start load 1.97, end load 1.99
+# round 51, try 1: quiet at 1.99, start load 1.99, end load 1.78
+# round 52, try 1: quiet at 1.78, start load 1.78, end load 1.65
+# round 53, try 1: quiet at 1.65, start load 1.65, end load 2.19
+# round 54, try 1: quiet at 1.92, start load 1.92, end load 1.86
+# round 55, try 1: quiet at 1.86, start load 1.86, end load 1.92
+# round 56, try 1: quiet at 1.92, start load 1.92, end load 1.60
+# round 57, try 1: quiet at 1.60, start load 1.60, end load 1.51
+# round 58, try 1: quiet at 1.51, start load 1.51, end load 1.51
+# round 59, try 1: quiet at 1.51, start load 1.51, end load 1.56
+# round 60, try 1: quiet at 1.56, start load 1.56, end load 1.58
+# round 61, try 1: quiet at 1.58, start load 1.58, end load 1.49
+# round 62, try 1: quiet at 1.49, start load 1.49, end load 1.85
+# round 63, try 1: quiet at 1.85, start load 1.85, end load 1.68
+# round 64, try 1: quiet at 1.68, start load 1.68, end load 1.55
+# round 65, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 66, try 1: quiet at 1.53, start load 1.53, end load 1.51
+# round 67, try 1: quiet at 1.51, start load 1.51, end load 1.60
+# round 68, try 1: quiet at 1.60, start load 1.60, end load 1.71
+# round 69, try 1: quiet at 1.71, start load 1.71, end load 1.57
+# round 70, try 1: quiet at 1.57, start load 1.57, end load 1.87
+# round 71, try 1: quiet at 1.87, start load 1.87, end load 1.75
+# round 72, try 1: quiet at 1.75, start load 1.75, end load 1.75
+# round 73, try 1: quiet at 1.75, start load 1.75, end load 1.61
+# round 74, try 1: quiet at 1.61, start load 1.61, end load 1.80
+# round 75, try 1: quiet at 1.80, start load 1.80, end load 1.84
+# round 76, try 1: quiet at 1.84, start load 1.84, end load 2.11
+# round 77, try 1: quiet at 1.98, start load 1.98, end load 1.83
+# round 78, try 1: quiet at 1.83, start load 1.83, end load 2.02
+# round 79, try 1: quiet at 1.56, start load 1.56, end load 1.48
+# round 80, try 1: quiet at 1.48, start load 1.48, end load 1.42
+# round 81, try 1: quiet at 1.42, start load 1.42, end load 1.40
+# round 82, try 1: quiet at 1.40, start load 1.40, end load 1.42
+# round 83, try 1: quiet at 1.42, start load 1.42, end load 1.75
+# round 84, try 1: quiet at 1.75, start load 1.75, end load 1.95
+# round 85, try 1: quiet at 1.95, start load 1.95, end load 1.94
+# round 86, try 1: quiet at 1.94, start load 1.94, end load 1.68
+# round 87, try 1: quiet at 1.68, start load 1.68, end load 1.81
+# round 88, try 1: quiet at 1.81, start load 1.81, end load 1.59
+# round 89, try 1: quiet at 1.59, start load 1.59, end load 1.86
+# round 90, try 1: quiet at 1.86, start load 1.86, end load 1.69
+# round 91, try 1: quiet at 1.69, start load 1.69, end load 1.56
+# round 92, try 1: quiet at 1.56, start load 1.56, end load 1.56
+# round 93, try 1: quiet at 1.56, start load 1.56, end load 1.60
+# round 94, try 1: quiet at 1.60, start load 1.60, end load 1.57
+# round 95, try 1: quiet at 1.57, start load 1.57, end load 1.59
+# round 96, try 1: quiet at 1.59, start load 1.59, end load 1.49
+# round 97, try 1: quiet at 1.49, start load 1.49, end load 1.69
+# round 98, try 1: quiet at 1.69, start load 1.69, end load 1.94
+# round 99, try 1: quiet at 1.94, start load 1.94, end load 1.75
+# round 100, try 1: quiet at 1.75, start load 1.75, end load 1.54
+
+# estimates: waiting over plain, ratio over the paired rounds, interval at the joint level
+body          runtime  ratio    low      high     level   p       slower
+each          node     +0.22 %  -0.23 %  +0.91 %  99.2 %  0.408   51 of 100
+each          bun      +0.00 %  +0.00 %  +0.00 %  99.2 %  0.0796  20 of 100
+inlined       node     +0.47 %  -0.00 %  +1.69 %  99.2 %  0.0158  48 of 100
+inlined       bun      +0.00 %  +0.00 %  +0.00 %  99.2 %  0.0625  5 of 100
+square-roots  node     -0.00 %  -0.02 %  +0.00 %  99.2 %  0.185   42 of 100
+square-roots  bun      +0.01 %  -0.15 %  +0.32 %  99.2 %  0.510   44 of 100
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/top-level-await-top-level-await-processes.txt"
+  lang="text"
+-->
+
+```text
+# start 2026-12-06T08:58:16.923Z: repset 704a247, tree clean, dist current
+# arguments: --rounds 100 --wait-quiet
+# machine: Apple M2 Max, Darwin 25.6.0
+# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
+# runtimes node,bun: bodies each, inlined, square-roots
+# plain scripts/design/timing/without-top-level-await.bench.ts
+# waiting scripts/design/timing/with-top-level-await.bench.ts
+# round 1, try 1: quiet at 1.61, start load 1.61, end load 1.51
+# round 2, try 1: quiet at 1.51, start load 1.51, end load 1.87
+# round 3, try 1: quiet at 1.87, start load 1.87, end load 2.07
+# round 4, try 1: quiet at 1.72, start load 1.72, end load 2.07
+# round 5, try 1: quiet at 1.80, start load 1.80, end load 1.67
+# round 6, try 1: quiet at 1.67, start load 1.67, end load 1.48
+# round 7, try 1: quiet at 1.48, start load 1.48, end load 1.41
+# round 8, try 1: quiet at 1.41, start load 1.41, end load 1.55
+# round 9, try 1: quiet at 1.55, start load 1.55, end load 1.65
+# round 10, try 1: quiet at 1.65, start load 1.65, end load 1.47
+# round 11, try 1: quiet at 1.47, start load 1.47, end load 1.79
+# round 12, try 1: quiet at 1.79, start load 1.79, end load 1.92
+# round 13, try 1: quiet at 1.92, start load 1.92, end load 1.78
+# round 14, try 1: quiet at 1.78, start load 1.78, end load 1.63
+# round 15, try 1: quiet at 1.63, start load 1.63, end load 1.82
+# round 16, try 1: quiet at 1.82, start load 1.82, end load 2.05
+# round 17, try 1: quiet at 1.79, start load 1.79, end load 1.71
+# round 18, try 1: quiet at 1.71, start load 1.71, end load 1.85
+# round 19, try 1: quiet at 1.85, start load 1.85, end load 1.76
+# round 20, try 1: quiet at 1.76, start load 1.76, end load 1.57
+# round 21, try 1: quiet at 1.57, start load 1.57, end load 1.61
+# round 22, try 1: quiet at 1.61, start load 1.61, end load 1.63
+# round 23, try 1: quiet at 1.63, start load 1.63, end load 1.71
+# round 24, try 1: quiet at 1.71, start load 1.71, end load 1.72
+# round 25, try 1: quiet at 1.72, start load 1.72, end load 2.03
+# round 26, try 1: quiet at 1.59, start load 1.59, end load 1.49
+# round 27, try 1: quiet at 1.49, start load 1.49, end load 1.39
+# round 28, try 1: quiet at 1.39, start load 1.39, end load 1.49
+# round 29, try 1: quiet at 1.49, start load 1.49, end load 1.42
+# round 30, try 1: quiet at 1.42, start load 1.42, end load 1.56
+# round 31, try 1: quiet at 1.56, start load 1.56, end load 1.37
+# round 32, try 1: quiet at 1.37, start load 1.37, end load 1.34
+# round 33, try 1: quiet at 1.34, start load 1.34, end load 1.44
+# round 34, try 1: quiet at 1.44, start load 1.44, end load 1.59
+# round 35, try 1: quiet at 1.59, start load 1.59, end load 1.42
+# round 36, try 1: quiet at 1.42, start load 1.42, end load 1.46
+# round 37, try 1: quiet at 1.46, start load 1.46, end load 1.33
+# round 38, try 1: quiet at 1.33, start load 1.33, end load 1.80
+# round 39, try 1: quiet at 1.80, start load 1.80, end load 1.73
+# round 40, try 1: quiet at 1.73, start load 1.73, end load 1.75
+# round 41, try 1: quiet at 1.75, start load 1.75, end load 1.89
+# round 42, try 1: quiet at 1.89, start load 1.89, end load 2.81
+# round 43, try 1: quiet at 1.91, start load 1.91, end load 1.81
+# round 44, try 1: quiet at 1.81, start load 1.81, end load 1.80
+# round 45, try 1: quiet at 1.80, start load 1.80, end load 1.81
+# round 46, try 1: quiet at 1.81, start load 1.81, end load 1.89
+# round 47, try 1: quiet at 1.89, start load 1.89, end load 2.21
+# round 48, try 1: quiet at 1.73, start load 1.73, end load 1.74
+# round 49, try 1: quiet at 1.74, start load 1.74, end load 2.03
+# round 50, try 1: quiet at 1.97, start load 1.97, end load 1.99
+# round 51, try 1: quiet at 1.99, start load 1.99, end load 1.78
+# round 52, try 1: quiet at 1.78, start load 1.78, end load 1.65
+# round 53, try 1: quiet at 1.65, start load 1.65, end load 2.19
+# round 54, try 1: quiet at 1.92, start load 1.92, end load 1.86
+# round 55, try 1: quiet at 1.86, start load 1.86, end load 1.92
+# round 56, try 1: quiet at 1.92, start load 1.92, end load 1.60
+# round 57, try 1: quiet at 1.60, start load 1.60, end load 1.51
+# round 58, try 1: quiet at 1.51, start load 1.51, end load 1.51
+# round 59, try 1: quiet at 1.51, start load 1.51, end load 1.56
+# round 60, try 1: quiet at 1.56, start load 1.56, end load 1.58
+# round 61, try 1: quiet at 1.58, start load 1.58, end load 1.49
+# round 62, try 1: quiet at 1.49, start load 1.49, end load 1.85
+# round 63, try 1: quiet at 1.85, start load 1.85, end load 1.68
+# round 64, try 1: quiet at 1.68, start load 1.68, end load 1.55
+# round 65, try 1: quiet at 1.55, start load 1.55, end load 1.53
+# round 66, try 1: quiet at 1.53, start load 1.53, end load 1.51
+# round 67, try 1: quiet at 1.51, start load 1.51, end load 1.60
+# round 68, try 1: quiet at 1.60, start load 1.60, end load 1.71
+# round 69, try 1: quiet at 1.71, start load 1.71, end load 1.57
+# round 70, try 1: quiet at 1.57, start load 1.57, end load 1.87
+# round 71, try 1: quiet at 1.87, start load 1.87, end load 1.75
+# round 72, try 1: quiet at 1.75, start load 1.75, end load 1.75
+# round 73, try 1: quiet at 1.75, start load 1.75, end load 1.61
+# round 74, try 1: quiet at 1.61, start load 1.61, end load 1.80
+# round 75, try 1: quiet at 1.80, start load 1.80, end load 1.84
+# round 76, try 1: quiet at 1.84, start load 1.84, end load 2.11
+# round 77, try 1: quiet at 1.98, start load 1.98, end load 1.83
+# round 78, try 1: quiet at 1.83, start load 1.83, end load 2.02
+# round 79, try 1: quiet at 1.56, start load 1.56, end load 1.48
+# round 80, try 1: quiet at 1.48, start load 1.48, end load 1.42
+# round 81, try 1: quiet at 1.42, start load 1.42, end load 1.40
+# round 82, try 1: quiet at 1.40, start load 1.40, end load 1.42
+# round 83, try 1: quiet at 1.42, start load 1.42, end load 1.75
+# round 84, try 1: quiet at 1.75, start load 1.75, end load 1.95
+# round 85, try 1: quiet at 1.95, start load 1.95, end load 1.94
+# round 86, try 1: quiet at 1.94, start load 1.94, end load 1.68
+# round 87, try 1: quiet at 1.68, start load 1.68, end load 1.81
+# round 88, try 1: quiet at 1.81, start load 1.81, end load 1.59
+# round 89, try 1: quiet at 1.59, start load 1.59, end load 1.86
+# round 90, try 1: quiet at 1.86, start load 1.86, end load 1.69
+# round 91, try 1: quiet at 1.69, start load 1.69, end load 1.56
+# round 92, try 1: quiet at 1.56, start load 1.56, end load 1.56
+# round 93, try 1: quiet at 1.56, start load 1.56, end load 1.60
+# round 94, try 1: quiet at 1.60, start load 1.60, end load 1.57
+# round 95, try 1: quiet at 1.57, start load 1.57, end load 1.59
+# round 96, try 1: quiet at 1.59, start load 1.59, end load 1.49
+# round 97, try 1: quiet at 1.49, start load 1.49, end load 1.69
+# round 98, try 1: quiet at 1.69, start load 1.69, end load 1.94
+# round 99, try 1: quiet at 1.94, start load 1.94, end load 1.75
+# round 100, try 1: quiet at 1.75, start load 1.75, end load 1.54
+
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant  processes  median     slow
+each          node     plain    100        929.10     6
+each          node     waiting  100        929.10     7
+each          bun      plain    100        904.20     0
+each          bun      waiting  100        904.20     0
+inlined       node     plain    100        883.30     5
+inlined       node     waiting  100        883.40     16
+inlined       bun      plain    100        904.20     0
+inlined       bun      waiting  100        904.20     0
+square-roots  node     plain    100        92584.00   0
+square-roots  node     waiting  100        92584.00   0
+square-roots  bun      plain    100        148833.00  0
+square-roots  bun      waiting  100        148833.00  0
+```
+
+<!-- /docs -->
 
 ## The checks that keep the readings honest
 

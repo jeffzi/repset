@@ -102,11 +102,11 @@ ruled out there.
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
 count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:190-204`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
-shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies under about one
-clock step per call, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on
-Bun, 0.367 and 1.121. In no process did warmup read a sample with no clock change, so the factor
-never acted, and the settled calls per sample matched across factors. The factor of 100 stays on the
-list of figures [not yet measured](README.md#not-yet-measured).
+shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
+clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
+and 1.121, so Bun ran no body far under one step. In no process did warmup read a sample with no
+clock change, so the factor never acted, and the settled calls per sample matched across factors.
+The factor of 100 stays on the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.** 100 clock steps, the rule in use before repset. On the sweep's 50 ns case, a
 sample of about 100 steps read up to 0.93 % above one of about 800, past the 0.5 % floor of gymrat's
@@ -2040,7 +2040,7 @@ On Node, repset counts the `gc` performance entries that fall inside the timing 
 two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
 minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
 parts of a collection, not collections of their own, so it leaves them out
-(`src/measure/collections.ts:7-20,99-101`). Under Bun, it counts none.
+(`src/measure/collections.ts:7-20,99-102`). Under Bun, it counts none.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 so repset starts no observer there and reports no collections.

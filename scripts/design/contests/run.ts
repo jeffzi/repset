@@ -17,7 +17,8 @@
  *
  * `--runs` sets how many accepted runs the series holds (default 1). `--wait-quiet` waits before
  * every run until the one-minute load reads under 2.0 or 20 minutes pass; a run whose wait runs
- * out does not start, and a run that ends with the load at 2.0 or more is rejected: its report and
+ * out does not start, and a run that ends with the load at 3.0 or more, the quiet load and its own,
+ * is rejected: its report and
  * header move to `<dir>/rejected/<name>-NN-tryT`, and the run is measured again after a new wait.
  * A run rejected on its third try is lost, listed with the start and end load of each try, and a
  * further run takes its place, within three tries per run asked. `--allow-loaded`, given with

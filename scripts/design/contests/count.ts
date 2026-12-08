@@ -16,7 +16,8 @@
  *
  * Rounds follow the rules of a `run.ts` series, the round as the unit. `--wait-quiet` waits before
  * every round until the one-minute load reads under 2.0 or 20 minutes pass; a round whose wait runs
- * out does not start, and a round that ends with the load at 2.0 or more is rejected: its reports
+ * out does not start, and a round that ends with the load at 3.0 or more, the quiet load and its
+ * own, is rejected: its reports
  * move to `<dir>/rejected/round-NN-count-C-tryT.json`, and the round runs again, with the same
  * counts in the same order, after a new wait. A round rejected on its third try is lost and a
  * further round takes its place, within three tries per round asked. `--allow-loaded`, given with

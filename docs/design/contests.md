@@ -4,13 +4,24 @@ How repset tells two or more functions apart, and why. Those functions are a con
 This document groups the records by topic:
 
 - [Scheduling](#scheduling), why a contest repeats and how it orders contenders
+  - [1. Repetitions of fresh processes, one per contender, back to back](#1-repetitions-of-fresh-processes-one-per-contender-back-to-back)
+  - [2. A random order per repetition, from a recorded seed](#2-a-random-order-per-repetition-from-a-recorded-seed)
 - [Judging](#judging), how it judges a pair
+  - [3. The statistic: the log ratio of two processes' medians](#3-the-statistic-the-log-ratio-of-two-processes-medians)
+  - [4. An exact signed-rank test](#4-an-exact-signed-rank-test)
+  - [5. Holm over every pair of a contest](#5-holm-over-every-pair-of-a-contest)
+  - [6. The effect: a Hodges–Lehmann ratio with an exact interval](#6-the-effect-a-hodgeslehmann-ratio-with-an-exact-interval)
+  - [A worked example: one proven pair](#a-worked-example-one-proven-pair)
+  - [7. A pair within 1.25 clock steps per call is tied](#7-a-pair-within-125-clock-steps-per-call-is-tied)
 - [How many repetitions](#how-many-repetitions) it runs
+  - [8. The default: the fewest repetitions that survive one dissent](#8-the-default-the-fewest-repetitions-that-survive-one-dissent)
+  - [9. Each process settles its own calls per sample](#9-each-process-settles-its-own-calls-per-sample)
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again. Terms such as body, cell, sweep, p value, null
-distribution, family error rate, clock step, A/A contest, window of repetitions and spread are
-defined in the [glossary](README.md#glossary).
+and some say when to measure the choice again. A record that embeds tables puts them last, under
+**Evidence.** Terms such as body, cell, sweep, p value, null distribution, family error rate, clock
+step, A/A contest, window of repetitions and spread are defined in the
+[glossary](README.md#glossary).
 
 The measured figures come from the report sets under `scripts/design/reports/`, listed with their
 machine, commit and load in [their README](../../scripts/design/reports/README.md). Each record
@@ -72,8 +83,10 @@ so repset keeps it for the cells where shared state does move both processes.
   compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
 
-The figures in this record come from `uv run scripts/design/contests/noise.py` and `pairing.py`, run
-on each A/A set alone, and from `simulate.py` at its defaults.
+**Revisit when** a runtime's process-to-process spread drops under the gaps users care about.
+
+**Evidence.** The figures in this record come from `uv run scripts/design/contests/noise.py` and
+`pairing.py`, run on each A/A set alone, and from `simulate.py` at its defaults.
 
 Two processes of identical code, per run:
 
@@ -519,19 +532,20 @@ contaminated  6.2 %  8.9 %          13.2 %        10 %  71 %    8.9 %
 
 <!-- /docs -->
 
-**Revisit when** a runtime's process-to-process spread drops under the gaps users care about.
-
 ### 2. A random order per repetition, from a recorded seed
 
 Each repetition runs its contenders in a random order, drawn from a seeded generator. The report
 records the seed.
 
 **Why.** A random order makes each paired difference symmetric about zero when the contenders are
-equal, whatever effect a process's position has. That makes the signed-rank test exact. A random
-order also works at any repetition count.
+equal, whatever effect a process's position has. That makes the
+[signed-rank test](#4-an-exact-signed-rank-test) exact. A random order also works at any repetition
+count.
 
-`analyze-aa.ts` reads the position effect as the Hodges–Lehmann ratio of the process that ran second
-over the one that ran first. Pooled over each run's cells on one runtime, at a level of 97.50 %:
+`analyze-aa.ts` reads the position effect as the
+[Hodges–Lehmann ratio](#6-the-effect-a-hodgeslehmann-ratio-with-an-exact-interval) of the process
+that ran second over the one that ran first. Pooled over each run's cells on one runtime, at a level
+of 97.50 %:
 
 | Set             | Load                  | Node                        | Bun                         |
 | --------------- | --------------------- | --------------------------- | --------------------------- |
@@ -543,9 +557,8 @@ over the one that ran first. Pooled over each run's cells on one runtime, at a l
 
 Every pooled interval holds zero. Per cell, at a level of 99.64 %, every interval holds zero too.
 One cell's estimate passes a percent: Node's `aa-each` under 8 busy workers, at +1.05 %, with an
-interval of −0.35 % to +2.60 %. That meets this record's earlier condition for revisiting, a
-position effect larger than a percent. The decision stands: a random order keeps the test exact
-whatever the effect is, and a fixed order would not.
+interval of −0.35 % to +2.60 %, which also holds zero. The decision stands: a random order keeps the
+test exact whatever the effect is, and a fixed order would not.
 
 **Tried instead.**
 
@@ -554,8 +567,12 @@ whatever the effect is, and a fixed order would not.
   of contenders, a cycle takes twice as many repetitions as there are contenders, so the count
   cannot be chosen freely.
 
-The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts`, run
-on each A/A set alone; its `position` table, per run:
+**Revisit when** a pooled position line of a lightly loaded A/A run lies wholly further than 1 %
+from 1×.
+
+**Evidence.** The figures in this record come from
+`node --import tsx scripts/design/contests/analyze-aa.ts`, run on each A/A set alone; its `position`
+table, per run:
 
 <!-- docs CODE
   src="../../scripts/design/tables/analyze-aa-aa-m2-light-1-position.txt"
@@ -712,9 +729,6 @@ report  cell                    second/first  low      high     level    p      
 
 <!-- /docs -->
 
-**Revisit when** a pooled position line of a lightly loaded A/A run lies wholly further than 1 %
-from 1×.
-
 ## Judging
 
 ### 3. The statistic: the log ratio of two processes' medians
@@ -777,8 +791,8 @@ Six find more in cells where slow processes are many or readings are quantized. 
 6 find 5.65 ± 0.52 points more. Seven repetitions allow one dissent only at the smallest rank. A
 slow process that reads against the gap outranks every other repetition, so in such a cell the test
 passes only when all repetitions agree, and seven agree less often than six. Over each set's cells,
-the summary line's mean difference favors 7 in every set and at both gaps; its interval holds zero
-on the M2 Max and lies wholly below zero on the runner, from −12.24 % to −2.91 % at 1 % and from
+the summary line's mean difference favors 7 in every set and at both gaps. Its interval holds zero
+on the M2 Max. On the runner it lies wholly below zero, from −12.24 % to −2.91 % at 1 % and from
 −15.90 % to −1.93 % at 5 %.
 
 The sign test never finds more than the signed rank at 7, in any cell of the five sets.
@@ -798,8 +812,10 @@ The sign test never finds more than the signed rank at 7, in any cell of the fiv
 Exactness costs time as repetitions grow. On the M2 Max, lightly loaded, judging one pair took
 0.0866 s at 200 repetitions and 6.8174 s at 800, the median of 5 timings each.
 
-The figures in this record come from `uv run scripts/design/contests/noise.py` on each lightly
-loaded A/A set, `simulate.py` at its defaults and on each A/A set, and
+**Revisit when** contests routinely run hundreds of repetitions.
+
+**Evidence.** The figures in this record come from `uv run scripts/design/contests/noise.py` on each
+lightly loaded A/A set, `simulate.py` at its defaults and on each A/A set, and
 `node --import tsx scripts/design/contests/judge-cost.ts` on the `judge-cost-m2` set.
 
 The slowest process, per lightly loaded run:
@@ -1078,8 +1094,6 @@ repetitions  timings  median s per pair
 
 <!-- /docs -->
 
-**Revisit when** contests routinely run hundreds of repetitions.
-
 ### 5. Holm over every pair of a contest
 
 repset corrects the p values of every pair of a contest with Holm's method, at a family error rate
@@ -1095,7 +1109,10 @@ grid of measured noise. Each grid point has a normal part, a share of slow proce
 shift, in standard deviations of the normal part. The points come from the slow-shape tables of
 `aa-m2-light-1` and `aa-runner`, over the cells that print no `n/a`. In each set they are the cells
 with the lowest, the median and the highest robust standard deviation, and the cell with the largest
-far share:
+far share. A cell's far share is the share of its repetitions whose log ratio lies more than 3
+robust standard deviations from the median. Each point gives the cell's robust standard deviation,
+then its slow share and shift: the table's `robust SD`, `1-proc share` and `1-proc dist`, the far
+repetitions read as one slow process each. The first bullet gives the three tied cells' spread once:
 
 - From `aa-m2-light-1`: three cells tie at the lowest, 0.02 %, and the median falls among them. They
   are Bun's `aa-setup-per-call` (21.7 % slow, 39.4 deviations), Node's `aa-50ns` (22.6 %, 117.5) and
@@ -1130,9 +1147,11 @@ of the real gaps, depending on the point; at 5 %, 10 % and 15 %, it found 31 to 
   repetition and compares those ranks. Each pair's result depends on which other contenders are in
   the contest.
 
-The simulated figures in this record come from `uv run scripts/design/contests/simulate.py` at its
-defaults: seed 7 and 2000 contests per figure. Its docstring names the file each grid point was read
-from.
+**Revisit when** contests with many contenders become common and lose power to the correction.
+
+**Evidence.** The simulated figures in this record come from
+`uv run scripts/design/contests/simulate.py` at its defaults: seed 7 and 2000 contests per figure.
+Its docstring names the file each grid point was read from.
 
 <!-- docs CODE
   src="../../scripts/design/tables/noise-aa-m2-light-1-slow-shape.txt"
@@ -1253,8 +1272,6 @@ normal        0.91 %        Holm, neighbors   1.0 %   29 %     58 %        50 % 
 
 <!-- /docs -->
 
-**Revisit when** contests with many contenders become common and lose power to the correction.
-
 ### 6. The effect: a Hodges–Lehmann ratio with an exact interval
 
 The ratio a contest shows for a pair, such as `1.08×`, is e raised to the Hodges–Lehmann estimate of
@@ -1288,8 +1305,10 @@ repetitions over the five A/A sets. It pointed against the signed-rank estimate 
 them, it never did. Where repset shows a verdict, the two agreed. The Hodges–Lehmann estimate stays
 because it agrees with the test by construction, not only in these windows.
 
-The figures in this record come from `uv run scripts/design/contests/estimate.py`, run on each A/A
-set alone:
+**Revisit when** the report gains a statistic other than each process's median.
+
+**Evidence.** The figures in this record come from `uv run scripts/design/contests/estimate.py`, run
+on each A/A set alone:
 
 <!-- docs CODE
   src="../../scripts/design/tables/estimate-aa-m2-light-1-disagreement.txt"
@@ -1366,8 +1385,6 @@ all      182           14                          7            0
 
 <!-- /docs -->
 
-**Revisit when** the report gains a statistic other than each process's median.
-
 ### A worked example: one proven pair
 
 The contest in `examples/compare.bench.ts` removes duplicates from 2000 words three ways. One run on
@@ -1431,8 +1448,11 @@ So the measurement backs a floor, since every factor kept every verdict right, b
 **Tried instead.** No floor. The 1.25 factor is gymrat's, and it stays on the list of figures
 [not yet measured](README.md#not-yet-measured).
 
-The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts` on
-`aa-m2-light-1`, and `analyze-gaps.ts` on `floor-m2`:
+**Revisit when** a runtime's clock step changes.
+
+**Evidence.** The figures in this record come from
+`node --import tsx scripts/design/contests/analyze-aa.ts` on `aa-m2-light-1`, and `analyze-gaps.ts`
+on `floor-m2`:
 
 <!-- docs CODE
   src="../../scripts/design/tables/analyze-aa-aa-m2-light-1-timer.txt"
@@ -1553,8 +1573,6 @@ node floor-over-2: base called faster 5/5 (100 %), slow 0, tie 0, failed 0
 
 <!-- /docs -->
 
-**Revisit when** a runtime's clock step changes.
-
 ## How many repetitions
 
 ### 8. The default: the fewest repetitions that survive one dissent
@@ -1600,10 +1618,15 @@ Three measurements back it:
 - **12 repetitions,** gymrat's default, which is that tool's convention rather than a power
   calculation.
 
-The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts` on
-each A/A set, `analyze-gaps.ts` on `gaps-m2`, and `uv run scripts/design/contests/simulate.py` at
-its defaults. Each set came from `node --import tsx scripts/design/contests/run.ts`, which records
-the machine, the runtimes, the repset commit and the load in the set's header.
+**Revisit when** a resampled table's summary line reads a mean difference of 6 less 7 whose interval
+lies wholly above zero, at either gap: six repetitions would then find more than seven over a set's
+cells.
+
+**Evidence.** The figures in this record come from
+`node --import tsx scripts/design/contests/analyze-aa.ts` on each A/A set, `analyze-gaps.ts` on
+`gaps-m2`, and `uv run scripts/design/contests/simulate.py` at its defaults. Each set came from
+`node --import tsx scripts/design/contests/run.ts`, which records the machine, the runtimes, the
+repset commit and the load in the set's header.
 
 The cells, per run:
 
@@ -1989,10 +2012,6 @@ contaminated  3.0 %          4.4 %         7            5 %  70 %         51 %
 
 <!-- /docs -->
 
-**Revisit when** a resampled table's summary line reads a mean difference of 6 less 7 whose interval
-lies wholly above zero, at either gap: six repetitions would then find more than seven over a set's
-cells.
-
 ### 9. Each process settles its own calls per sample
 
 No calls-per-sample count carries across repetitions: each process settles its own. A count fixed
@@ -2020,9 +2039,15 @@ Bun.
 
 **Tried instead.** A count frozen from the first repetition.
 
-The figures in this record come from `uv run scripts/design/contests/noise.py` on `aa-m2-light-1`,
-and from `node --import tsx scripts/design/contests/count.ts` on the `count-sweep-*` and
-`count-pair-*` sets.
+Each process also keeps the full timing budget (see
+[each process keeps the full budget](timing.md#17-each-process-keeps-the-full-budget)).
+
+**Revisit when** Node or Bun is bumped: rerun the count pairs and the count sweep, and read both
+again.
+
+**Evidence.** The figures in this record come from `uv run scripts/design/contests/noise.py` on
+`aa-m2-light-1`, and from `node --import tsx scripts/design/contests/count.ts` on the
+`count-sweep-*` and `count-pair-*` sets.
 
 Settled counts in `aa-m2-light-1`:
 
@@ -2303,9 +2328,3 @@ count  ratio to 4      low     high   level      p
 ```
 
 <!-- /docs -->
-
-**Revisit when** Node or Bun is bumped: rerun the count pairs and the count sweep, and read both
-again.
-
-Each process also keeps the full timing budget (see
-[each process keeps the full budget](timing.md#17-each-process-keeps-the-full-budget)).

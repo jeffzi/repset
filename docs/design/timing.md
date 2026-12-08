@@ -4,9 +4,19 @@ How repset times one case inside a process of its own, and why. This document gr
 topic:
 
 - [The timed call](#the-timed-call)
+  - [1. Nothing encloses the timed calls](#1-nothing-encloses-the-timed-calls)
+  - [2. Under Bun, `noInline` on the body](#2-under-bun-noinline-on-the-body)
 - [The clock](#the-clock)
+  - [3. The clock step is probed once, when timing starts](#3-the-clock-step-is-probed-once-when-timing-starts)
+  - [4. A sample spans at least 200 clock steps](#4-a-sample-spans-at-least-200-clock-steps)
 - [Warmup and timing attempts](#warmup-and-timing-attempts)
+  - [5. A shared-state case warms up for at least 250 ms and 16 samples](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples)
+  - [6. A timing attempt that falls short is timed again](#6-a-timing-attempt-that-falls-short-is-timed-again)
+  - [7. The sample buffer is sized from the budget](#7-the-sample-buffer-is-sized-from-the-budget)
+  - [8. The return sink](#8-the-return-sink)
 - [The collection before timing](#the-collection-before-timing)
+  - [9. A forced collection before every timing attempt, with one state alive](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
+  - [10. The collection is a minor one, then a full one](#10-the-collection-is-a-minor-one-then-a-full-one)
 - [The empty-body check](#the-empty-body-check)
 - [The per-call lifecycle](#the-per-call-lifecycle)
 - [The process boundary](#the-process-boundary)
@@ -14,8 +24,9 @@ topic:
 - [What this means for a reading](#what-this-means-for-a-reading), when you read a result
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again. Terms such as clock step, calls per sample, timing
-attempt, phase and sweep are defined in the [glossary](README.md#glossary).
+and some say when to measure the choice again. A record that embeds tables puts them last, under
+**Evidence.** Terms such as clock step, calls per sample, timing attempt, phase and sweep are
+defined in the [glossary](README.md#glossary).
 
 ## The timed call
 
@@ -112,7 +123,9 @@ The factor of 100 stays on the list of figures [not yet measured](README.md#not-
 sample of about 100 steps read up to 0.93 % above one of about 800, past the 0.5 % floor of gymrat's
 noise band.
 
-The figures in this record come from `uv run scripts/design/timing/calibration.py` on
+**Revisit when** a comparison tool repset feeds changes its quantization threshold.
+
+**Evidence.** The figures in this record come from `uv run scripts/design/timing/calibration.py` on
 `aa-m2-light-1` and `aa-runner`, `node --import tsx scripts/design/contests/count.ts` on the
 `count-sweep-*` sets, and `node --import tsx scripts/design/timing/timing-loop-variants.ts` on
 `timing-loop-variants-growth`. The [reports README](../../scripts/design/reports/README.md) lists
@@ -368,8 +381,6 @@ under-step  node     1000    other    12         29215.0  3525.5  250.1   2.68
 
 <!-- /docs -->
 
-**Revisit when** a comparison tool repset feeds changes its quantization threshold.
-
 ## Warmup and timing attempts
 
 ### 5. A shared-state case warms up for at least 250 ms and 16 samples
@@ -409,8 +420,19 @@ In the A/A sets, every Node process of `aa-each` and `aa-inlined` discarded its 
 runner, 10 of 200 in Bun's 50 ns body, 2 in Bun's `aa-each` and 1 in Node's 50 ns body, and none in
 the other bodies of either set.
 
-The figures in this record come from `node --import tsx scripts/design/contests/analyze-aa.ts` on
-`aa-m2-light-1` and `aa-runner`, its `timer` table's `retried` column:
+**Tried instead.**
+
+- Settling the count again for a few samples before timing. It fixed some bodies but not others: the
+  speed-up came later.
+- Growing the count from the discarded attempt's median sample. The second attempt then often fell
+  just short again and needed a third.
+
+**Revisit when** a Node major changes when the optimizer tiers up, or users report `calibration`
+failures.
+
+**Evidence.** The figures in this record come from
+`node --import tsx scripts/design/contests/analyze-aa.ts` on `aa-m2-light-1` and `aa-runner`, its
+`timer` table's `retried` column:
 
 <!-- docs CODE
   src="../../scripts/design/tables/analyze-aa-aa-m2-light-1-timer.txt"
@@ -470,16 +492,6 @@ report  cell                    a median    equal  distinct  resolution  floor  
 
 <!-- /docs -->
 
-**Tried instead.**
-
-- Settling the count again for a few samples before timing. It fixed some bodies but not others: the
-  speed-up came later.
-- Growing the count from the discarded attempt's median sample. The second attempt then often fell
-  just short again and needed a third.
-
-**Revisit when** a Node major changes when the optimizer tiers up, or users report `calibration`
-failures.
-
 ### 7. The sample buffer is sized from the budget
 
 repset allocates the buffer that holds the samples before timing, so nothing allocates inside the
@@ -509,9 +521,9 @@ objects.
 The sink does not save a small pure body whose state never changes. In the
 [decision set](#11-a-body-under-142-or-151-times-the-empty-body-fails), Node reduced the pure body
 (`roots-4-unused`) to the empty loop in every process on the M2 Max lightly loaded and on the
-runner, and in 251 of 310 under 16 busy workers on the M2 Max. Bun did so in 2 of 310 on the M2 Max
-lightly loaded and in 14 of 310 on the runner, and not at all under load. A process that reads like
-the empty loop fails the empty-body check.
+runner. Under 16 busy workers on the M2 Max, it did so in 251 of 310. Bun did so in 2 of 310 on the
+M2 Max lightly loaded and in 14 of 310 on the runner, and not at all under load. A process that
+reads like the empty loop fails the empty-body check.
 
 **Tried instead.** A store on every call, to a module variable or a holder object. A sink for
 per-call cases.
@@ -550,7 +562,10 @@ keeps repset collecting as the baseline loop does.
 
 **Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did: the measurement above.
 
-The figures in this record come from
+**Revisit when** a Node major changes promotion: run `timing-loop-variants.ts --measure collection`
+again.
+
+**Evidence.** The figures in this record come from
 `node --import tsx scripts/design/timing/timing-loop-variants.ts` on
 `timing-loop-variants-collection`:
 
@@ -598,9 +613,6 @@ walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  200
 
 <!-- /docs -->
 
-**Revisit when** a Node major changes promotion: run `timing-loop-variants.ts --measure collection`
-again.
-
 ## The empty-body check
 
 ### 11. A body under 1.42 or 1.51 times the empty body fails
@@ -620,25 +632,39 @@ repset times an empty body in the same lifecycle, over 64 samples, and compares 
 of nothing is not a reading, so repset fails rather than warns
 ([vision principle 8, Diagnose loudly](../../VISION.md#principles)).
 
-The per-call threshold was placed from the
-[decision set](../../scripts/design/reports/empty-body-ratio-decision/README.md): 310 processes per
-runtime and body on the M2 Max lightly loaded, on the M2 Max under 16 busy workers, and on an AMD
-EPYC 9V45 runner. In no cell does the empty per-call body, read against itself, pass 1.502 at the 95
-% upper bound of the 99th percentile of the ratio of medians. The sorting body (`per-call-sort`)
-never reads under 26.098 at the 95 % lower bound of its 1st percentile, and so clears 1.51 in every
-cell. 1.51 is the lowest two-decimal value above the removed side's bound: no per-call body was
-measured between 1.502 and 26.098, so the threshold sits at the removed side's bound rather than
-midway.
+`empty_body_ratio.py` placed the per-call threshold from the
+[decision set](../../scripts/design/reports/empty-body-ratio-decision/README.md). The set holds 310
+processes per runtime and body in three cells: the M2 Max lightly loaded, the M2 Max under 16 busy
+workers, and an AMD EPYC 9V45 runner. In no cell does the empty per-call body pass 1.502 against
+itself, at the 95 % upper bound of the 99th percentile of the ratio of medians. The sorting body
+(`per-call-sort`) never reads under 26.098 at the 95 % lower bound of its 1st percentile, and so
+clears 1.51 in every cell. 1.51 is the lowest two-decimal value above the removed side's bound. No
+per-call body was measured between 1.502 and 26.098, so the threshold sits at the removed side's
+bound rather than midway. A second run of the same three cells, `empty-body-ratio-confirmation`,
+confirmed 1.51 in all 12 per-call counts: no removed process read at or above it, and no sorting
+process read under it.
 
 For shared-state cases nothing separates. On Bun on the runner, the 2-field allocation (`object-2`)
-reads as low as 0.780 times the empty body's median, under the 1.247 the empty body reaches against
-itself. The difference of the two medians over the larger standard deviation does not separate them
-either. A body costing about a nanosecond above the loop cannot be told from one the engine removed,
-so shared-state cases keep the ratio of means at 1.42, from
-[pmndrs/labs](https://github.com/pmndrs/labs), a JavaScript benchmark library. The 2-field
-allocation fails it on Bun on the EPYC 9V45. A process at a fixed count keeps it too: at one call
-per sample the empty body reads one clock step, so there the check only catches bodies under about
-1.4 clock steps.
+reads as low as 0.780 times the empty body's median. That is under the 1.247 the empty body reaches
+against itself. The difference of the two medians over the larger standard deviation does not
+separate them either. A body costing about a nanosecond above the loop cannot be told from one the
+engine removed. So shared-state cases keep the ratio of means at 1.42, from
+[pmndrs/labs](https://github.com/pmndrs/labs), a JavaScript benchmark library. On Bun on the EPYC
+9V45, five shared-state bodies no engine can remove fail it in 57 to 59 of 59 processes of
+`empty-body-ratio-bench-runner`: `counter`, `object-1`, `object-2`, `roots-1` and `roots-2`. On the
+M2 Max, `empty-body-ratio-bench-m2` fails none of them. A process at a fixed count keeps it too: at
+one call per sample the empty body reads one clock step, so there the check only catches bodies
+under about 1.4 clock steps.
+
+**Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too.
+
+**Revisit when** Node or Bun is bumped, or a runner reports a CPU model the decision set did not
+measure: rerun the empty-body probe and read the placement again.
+
+**Evidence.** The figures in this record come from
+`uv run scripts/design/timing/empty_body_ratio.py` on `empty-body-ratio-decision`,
+`empty-body-ratio-confirmation`, `empty-body-ratio-bench-m2` and `empty-body-ratio-bench-runner`.
+The decision set's placement per kind:
 
 <!-- docs CODE
   src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-decision-placement.txt"
@@ -901,10 +927,131 @@ runner     node     roots-4-unused    0.2      0.2       -0.75     0.61
 
 <!-- /docs -->
 
-**Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too.
+The confirmation's counts at the decision's threshold:
 
-**Revisit when** Node or Bun is bumped, or a runner reports a CPU model the decision set did not
-measure: rerun the empty-body probe and read the placement again.
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-confirmation-confirmation.txt"
+  lang="text"
+-->
+
+```text
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind      dir        runtime  body              count  processes  k   counts  verdict
+per-call  m2-light   bun      per-call-nothing  0      310        10  12      confirms
+per-call  m2-light   bun      per-call-sort     0      310        10  12      confirms
+per-call  m2-light   node     per-call-nothing  0      310        10  12      confirms
+per-call  m2-light   node     per-call-sort     0      310        10  12      confirms
+per-call  m2-load16  bun      per-call-nothing  0      310        10  12      confirms
+per-call  m2-load16  bun      per-call-sort     0      310        10  12      confirms
+per-call  m2-load16  node     per-call-nothing  0      310        10  12      confirms
+per-call  m2-load16  node     per-call-sort     0      310        10  12      confirms
+per-call  runner     bun      per-call-nothing  0      310        10  12      confirms
+per-call  runner     bun      per-call-sort     0      310        10  12      confirms
+per-call  runner     node     per-call-nothing  0      310        10  12      confirms
+per-call  runner     node     per-call-sort     0      310        10  12      confirms
+
+Kinds the decision gave no threshold: both placements
+decision  shared-state  pure body  m2-light  bun  2 of 310 removed
+decision  shared-state  pure body  m2-light  node  removed
+decision  shared-state  pure body  m2-load16  bun  not removed here
+decision  shared-state  pure body  m2-load16  node  251 of 310 removed
+decision  shared-state  pure body  runner  bun  14 of 310 removed
+decision  shared-state  pure body  runner  node  removed
+decision  shared-state  ratio  N  1.247
+decision  shared-state  ratio  L  object-2  0.780  does not qualify
+decision  shared-state  difference  N  2.865
+decision  shared-state  difference  L  object-2  -0.159  does not qualify
+decision  shared-state  outcome  nothing separates
+other  shared-state  pure body  m2-light  bun  1 of 310 removed
+other  shared-state  pure body  m2-light  node  removed
+other  shared-state  pure body  m2-load16  bun  not removed here
+other  shared-state  pure body  m2-load16  node  285 of 310 removed
+other  shared-state  pure body  runner  bun  19 of 310 removed
+other  shared-state  pure body  runner  node  removed
+other  shared-state  ratio  N  4.344
+other  shared-state  ratio  L  object-2  0.822  does not qualify
+other  shared-state  difference  N  3.536
+other  shared-state  difference  L  object-2  -0.136  does not qualify
+other  shared-state  outcome  nothing separates
+```
+
+<!-- /docs -->
+
+Each body's processes that failed in `optimized-away` on the runner:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-bench-runner-checks.txt"
+  lang="text"
+-->
+
+```text
+repset's checks.ratioToEmptyBody, and processes failed in optimized-away
+runtime  body              lowest  median  optimized-away  share high 95%
+bun      counter           n/a     n/a     59 of 59        100.0 %
+bun      nothing           n/a     n/a     59 of 59        100.0 %
+bun      object-1          1.427   1.787   57 of 59        99.4 %
+bun      object-2          n/a     n/a     59 of 59        100.0 %
+bun      object-4          1.428   1.505   2 of 59         10.3 %
+bun      object-8          1.804   1.889   0 of 59         5.0 %
+bun      per-call-nothing  n/a     n/a     59 of 59        100.0 %
+bun      per-call-sort     45.834  47.884  0 of 59         5.0 %
+bun      roots-1           n/a     n/a     59 of 59        100.0 %
+bun      roots-2           1.469   1.469   58 of 59        99.9 %
+bun      roots-4           2.104   2.403   2 of 59         10.3 %
+bun      roots-4-unused    1.575   1.833   1 of 59         7.8 %
+node     counter           2.730   3.561   0 of 59         5.0 %
+node     nothing           n/a     n/a     59 of 59        100.0 %
+node     object-1          11.010  12.774  0 of 59         5.0 %
+node     object-2          12.006  13.355  0 of 59         5.0 %
+node     object-4          12.765  14.701  0 of 59         5.0 %
+node     object-8          17.196  20.035  0 of 59         5.0 %
+node     per-call-nothing  n/a     n/a     59 of 59        100.0 %
+node     per-call-sort     50.263  62.056  0 of 59         5.0 %
+node     roots-1           2.698   4.052   0 of 59         5.0 %
+node     roots-2           3.595   4.071   0 of 59         5.0 %
+node     roots-4           3.176   4.032   0 of 59         5.0 %
+node     roots-4-unused    n/a     n/a     59 of 59        100.0 %
+```
+
+<!-- /docs -->
+
+And on the M2 Max:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-bench-m2-checks.txt"
+  lang="text"
+-->
+
+```text
+repset's checks.ratioToEmptyBody, and processes failed in optimized-away
+runtime  body              lowest  median   optimized-away  share high 95%
+bun      counter           1.672   1.745    0 of 59         5.0 %
+bun      nothing           n/a     n/a      59 of 59        100.0 %
+bun      object-1          2.770   3.162    0 of 59         5.0 %
+bun      object-2          3.000   3.162    0 of 59         5.0 %
+bun      object-4          3.565   3.754    0 of 59         5.0 %
+bun      object-8          4.723   5.249    0 of 59         5.0 %
+bun      per-call-nothing  n/a     n/a      59 of 59        100.0 %
+bun      per-call-sort     36.905  39.858   0 of 59         5.0 %
+bun      roots-1           3.192   3.883    0 of 59         5.0 %
+bun      roots-2           3.672   3.886    0 of 59         5.0 %
+bun      roots-4           3.423   3.883    0 of 59         5.0 %
+bun      roots-4-unused    1.987   2.149    0 of 59         5.0 %
+node     counter           2.015   2.090    0 of 59         5.0 %
+node     nothing           n/a     n/a      59 of 59        100.0 %
+node     object-1          7.984   8.302    0 of 59         5.0 %
+node     object-2          8.262   8.587    0 of 59         5.0 %
+node     object-4          8.939   9.538    0 of 59         5.0 %
+node     object-8          11.409  11.792   0 of 59         5.0 %
+node     per-call-nothing  n/a     n/a      59 of 59        100.0 %
+node     per-call-sort     79.095  115.537  0 of 59         5.0 %
+node     roots-1           3.414   3.660    0 of 59         5.0 %
+node     roots-2           3.365   3.658    0 of 59         5.0 %
+node     roots-4           2.538   3.653    0 of 59         5.0 %
+node     roots-4-unused    n/a     n/a      59 of 59        100.0 %
+```
+
+<!-- /docs -->
 
 ### 12. The body runs first, and the empty run has loops of its own
 
@@ -929,7 +1076,9 @@ repset's own empty run on Node, 3.63 ns against 0.40 ns per call. On Bun it read
 **Tried instead.** Running the empty body first, and a collection before the body's setup: the
 measurements above.
 
-The figures in this record come from
+**Revisit when** the timing loops or the empty run change shape.
+
+**Evidence.** The figures in this record come from
 `node --import tsx scripts/design/timing/timing-loop-variants.ts` on `timing-loop-variants-order`
 and `timing-loop-variants-empty`:
 
@@ -1032,8 +1181,6 @@ walk-objects  node     repset      12         0.40    0
 ```
 
 <!-- /docs -->
-
-**Revisit when** the timing loops or the empty run change shape.
 
 ## The per-call lifecycle
 
@@ -1148,7 +1295,7 @@ On Node, repset counts the `gc` performance entries that fall inside the timing 
 two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
 minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
 parts of a collection, not collections of their own, so it leaves them out
-(`src/measure/collections.ts:7-20,99-102`). Under Bun, it counts none.
+(`src/measure/collections.ts:8-21,99-102`). Under Bun, it counts none.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 so repset starts no observer there and reports no collections.
@@ -1162,15 +1309,15 @@ The child awaits the benchmark file's import, so top-level `await` finishes befo
 **Why.** A WebAssembly module's setup needs it. `top-level-await.ts` compared a bench file that
 awaits a timer at top level with the same file without it, over 100 rounds on the M2 Max, lightly
 loaded. At the joint level of 99.2 %, the waiting file moved no reading by 1 % on five of the six
-bodies and runtimes: Node's `each` read −0.23 % to +0.91 %, the 100 µs loop −0.02 % to +0.00 % on
-Node and −0.15 % to +0.32 % on Bun, and Bun's `each` and `inlined` +0.00 %. On Node's `inlined` the
-interval ran −0.00 % to +1.69 %, so a shift under 1.69 % is not ruled out there. Of that body's
+bodies and runtimes. Node's `each` read −0.23 % to +0.91 %. The 100 µs loop read −0.02 % to +0.00 %
+on Node and −0.15 % to +0.32 % on Bun. Bun's `each` and `inlined` read +0.00 %. On Node's `inlined`
+the interval ran −0.00 % to +1.69 %, so a shift under 1.69 % is not ruled out there. Of that body's
 processes, 16 of 100 waiting ones read slow and 5 of 100 plain ones; the script tests no difference
 between those counts. repset does not warn about top-level `await`, and Node's `inlined` keeps the
 item on the list of figures [not yet measured](README.md#not-yet-measured).
 
-The figures in this record come from `node --import tsx scripts/design/timing/top-level-await.ts` on
-`top-level-await`:
+**Evidence.** The figures in this record come from
+`node --import tsx scripts/design/timing/top-level-await.ts` on `top-level-await`:
 
 <!-- docs CODE
   src="../../scripts/design/tables/top-level-await-top-level-await-estimates.txt"
@@ -1243,8 +1390,8 @@ check and the memory-timing check.
 - A margin on the accuracy check in CI. It followed whichever runner the job drew. The gate replaced
   it.
 
-**Revisit when** Node or Bun is bumped, the gated bodies change, or a runner reports a new central
-processing unit (CPU) model: rerun the gate's calibration workflow.
+**Revisit when** Node or Bun is bumped, the gated bodies change, or a runner reports a new CPU
+model: rerun the gate's calibration workflow.
 
 ## What this means for a reading
 

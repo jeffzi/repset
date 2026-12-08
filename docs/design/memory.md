@@ -19,7 +19,7 @@ defined in the [glossary](README.md#glossary).
 The memory pass runs after timing, with samples of its own.
 
 **Why.** A memory sample forces a collection, starts counting allocations, calls `fn` a number of
-times and stops counting. These records call that start and stop the sample's two readings. Timing
+times and stops counting. These records call that start and stop the sample's two marks. Timing
 forbids both the collection and the count inside its samples (see
 [nothing encloses the timed calls](timing.md#1-nothing-encloses-the-timed-calls)), so neither
 measurement runs inside the other's samples.
@@ -37,12 +37,12 @@ stops after the check stops: stopping the profiler forces a full collection, whi
 otherwise flag in every sample. When the session cannot connect, as under `--permission` without
 `--allow-inspector`, the pass fails in phase `child`.
 
-**Why.** A count holds only the objects the sample allocated. `heapUsed`, the reading before it,
-also counted the room V8 leaves unused at the end of a young-generation page when the next
-allocation does not fit, and at the end of old-space allocation buffers once V8 allocates a body's
-objects in old space. A `heapUsed` reading therefore moved with where a sample started on its page.
-The count covers the JavaScript heap only: an `ArrayBuffer`'s backing store lives outside it. The
-measurements that compare the two readings are on the list of figures
+**Why.** A count holds only the objects the sample allocated. `heapUsed` was the reading before it.
+It also counted the room V8 leaves unused at the end of a young-generation page when the next
+allocation does not fit. Once V8 allocates a body's objects in old space, it also counted the room
+left at the end of old-space allocation buffers. A `heapUsed` reading therefore moved with where a
+sample started on its page. The count covers the JavaScript heap only: an `ArrayBuffer`'s backing
+store lives outside it. The measurements that compare the two readings are on the list of figures
 [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
@@ -84,13 +84,13 @@ would not have met. No recorded measurement backs that halving, so it is on the 
 
 The pass starts at 64 calls per sample, or fewer under an allocation budget, and makes no warmup
 calls. Before its first sample, the pass calls `fn` once, under the profiler, to check that its
-result has no callable `then`, as a Promise does, and to count that call's allocations. When 64
-calls of that many allocations would reach the budget of 1 000 000 allocations per sample, the pass
+result has no callable `then`, as a Promise does, and to count that call's allocations. The budget
+is 1 000 000 allocations per sample. When 64 calls of that many allocations would reach it, the pass
 starts at the most calls that keep a sample under it, at least 1.
 
 **Why.** That was the smallest setting that held every test body within its band, both after timing
 and alone. At 64 calls a per-call case also holds at most 64 states at once (see
-[per-call states](#10-per-call-states-are-built-before-the-first-reading)). The profiler's time and
+[per-call states](#10-per-call-states-are-built-before-the-first-mark)). The profiler's time and
 native memory grow with each allocation it records, so the budget bounds both per sample. The
 budget's figure is on the list of figures [not yet measured](README.md#not-yet-measured).
 
@@ -134,14 +134,14 @@ nothing reads exactly 0, and a 40-byte object reads exactly 40.
 
 ### 8. A `GCProfiler` per sample detects a collection inside it
 
-A fresh `GCProfiler` per sample counts the collections between the sample's two readings. repset
-loads `node:v8` only when the pass runs.
+A fresh `GCProfiler` per sample counts the collections between the sample's two marks. repset loads
+`node:v8` only when the pass runs.
 
 **Why.** Under `heapUsed`, the reading before the allocation count, a minor collection between a
-sample's two readings freed the sample's own garbage, so the difference read too low. Checked
-against `--trace-gc` over 7560 samples, the check flagged exactly the interrupted ones. The count
-includes the objects a collection frees, so whether the check is still needed is on the list of
-figures [not yet measured](README.md#not-yet-measured).
+sample's two marks freed the sample's own garbage, so the difference read too low. Checked against
+`--trace-gc` over 7560 samples, the check flagged exactly the interrupted ones. The count includes
+the objects a collection frees, so whether the check is still needed is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Tried instead.** `gc` performance entries. They flag the same samples but need a timer turn
 between samples: over 30 cells they added 25 times the wall time `GCProfiler` added.
@@ -167,27 +167,27 @@ call per sample it retakes up to 21 extra pairs. A case with no clean pair reads
 
 **Revisit when** users report bodies that halve down to one call.
 
-### 10. Per-call states are built before the first reading
+### 10. Per-call states are built before the first mark
 
-With `setupPerCall`, the pass builds every state a sample uses before the sample's first reading,
-and tears them down after the second.
+With `setupPerCall`, the pass builds every state a sample uses before the sample's first mark, and
+tears them down after the second.
 
-**Why.** Only `fn` then allocates between the two readings. Starting at 64 calls caps the states
-alive at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls,
-against nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its
-collection cannot land between a later sample's readings.
+**Why.** Only `fn` then allocates between the two marks. Starting at 64 calls caps the states alive
+at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls, against
+nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its collection
+cannot land between a later sample's marks.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 
 **Revisit when** per-call states grow far past 0.4 MiB each.
 
-### 11. A shared-state return value is stored after the second reading
+### 11. A shared-state return value is stored after the second mark
 
 As in [the timing return sink](timing.md#8-the-return-sink), a shared-state body's result goes into
-a local and is stored once per sample, after the second reading. A per-call body's result is
-discarded, as in timing.
+a local and is stored once per sample, after the second mark. A per-call body's result is discarded,
+as in timing.
 
-**Why.** The engine cannot drop the body, and the store adds nothing between the readings.
+**Why.** The engine cannot drop the body, and the store adds nothing between the marks.
 
 ## The accuracy promise
 
@@ -196,20 +196,20 @@ discarded, as in timing.
 repset promises that a clean reading lands within the larger of 8 bytes per call and 0.2 % of what
 the body allocates. Nothing checks the promise at run time. The test suite holds bodies of known
 size within their band, from 0 to 49 200 bytes per call, as shared-state and as per-call cases, at
-64 calls per sample. It also holds the 49 200-byte body within its band with V8's young generation
-capped at 1 MB, where V8 allocates its objects in old space.
+64 calls per sample. It also holds the 49 200-byte body within its band with V8's young-generation
+semi-space capped at 1 MB (`--max-semi-space-size=1`), where V8 allocates its objects in old space.
 
 **Why.** The band is the promise repset makes, wider than any reading the pass has shown, so a
 reading inside it says the body allocates about that much.
 
-- **The 8-byte floor.** The smallest allocation is a 16-byte heap number. 8 is the largest floor at
-  which the band around 0 and the band around 16 do not overlap, so one extra number per call always
-  shows.
+- **The 8-byte floor.** The smallest allocation is a 16-byte heap number. At an 8-byte floor, the
+  bands around 0 and around 16 meet only at 8, so one extra number per call shows unless the reading
+  lands exactly halfway.
 - **The 0.2 % fraction.** The pass's worst clean reading was 0.098 % over its body's size, on a body
   allocating 49 200 bytes per call, at 512 calls per sample. 0.1 % would leave about a byte per call
   of margin. A probe outside the pass read the same body up to 0.132 % over; that probe adds 4640
   bytes of its own to each sample. 0.2 % is the next tenth of a percent above every reading
-  recorded; no other fraction was measured. Those readings were taken with `heapUsed`.
+  recorded; no other fraction was measured. All of them were `heapUsed` readings.
 
 **Tried instead.**
 

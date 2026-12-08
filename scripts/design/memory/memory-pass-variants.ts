@@ -13,9 +13,10 @@
  * The measures (memory records 4 and 5 in `docs/design/memory.md`):
  *
  * - `collection`: the pass with repset's forced collection before each sample, `repset`, against
- *   `no-collection`, the pass with none, both from 64 calls per sample.
- * - `start`: the pass from each starting calls per sample `--starts` lists, whole numbers of 1 or
- *   more (default 1,4,16,64), one variant per start, named by it.
+ *   `no-collection`, the pass with none, both doubling their samples up to 64 calls under repset's
+ *   byte budget, as repset's pass does.
+ * - `start`: the pass doubling its samples up to each calls per sample `--starts` lists, whole
+ *   numbers of 1 or more (default 1,4,16,64), one variant per start, named by it.
  * - `reading`: on the bodies of `READING_BODIES`, the pass reading `heapUsed` around each sample,
  *   `heap-used`, which starts every body at 64 calls, against repset's own pass, `repset`, which
  *   doubles its samples up to 64 calls under its byte budget;
@@ -62,8 +63,9 @@
  * each over the processes whose pass ran:
  *
  * - `collection`: per body, timing and variant, the processes, the calls per sample the pass ended
- *   at (lowest, median), the processes that ended under the 64 they started at, the pairs flagged
- *   on the way, and the median bytes per call.
+ *   at (lowest, median), the processes that ended under 64, whether a doubling sample or a
+ *   flagged pair lowered them, the pairs flagged on the way (a doubling sample is in no pair), and
+ *   the median bytes per call.
  * - `start`: per body, timing and start, for a body of known size the processes whose reading lies
  *   within its band (memory record 12: the larger of 8 bytes per call and 0.2 % of its size) as
  *   `k of n`, the exact 95 % lower bound on that share, and the widest miss from the size; for a

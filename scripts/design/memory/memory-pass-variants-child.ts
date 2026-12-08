@@ -11,10 +11,13 @@
  * The variants:
  *
  * - `collection`, `repset`: repset's forced collection before each sample, a minor one then a full
- *   one, from 64 calls per sample. `no-collection`: no collection before a sample, from 64.
- * - `start`, a whole number of 1 or more: repset's forced collection, from that many calls.
+ *   one, doubling its samples up to 64 calls under repset's byte budget. `no-collection`: no
+ *   collection before a sample, doubling up to 64 alike, so a collection inside a doubling sample
+ *   lowers its start.
+ * - `start`, a whole number of 1 or more: repset's forced collection, doubling up to that many
+ *   calls.
  * - `reading`, on a body of `READING_BODIES`: repset's forced collection, then a young filler of the
- *   fill bytes, before each sample, from 64 calls. `heap-used` reads each sample as the change in
+ *   fill bytes, before each sample, up to 64 calls. `heap-used` reads each sample as the change in
  *   `process.memoryUsage().heapUsed` under an infinite byte budget, so it takes no doubling sample
  *   and starts at 64 calls on every body; `repset` reads repset's own count under repset's own
  *   budget. `repset <budget>` is `repset` under a sample byte budget of `SAMPLE_BUDGETS`; a ` 1m`

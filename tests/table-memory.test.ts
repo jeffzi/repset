@@ -25,11 +25,19 @@ function rowAndHeader(lines: readonly string[], id: string): { row: string[]; he
   return { row: cellsOf(lines[row]), header: cellsOf(lines[row - 2]) };
 }
 
-/** The cells of the row of plain case `apple` on `runtime` measured under `measure` with `memory`. */
-function appleRow(measure: Measure, memory: HeadlineMemory | null, runtime: Runtime = "node") {
+/**
+ * The cells of the row of plain case `apple` on `runtime` measured under `measure`, reading
+ * `memory` and `retained`.
+ */
+function appleRow(
+  measure: Measure,
+  memory: HeadlineMemory | null,
+  runtime: Runtime = "node",
+  retained: HeadlineMemory | null = null,
+) {
   const stats = measure.includes("time") ? flatStats(812) : null;
   return rowAndHeader(
-    tableLines([measured("apple", runtime, stats, memory)], [], { measure }),
+    tableLines([{ ...measured("apple", runtime, stats, memory), retained }], [], { measure }),
     "apple",
   );
 }
@@ -141,6 +149,97 @@ describe("formatTable", () => {
       const lines = memoryAloneContestLines();
 
       expect(lines.slice(rowIndex(lines, "loop") + 1)).toStrictEqual([""]);
+    });
+  });
+
+  describe("when retained memory was measured", () => {
+    it("rows a plain case's id and retained reading only when retained is measured alone", () => {
+      const { row, header } = appleRow(["retained"], null, "node", bytesPerCall(1200));
+
+      expect(row).toStrictEqual(["apple", "1.20 kB"]);
+      expect(header).toHaveLength(2);
+    });
+
+    it("ends a plain case's row in the retained column after the memory column", () => {
+      const { row, header } = appleRow(
+        ["time", "memory", "retained"],
+        bytesPerCall(40),
+        "node",
+        bytesPerCall(1200),
+      );
+
+      expect(row).toStrictEqual([
+        "apple",
+        "812 ns",
+        "812 ns",
+        "812 ns",
+        "812 ns",
+        "64",
+        "40.0 B",
+        "1.20 kB",
+      ]);
+      expect(header).toHaveLength(row.length);
+    });
+
+    it("ends a plain case's row in the retained column after the time columns", () => {
+      const { row, header } = appleRow(["time", "retained"], null, "node", bytesPerCall(1200));
+
+      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64", "1.20 kB"]);
+      expect(header).toHaveLength(row.length);
+    });
+
+    it("shows n/a in the retained column on a Bun row, which has no heap reading", () => {
+      const { row } = appleRow(["time", "retained"], null, "bun");
+
+      expect(row.at(-1)).toBe("n/a");
+    });
+
+    it("ends each contender's row in the retained column after its memory column", () => {
+      const results = [
+        {
+          ...contenderResult("concat", "join", null, { memory: bytesPerCall(40) }),
+          retained: bytesPerCall(8),
+        },
+        {
+          ...contenderResult("concat", "loop", null, { memory: bytesPerCall(1200) }),
+          retained: bytesPerCall(2400),
+        },
+      ];
+      const entry = contest(
+        "concat",
+        1,
+        [
+          {
+            ...contender("concat/join", null),
+            memory: bytesPerCall(40),
+            retained: bytesPerCall(8),
+          },
+          {
+            ...contender("concat/loop", null),
+            memory: bytesPerCall(1200),
+            retained: bytesPerCall(2400),
+          },
+        ],
+        [],
+      );
+
+      const lines = tableLines(results, [entry], { measure: ["memory", "retained"] });
+
+      expect([
+        cellsOf(lines[rowIndex(lines, "join")]),
+        cellsOf(lines[rowIndex(lines, "loop")]),
+      ]).toStrictEqual([
+        ["join", "40.0 B", "8.00 B"],
+        ["loop", "1.20 kB", "2.40 kB"],
+      ]);
+    });
+  });
+
+  describe("when retained memory was not measured", () => {
+    it("ends a plain case's row at the memory column though the result holds a retained reading", () => {
+      const { row } = appleRow(BOTH, bytesPerCall(40), "node", bytesPerCall(1200));
+
+      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64", "40.0 B"]);
     });
   });
 });

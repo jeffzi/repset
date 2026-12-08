@@ -18,7 +18,10 @@ import { measured as measuredChild, memoryOf, runtimeOf } from "./fake-children.
 export type Runtime = Result["runtime"]["name"];
 type Measurement = MeasuredResult["measurements"][number];
 export type Stats = NonNullable<Measurement["time"]>["stats"];
-type ResultBase = StrictOmit<Result, "status" | "error" | "time" | "memory" | "measurements">;
+type ResultBase = StrictOmit<
+  Result,
+  "status" | "error" | "time" | "memory" | "retained" | "measurements"
+>;
 
 const FAKE_CHILD_SAMPLING = measuredChild(0).time.sampling;
 
@@ -59,6 +62,7 @@ function measurement(stats: Stats | null, memory: HeadlineMemory | null): Measur
     orderInRepetition: null,
     time: stats === null ? null : { ...measuredChild(stats.median).time, stats, gc: null },
     memory: memory === null ? null : memoryOf(memory.median),
+    retained: null,
   };
 }
 
@@ -88,6 +92,7 @@ export function measured(
     error: null,
     time: stats === null ? null : nsPerCall(stats.median),
     memory,
+    retained: null,
     measurements: [measurement(stats, memory)],
   };
 }
@@ -105,7 +110,10 @@ export function failed(
     error: { phase, message, stack: null, teardownError, output: "" },
     time: null,
     memory: null,
-    measurements: [{ repetition: null, orderInRepetition: null, time: null, memory: null }],
+    retained: null,
+    measurements: [
+      { repetition: null, orderInRepetition: null, time: null, memory: null, retained: null },
+    ],
   };
 }
 
@@ -172,6 +180,7 @@ function processMeasurement({ repetition, order, median }: Process): CaseMeasure
     orderInRepetition: order,
     time: measuredChild(median).time,
     memory: null,
+    retained: null,
   };
 }
 
@@ -194,6 +203,7 @@ export function contenderOver(
     error: null,
     time: nsPerCall(medianOf(processes.map(({ median }) => median)), resolution),
     memory: null,
+    retained: null,
     measurements: [processMeasurement(first), ...rest.map(processMeasurement)],
   };
 }
@@ -210,7 +220,13 @@ export function failedContender(
     contender: key,
     measurements: [
       ...processes.map((process) => processMeasurement(process)),
-      { repetition: processes.length + 1, orderInRepetition: 1, time: null, memory: null },
+      {
+        repetition: processes.length + 1,
+        orderInRepetition: 1,
+        time: null,
+        memory: null,
+        retained: null,
+      },
     ],
   };
 }
@@ -266,6 +282,7 @@ export function contender(
     id,
     time: median === null ? null : nsPerCall(median),
     memory: null,
+    retained: null,
     ratio,
     rank,
   };

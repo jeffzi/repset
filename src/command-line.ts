@@ -52,7 +52,7 @@ const OPTIONS: readonly (readonly [flags: string, help: string, conflicts?: read
     ],
     [
       "--measure <list>",
-      `What to measure of each case, comma-separated: ${MEASURES.join(", ")} or both ` +
+      `What to measure of each case, comma-separated, any of: ${MEASURES.join(", ")} ` +
         `(default: ${DEFAULT_MEASURE.join(",")})`,
     ],
     [

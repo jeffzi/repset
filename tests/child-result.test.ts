@@ -17,7 +17,10 @@ const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };
 /** A once request; `readResult` reads only its mode. */
 const ONCE: ChildRequest = { mode: "once", file: "fruit.bench.ts", id: "apple" };
 
-const MEMORY_ONLY: MeasureKinds = { time: false, memory: true };
+const MEMORY_ONLY: MeasureKinds = { time: false, memory: true, retained: false };
+
+/** A request asking time and the retained bytes. */
+const TIME_AND_RETAINED: MeasureKinds = { time: true, memory: false, retained: true };
 
 /** A measure request asking for `asked`. */
 function measuring(asked: MeasureKinds = TIME_ONLY): MeasureRequest {
@@ -135,28 +138,38 @@ describe("readResult", () => {
     it.each([
       {
         why: "a time block holding its collections and a null memory for a request asking time alone",
-        fields: { time: timeBlock(NODE_GC), memory: null },
+        fields: { time: timeBlock(NODE_GC), memory: null, retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "time and memory blocks for a request asking both",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS) },
-        asked: { time: true, memory: true },
+        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS), retained: null },
+        asked: { time: true, memory: true, retained: false },
       },
       {
         why: "a null time and a memory block for a request asking memory alone",
-        fields: { time: null, memory: memoryBlock(MEMORY_STATS) },
+        fields: { time: null, memory: memoryBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block whose statistics are null, no pair having been clean",
-        fields: { time: null, memory: memoryBlock(null) },
+        fields: { time: null, memory: memoryBlock(null), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a null time and a null memory for a request asking memory alone, as on Bun",
-        fields: { time: null, memory: null },
+        fields: { time: null, memory: null, retained: null },
         asked: MEMORY_ONLY,
+      },
+      {
+        why: "a time block and a retained block for a request asking time and retained",
+        fields: { time: timeBlock(null), memory: null, retained: memoryBlock(MEMORY_STATS) },
+        asked: TIME_AND_RETAINED,
+      },
+      {
+        why: "a time block and a null retained for a request asking time and retained, as on Bun",
+        fields: { time: timeBlock(null), memory: null, retained: null },
+        asked: TIME_AND_RETAINED,
       },
     ])("returns a measurement with $why", ({ fields, asked }) => {
       const result = readResult(measuredLine("ok", fields), measuring(asked));
@@ -199,6 +212,7 @@ describe("readResult", () => {
         written: measuredLine("ok", {
           time: timeBlock({ ...NODE_GC, nodeMajorCollectionCount: undefined }),
           memory: null,
+          retained: null,
         }),
         request: measuring(),
       },
@@ -216,43 +230,74 @@ describe("readResult", () => {
     it.each([
       {
         why: "a null time for a request asking time",
-        fields: { time: null, memory: null },
+        fields: { time: null, memory: null, retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "a time block for a request not asking time",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS) },
+        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block for a request not asking memory",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS) },
+        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS), retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "no memory at all",
-        fields: { time: timeBlock(null), memory: undefined },
+        fields: { time: timeBlock(null), memory: undefined, retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "no memory at all for a request asking memory",
-        fields: { time: null, memory: undefined },
+        fields: { time: null, memory: undefined, retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block holding raw samples",
-        fields: { time: null, memory: { ...memoryBlock(MEMORY_STATS), rawSamples: [] } },
+        fields: {
+          time: null,
+          memory: { ...memoryBlock(MEMORY_STATS), rawSamples: [] },
+          retained: null,
+        },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block with no calls per sample",
-        fields: { time: null, memory: { stats: MEMORY_STATS, sampling: {}, rawSamples: null } },
+        fields: {
+          time: null,
+          memory: { stats: MEMORY_STATS, sampling: {}, rawSamples: null },
+          retained: null,
+        },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block whose statistics lack the sample count",
-        fields: { time: null, memory: memoryBlock({ ...MEMORY_STATS, sampleCount: undefined }) },
+        fields: {
+          time: null,
+          memory: memoryBlock({ ...MEMORY_STATS, sampleCount: undefined }),
+          retained: null,
+        },
         asked: MEMORY_ONLY,
+      },
+      {
+        why: "a retained block for a request not asking it",
+        fields: { time: timeBlock(null), memory: null, retained: memoryBlock(MEMORY_STATS) },
+        asked: TIME_ONLY,
+      },
+      {
+        why: "no retained at all for a request asking it",
+        fields: { time: timeBlock(null), memory: null, retained: undefined },
+        asked: TIME_AND_RETAINED,
+      },
+      {
+        why: "a retained block with no calls per sample",
+        fields: {
+          time: timeBlock(null),
+          memory: null,
+          retained: { stats: MEMORY_STATS, sampling: {}, rawSamples: null },
+        },
+        asked: TIME_AND_RETAINED,
       },
     ])("returns what is wrong for $why", ({ fields, asked }) => {
       const result = readResult(measuredLine("ok", fields), measuring(asked));

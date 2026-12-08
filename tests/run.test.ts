@@ -141,7 +141,10 @@ describe("run", () => {
             error: null,
             time: { unit: "ns/call", median: 4656, resolution: 20.85 },
             memory: null,
-            measurements: [{ repetition: null, orderInRepetition: null, time, memory: null }],
+            retained: null,
+            measurements: [
+              { repetition: null, orderInRepetition: null, time, memory: null, retained: null },
+            ],
           },
         ],
         contests: [],
@@ -269,7 +272,16 @@ describe("run", () => {
           error: { ...error, output: "plum\n" },
           time: null,
           memory: null,
-          measurements: [{ repetition: null, orderInRepetition: null, time: null, memory: null }],
+          retained: null,
+          measurements: [
+            {
+              repetition: null,
+              orderInRepetition: null,
+              time: null,
+              memory: null,
+              retained: null,
+            },
+          ],
         },
       ]);
     });
@@ -280,23 +292,33 @@ describe("run", () => {
       measure: NonNullable<RunInput["measure"]>;
       time: unknown;
       memory: unknown;
+      retained: unknown;
       measurement: object;
     }>([
       {
         measure: ["time"],
         time: { unit: "ns/call", median: 4656, resolution: 20.85 },
         memory: null,
-        measurement: { time: { ...measured(4656).time, gc: null }, memory: null },
+        retained: null,
+        measurement: { time: { ...measured(4656).time, gc: null }, memory: null, retained: null },
       },
       {
         measure: ["memory"],
         time: null,
         memory: { unit: "B/call", median: 40 },
-        measurement: { time: null, memory: memoryOf(40) },
+        retained: null,
+        measurement: { time: null, memory: memoryOf(40), retained: null },
+      },
+      {
+        measure: ["retained"],
+        time: null,
+        memory: null,
+        retained: { unit: "B/call", median: 16 },
+        measurement: { time: null, memory: null, retained: memoryOf(16) },
       },
     ])(
-      "gives a measured result under the measure option $measure its time $time and memory $memory",
-      async ({ measure, time, memory, measurement }) => {
+      "gives a measured result under the measure option $measure its time $time, memory $memory and retained $retained",
+      async ({ measure, time, memory, retained, measurement }) => {
         const report = await runHere({ measure, startChild: answersAsked });
 
         expect(
@@ -304,6 +326,7 @@ describe("run", () => {
             status: result.status,
             time: result.time,
             memory: result.memory,
+            retained: result.retained,
             measurements: result.measurements,
           })),
         ).toStrictEqual([
@@ -311,6 +334,7 @@ describe("run", () => {
             status: "ok",
             time,
             memory,
+            retained,
             measurements: [{ repetition: null, orderInRepetition: null, ...measurement }],
           },
         ]);
@@ -318,21 +342,47 @@ describe("run", () => {
     );
   });
 
-  describe("when measure holds memory", () => {
-    it("gives a null memory median when the child kept no clean pair", async () => {
-      const noCleanPair = starter((request) => answered(request, { memory: null }));
+  describe("when measure holds time and retained", () => {
+    it("asks each measuring child for time and retained, not memory", async () => {
+      const echoKinds = starter((request) =>
+        failedOutcome(
+          "fn",
+          request.mode === "measure"
+            ? `${String(request.time)} ${String(request.memory)} ${String(request.retained)}`
+            : "once",
+        ),
+      );
 
-      const report = await runHere({ measure: ["memory"], startChild: noCleanPair });
+      const report = await runHere({ measure: ["time", "retained"], startChild: echoKinds });
 
-      expect(report.results.map((result) => result.memory)).toStrictEqual([
-        { unit: "B/call", median: null },
+      expect(report.results.map((result) => result.error?.message)).toStrictEqual([
+        "true false true",
       ]);
     });
+  });
+
+  describe("when measure holds memory or retained", () => {
+    it.each(["memory", "retained"] as const)(
+      "gives a null %s median when the child kept no clean pair",
+      async (kind) => {
+        const noCleanPair = starter((request) => answered(request, { [kind]: null }));
+
+        const report = await runHere({ measure: [kind], startChild: noCleanPair });
+
+        expect(report.results.map((result) => result[kind])).toStrictEqual([
+          { unit: "B/call", median: null },
+        ]);
+      },
+    );
 
     it("runs memory alone when one of the runtimes has a heap reading", async () => {
       const noHeapOnBun = starter((request, runtime) =>
         runtime.runtime === "bun"
-          ? { status: "ok", result: { status: "ok", time: null, memory: null }, output: "" }
+          ? {
+              status: "ok",
+              result: { status: "ok", time: null, memory: null, retained: null },
+              output: "",
+            }
           : answered(request),
       );
 
@@ -345,28 +395,43 @@ describe("run", () => {
       expect(report.results.map((result) => result.status)).toStrictEqual(["ok", "ok"]);
     });
 
-    it("times a case on runtimes with no heap reading when measure holds time and memory", async () => {
-      const report = await runHere({
-        runtimes: ["bun"],
-        measure: ["time", "memory"],
-        startChild: starter((request) =>
-          request.mode === "measure" ? answered({ ...request, memory: false }) : answered(request),
-        ),
-      });
-
-      expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
-    });
-
-    describe("when no runtime has a heap reading and measure holds only memory", () => {
-      it("throws a ConfigError naming the runtimes given before any measuring child starts", async () => {
-        const result = runHere({
+    it.each<{ measure: NonNullable<RunInput["measure"]> }>([
+      { measure: ["time", "memory"] },
+      { measure: ["time", "retained"] },
+    ])(
+      "times a case on runtimes with no heap reading when measure holds $measure",
+      async ({ measure }) => {
+        const report = await runHere({
           runtimes: ["bun"],
-          measure: ["memory"],
-          startChild: startsNoMeasuringChild,
+          measure,
+          startChild: starter((request) =>
+            request.mode === "measure"
+              ? answered({ ...request, memory: false, retained: false })
+              : answered(request),
+          ),
         });
 
-        await expectConfigError(result, ["bun"]);
-      });
+        expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
+      },
+    );
+
+    describe("when no runtime has a heap reading and measure holds no time", () => {
+      it.each<{ measure: NonNullable<RunInput["measure"]> }>([
+        { measure: ["memory"] },
+        { measure: ["retained"] },
+        { measure: ["retained", "memory"] },
+      ])(
+        "throws a ConfigError naming the runtimes given and the measures $measure before any measuring child starts",
+        async ({ measure }) => {
+          const result = runHere({
+            runtimes: ["bun"],
+            measure,
+            startChild: startsNoMeasuringChild,
+          });
+
+          await expectConfigError(result, ["bun", ...measure]);
+        },
+      );
     });
   });
 
@@ -586,13 +651,19 @@ describe("runOnce", () => {
     ]);
   });
 
-  it("runs each case once on runtimes with no heap reading when measure holds only memory", async () => {
-    const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
+  it.each<{ measure: NonNullable<OnceInput["measure"]> }>([
+    { measure: ["memory"] },
+    { measure: ["retained"] },
+  ])(
+    "runs each case once on runtimes with no heap reading when measure holds only $measure",
+    async ({ measure }) => {
+      const outcome = await runOnceHere({ runtimes: ["bun"], measure });
 
-    expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
-      ["bun", "ok"],
-    ]);
-  });
+      expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
+        ["bun", "ok"],
+      ]);
+    },
+  );
 
   describe("onPlanned", () => {
     it("receives the once child count before the first once child starts", async () => {

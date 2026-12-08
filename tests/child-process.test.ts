@@ -85,7 +85,13 @@ function measuringMemory(id: string): object {
     ...SHORT_RUN,
     time: true,
     memory: true,
+    retained: false,
   };
+}
+
+/** A request to time the case `id` of the `memory.ts` fixture, then read the bytes it retains. */
+function measuringRetained(id: string): object {
+  return { ...measuringMemory(id), memory: false, retained: true };
 }
 
 /** The median of a child result's memory statistics; throws when the result holds none. */
@@ -93,6 +99,15 @@ function memoryMedian(result: unknown): number {
   const median = property(property(property(result, "memory"), "stats"), "median");
   if (typeof median !== "number") {
     throw new Error(`no memory median in ${JSON.stringify(result).slice(0, 400)}`);
+  }
+  return median;
+}
+
+/** The median of a child result's retained statistics; throws when the result holds none. */
+function retainedMedian(result: unknown): number {
+  const median = property(property(property(result, "retained"), "stats"), "median");
+  if (typeof median !== "number") {
+    throw new Error(`no retained median in ${JSON.stringify(result).slice(0, 400)}`);
   }
   return median;
 }
@@ -211,19 +226,25 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     describe("when the child may not connect to the inspector", () => {
-      it("fails in phase child, saying to allow the inspector", async () => {
-        const run = await spawnChild(measuringMemory("object"), NO_INSPECTOR_ARGS);
+      it.each([
+        { asked: "memory", request: measuringMemory("object") },
+        { asked: "retained", request: measuringRetained("object") },
+      ])(
+        "fails in phase child, saying to allow the inspector, when $asked is asked",
+        async ({ request }) => {
+          const run = await spawnChild(request, NO_INSPECTOR_ARGS);
 
-        expect(resultLine(run.fd3)).toMatchObject({
-          status: "failed",
-          error: {
-            phase: "child",
-            message: expect.stringMatching(
-              /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
-            ),
-          },
-        });
-      });
+          expect(resultLine(run.fd3)).toMatchObject({
+            status: "failed",
+            error: {
+              phase: "child",
+              message: expect.stringMatching(
+                /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
+              ),
+            },
+          });
+        },
+      );
     });
 
     describe("when every call collects", () => {
@@ -236,6 +257,22 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         });
       });
     });
+  });
+
+  describe("when a measure request asks time and the retained bytes", () => {
+    it.each([
+      { id: "zero", bytes: 0, within: 0 },
+      { id: "ring-1024", bytes: 0, within: 0 },
+      // Measured warm: the first calls of a one-object body read more than its object's size.
+      { id: "kept-object", bytes: 40, within: 1 },
+    ])(
+      "reads $id at $bytes bytes retained per call, within $within, after timing",
+      async ({ id, bytes, within }) => {
+        const run = await spawnChild(measuringRetained(id));
+
+        expect(Math.abs(retainedMedian(resultLine(run.fd3)) - bytes)).toBeLessThanOrEqual(within);
+      },
+    );
   });
 
   describe("when the case fails", () => {

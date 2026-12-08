@@ -15,6 +15,7 @@ const MEASURE_REQUEST = {
   minSamples: 8,
   time: true,
   memory: false,
+  retained: false,
 };
 
 describe("parseRequest", () => {
@@ -69,6 +70,11 @@ describe("parseRequest", () => {
         why: "a measure request with no time",
         error: /\btime\b/,
         argument: JSON.stringify({ ...MEASURE_REQUEST, time: undefined }),
+      },
+      {
+        why: "a measure request with no retained",
+        error: /\bretained\b/,
+        argument: JSON.stringify({ ...MEASURE_REQUEST, retained: undefined }),
       },
     ])("throws a TypeError for $why", ({ argument, error }) => {
       const parse = (): unknown => parseRequest(argument);

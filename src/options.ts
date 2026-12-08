@@ -17,7 +17,7 @@ import { RUNTIMES, type Runtime } from "./measure/runtime.js";
 import { describe, property, quotedList, thrownMessage } from "./utils.js";
 
 /** What a run can measure of each case. */
-export const MEASURES = ["time", "memory"] as const;
+export const MEASURES = ["time", "memory", "retained"] as const;
 
 /** One thing a run can measure of each case. */
 export type Measure = (typeof MEASURES)[number];
@@ -42,7 +42,10 @@ export interface Config {
   readonly timeout?: number | undefined;
   /** A module Node children import first, such as a TypeScript loader. Bun children ignore it. */
   readonly nodeImport?: string | undefined;
-  /** What to measure of each case: `time`, `memory` or both, each named once. */
+  /**
+   * What to measure of each case: any of `time`, `memory` and `retained`, each named once.
+   * `retained` is the bytes each further call leaves alive.
+   */
   readonly measure?: readonly Measure[] | undefined;
 }
 
@@ -271,7 +274,7 @@ export function isMeasure(value: unknown): value is Measure {
   return MEASURES.some((measure) => measure === value);
 }
 
-/** Everything a run can measure, each quoted: `"time" and "memory"`. */
+/** Everything a run can measure, each quoted: `"time" and "memory" and "retained"`. */
 export const QUOTED_MEASURES = quotedList(MEASURES, "and");
 
 function checkedMeasure(value: unknown): readonly Measure[] {

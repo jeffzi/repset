@@ -85,7 +85,7 @@ const GC_NUMBERS = Object.keys(GC_NUMBER_KEYS);
  *
  * @param written - Everything the child wrote on file descriptor {@link RESULT_FD}.
  * @param request - The child's request: its mode sets the shape the line must have, and a
- *   measurement must answer its `time` and `memory`.
+ *   measurement must answer its `time`, `memory` and `retained`.
  * @returns The result, or what was wrong with what the child wrote.
  */
 export function readResult<R extends ChildRequest>(
@@ -164,7 +164,7 @@ function isListed(value: unknown): value is Listed {
 
 /**
  * Whether `value` is a measurement answering `asked`: a `time` block exactly when time was asked,
- * and a `memory` that is `null`, or a `memory` block only when memory was asked.
+ * and a `memory` and a `retained` that are each `null`, or a well-formed block only when asked.
  *
  * @param value - The parsed result line.
  * @param asked - What the request asked the child to read.
@@ -172,13 +172,14 @@ function isListed(value: unknown): value is Listed {
  */
 function isMeasured(
   value: unknown,
-  asked: Pick<MeasureRequest, "time" | "memory">,
+  asked: Pick<MeasureRequest, "time" | "memory" | "retained">,
 ): value is Measured {
   if (!isRecord(value) || value["status"] !== "ok") return false;
-  const { time, memory } = value;
+  const { time, memory, retained } = value;
   return (
     (asked.time ? isMeasuredTime(time) : time === null) &&
-    (memory === null || (asked.memory && isMeasuredMemory(memory)))
+    (memory === null || (asked.memory && isMeasuredMemory(memory))) &&
+    (retained === null || (asked.retained && isMeasuredMemory(retained)))
   );
 }
 
@@ -202,7 +203,10 @@ function isMeasuredTime(time: unknown): boolean {
   );
 }
 
-/** Whether `memory` is a well-formed `memory` block, its statistics `null` when no pair was clean. */
+/**
+ * Whether `memory` is a well-formed `memory` or `retained` block, its statistics `null` when no
+ * pair was clean.
+ */
 function isMeasuredMemory(memory: unknown): boolean {
   if (!isRecord(memory)) return false;
   const { stats, sampling, rawSamples } = memory;

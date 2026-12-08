@@ -7,6 +7,7 @@ records by topic:
 - [The accuracy promise](#the-accuracy-promise)
 - [Where it runs, and what it costs](#where-it-runs-and-what-it-costs)
 - [Contests](#contests), and how they use memory
+- [What a call leaves alive](#what-a-call-leaves-alive), read by `--measure retained`
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
 and some say when to measure the choice again. Terms such as band, sweep, clean pair and sink are
@@ -307,3 +308,43 @@ slightly, by a fraction of a byte.
 [the pass's cost](#15-memory-is-opt-in) once per repetition.
 
 **Revisit when** contest bodies are seen to vary in bytes per call across processes after timing.
+
+## What a call leaves alive
+
+### 17. Retained bytes are read at two call counts
+
+`--measure retained` reports the bytes each further call of `fn` leaves alive. A sample's retained
+bytes are the bytes it allocated that are still reachable when it ends: an object counts when the
+sample allocated it and it survives the full collection that stopping the profiler forces. This is
+not heap growth, since older objects the sample released are not subtracted.
+
+The profiler reads them with its two collected-object flags off, so its profile holds only what is
+still alive. Each reading takes a body sample and an empty sample at a count and at twice that
+count. It subtracts the empty sample from the body sample at each count, then takes the difference
+at twice the count less the difference at the count, over the count. The count is half the calls the
+[doubling samples](#5-64-calls-per-sample-with-no-warmup-calls) leave the pairs to start at, and at
+least 1, so a body that starts its pairs at 64 is read at 32 and 64. The pass takes 21 readings, as
+many as its [clean pairs](#6-21-clean-pairs), all at the same count.
+
+**Why.** A body's retained bytes have a part that grows with the calls and a part that does not. The
+part that does not grow is state the body replaces, such as a fixed ring it refills, and the pass's
+own hold on a shared-state body's last result (see
+[the return value](#11-a-shared-state-return-value-is-stored-after-the-second-mark)). The difference
+between two counts cancels that part, so what remains is what each call adds. A body that replaces
+its state reads 0 at any count, and a body that keeps one object per call reads that object's size.
+
+A retained sample needs no
+[collection check](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): a collection inside
+it frees only what is no longer reachable, which the reading leaves out anyway. So none of the 21
+readings is dropped, and the count never halves.
+
+A body that grows by rare reallocation, as an array or a `Map` does when it outgrows its store,
+reads 0 at the median: most readings fall between two reallocations. The growth shows in the
+maximum. A body measured without `time` is read cold, before the optimizer has removed allocations
+it would remove after timing, so its figure can differ from the one read after timing.
+
+**Tried instead.** Retained bytes at one count, over its calls. That figure counts the part that
+does not grow with the calls once per sample, so a body that only refills a fixed ring would read
+more bytes per call the fewer its calls, while nothing accumulates.
+
+**Revisit when** a body's retained bytes per call are seen to move with the count.

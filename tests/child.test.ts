@@ -6,21 +6,31 @@ import { type ChildResult } from "../src/child-protocol.js";
 import {
   listCases,
   measureCase,
-  measureMemory,
   runOnce,
-  type CollectionDetector,
   type MemoryProbe,
   type SampleReading,
 } from "../src/child.js";
-import { collectGarbage, type Case } from "../src/measure/measure.js";
 import { property } from "../src/utils.js";
+import {
+  apricot,
+  bytesByCalls,
+  CALLS,
+  calls,
+  cleanProbe,
+  count,
+  fakeDetector,
+  fakeHeap,
+  fakeReading,
+  liveAtReads,
+  PAIRS,
+  READ,
+  samples,
+  START_CALLS,
+} from "./helpers/fake-memory-probe.js";
 import { fixturePath } from "./helpers/fixture-path.js";
 import { resetRegistry } from "./helpers/registry.js";
 import { repeated } from "./helpers/repeated.js";
 import { enabledGc } from "./measure/fixtures.js";
-
-/** The slot where the `lifecycle.ts` and `contest.ts` fixtures record each callback they run. */
-const CALLS = Symbol.for("repset.child-calls");
 
 /** The absolute path of the child fixture `name`. */
 function fixture(name: string): string {
@@ -42,10 +52,16 @@ const FILE_LISTED = {
 const SHORT_RUN = { minTime: 5, minSamples: 8 };
 
 /** A short timing with no memory pass. */
-const TIME_ONLY = { ...SHORT_RUN, time: true, memory: false };
+const TIME_ONLY = { ...SHORT_RUN, time: true, memory: false, retained: false };
 
 /** The memory pass alone, with no timing. */
-const MEMORY_ONLY = { ...SHORT_RUN, time: false, memory: true };
+const MEMORY_ONLY = { ...SHORT_RUN, time: false, memory: true, retained: false };
+
+/** The retained bytes alone, with no timing and no allocation pairs. */
+const RETAINED_ONLY = { ...SHORT_RUN, time: false, memory: false, retained: true };
+
+/** The memory pass and the retained bytes, with no timing. */
+const MEMORY_AND_RETAINED = { ...SHORT_RUN, time: false, memory: true, retained: true };
 
 /** How long a short measurement may take on a slow CI runner. */
 const MEASURE_TIMEOUT_MS = 15_000;
@@ -54,13 +70,6 @@ const LIFECYCLE = fixture("lifecycle.ts");
 
 /** A plain benchmark, then the contest `sort` of the contenders `quick` and `merge`. */
 const CONTEST = fixture("contest.ts");
-
-/** The callbacks the fixtures recorded since the test began. */
-function calls(): unknown[] {
-  const recorded: unknown = Reflect.get(globalThis, CALLS);
-  if (!Array.isArray(recorded)) throw new Error("no call list installed");
-  return recorded;
-}
 
 /** Measures `id` of `file` with a short run. */
 async function measureShort(file: string, id: string): Promise<ChildResult> {
@@ -117,134 +126,50 @@ describe("listCases", () => {
 // The memory pass, read through a fake heap and a fake collection detector
 // ---------------------------------------------------------------------------
 
-/** What the fake heap records in the call list at each reading. */
-const READ = "read";
-
-/** Mirrors `PASS_PAIRS` in `src/measure/memory-pairs.ts`: the samples counted below follow it. */
-const PAIRS = 21;
-
-/** Mirrors `PASS_CALLS` in `src/child.ts`, the calls per sample before any halving. */
-const START_CALLS = 64;
-
 /** The `nth` of the first pair at a count the doubling reached: its doubling sample comes first. */
 const FIRST_PAIR = 1;
 
-/** How many entries of `entries` are fixture records ending in `suffix`. */
-function count(entries: readonly unknown[], suffix: string): number {
-  return entries.filter((entry) => typeof entry === "string" && entry.endsWith(suffix)).length;
-}
-
-/** The index of every heap reading in `log`, in order. */
-function readIndices(log: readonly unknown[]): number[] {
-  return log.flatMap((entry, index) => (entry === READ ? [index] : []));
-}
-
-/** The entries between each sample's two heap readings, one list per sample, in order. */
-function samples(log: readonly unknown[]): unknown[][] {
-  const reads = readIndices(log);
-  return reads.flatMap((read, index) =>
-    index % 2 === 0 ? [log.slice(read + 1, reads[index + 1])] : [],
-  );
-}
-
-/** The states alive at each heap reading: setups recorded so far minus the states torn down. */
-function liveAtReads(log: readonly unknown[]): number[] {
-  return readIndices(log).map((read) => {
-    const before = log.slice(0, read);
-    return count(before, " setup") - count(before, " teardown");
-  });
-}
-
-/**
- * A fake heap reading that records each read: `bytesPerCall` for every body call recorded so far,
- * plus `emptyExtra(n)` added at the second reading of the `n`-th empty sample, one with no body call.
- */
-function fakeHeap(
-  bytesPerCall: number,
-  emptyExtra: (emptyIndex: number) => number = () => 0,
-): () => number {
-  let extra = 0;
-  let emptyCount = 0;
-  return () => {
-    const log = calls();
-    const ending = readIndices(log).length % 2 === 1;
-    if (ending && count(log.slice(log.lastIndexOf(READ)), " fn") === 0) {
-      extra += emptyExtra(emptyCount);
-      emptyCount++;
-    }
-    log.push(READ);
-    return count(log, " fn") * bytesPerCall + extra;
-  };
-}
-
-/**
- * A fake detector that flags a body sample when `flags(calls, nth)` holds, `calls` being the body
- * calls the sample ran and `nth` how many body samples ran at that count before it, the doubling
- * sample at that count included, and flags an empty sample, one with no body call, when
- * `flagsEmpty(nth)` holds, `nth` counting the empty samples before it.
- */
-function fakeDetector(
-  flags: (calls: number, nth: number) => boolean = () => false,
-  flagsEmpty: (nth: number) => boolean = () => false,
-): () => Promise<CollectionDetector> {
-  const seen = new Map<number, number>();
-  let empties = 0;
-  return async () => ({
-    start: () => undefined,
-    stop: () => {
-      const log = calls();
-      const bodyCalls = count(log.slice(log.lastIndexOf(READ)), " fn");
-      if (bodyCalls === 0) {
-        empties++;
-        return flagsEmpty(empties - 1) ? 1 : 0;
-      }
-      const nth = seen.get(bodyCalls) ?? 0;
-      seen.set(bodyCalls, nth + 1);
-      return flags(bodyCalls, nth) ? 1 : 0;
-    },
-  });
-}
-
-/** A fake reading of each sample: how far `heap` grew between the sample's start and stop. */
-function fakeReading(heap: () => number): () => Promise<SampleReading> {
-  let started = 0;
-  return async () => ({
-    start: () => {
-      started = heap();
-    },
-    stop: () => heap() - started,
-  });
-}
-
-/**
- * A fake reading that records each read as the fake heap does and reads `bytes(sampleCalls)` for a
- * sample of `sampleCalls` body calls.
- */
-function bytesByCalls(bytes: (sampleCalls: number) => number): () => Promise<SampleReading> {
-  return async () => ({
-    start: () => {
-      calls().push(READ);
-    },
-    stop: () => {
-      const log = calls();
-      const bodyCalls = count(log.slice(log.lastIndexOf(READ)), " fn");
-      log.push(READ);
-      return bytes(bodyCalls);
-    },
-  });
-}
+/** What the fake retained reading records in the call list at each reading. */
+const RETAINED_READ = "retained read";
 
 /** The calls of each doubling sample of a pass starting at `START_CALLS`: 1, 2, 4 up to it. */
 const DOUBLING_CALLS = Array.from({ length: Math.log2(START_CALLS) + 1 }, (_, power) => 2 ** power);
 
-/** Throws `apricot`, the failure a fake reading or detector raises. */
-function apricot(): never {
-  throw new Error("apricot");
+/**
+ * A fake retained reading that records each read as `RETAINED_READ` and reads
+ * `bytes(sampleCalls, empty)` for a sample of `sampleCalls` calls. An empty sample makes no body
+ * call, so its calls are taken as the body sample's before it.
+ */
+function retainedByCalls(
+  bytes: (sampleCalls: number, empty: boolean) => number,
+): () => Promise<SampleReading> {
+  let bodyCalls = 0;
+  return async () => ({
+    start: () => {
+      calls().push(RETAINED_READ);
+    },
+    stop: () => {
+      const log = calls();
+      const sampleCalls = count(log.slice(log.lastIndexOf(RETAINED_READ)), " fn");
+      log.push(RETAINED_READ);
+      if (sampleCalls === 0) return bytes(bodyCalls, true);
+      bodyCalls = sampleCalls;
+      return bytes(sampleCalls, false);
+    },
+  });
 }
 
-/** A probe whose heap grows `bytesPerCall` per body call and whose detector flags nothing. */
-function cleanProbe(bytesPerCall = 0): MemoryProbe {
-  return { reading: fakeReading(fakeHeap(bytesPerCall)), detector: fakeDetector() };
+/**
+ * The bytes a sample retains, 40 more per call in a body sample than in an empty one: 100 plus 48
+ * per call for a body sample, 60 plus 8 per call for an empty one.
+ */
+function fortyPerCall(sampleCalls: number, empty: boolean): number {
+  return empty ? 60 + 8 * sampleCalls : 100 + 48 * sampleCalls;
+}
+
+/** A clean probe that also reads retained bytes as `fortyPerCall` gives them. */
+function retainedProbe(bytesPerCall = 0): MemoryProbe {
+  return { ...cleanProbe(bytesPerCall), retainedReading: retainedByCalls(fortyPerCall) };
 }
 
 /** The slot where the `hooked-per-call` case of the lifecycle fixture finds the hook its callbacks call. */
@@ -324,9 +249,13 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, HOOK);
 });
 
-/** Runs the memory pass alone on `id` of the lifecycle fixture with `probe`. */
-async function passOn(id: string, probe: MemoryProbe = cleanProbe()): Promise<ChildResult> {
-  return measureCase(LIFECYCLE, id, MEMORY_ONLY, probe);
+/** Runs what `request` asks, the memory pass alone by default, on `id` of the lifecycle fixture. */
+async function passOn(
+  id: string,
+  probe: MemoryProbe = cleanProbe(),
+  request: Parameters<typeof measureCase>[2] = MEMORY_ONLY,
+): Promise<ChildResult> {
+  return measureCase(LIFECYCLE, id, request, probe);
 }
 
 describe("measureCase", () => {
@@ -410,20 +339,22 @@ describe("measureCase", () => {
     });
 
     describe("when the runtime is Bun", () => {
-      it("returns a null memory", async () => {
+      it("returns a null memory and a null retained", async () => {
         vi.stubGlobal("Bun", {});
 
-        const result = await passOn("quiet");
+        const result = await passOn("quiet", retainedProbe(), MEMORY_AND_RETAINED);
 
-        expect(result).toStrictEqual({ status: "ok", time: null, memory: null });
+        expect(result).toStrictEqual({ status: "ok", time: null, memory: null, retained: null });
       });
 
       it("reads no heap", async () => {
         vi.stubGlobal("Bun", {});
 
-        await passOn("quiet");
+        await passOn("quiet", retainedProbe(), MEMORY_AND_RETAINED);
 
-        expect(calls()).not.toContain(READ);
+        expect(calls().filter((entry) => entry === READ || entry === RETAINED_READ)).toStrictEqual(
+          [],
+        );
       });
     });
 
@@ -636,6 +567,7 @@ describe("measureCase", () => {
           status: "ok",
           time: null,
           memory: { stats: null, sampling: { callsPerSample: 1 }, rawSamples: null },
+          retained: null,
         });
       });
     });
@@ -840,106 +772,144 @@ describe("measureCase", () => {
       });
     });
   });
-});
 
-/** The bytes of one `new Array(1024)` on Node's 64-bit heap: its header and its 1024-slot store. */
-const ARRAY_BYTES = 8240;
-
-/** Memory record 12's band for a body of `bytes` per call: 8 bytes, or 0.2 % of the size if larger. */
-function band(bytes: number): number {
-  return Math.max(8, bytes * 0.002);
-}
-
-/** Where the array body and the filler keep what they built, so the engine cannot drop it. */
-const held: { value: unknown } = { value: undefined };
-
-const ARRAY_LENGTH = { length: 1024 };
-
-/** A shared-state body allocating one 1024-slot array per call. */
-const ARRAY_BODY: Case<undefined> = {
-  kind: "sharedState",
-  setup: () => undefined,
-  fn: () => {
-    held.value = Array.from(ARRAY_LENGTH);
-  },
-};
-
-/** A shared-state body recording each call in the call list, so the fake heap and detector count it. */
-const RECORDED_BODY: Case<undefined> = {
-  kind: "sharedState",
-  setup: () => undefined,
-  fn: () => {
-    calls().push("recorded fn");
-  },
-};
-
-/** The filler sizes in KiB the sweep allocates before each sample: 0 to 64 in 1 KiB steps. */
-const FILLER_KIB = Array.from({ length: 65 }, (_, kib) => ({ kib }));
-
-describe("measureMemory", () => {
-  describe(
-    "when the step before each sample leaves young allocations",
-    { timeout: MEASURE_TIMEOUT_MS },
-    () => {
-      beforeEach(() => {
-        vi.stubGlobal("gc", enabledGc());
-      });
-
-      it.each(FILLER_KIB)(
-        "reads a 1024-slot array body within its band after a $kib KiB filler",
-        async ({ kib }) => {
-          const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
-            collectGarbage(gc);
-            held.value = Array.from({ length: kib * 128 });
-          };
-
-          const memory = await measureMemory(ARRAY_BODY, {}, collect, START_CALLS);
-
-          expect(Math.abs((memory.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
-            band(ARRAY_BYTES),
-          );
-        },
-      );
-    },
-  );
-
-  describe("when handed a sample byte budget", () => {
+  describe("when retained bytes are asked", { timeout: MEASURE_TIMEOUT_MS }, () => {
     beforeEach(() => {
-      vi.stubGlobal("gc", enabledGc());
+      vi.stubGlobal("gc", () => undefined);
+    });
+
+    it("returns a retained block of 21 readings per call, each sample's fixed bytes cancelled", async () => {
+      const result = await passOn("quiet", retainedProbe(), RETAINED_ONLY);
+
+      expect(result).toMatchObject({
+        status: "ok",
+        retained: {
+          stats: { min: 40, median: 40, max: 40, sampleCount: PAIRS },
+          sampling: { callsPerSample: START_CALLS / 2 },
+          rawSamples: null,
+        },
+      });
     });
 
     it.each([
-      { sampleBytes: 1_000_000, callsPerSample: 2 },
-      { sampleBytes: 32_000_000, callsPerSample: START_CALLS },
+      { bytesPerCall: 15_000, callsPerSample: START_CALLS / 2 },
+      { bytesPerCall: 20_000_000, callsPerSample: 1 },
     ])(
-      "starts at $callsPerSample calls, the most whose bytes stay under $sampleBytes",
-      async ({ sampleBytes, callsPerSample }) => {
-        const probe: MemoryProbe = {
-          reading: fakeReading(fakeHeap(400_000)),
-          detector: fakeDetector(),
-          sampleBytes,
-        };
+      "reads at $callsPerSample calls and twice that when one call allocates $bytesPerCall bytes",
+      async ({ bytesPerCall, callsPerSample }) => {
+        const result = await passOn("quiet", retainedProbe(bytesPerCall), RETAINED_ONLY);
 
-        const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
-
-        expect(memory.sampling.callsPerSample).toBe(callsPerSample);
+        const bodyCalls = samples(calls(), RETAINED_READ).map((sample) => count(sample, " fn"));
+        expect({ result, bodyCalls: bodyCalls.toSorted((a, b) => a - b) }).toMatchObject({
+          result: { retained: { sampling: { callsPerSample } } },
+          bodyCalls: [
+            ...repeated(0, 2 * PAIRS),
+            ...repeated(callsPerSample, PAIRS),
+            ...repeated(2 * callsPerSample, PAIRS),
+          ],
+        });
       },
     );
 
-    it("takes no doubling sample under an infinite budget, starting at the most calls given", async () => {
+    it("holds as many states at each retained reading as the sample's calls when the case builds a state per call", async () => {
+      await passOn("quiet-per-call", retainedProbe(), RETAINED_ONLY);
+
+      expect(liveAtReads(calls(), RETAINED_READ).toSorted((a, b) => a - b)).toStrictEqual([
+        ...repeated(START_CALLS / 2, 4 * PAIRS),
+        ...repeated(START_CALLS, 4 * PAIRS),
+      ]);
+    });
+
+    it("keeps 21 readings at the doubling's count when a collection lands inside every pair", async () => {
       const probe: MemoryProbe = {
-        reading: fakeReading(fakeHeap(40)),
-        detector: fakeDetector(),
-        sampleBytes: Number.POSITIVE_INFINITY,
+        ...retainedProbe(),
+        detector: fakeDetector(
+          (_bodyCalls, nth) => nth >= FIRST_PAIR,
+          () => true,
+        ),
       };
 
-      const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
+      const result = await passOn("quiet", probe, MEMORY_AND_RETAINED);
 
-      expect({
-        callsPerSample: memory.sampling.callsPerSample,
-        samples: samples(calls()).length,
-      }).toStrictEqual({ callsPerSample: START_CALLS, samples: 2 * PAIRS });
+      expect(result).toMatchObject({
+        memory: { stats: null, sampling: { callsPerSample: 1 } },
+        retained: {
+          stats: { median: 40, sampleCount: PAIRS },
+          sampling: { callsPerSample: START_CALLS / 2 },
+        },
+      });
     });
+
+    it.each([
+      {
+        asked: "memory and retained",
+        request: MEMORY_AND_RETAINED,
+        expected: {
+          memory: true,
+          retained: true,
+          samples: DOUBLING_CALLS.length + 2 * PAIRS,
+          retainedSamples: 4 * PAIRS,
+        },
+      },
+      {
+        asked: "retained alone",
+        request: RETAINED_ONLY,
+        expected: {
+          memory: false,
+          retained: true,
+          samples: DOUBLING_CALLS.length,
+          retainedSamples: 4 * PAIRS,
+        },
+      },
+      {
+        asked: "memory alone",
+        request: MEMORY_ONLY,
+        expected: {
+          memory: true,
+          retained: false,
+          samples: DOUBLING_CALLS.length + 2 * PAIRS,
+          retainedSamples: 0,
+        },
+      },
+    ])(
+      "returns the blocks asked and takes the doubling samples once when $asked is asked",
+      async ({ request, expected }) => {
+        const result = await passOn("quiet", retainedProbe(), request);
+
+        const log = calls();
+        expect({
+          memory: property(result, "memory") !== null,
+          retained: property(result, "retained") !== null,
+          samples: samples(log).length,
+          retainedSamples: samples(log, RETAINED_READ).length,
+        }).toStrictEqual(expected);
+      },
+    );
+
+    it.each([
+      { step: "built", retainedReading: async () => apricot() },
+      {
+        step: "started",
+        retainedReading: async (): Promise<SampleReading> => ({ start: apricot, stop: () => 0 }),
+      },
+      {
+        step: "stopped",
+        retainedReading: async (): Promise<SampleReading> => ({
+          start: () => undefined,
+          stop: apricot,
+        }),
+      },
+    ])(
+      "fails in phase child when the retained reading throws as it is $step",
+      async ({ retainedReading }) => {
+        const result = await passOn("quiet", { ...cleanProbe(), retainedReading }, RETAINED_ONLY);
+
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { phase: "child", message: "apricot" },
+        });
+      },
+    );
   });
 });
 

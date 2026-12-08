@@ -4,11 +4,11 @@ Why repset measures the way it does, decision by decision. Each document walks t
 repset and states each decision with its reason. Some records also name what was tried instead, and
 some say when to measure the choice again.
 
-| Document                | What it covers                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest |
-| [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults    |
-| [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates, and what it promises |
+| Document                | What it covers                                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest                                                                  |
+| [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults                                                                     |
+| [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates and what it promises, and how `--measure retained` reads the bytes a call leaves alive |
 
 When you change a constant or rule a record describes, update the record in the same commit, with
 the measurement behind the change.
@@ -401,3 +401,6 @@ until a measurement backs it or replaces it.
   counts the objects a collection frees.
 - [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
   measurement reads the allocation count against the band.
+- [Memory #17](memory.md#17-retained-bytes-are-read-at-two-call-counts): no recorded measurement
+  shows the retained reading's exactness, sets its 21 readings, compares a cold body's figure with
+  the one read after timing, or gives the resident memory a retained sample costs.

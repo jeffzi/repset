@@ -29,12 +29,13 @@ const TIME_HEADER = ["median", "mean", "min", "max", "samples"] as const;
 
 const CONTEST_TIME_HEADER = ["median", "ratio", "rank"] as const;
 
-const MEMORY_HEADER = "memory";
+/** The measures that read heap bytes, each heading its own column, in the order they end a row. */
+const BYTE_MEASURES = ["memory", "retained"] as const;
 
-/** What a row on a runtime with no heap reading shows in the memory column. */
+/** What a row on a runtime with no heap reading shows in a byte column. */
 const NO_HEAP_READING = "n/a";
 
-/** What a row whose memory reading kept no pair free of a collection shows in the memory column. */
+/** What a row whose byte reading kept no pair free of a collection shows in its column. */
 const NO_CLEAN_PAIR = "no clean pair";
 
 const COMPARISON_TOOL = "A verdict between revisions takes a comparison tool.";
@@ -301,7 +302,8 @@ function boxLines(
 }
 
 /**
- * The columns of a table: its label column, then the columns each measure adds, memory last.
+ * The columns of a table: its label column, then the columns each measure adds, memory then
+ * retained last.
  *
  * @param label - The label column's header.
  * @param timeHeader - The headers of the columns time adds.
@@ -316,32 +318,39 @@ function columnsOf(
   const header = [
     label,
     ...(measure.includes("time") ? timeHeader : []),
-    ...(measure.includes("memory") ? [MEMORY_HEADER] : []),
+    ...byteMeasuresOf(measure),
   ];
   return { header };
 }
 
+/** The byte measures `measure` holds, in column order. */
+function byteMeasuresOf(measure: readonly Measure[]): (typeof BYTE_MEASURES)[number][] {
+  return BYTE_MEASURES.filter((name) => measure.includes(name));
+}
+
 /**
- * The memory cell of a measured case's row.
+ * The byte cells of a measured case's row: its memory, then its retained bytes.
  *
  * @param result - The measured result.
  * @param measure - What the run measured.
- * @returns None when `measure` holds no memory; otherwise its bytes per call in the unit that keeps
- *   three significant digits, up to megabytes, `n/a` when its runtime has no heap reading, or
- *   `no clean pair` when no pair of samples was free of a collection.
+ * @returns A cell for each of memory and retained that `measure` holds: its bytes per call in the
+ *   unit that keeps three significant digits, up to megabytes, `n/a` when its runtime has no heap
+ *   reading, or `no clean pair` when no pair of samples was free of a collection.
  */
-function memoryCells(result: MeasuredResult, measure: readonly Measure[]): string[] {
-  if (!measure.includes("memory")) return [];
-  if (result.memory === null) return [NO_HEAP_READING];
-  if (result.memory.median === null) return [NO_CLEAN_PAIR];
-  return [formatIn(result.memory.median, MEMORY_UNITS)];
+function byteCells(result: MeasuredResult, measure: readonly Measure[]): string[] {
+  return byteMeasuresOf(measure).map((name) => {
+    const reading = result[name];
+    if (reading === null) return NO_HEAP_READING;
+    if (reading.median === null) return NO_CLEAN_PAIR;
+    return formatIn(reading.median, MEMORY_UNITS);
+  });
 }
 
 /** The columns of a run of plain cases under `measure`. */
 function plainColumns(measure: readonly Measure[]): Columns {
   return {
     ...columnsOf("case", TIME_HEADER, measure),
-    cellsOf: (result) => [result.id, ...timeCells(result), ...memoryCells(result, measure)],
+    cellsOf: (result) => [result.id, ...timeCells(result), ...byteCells(result, measure)],
     labelOf: ({ id }) => id,
   };
 }
@@ -429,7 +438,7 @@ function verdictLines(contest: Contest, results: readonly Result[], repetitions:
  * @param color - Whether to show the name bold, the repetitions, header and the lines under the
  *   rows dim, and each failure in red.
  * @param measure - What the run measured: the time columns and the verdict lines show only with
- *   time, the memory column only with memory.
+ *   time, the memory and retained columns only with their measure.
  * @returns The contest's name and repetitions, a rule, the column header, a rule, a row per
  *   contender in the entry's order, then, with time, the lines on its verdict.
  */
@@ -456,7 +465,7 @@ function contestLines(
         cellsOf: (result) => [
           contenderLabel(result),
           ...contenderTimeCells(contest, result),
-          ...memoryCells(result, measure),
+          ...byteCells(result, measure),
         ],
         labelOf: contenderLabel,
       },
@@ -575,7 +584,7 @@ function stoppedContests(
  *   that no finished contest lists shows in its stopped contest's sub-table when its id is among
  *   them, and as a plain case otherwise. `measure` holds what the run measured: without time, the
  *   time columns and the lines on contest verdicts are absent; with memory, each measured row ends
- *   in a memory column.
+ *   in a memory column, and with retained in a retained column after it.
  * @returns The table, then the footer after a blank line when it has anything to say, ending in a
  *   newline, or the empty string when there is no result.
  */

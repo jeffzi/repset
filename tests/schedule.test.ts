@@ -62,6 +62,7 @@ async function schedule(
       minSamples: 1,
       time: true,
       memory: false,
+      retained: false,
     }),
     {
       passed: (_options, planned, formed) => {

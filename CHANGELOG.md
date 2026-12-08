@@ -17,6 +17,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--permission`, reading memory needs `--allow-inspector`.
 - Add `time.resolution` to each result and contender in the JSON report, the timer's resolution per
   call.
+- Add `retained` to `--measure` to read the heap bytes each call leaves alive on Node, in a
+  `retained` table column and the JSON report's `retained` keys.
 
 ### Changed
 

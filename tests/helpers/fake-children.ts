@@ -38,7 +38,7 @@ export function runtimeOf(runtime: Runtime): { name: Runtime; version: string } 
 /** A runtime lookup that finds every runtime, as {@link found} describes it. */
 export const findAny: FindRuntime = async (runtime) => found(runtime);
 
-/** A measuring child's result that timed its case and read no memory. */
+/** A measuring child's result that timed its case and read no heap bytes. */
 export interface TimedMeasured extends Measured {
   readonly time: MeasuredTime;
 }
@@ -48,6 +48,7 @@ export function measured(median: number): TimedMeasured {
   return {
     status: "ok",
     memory: null,
+    retained: null,
     time: {
       stats: { min: 1, p25: 2, median, p75: 4, p99: 5, max: 6, mean: 3.5, sampleCount: 64 },
       sampling: {
@@ -100,14 +101,18 @@ export function memoryOf(median: number | null): MeasuredMemory {
   };
 }
 
-/** The medians a fake measuring child reads: `time` in nanoseconds and `memory` in bytes per call. */
+/** The medians a fake measuring child reads: `time` in nanoseconds, `memory` and `retained` in bytes per call. */
 export interface Readings {
   readonly time?: number;
   readonly memory?: number | null;
+  readonly retained?: number | null;
 }
 
-/** An outcome measuring what `request` asks, at the medians `readings` gives (4656 ns and 40 B by default). */
-export function answered(request: Asked, { time = 4656, memory = 40 }: Readings = {}): Outcome {
+/** An outcome measuring what `request` asks, at the medians `readings` gives (4656 ns, 40 B and 16 B by default). */
+export function answered(
+  request: Asked,
+  { time = 4656, memory = 40, retained = 16 }: Readings = {},
+): Outcome {
   if (request.mode !== "measure") return ranOnce;
   return {
     status: "ok",
@@ -115,6 +120,7 @@ export function answered(request: Asked, { time = 4656, memory = 40 }: Readings 
       status: "ok",
       time: request.time ? measured(time).time : null,
       memory: request.memory ? memoryOf(memory) : null,
+      retained: request.retained ? memoryOf(retained) : null,
     },
     output: "",
   };
@@ -179,10 +185,10 @@ export function failureLine(error: object): string {
 }
 
 /** What a measure request asks the child to read. */
-export type MeasureKinds = Pick<MeasureRequest, "time" | "memory">;
+export type MeasureKinds = Pick<MeasureRequest, "time" | "memory" | "retained">;
 
 /** A measure request's kinds when it asks for time alone. */
-export const TIME_ONLY: MeasureKinds = { time: true, memory: false };
+export const TIME_ONLY: MeasureKinds = { time: true, memory: false, retained: false };
 
 /** An answer that measures every request, and fails `concat/loop`'s second call in phase `fn` with `kiwi`. */
 export function failsLoopInRepetitionTwo(): (request: Asked) => Outcome {

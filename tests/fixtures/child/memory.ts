@@ -150,3 +150,31 @@ bench("many-objects", () => {
   for (let index = 0; index < MANY_OBJECTS; index++) ring[index & 1023] = { a: index, b: 1 };
   return ring;
 });
+
+/** Where a `ring-1024` call stores each object, by index, so every call replaces all 1024. */
+const smallRing: object[] = Array.from({ length: 1024 }, () => ({}));
+
+// Each call replaces every object of the ring: the ring holds 1024 objects whatever the calls.
+bench("ring-1024", () => {
+  for (let index = 0; index < 1024; index++) smallRing[index] = { a: index, b: 1 };
+  return smallRing;
+});
+
+/**
+ * Where the `kept-object` body keeps its objects: 1024 slots, more than the calls of any sample, so
+ * every object a sample keeps is still alive when it ends, while the heap stays bounded across the
+ * millions of calls timing makes.
+ */
+const keptRing: object[] = Array.from({ length: 1024 }, () => ({}));
+
+/** How many objects the `kept-object` body has kept, a small integer, so no field holds a heap number. */
+let keptCount = 0;
+
+// Each call keeps one two-field object, 40 bytes on Node's 64-bit heap, in a slot no other call of
+// the same sample writes.
+bench("kept-object", () => {
+  keptCount = (keptCount + 1) & 0x3fffffff;
+  const kept = { a: keptCount, b: 1 };
+  keptRing[keptCount & 1023] = kept;
+  return kept;
+});

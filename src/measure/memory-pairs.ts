@@ -1,7 +1,6 @@
 /**
  * The memory pass's samples: a body sample and an empty sample per pair, each between a forced
- * collection and the detector's and the reading's stops, the pairs taken until enough are clean, and
- * the retained readings taken at two counts.
+ * collection and the detector's and the reading's stops, and the pairs taken until enough are clean.
  */
 import type { MeasuredMemory } from "../child-protocol.js";
 import type { CollectionDetector, SampleReading } from "../child.js";
@@ -18,7 +17,7 @@ import {
  * The clean pairs the pass keeps at one count, the extra pairs it may take at one call, and the
  * retained readings it takes.
  */
-const PASS_PAIRS = 21;
+export const PASS_PAIRS = 21;
 
 /** The exposed collector, which the pass requires and hands to its forced collection. */
 export type Collector = NonNullable<typeof globalThis.gc>;
@@ -60,7 +59,7 @@ function emptyBody(): void {
  *
  * @param sampler - Takes the case's samples.
  * @param window - Holds each sample's readings.
- * @param startCalls - The calls per sample the first pair takes, as {@link doubledCalls} gives them.
+ * @param startCalls - The calls per sample the first pair takes.
  * @returns The `memory` block of the pairs kept at the final calls per sample.
  * @throws What a sample throws.
  */
@@ -96,78 +95,8 @@ export function takePairs(
   };
 }
 
-/**
- * Takes {@link PASS_PAIRS} retained readings at `calls` calls per sample. Each takes a body sample
- * and an empty sample at `calls` and at twice `calls`, and reads the body's bytes less the empty's
- * at twice the count, less the same difference at the count, over `calls`: what every sample retains
- * whatever its calls, such as a state the body replaces on each call, cancels. No reading is
- * dropped, since a collection inside a sample frees nothing the reading counts.
- *
- * @param sampler - Takes the case's samples with the retained reading.
- * @param window - Holds each sample's readings.
- * @param calls - The calls per sample of the smaller count: a whole number of 1 or more.
- * @returns The `retained` block of the readings, in bytes per call.
- * @throws What a sample throws.
- */
-export function takeRetained(
-  sampler: PassSampler,
-  window: PassWindow,
-  calls: number,
-): MeasuredMemory {
-  const readings = new Float64Array(PASS_PAIRS);
-  for (let index = 0; index < PASS_PAIRS; index++) {
-    const once = retainedDifference(sampler, window, calls);
-    readings[index] = (retainedDifference(sampler, window, 2 * calls) - once) / calls;
-  }
-  return {
-    stats: statisticsOfSorted(readings.toSorted()),
-    sampling: { callsPerSample: calls },
-    rawSamples: null,
-  };
-}
-
-/** The bytes a body sample of `calls` calls retains less those an empty sample of as many retains. */
-function retainedDifference(sampler: PassSampler, window: PassWindow, calls: number): number {
-  sampler.body(calls);
-  const body = sampleBytes(window);
-  sampler.empty(calls);
-  return body - sampleBytes(window);
-}
-
-/**
- * The calls per sample the pairs start at, read from body samples of 1, 2, 4 and so on calls.
- *
- * The doubling goes on while the last sample had no collection inside, twice its bytes stay under
- * `budget`, and its calls are under `mostCalls`; the pairs then start at its calls. A sample that a
- * collection lands inside, or that reads `budget` or more, ends the doubling and sends the pairs to
- * half its calls, at least one. A doubling sample is not paired with an empty one, so its bytes
- * include the pass's own, which only lowers the start.
- *
- * @param sampler - Takes the case's samples.
- * @param window - Holds each sample's readings.
- * @param mostCalls - The most calls per sample: a whole number of 1 or more.
- * @param budget - The bytes one sample may read; when infinite, no doubling sample is taken.
- * @returns The calls per sample the pairs start at, from 1 to `mostCalls`.
- * @throws What a sample throws.
- */
-export function doubledCalls(
-  sampler: PassSampler,
-  window: PassWindow,
-  mostCalls: number,
-  budget: number,
-): number {
-  if (budget === Number.POSITIVE_INFINITY) return mostCalls;
-  let calls = 1;
-  for (;;) {
-    const flagged = sampler.body(calls);
-    const bytes = sampleBytes(window);
-    if (flagged || bytes >= budget) return Math.max(1, Math.floor(calls / 2));
-    if (calls >= mostCalls || 2 * bytes >= budget) return calls;
-    calls = Math.min(2 * calls, mostCalls);
-  }
-}
-
-function sampleBytes(window: PassWindow): number {
+/** The bytes the window's last sample read. */
+export function sampleBytes(window: PassWindow): number {
   return valueAt(window.readings, 0);
 }
 

@@ -11,7 +11,7 @@ import type { ChildError, MeasureRequest } from "./child-protocol.js";
 import type { FoundRuntime } from "./children.js";
 import { contestOf } from "./judge.js";
 import { HEAP_READING_RUNTIMES, hasHeapReading, type Runtime } from "./measure/runtime.js";
-import { ConfigError, type ResolvedOptions } from "./options.js";
+import { type ByteMeasure, ConfigError, type ResolvedOptions } from "./options.js";
 import type {
   CaseMeasurement,
   Contest,
@@ -179,7 +179,7 @@ function measuredResult(
 /** The headline of the `memory` or `retained` block, `null` when no measurement read one. */
 function headlineBytes(
   measurements: readonly CaseMeasurement[],
-  name: "memory" | "retained",
+  name: ByteMeasure,
 ): HeadlineMemory | null {
   const read = measurements.find((measurement) => measurement[name] !== null)?.[name] ?? null;
   return read === null ? null : { unit: "B/call", median: read.stats?.median ?? null };

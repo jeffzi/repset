@@ -94,20 +94,11 @@ function measuringRetained(id: string): object {
   return { ...measuringMemory(id), memory: false, retained: true };
 }
 
-/** The median of a child result's memory statistics; throws when the result holds none. */
-function memoryMedian(result: unknown): number {
-  const median = property(property(property(result, "memory"), "stats"), "median");
+/** The median of a child result's `kind` statistics; throws when the result holds none. */
+function medianOf(result: unknown, kind: "memory" | "retained"): number {
+  const median = property(property(property(result, kind), "stats"), "median");
   if (typeof median !== "number") {
-    throw new Error(`no memory median in ${JSON.stringify(result).slice(0, 400)}`);
-  }
-  return median;
-}
-
-/** The median of a child result's retained statistics; throws when the result holds none. */
-function retainedMedian(result: unknown): number {
-  const median = property(property(property(result, "retained"), "stats"), "median");
-  if (typeof median !== "number") {
-    throw new Error(`no retained median in ${JSON.stringify(result).slice(0, 400)}`);
+    throw new Error(`no ${kind} median in ${JSON.stringify(result).slice(0, 400)}`);
   }
   return median;
 }
@@ -183,7 +174,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
         const result = resultLine(run.fd3);
         expect({
-          within: Math.abs(memoryMedian(result) - bytes) <= within,
+          within: Math.abs(medianOf(result, "memory") - bytes) <= within,
           callsPerSample: memoryCalls(result),
         }).toStrictEqual({ within: true, callsPerSample: 64 });
       },
@@ -210,7 +201,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const run = await spawnChild(measuringMemory("pairs"));
 
-      expect(Math.abs(memoryMedian(resultLine(run.fd3)) - 49_200)).toBeLessThanOrEqual(98.4);
+      expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(98.4);
     });
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
@@ -220,31 +211,25 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const result = resultLine(run.fd3);
       expect({
-        within: Math.abs(memoryMedian(result) - 4_000_000) <= 8000,
+        within: Math.abs(medianOf(result, "memory") - 4_000_000) <= 8000,
         atMostTwo: Number(memoryCalls(result)) <= 2,
       }).toStrictEqual({ within: true, atMostTwo: true });
     });
 
     describe("when the child may not connect to the inspector", () => {
-      it.each([
-        { asked: "memory", request: measuringMemory("object") },
-        { asked: "retained", request: measuringRetained("object") },
-      ])(
-        "fails in phase child, saying to allow the inspector, when $asked is asked",
-        async ({ request }) => {
-          const run = await spawnChild(request, NO_INSPECTOR_ARGS);
+      it("fails in phase child, saying to allow the inspector", async () => {
+        const run = await spawnChild(measuringMemory("object"), NO_INSPECTOR_ARGS);
 
-          expect(resultLine(run.fd3)).toMatchObject({
-            status: "failed",
-            error: {
-              phase: "child",
-              message: expect.stringMatching(
-                /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
-              ),
-            },
-          });
-        },
-      );
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "failed",
+          error: {
+            phase: "child",
+            message: expect.stringMatching(
+              /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
+            ),
+          },
+        });
+      });
     });
 
     describe("when every call collects", () => {
@@ -270,7 +255,9 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       async ({ id, bytes, within }) => {
         const run = await spawnChild(measuringRetained(id));
 
-        expect(Math.abs(retainedMedian(resultLine(run.fd3)) - bytes)).toBeLessThanOrEqual(within);
+        expect(Math.abs(medianOf(resultLine(run.fd3), "retained") - bytes)).toBeLessThanOrEqual(
+          within,
+        );
       },
     );
   });

@@ -1,7 +1,20 @@
+import { afterEach, beforeEach } from "vitest";
+
 import type { CollectionDetector, MemoryProbe, SampleReading } from "../../src/child.js";
 
 /** The slot where the `lifecycle.ts` and `contest.ts` child fixtures record each callback they run. */
 export const CALLS = Symbol.for("repset.child-calls");
+
+/** Installs an empty call list before each test of the calling file and removes it after. */
+export function useCallList(): void {
+  beforeEach(() => {
+    Reflect.set(globalThis, CALLS, []);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, CALLS);
+  });
+}
 
 /** The callbacks the fixtures recorded since the test began. */
 export function calls(): unknown[] {
@@ -19,6 +32,9 @@ export const START_CALLS = 64;
 /** What the fake heap records in the call list at each reading. */
 export const READ = "read";
 
+/** The suffix a child fixture records after each body call it runs. */
+const BODY_CALL = " fn";
+
 /** How many entries of `entries` are fixture records ending in `suffix`. */
 export function count(entries: readonly unknown[], suffix: string): number {
   return entries.filter((entry) => typeof entry === "string" && entry.endsWith(suffix)).length;
@@ -26,6 +42,11 @@ export function count(entries: readonly unknown[], suffix: string): number {
 /** The index of every reading recorded as `marker` in `log`, in order. */
 function readIndices(log: readonly unknown[], marker = READ): number[] {
   return log.flatMap((entry, index) => (entry === marker ? [index] : []));
+}
+
+/** The body calls the call list records since the last read. */
+function bodyCallsSinceRead(log: readonly unknown[]): number {
+  return count(log.slice(log.lastIndexOf(READ)), BODY_CALL);
 }
 
 /** The entries between each sample's two readings recorded as `marker`, one list per sample, in order. */
@@ -45,8 +66,13 @@ export function liveAtReads(log: readonly unknown[], marker = READ): number[] {
 }
 
 /**
- * A fake heap reading that records each read: `bytesPerCall` for every body call recorded so far,
- * plus `emptyExtra(n)` added at the second reading of the `n`-th empty sample, one with no body call.
+ * A fake heap reading that records each read.
+ *
+ * @param bytesPerCall - The bytes the heap grows per recorded body call.
+ * @param emptyExtra - Receives `n`, the count of earlier empty samples, and returns the extra bytes
+ *   added at the second reading of the `n`-th empty sample, one that runs no body call; defaults to
+ *   0.
+ * @returns A reader that appends `READ` to the call list and returns the current fake heap size.
  */
 export function fakeHeap(
   bytesPerCall: number,
@@ -57,20 +83,24 @@ export function fakeHeap(
   return () => {
     const log = calls();
     const ending = readIndices(log).length % 2 === 1;
-    if (ending && count(log.slice(log.lastIndexOf(READ)), " fn") === 0) {
+    if (ending && bodyCallsSinceRead(log) === 0) {
       extra += emptyExtra(emptyCount);
       emptyCount++;
     }
     log.push(READ);
-    return count(log, " fn") * bytesPerCall + extra;
+    return count(log, BODY_CALL) * bytesPerCall + extra;
   };
 }
 
 /**
- * A fake detector that flags a body sample when `flags(calls, nth)` holds, `calls` being the body
- * calls the sample ran and `nth` how many body samples ran at that count before it, the doubling
- * sample at that count included, and flags an empty sample, one with no body call, when
- * `flagsEmpty(nth)` holds, `nth` counting the empty samples before it.
+ * A fake detector that flags a body sample or an empty sample, one with no body call.
+ *
+ * @param flags - Flags a body sample when it returns true; receives `calls`, the body calls the
+ *   sample ran, and `nth`, the count of earlier body samples at that call count, the doubling
+ *   sample at that count included.
+ * @param flagsEmpty - Flags an empty sample when it returns true; receives `nth`, the count of
+ *   earlier empty samples.
+ * @returns A factory for a detector whose `stop` reports 1 when the sample is flagged, 0 otherwise.
  */
 export function fakeDetector(
   flags: (calls: number, nth: number) => boolean = () => false,
@@ -82,7 +112,7 @@ export function fakeDetector(
     start: () => undefined,
     stop: () => {
       const log = calls();
-      const bodyCalls = count(log.slice(log.lastIndexOf(READ)), " fn");
+      const bodyCalls = bodyCallsSinceRead(log);
       if (bodyCalls === 0) {
         empties++;
         return flagsEmpty(empties - 1) ? 1 : 0;
@@ -106,8 +136,10 @@ export function fakeReading(heap: () => number): () => Promise<SampleReading> {
 }
 
 /**
- * A fake reading that records each read as the fake heap does and reads `bytes(sampleCalls)` for a
- * sample of `sampleCalls` body calls.
+ * A fake reading that records each read as the fake heap does.
+ *
+ * @param bytes - Maps `sampleCalls`, the body calls in a sample, to the bytes the sample reads.
+ * @returns A reading factory that records `READ` at start and stop, like the fake heap.
  */
 export function bytesByCalls(bytes: (sampleCalls: number) => number): () => Promise<SampleReading> {
   return async () => ({
@@ -116,7 +148,7 @@ export function bytesByCalls(bytes: (sampleCalls: number) => number): () => Prom
     },
     stop: () => {
       const log = calls();
-      const bodyCalls = count(log.slice(log.lastIndexOf(READ)), " fn");
+      const bodyCalls = bodyCallsSinceRead(log);
       log.push(READ);
       return bytes(bodyCalls);
     },

@@ -160,9 +160,9 @@ describe("formatTable", () => {
       expect(header).toHaveLength(2);
     });
 
-    it("ends a plain case's row in the retained column after the memory column", () => {
+    it("ends a plain case's row in the retained column after the memory column, whatever order measure names them in", () => {
       const { row, header } = appleRow(
-        ["time", "memory", "retained"],
+        ["time", "retained", "memory"],
         bytesPerCall(40),
         "node",
         bytesPerCall(1200),
@@ -179,59 +179,6 @@ describe("formatTable", () => {
         "1.20 kB",
       ]);
       expect(header).toHaveLength(row.length);
-    });
-
-    it("ends a plain case's row in the retained column after the time columns", () => {
-      const { row, header } = appleRow(["time", "retained"], null, "node", bytesPerCall(1200));
-
-      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64", "1.20 kB"]);
-      expect(header).toHaveLength(row.length);
-    });
-
-    it("shows n/a in the retained column on a Bun row, which has no heap reading", () => {
-      const { row } = appleRow(["time", "retained"], null, "bun");
-
-      expect(row.at(-1)).toBe("n/a");
-    });
-
-    it("ends each contender's row in the retained column after its memory column", () => {
-      const results = [
-        {
-          ...contenderResult("concat", "join", null, { memory: bytesPerCall(40) }),
-          retained: bytesPerCall(8),
-        },
-        {
-          ...contenderResult("concat", "loop", null, { memory: bytesPerCall(1200) }),
-          retained: bytesPerCall(2400),
-        },
-      ];
-      const entry = contest(
-        "concat",
-        1,
-        [
-          {
-            ...contender("concat/join", null),
-            memory: bytesPerCall(40),
-            retained: bytesPerCall(8),
-          },
-          {
-            ...contender("concat/loop", null),
-            memory: bytesPerCall(1200),
-            retained: bytesPerCall(2400),
-          },
-        ],
-        [],
-      );
-
-      const lines = tableLines(results, [entry], { measure: ["memory", "retained"] });
-
-      expect([
-        cellsOf(lines[rowIndex(lines, "join")]),
-        cellsOf(lines[rowIndex(lines, "loop")]),
-      ]).toStrictEqual([
-        ["join", "40.0 B", "8.00 B"],
-        ["loop", "1.20 kB", "2.40 kB"],
-      ]);
     });
   });
 

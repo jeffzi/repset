@@ -41,6 +41,8 @@ export const findAny: FindRuntime = async (runtime) => found(runtime);
 /** A measuring child's result that timed its case and read no heap bytes. */
 export interface TimedMeasured extends Measured {
   readonly time: MeasuredTime;
+  readonly memory: null;
+  readonly retained: null;
 }
 
 /** A measurement whose median is `median`. */

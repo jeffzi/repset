@@ -12,14 +12,15 @@ import {
 } from "../src/judge.js";
 import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
 import { errorOf } from "./helpers/error-of.js";
-import { memoryOf, runtimeOf } from "./helpers/fake-children.js";
+import { memoryOf } from "./helpers/fake-children.js";
 import { repeated } from "./helpers/repeated.js";
 import {
   bytesPerCall,
+  contender,
   contenderBase,
   contenderOver,
+  contest as contestEntry,
   failedContender,
-  nsPerCall,
   processesAt,
   processesOf,
 } from "./helpers/report-results.js";
@@ -342,31 +343,14 @@ describe("contestOf", () => {
     it("holds the medians, sorted, with no rank, ratio or pair", () => {
       const contest = judgedOf({ join: repeated(300, 5), loop: repeated(100, 5) });
 
-      expect(contest).toStrictEqual({
-        name: "concat",
-        params: {},
-        runtime: runtimeOf("node"),
-        repetitionCount: 5,
-        contenders: [
-          {
-            id: "concat/loop",
-            time: nsPerCall(100),
-            memory: null,
-            retained: null,
-            ratio: null,
-            rank: null,
-          },
-          {
-            id: "concat/join",
-            time: nsPerCall(300),
-            memory: null,
-            retained: null,
-            ratio: null,
-            rank: null,
-          },
-        ],
-        pairs: [],
-      });
+      expect(contest).toStrictEqual(
+        contestEntry(
+          "concat",
+          5,
+          [contender("concat/loop", 100), contender("concat/join", 300)],
+          [],
+        ),
+      );
     });
 
     it.each([
@@ -430,31 +414,14 @@ describe("contestOf", () => {
         timedOver("loop", span(1, 4), 100),
       ]);
 
-      expect(contest).toStrictEqual({
-        name: "concat",
-        params: {},
-        runtime: runtimeOf("node"),
-        repetitionCount: 5,
-        contenders: [
-          {
-            id: "concat/loop",
-            time: nsPerCall(100),
-            memory: null,
-            retained: null,
-            ratio: null,
-            rank: null,
-          },
-          {
-            id: "concat/join",
-            time: nsPerCall(300),
-            memory: null,
-            retained: null,
-            ratio: null,
-            rank: null,
-          },
-        ],
-        pairs: [],
-      });
+      expect(contest).toStrictEqual(
+        contestEntry(
+          "concat",
+          5,
+          [contender("concat/loop", 100), contender("concat/join", 300)],
+          [],
+        ),
+      );
     });
   });
 
@@ -462,31 +429,17 @@ describe("contestOf", () => {
     it("keeps them in results order with their memory and no time, ratio, rank or pair", () => {
       const contest = contestOf([memoryOnly("loop", 40), memoryOnly("join", 80)]);
 
-      expect(contest).toStrictEqual({
-        name: "concat",
-        params: {},
-        runtime: runtimeOf("node"),
-        repetitionCount: 1,
-        contenders: [
-          {
-            id: "concat/loop",
-            time: null,
-            memory: bytesPerCall(40),
-            retained: null,
-            ratio: null,
-            rank: null,
-          },
-          {
-            id: "concat/join",
-            time: null,
-            memory: bytesPerCall(80),
-            retained: null,
-            ratio: null,
-            rank: null,
-          },
-        ],
-        pairs: [],
-      });
+      expect(contest).toStrictEqual(
+        contestEntry(
+          "concat",
+          1,
+          [
+            { ...contender("concat/loop", null), memory: bytesPerCall(40) },
+            { ...contender("concat/join", null), memory: bytesPerCall(80) },
+          ],
+          [],
+        ),
+      );
     });
   });
 
@@ -501,28 +454,11 @@ describe("contestOf", () => {
       const contest = contestOf([timed("join", join), failed("loop", [17]), timed("plus", plus)]);
 
       expect(contest).toStrictEqual({
-        name: "concat",
-        params: {},
-        runtime: runtimeOf("node"),
-        repetitionCount: 6,
+        ...contestEntry("concat", 6, [], []),
         contenders: [
-          {
-            id: "concat/join",
-            time: nsPerCall(100),
-            memory: null,
-            retained: null,
-            ratio: 1,
-            rank: 1,
-          },
-          {
-            id: "concat/plus",
-            time: nsPerCall(202.5),
-            memory: null,
-            retained: null,
-            ratio,
-            rank: 2,
-          },
-          { id: "concat/loop", time: null, memory: null, retained: null, ratio: null, rank: null },
+          contender("concat/join", 100, 1, 1),
+          { ...contender("concat/plus", 202.5), ratio, rank: 2 },
+          contender("concat/loop", null),
         ],
         pairs: [
           {

@@ -381,80 +381,39 @@ describe("run", () => {
       const { asked } = await runCases([JOIN, LOOP], ALL);
 
       const byId = Object.groupBy(asked, (request) => request.id);
+      const kindsOf = (id: string) =>
+        byId[id]?.map(({ time, memory, retained }) => [time, memory, retained]);
       const firstOnly = [
         [true, true, true],
         [true, false, false],
         [true, false, false],
       ];
-      expect({
-        join: byId["concat/join"]?.map(({ time, memory, retained }) => [time, memory, retained]),
-        loop: byId["concat/loop"]?.map(({ time, memory, retained }) => [time, memory, retained]),
-      }).toStrictEqual({ join: firstOnly, loop: firstOnly });
+      expect({ join: kindsOf("concat/join"), loop: kindsOf("concat/loop") }).toStrictEqual({
+        join: firstOnly,
+        loop: firstOnly,
+      });
     });
 
-    it("gives each contender its repetition-1 memory and retained as its result's, its later measurements none", async () => {
+    it("gives each contender its repetition-1 memory as its result's, its later measurements none", async () => {
       const { report } = await runCases(
         [JOIN, LOOP],
         ALL,
-        readsPerContender({
-          join: { memory: 40, retained: 8 },
-          loop: { memory: 80, retained: 24 },
-        }),
+        readsPerContender({ join: { memory: 40 }, loop: { memory: 80 } }),
       );
 
       expect(
         ["concat/join", "concat/loop"].map((id) => {
           const result = resultOf(report, id);
-          return [
-            result?.memory,
-            result?.retained,
-            result?.measurements.map(({ memory, retained }) => [memory, retained]),
-          ];
+          return [result?.memory, result?.measurements.map(({ memory }) => memory)];
         }),
       ).toStrictEqual([
-        [
-          bytesPerCall(40),
-          bytesPerCall(8),
-          [
-            [memoryOf(40), memoryOf(8)],
-            [null, null],
-            [null, null],
-          ],
-        ],
-        [
-          bytesPerCall(80),
-          bytesPerCall(24),
-          [
-            [memoryOf(80), memoryOf(24)],
-            [null, null],
-            [null, null],
-          ],
-        ],
-      ]);
-    });
-
-    it("gives each contest contender its result's retained", async () => {
-      const { report } = await runCases(
-        [JOIN, LOOP],
-        ALL,
-        readsPerContender({
-          join: { memory: 40, retained: 8 },
-          loop: { memory: 80, retained: 24 },
-        }),
-      );
-
-      expect(
-        report.contests[0]?.contenders
-          .map(({ id, retained }) => [id, retained] as const)
-          .toSorted(([left], [right]) => left.localeCompare(right)),
-      ).toStrictEqual([
-        ["concat/join", bytesPerCall(8)],
-        ["concat/loop", bytesPerCall(24)],
+        [bytesPerCall(40), [memoryOf(40), null, null]],
+        [bytesPerCall(80), [memoryOf(80), null, null]],
       ]);
     });
 
     describe("when a contender fails in a later repetition", () => {
-      it("gives it a null memory and retained", async () => {
+      it("gives it a null memory", async () => {
         const { report } = await runCases([JOIN, LOOP], ALL, (request, call) =>
           request.id === "concat/loop" && call === 1
             ? failedOutcome("fn", "kiwi")
@@ -462,30 +421,27 @@ describe("run", () => {
         );
 
         const loop = resultOf(report, "concat/loop");
-        expect([loop?.memory, loop?.retained]).toStrictEqual([null, null]);
+        expect(loop?.memory).toBeNull();
       });
     });
   });
 
   describe("when a contest runs with measure holding no time", () => {
-    it.each<{ measure: NonNullable<RunInput["measure"]>; memory: boolean; retained: boolean }>([
-      { measure: ["memory"], memory: true, retained: false },
-      { measure: ["retained"], memory: false, retained: true },
-    ])(
-      "starts one child per contender under the measure option $measure, asking it for that alone",
-      async ({ measure, memory, retained }) => {
-        const { asked } = await runCases([JOIN, LOOP], { measure, contestRepetitionCount: 5 });
+    it("starts one child per contender under the measure option memory alone, asking it for that alone", async () => {
+      const { asked } = await runCases([JOIN, LOOP], {
+        measure: ["memory"],
+        contestRepetitionCount: 5,
+      });
 
-        expect(
-          asked
-            .map((request) => [request.id, request.time, request.memory, request.retained] as const)
-            .toSorted(([left], [right]) => left.localeCompare(right)),
-        ).toStrictEqual([
-          ["concat/join", false, memory, retained],
-          ["concat/loop", false, memory, retained],
-        ]);
-      },
-    );
+      expect(
+        asked
+          .map((request) => [request.id, request.time, request.memory, request.retained] as const)
+          .toSorted(([left], [right]) => left.localeCompare(right)),
+      ).toStrictEqual([
+        ["concat/join", false, true, false],
+        ["concat/loop", false, true, false],
+      ]);
+    });
   });
 
   describe("onPlanned", () => {

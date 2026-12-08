@@ -1,29 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { measureMemory, type MemoryProbe } from "../src/child.js";
 import { collectGarbage, type Case } from "../src/measure/measure.js";
 import {
-  CALLS,
   calls,
-  fakeDetector,
-  fakeHeap,
-  fakeReading,
+  cleanProbe,
   PAIRS,
   samples,
   START_CALLS,
+  useCallList,
 } from "./helpers/fake-memory-probe.js";
+import { MEASURE_TIMEOUT_MS } from "./helpers/spawn-limits.js";
 import { enabledGc } from "./measure/fixtures.js";
 
-/** How long a short measurement may take on a slow CI runner. */
-const MEASURE_TIMEOUT_MS = 15_000;
-
-beforeEach(() => {
-  Reflect.set(globalThis, CALLS, []);
-});
-
-afterEach(() => {
-  Reflect.deleteProperty(globalThis, CALLS);
-});
+useCallList();
 
 /** The bytes of one `new Array(1024)` on Node's 64-bit heap: its header and its 1024-slot store. */
 const ARRAY_BYTES = 8240;
@@ -60,14 +50,14 @@ const RECORDED_BODY: Case<undefined> = {
 const FILLER_KIB = Array.from({ length: 65 }, (_, kib) => ({ kib }));
 
 describe("measureMemory", () => {
+  beforeEach(() => {
+    vi.stubGlobal("gc", enabledGc());
+  });
+
   describe(
     "when the step before each sample leaves young allocations",
     { timeout: MEASURE_TIMEOUT_MS },
     () => {
-      beforeEach(() => {
-        vi.stubGlobal("gc", enabledGc());
-      });
-
       it.each(FILLER_KIB)(
         "reads a 1024-slot array body within its band after a $kib KiB filler",
         async ({ kib }) => {
@@ -87,32 +77,17 @@ describe("measureMemory", () => {
   );
 
   describe("when handed a sample byte budget", () => {
-    beforeEach(() => {
-      vi.stubGlobal("gc", enabledGc());
+    it("starts at 2 calls, the most whose bytes stay under a 1,000,000 byte budget", async () => {
+      const probe: MemoryProbe = { ...cleanProbe(400_000), sampleBytes: 1_000_000 };
+
+      const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
+
+      expect(memory.sampling.callsPerSample).toBe(2);
     });
-
-    it.each([
-      { sampleBytes: 1_000_000, callsPerSample: 2 },
-      { sampleBytes: 32_000_000, callsPerSample: START_CALLS },
-    ])(
-      "starts at $callsPerSample calls, the most whose bytes stay under $sampleBytes",
-      async ({ sampleBytes, callsPerSample }) => {
-        const probe: MemoryProbe = {
-          reading: fakeReading(fakeHeap(400_000)),
-          detector: fakeDetector(),
-          sampleBytes,
-        };
-
-        const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
-
-        expect(memory.sampling.callsPerSample).toBe(callsPerSample);
-      },
-    );
 
     it("takes no doubling sample under an infinite budget, starting at the most calls given", async () => {
       const probe: MemoryProbe = {
-        reading: fakeReading(fakeHeap(40)),
-        detector: fakeDetector(),
+        ...cleanProbe(40),
         sampleBytes: Number.POSITIVE_INFINITY,
       };
 

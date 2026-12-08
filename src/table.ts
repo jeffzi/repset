@@ -7,7 +7,7 @@ import { stripVTControlCharacters, styleText } from "node:util";
 
 import type { ChildError } from "./child-protocol.js";
 import { contestOf } from "./judge.js";
-import type { Measure } from "./options.js";
+import { BYTE_MEASURES, type ByteMeasure, type Measure } from "./options.js";
 import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "./report.js";
 import { contestKey } from "./schedule.js";
 import { GRAPHEMES, valueAt } from "./utils.js";
@@ -28,9 +28,6 @@ const COLUMN_SEPARATOR = " │ ";
 const TIME_HEADER = ["median", "mean", "min", "max", "samples"] as const;
 
 const CONTEST_TIME_HEADER = ["median", "ratio", "rank"] as const;
-
-/** The measures that read heap bytes, each heading its own column, in the order they end a row. */
-const BYTE_MEASURES = ["memory", "retained"] as const;
 
 /** What a row on a runtime with no heap reading shows in a byte column. */
 const NO_HEAP_READING = "n/a";
@@ -324,7 +321,7 @@ function columnsOf(
 }
 
 /** The byte measures `measure` holds, in column order. */
-function byteMeasuresOf(measure: readonly Measure[]): (typeof BYTE_MEASURES)[number][] {
+function byteMeasuresOf(measure: readonly Measure[]): ByteMeasure[] {
   return BYTE_MEASURES.filter((name) => measure.includes(name));
 }
 

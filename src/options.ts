@@ -22,6 +22,12 @@ export const MEASURES = ["time", "memory", "retained"] as const;
 /** One thing a run can measure of each case. */
 export type Measure = (typeof MEASURES)[number];
 
+/** The measures that read heap bytes, each heading its own column, in the order they end a row. */
+export const BYTE_MEASURES = ["memory", "retained"] as const satisfies readonly Measure[];
+
+/** One measure that reads heap bytes. */
+export type ByteMeasure = (typeof BYTE_MEASURES)[number];
+
 /** The options a config file stores. Each is optional; `undefined` counts as absent. */
 export interface Config {
   /** Globs for benchmark files, relative to the config file. `node_modules` is never searched. */

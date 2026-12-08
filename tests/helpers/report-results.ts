@@ -18,6 +18,7 @@ import { measured as measuredChild, memoryOf, runtimeOf } from "./fake-children.
 export type Runtime = Result["runtime"]["name"];
 type Measurement = MeasuredResult["measurements"][number];
 export type Stats = NonNullable<Measurement["time"]>["stats"];
+type UnreadMeasurement = Extract<FailedResult["measurements"][number], { time: null }>;
 type ResultBase = StrictOmit<
   Result,
   "status" | "error" | "time" | "memory" | "retained" | "measurements"
@@ -66,6 +67,11 @@ function measurement(stats: Stats | null, memory: HeadlineMemory | null): Measur
   };
 }
 
+/** A measurement at `repetition` and `order` that read nothing. */
+function unread(repetition: number | null, order: number | null): UnreadMeasurement {
+  return { repetition, orderInRepetition: order, time: null, memory: null, retained: null };
+}
+
 /** What every result of case `id` on `runtime` holds, measured or failed. */
 function resultBase(id: string, runtime: Runtime): ResultBase {
   return {
@@ -111,9 +117,7 @@ export function failed(
     time: null,
     memory: null,
     retained: null,
-    measurements: [
-      { repetition: null, orderInRepetition: null, time: null, memory: null, retained: null },
-    ],
+    measurements: [unread(null, null)],
   };
 }
 
@@ -220,13 +224,7 @@ export function failedContender(
     contender: key,
     measurements: [
       ...processes.map((process) => processMeasurement(process)),
-      {
-        repetition: processes.length + 1,
-        orderInRepetition: 1,
-        time: null,
-        memory: null,
-        retained: null,
-      },
+      unread(processes.length + 1, 1),
     ],
   };
 }

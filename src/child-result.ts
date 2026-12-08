@@ -178,8 +178,8 @@ function isMeasured(
   const { time, memory, retained } = value;
   return (
     (asked.time ? isMeasuredTime(time) : time === null) &&
-    (memory === null || (asked.memory && isMeasuredMemory(memory))) &&
-    (retained === null || (asked.retained && isMeasuredMemory(retained)))
+    answersHeapBlock(memory, asked.memory) &&
+    answersHeapBlock(retained, asked.retained)
   );
 }
 
@@ -215,6 +215,11 @@ function isMeasuredMemory(memory: unknown): boolean {
     (stats === null || hasNumbers(stats, STATISTICS)) &&
     hasNumbers(sampling, ["callsPerSample"])
   );
+}
+
+/** Whether `block` is `null`, or a well-formed heap block when that block was asked. */
+function answersHeapBlock(block: unknown, asked: boolean): boolean {
+  return block === null || (asked && isMeasuredMemory(block));
 }
 
 /** Whether `value` is a once child's result: `status` `"ok"` and nothing else. */

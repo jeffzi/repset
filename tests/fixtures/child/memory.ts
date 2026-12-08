@@ -9,6 +9,9 @@ import { bench } from "../../../src/bench.js";
  */
 const VALUES: readonly number[] = Array.from({ length: 4096 }, (_, index) => index);
 
+/** Keeps a counter a small integer, which V8 stores in place without a heap number. */
+const SMALL_INT_MASK = 0x3fffffff;
+
 /** Where a `setupPerCall` body keeps its sum, a small integer, since repset discards its return. */
 let numberSink = 0;
 
@@ -35,7 +38,7 @@ const PAIRS_LENGTH = { length: 1024 };
 
 /** A fresh pair holding the next count, declared once so a call allocates no closure. */
 function nextPair(): Pair {
-  pairCount = (pairCount + 1) & 0x3fffffff;
+  pairCount = (pairCount + 1) & SMALL_INT_MASK;
   return { a: pairCount, b: pairCount };
 }
 
@@ -91,7 +94,7 @@ bench("pairs-per-call", {
 bench("zero-per-call", {
   setup: () => VALUES,
   fn: (values) => {
-    numberSink = (numberSink + sum(values)) & 0x3fffffff;
+    numberSink = (numberSink + sum(values)) & SMALL_INT_MASK;
   },
   setupPerCall: true,
 });
@@ -142,22 +145,28 @@ bench("array-4096-per-call", {
 /** The objects one `many-objects` call allocates. */
 const MANY_OBJECTS = 100_000;
 
+/** The slots of each ring below; the `& (RING_SLOTS - 1)` masks rely on it being a power of two. */
+const RING_SLOTS = 1024;
+
 /** Where a `many-objects` call stores each object, by index, so no store can be dropped. */
-const ring: object[] = Array.from({ length: 1024 }, () => ({}));
+const ring: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
 
 // 100 000 two-field objects of small integers per call, 40 bytes each: 4 000 000 bytes.
 bench("many-objects", () => {
-  for (let index = 0; index < MANY_OBJECTS; index++) ring[index & 1023] = { a: index, b: 1 };
+  for (let index = 0; index < MANY_OBJECTS; index++) {
+    ring[index & (RING_SLOTS - 1)] = { a: index, b: 1 };
+  }
   return ring;
 });
 
 /** Where a `ring-1024` call stores each object, by index, so every call replaces all 1024. */
-const smallRing: object[] = Array.from({ length: 1024 }, () => ({}));
+const replacedRing: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
 
-// Each call replaces every object of the ring: the ring holds 1024 objects whatever the calls.
+// The ring holds RING_SLOTS objects whatever the calls, so a retained reading of this body is 0
+// bytes per call.
 bench("ring-1024", () => {
-  for (let index = 0; index < 1024; index++) smallRing[index] = { a: index, b: 1 };
-  return smallRing;
+  for (let index = 0; index < RING_SLOTS; index++) replacedRing[index] = { a: index, b: 1 };
+  return replacedRing;
 });
 
 /**
@@ -165,7 +174,7 @@ bench("ring-1024", () => {
  * every object a sample keeps is still alive when it ends, while the heap stays bounded across the
  * millions of calls timing makes.
  */
-const keptRing: object[] = Array.from({ length: 1024 }, () => ({}));
+const keptRing: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
 
 /** How many objects the `kept-object` body has kept, a small integer, so no field holds a heap number. */
 let keptCount = 0;
@@ -173,8 +182,8 @@ let keptCount = 0;
 // Each call keeps one two-field object, 40 bytes on Node's 64-bit heap, in a slot no other call of
 // the same sample writes.
 bench("kept-object", () => {
-  keptCount = (keptCount + 1) & 0x3fffffff;
+  keptCount = (keptCount + 1) & SMALL_INT_MASK;
   const kept = { a: keptCount, b: 1 };
-  keptRing[keptCount & 1023] = kept;
+  keptRing[keptCount & (RING_SLOTS - 1)] = kept;
   return kept;
 });

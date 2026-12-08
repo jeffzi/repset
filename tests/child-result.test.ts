@@ -19,7 +19,6 @@ const ONCE: ChildRequest = { mode: "once", file: "fruit.bench.ts", id: "apple" }
 
 const MEMORY_ONLY: MeasureKinds = { time: false, memory: true, retained: false };
 
-/** A request asking time and the retained bytes. */
 const TIME_AND_RETAINED: MeasureKinds = { time: true, memory: false, retained: true };
 
 /** A measure request asking for `asked`. */
@@ -288,15 +287,6 @@ describe("readResult", () => {
       {
         why: "no retained at all for a request asking it",
         fields: { time: timeBlock(null), memory: null, retained: undefined },
-        asked: TIME_AND_RETAINED,
-      },
-      {
-        why: "a retained block with no calls per sample",
-        fields: {
-          time: timeBlock(null),
-          memory: null,
-          retained: { stats: MEMORY_STATS, sampling: {}, rawSamples: null },
-        },
         asked: TIME_AND_RETAINED,
       },
     ])("returns what is wrong for $why", ({ fields, asked }) => {

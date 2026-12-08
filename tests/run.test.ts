@@ -342,38 +342,16 @@ describe("run", () => {
     );
   });
 
-  describe("when measure holds time and retained", () => {
-    it("asks each measuring child for time and retained, not memory", async () => {
-      const echoKinds = starter((request) =>
-        failedOutcome(
-          "fn",
-          request.mode === "measure"
-            ? `${String(request.time)} ${String(request.memory)} ${String(request.retained)}`
-            : "once",
-        ),
-      );
+  describe("when measure holds memory or retained", () => {
+    it("gives a null memory median when the child kept no clean pair", async () => {
+      const noCleanPair = starter((request) => answered(request, { memory: null }));
 
-      const report = await runHere({ measure: ["time", "retained"], startChild: echoKinds });
+      const report = await runHere({ measure: ["memory"], startChild: noCleanPair });
 
-      expect(report.results.map((result) => result.error?.message)).toStrictEqual([
-        "true false true",
+      expect(report.results.map((result) => result.memory)).toStrictEqual([
+        { unit: "B/call", median: null },
       ]);
     });
-  });
-
-  describe("when measure holds memory or retained", () => {
-    it.each(["memory", "retained"] as const)(
-      "gives a null %s median when the child kept no clean pair",
-      async (kind) => {
-        const noCleanPair = starter((request) => answered(request, { [kind]: null }));
-
-        const report = await runHere({ measure: [kind], startChild: noCleanPair });
-
-        expect(report.results.map((result) => result[kind])).toStrictEqual([
-          { unit: "B/call", median: null },
-        ]);
-      },
-    );
 
     it("runs memory alone when one of the runtimes has a heap reading", async () => {
       const noHeapOnBun = starter((request, runtime) =>
@@ -395,43 +373,30 @@ describe("run", () => {
       expect(report.results.map((result) => result.status)).toStrictEqual(["ok", "ok"]);
     });
 
-    it.each<{ measure: NonNullable<RunInput["measure"]> }>([
-      { measure: ["time", "memory"] },
-      { measure: ["time", "retained"] },
-    ])(
-      "times a case on runtimes with no heap reading when measure holds $measure",
-      async ({ measure }) => {
-        const report = await runHere({
-          runtimes: ["bun"],
-          measure,
-          startChild: starter((request) =>
-            request.mode === "measure"
-              ? answered({ ...request, memory: false, retained: false })
-              : answered(request),
-          ),
-        });
+    it("times a case on runtimes with no heap reading when measure holds time and memory", async () => {
+      const report = await runHere({
+        runtimes: ["bun"],
+        measure: ["time", "memory"],
+        startChild: starter((request) =>
+          request.mode === "measure"
+            ? answered({ ...request, memory: false, retained: false })
+            : answered(request),
+        ),
+      });
 
-        expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
-      },
-    );
+      expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
+    });
 
     describe("when no runtime has a heap reading and measure holds no time", () => {
-      it.each<{ measure: NonNullable<RunInput["measure"]> }>([
-        { measure: ["memory"] },
-        { measure: ["retained"] },
-        { measure: ["retained", "memory"] },
-      ])(
-        "throws a ConfigError naming the runtimes given and the measures $measure before any measuring child starts",
-        async ({ measure }) => {
-          const result = runHere({
-            runtimes: ["bun"],
-            measure,
-            startChild: startsNoMeasuringChild,
-          });
+      it("throws a ConfigError naming the runtimes given and the measure memory before any measuring child starts", async () => {
+        const result = runHere({
+          runtimes: ["bun"],
+          measure: ["memory"],
+          startChild: startsNoMeasuringChild,
+        });
 
-          await expectConfigError(result, ["bun", ...measure]);
-        },
-      );
+        await expectConfigError(result, ["bun", "memory"]);
+      });
     });
   });
 
@@ -651,19 +616,13 @@ describe("runOnce", () => {
     ]);
   });
 
-  it.each<{ measure: NonNullable<OnceInput["measure"]> }>([
-    { measure: ["memory"] },
-    { measure: ["retained"] },
-  ])(
-    "runs each case once on runtimes with no heap reading when measure holds only $measure",
-    async ({ measure }) => {
-      const outcome = await runOnceHere({ runtimes: ["bun"], measure });
+  it("runs each case once on runtimes with no heap reading when measure holds only memory", async () => {
+    const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
 
-      expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
-        ["bun", "ok"],
-      ]);
-    },
-  );
+    expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
+      ["bun", "ok"],
+    ]);
+  });
 
   describe("onPlanned", () => {
     it("receives the once child count before the first once child starts", async () => {

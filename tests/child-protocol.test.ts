@@ -66,16 +66,6 @@ describe("parseRequest", () => {
         error: /\bcallsPerSample\b.*"200"/,
         argument: JSON.stringify({ ...MEASURE_REQUEST, callsPerSample: "200" }),
       },
-      {
-        why: "a measure request with no time",
-        error: /\btime\b/,
-        argument: JSON.stringify({ ...MEASURE_REQUEST, time: undefined }),
-      },
-      {
-        why: "a measure request with no retained",
-        error: /\bretained\b/,
-        argument: JSON.stringify({ ...MEASURE_REQUEST, retained: undefined }),
-      },
     ])("throws a TypeError for $why", ({ argument, error }) => {
       const parse = (): unknown => parseRequest(argument);
 

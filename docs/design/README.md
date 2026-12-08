@@ -119,6 +119,10 @@ no compiler internals.
 
 An A/A contest pits two copies of one function against each other.
 
+### Allocation removal
+
+The optimizer proves that an object never leaves the function and stops allocating it.
+
 ### Band
 
 The accuracy the memory pass promises: a clean reading lands within the larger of 8 bytes per call
@@ -213,6 +217,10 @@ counting those patterns.
 An exponentially weighted average of the number of runnable threads, with a time constant of one
 minute, as the operating system reports it. The load at the end of a run longer than a minute
 describes mostly its last minute.
+
+### On-stack replacement
+
+The engine swaps a running loop's code for optimized code partway through a call.
 
 ### P value and two-sided test
 
@@ -390,17 +398,17 @@ until a measurement backs it or replaces it.
   allocation count with `heapUsed`: none shows the count reading each body at its size, or
   `heapUsed` moving with where a sample starts on its page.
 - [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
-  under 64 calls since the empty-body subtraction was added, and none sets the budget of 16 000 000
-  bytes per sample from the profiler's time and resident memory per profile entry. No recorded
-  measurement shows what the doubling start costs on a cold body.
-- [Memory #10](memory.md#10-per-call-states-are-built-before-the-first-mark): no recorded
-  measurement gives the profiler's resident memory per profile entry, or a process's peak at the
-  byte budget.
+  under 64 calls since the empty-body subtraction was added. No measurement sets the budget of 16
+  000 000 bytes per sample from the profiler's time and resident memory per profile entry. No
+  recorded measurement shows what the doubling start costs on a cold body.
 - [Memory #8](memory.md#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): no recorded
   measurement shows whether a collection inside a sample still moves the allocation count, which
   counts the objects a collection frees.
+- [Memory #10](memory.md#10-per-call-states-are-built-before-the-first-mark): no recorded
+  measurement gives the profiler's resident memory per profile entry, or a process's peak at the
+  byte budget.
 - [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
   measurement reads the allocation count against the band.
 - [Memory #17](memory.md#17-retained-bytes-are-read-at-two-call-counts): no recorded measurement
-  shows the retained reading's exactness, sets its 21 readings, compares a cold body's figure with
+  shows the retained figure's exactness, sets its 21 readings, compares a cold body's figure with
   the one read after timing, or gives the resident memory a retained sample costs.

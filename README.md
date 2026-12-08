@@ -260,11 +260,12 @@ revisions takes a comparison tool.
   the calls per sample and starts its count of clean samples again. A row reads `no clean pair` when
   every sample was disturbed.
 - **What it costs.** The profiler costs resident memory in proportion to what a sample allocates.
-  repset keeps a sample under 16 MB of allocations, fewer calls per sample for a heavier body, but
-  one call is the floor: a body that allocates tens of megabytes per call can cost hundreds of MiB.
+  repset keeps a sample under 16 MB of allocations by taking fewer calls per sample for a heavier
+  body. One call is the floor, so a body that allocates tens of MB per call can cost hundreds of MB.
 - **Without `time`.** `--measure memory` reads each body cold, before V8 has optimized it. An
-  unoptimized call can allocate objects the optimizer later removes, so it can read more bytes, and
-  cost one such call's memory, than the same body read after timing.
+  unoptimized call can allocate objects the optimizer later removes, so it can read more bytes than
+  the same body read after timing. A heavy body's single-call floor then costs that larger
+  allocation in resident memory.
 - **With `setupPerCall`.** To read memory, repset sets up every call of a sample before it runs the
   first, so one sample's per-call states are alive together. To read an empty call, it also sets up
   and tears down states it never passes to `fn`. State shared across calls, such as a pool or a
@@ -283,21 +284,24 @@ then depend on how many calls ran before. Keep such a sink small, for example
 
 `--measure retained` adds a `retained` column after `memory`: the bytes each further call of `fn`
 leaves alive. It counts the objects a sample allocated that are still reachable once the sample ends
-and a full collection has run, read at two call counts so that state the body replaces cancels out.
-It is not the growth of the heap, since older objects a call releases are not subtracted. It can be
-asked with `time`, `memory` or both, for example `--measure time,memory,retained`.
+and a full collection has run. repset reads this at two call counts, so state the body replaces
+cancels out. repset does not subtract older objects a call releases, so it is not the growth of the
+heap. Combine it with `time`, `memory` or both, for example `--measure time,memory,retained`.
 
 - **What 0 means.** The body leaves nothing more alive with each call. It may still allocate:
   `memory` shows that.
 - **Growth by rare reallocation.** A body that grows an array or a `Map` reads 0 at the median,
-  because most readings fall between two reallocations. The growth shows in `stats.max`.
-- **What it costs.** Each reading forces a full collection, so its time grows with what the body
-  allocates.
-- **Without `time`.** A body measured without `time` is read cold, before V8 has optimized it, so
-  its figure can differ from the one read after timing.
+  because most readings fall between two reallocations. The growth shows in
+  `measurements[].retained.stats.max` in [the JSON report](#read-the-json-report).
+- **What it costs.** Each reading forces a full collection, so the run takes longer the more the
+  body allocates. Timings are read before it and are unaffected.
+- **Without `time`.** Without `time`, repset reads the body cold, before V8 has optimized it, so its
+  figure can differ from the one read after timing.
 
-Bun has no heap reading, so its rows show `n/a`, as for `memory`. In a contest, repset reads each
-contender's retained bytes once, in its first repetition.
+Bun has no heap reading, so its rows show `n/a`, as for `memory`, and `--measure retained` on Bun
+alone exits with an error. Under Node's `--permission`, reading retained bytes also needs
+`--allow-inspector`. In a contest, repset reads each contender's retained bytes once, in its first
+repetition.
 
 ## Compare functions in a contest
 
@@ -430,8 +434,9 @@ Each entry of `results` holds:
 
 - `id`, `name`, `contender`, `file` and `runtime`, which name the case and where it ran.
 - `status`, `"ok"` or `"failed"`, and `error`, which says why a failed case failed.
-- `time.median`, in nanoseconds per call, and `memory.median` and `retained.median`, in bytes per
-  call, each `null` when it was not measured.
+- `time`, `memory` and `retained`, each `null` when it was not measured, and `memory` and `retained`
+  also on Bun. `time.median` is in nanoseconds per call. `memory.median` and `retained.median` are
+  in bytes per call, and are `null` when no pair of samples was free of a collection.
 - `time.resolution`, the timer's resolution per call, in nanoseconds: the largest across the case's
   measurements.
 - `measurements[]`, one entry per process, each with its own `time`, `memory` and `retained`.
@@ -447,6 +452,10 @@ Each entry of `results` holds:
   `nodeMajorCollectionCount`. It is `null` unless `--debug` is on, and on a runtime that delivers no
   collection entries.
 - `measurements[].time.rawSamples`, always `null`.
+- `measurements[].memory` and `measurements[].retained`, the bytes per call a process read: `stats`,
+  the same statistics as `time.stats` in bytes, or `null` when no pair of samples was free of a
+  collection; `sampling.callsPerSample`; and `rawSamples`, always `null`. Each is `null` when not
+  measured, on Bun, and in a contender's repetitions after its first.
 
 Each entry of `contests` holds `repetitionCount`, `contenders[]` with each contender's `ratio` and
 `rank`, and `pairs[]`. Each pair names its contenders `a` and `b` and gives their `ratio`, its

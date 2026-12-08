@@ -86,28 +86,31 @@ would not have met. No recorded measurement backs that halving, so it is on the 
 The pass starts its pairs at 64 calls per sample, or fewer under a budget of 16 000 000 bytes per
 sample. Before its first sample, the pass calls `fn` once, outside the profiler, to check that its
 result has no callable `then`, as a Promise does. It then takes body samples at 1, 2, 4 and so on
-calls, each taken as any sample is, and doubles while the last sample had no collection inside and
+calls, each taken as any sample is. It doubles while the last sample had no collection inside and
 twice its bytes stay under the budget, up to 64 calls. The pairs start at the last count taken. A
 doubling sample that a collection lands inside, or that reads the budget or more, ends the doubling,
 and the pairs start at half its calls, at least 1. These are up to seven samples, 127 calls of the
-body at most, and the pass makes no other warmup calls. A body that allocates 250 000 bytes or more
-per call starts under 64 calls.
+body at most, and apart from that check the pass calls the body nowhere else before its pairs. A
+body that allocates 250 000 bytes or more per call starts under 64 calls.
 
 **Why.** 64 calls was the smallest setting that held every test body within its band, both after
 timing and alone. At 64 calls a per-call case also holds at most 64 states at once (see
 [per-call states](#10-per-call-states-are-built-before-the-first-mark)).
 
 The budget bounds the profile entries a sample records, which the profiler's time and resident
-memory grow with. It counts bytes, not entries, because one call's count of entries moves with V8's
-JIT state: in some optimized code one entry stands for several objects, its size scaled to match,
-while the bytes stay the same. No entry is smaller than 16 bytes, the size of a heap number, so 16
-000 000 bytes hold a sample to at most 1 000 000 entries.
+memory grow with. It counts bytes, not entries, because one call's count of entries moves with how
+far V8 has optimized the body (see [tier-up](README.md#tier-up)). In some optimized code the
+profiler records several objects as one entry of their combined size, while the bytes stay the same.
+No entry is smaller than 16 bytes, the size of a heap number, so 16 000 000 bytes hold a sample to
+at most 1 000 000 entries.
 
-The pass doubles from 1 call instead of sizing its start from one call, because no single call
-bounds the calls after it. A cold body can allocate little in an early call, while V8 replaces its
-loop midway, and then allocate in full in the calls that follow. Doubling meets those calls at 1 or
-2 calls per sample, where they cost about one call's entries. The budget's figure is on the list of
-figures [not yet measured](README.md#not-yet-measured).
+The pass doubles from 1 call instead of sizing its start from the allocations of a single probe
+call, because no single call bounds the calls after it. A cold body can allocate little in an early
+call, while V8 replaces its loop midway (see
+[on-stack replacement](README.md#on-stack-replacement)), and then allocate in full in the calls that
+follow. Doubling meets those calls at 1 or 2 calls per sample, where they cost about one call's
+entries. The budget's figure is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
@@ -198,8 +201,8 @@ The profiler's resident memory grows with the entries a sample records, most of 
 is read back through the inspector. For a body whose bytes per call are steady, the
 [byte budget](#5-64-calls-per-sample-with-no-warmup-calls) bounds that cost per sample. A body whose
 one call allocates past the budget costs memory in proportion, at one call per sample, since no
-sample holds fewer calls. A cold body can cost about one such call before the optimizer removes its
-allocations.
+sample holds fewer calls. A cold body can cost about one such call before the optimizer's
+[allocation removal](README.md#allocation-removal) takes out its allocations.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 
@@ -314,21 +317,22 @@ slightly, by a fraction of a byte.
 ### 17. Retained bytes are read at two call counts
 
 `--measure retained` reports the bytes each further call of `fn` leaves alive. A sample's retained
-bytes are the bytes it allocated that are still reachable when it ends: an object counts when the
+bytes are the bytes it allocated that are still reachable when it ends. An object counts when the
 sample allocated it and it survives the full collection that stopping the profiler forces. This is
 not heap growth, since older objects the sample released are not subtracted.
 
-The profiler reads them with its two collected-object flags off, so its profile holds only what is
-still alive. Each reading takes a body sample and an empty sample at a count and at twice that
-count. It subtracts the empty sample from the body sample at each count, then takes the difference
-at twice the count less the difference at the count, over the count. The count is half the calls the
+The profiler reads them with `includeObjectsCollectedByMajorGC` and
+`includeObjectsCollectedByMinorGC` off, so its profile holds only what is still alive. Each reading
+takes a body sample and an empty-body sample at a count and at twice that count. It subtracts the
+empty-body sample from the body sample at each count, then takes the difference at twice the count
+less the difference at the count, over the count. The count is half the calls the
 [doubling samples](#5-64-calls-per-sample-with-no-warmup-calls) leave the pairs to start at, and at
-least 1, so a body that starts its pairs at 64 is read at 32 and 64. The pass takes 21 readings, as
-many as its [clean pairs](#6-21-clean-pairs), all at the same count.
+least 1. A body that starts its pairs at 64 is therefore read at 32 and 64. The pass takes 21
+readings, as many as its [clean pairs](#6-21-clean-pairs), all at the same count.
 
 **Why.** A body's retained bytes have a part that grows with the calls and a part that does not. The
-part that does not grow is state the body replaces, such as a fixed ring it refills, and the pass's
-own hold on a shared-state body's last result (see
+part that does not grow is state the body replaces, such as a fixed ring it refills. It also
+includes the pass's own hold on a shared-state body's last result (see
 [the return value](#11-a-shared-state-return-value-is-stored-after-the-second-mark)). The difference
 between two counts cancels that part, so what remains is what each call adds. A body that replaces
 its state reads 0 at any count, and a body that keeps one object per call reads that object's size.
@@ -340,11 +344,12 @@ readings is dropped, and the count never halves.
 
 A body that grows by rare reallocation, as an array or a `Map` does when it outgrows its store,
 reads 0 at the median: most readings fall between two reallocations. The growth shows in the
-maximum. A body measured without `time` is read cold, before the optimizer has removed allocations
-it would remove after timing, so its figure can differ from the one read after timing.
+maximum. A body measured without `time` is read cold, before
+[allocation removal](README.md#allocation-removal) has taken out allocations it would take out after
+timing, so its figure can differ from the one read after timing.
 
 **Tried instead.** Retained bytes at one count, over its calls. That figure counts the part that
-does not grow with the calls once per sample, so a body that only refills a fixed ring would read
-more bytes per call the fewer its calls, while nothing accumulates.
+does not grow with the calls once per sample. A body that only refills a fixed ring would therefore
+read more bytes per call the fewer its calls, while nothing accumulates.
 
 **Revisit when** a body's retained bytes per call are seen to move with the count.

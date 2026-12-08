@@ -226,8 +226,8 @@ type ReadingVariant = Pick<ReadingSettings, "reading" | "sampleBytes">;
 /**
  * The `reading` variants by name: `heap-used` and `repset`, alone or followed by ` 1m`, which the
  * script runs with a 1 MiB semi-space and the child reads alike, and `repset <budget>` for each
- * budget of `SAMPLE_BUDGETS`. `heap-used` runs the pass as it was before the heap profiler: an
- * infinite budget takes no doubling sample, so it starts at 64 calls on every body.
+ * budget of `SAMPLE_BUDGETS`. `heap-used` takes an infinite byte budget, which takes no doubling
+ * sample, so it starts at 64 calls on every body.
  */
 const READING_VARIANT_SETTINGS: ReadonlyMap<string, ReadingVariant> = new Map([
   ...["", " 1m"].flatMap((suffix): [string, ReadingVariant][] => [
@@ -418,15 +418,15 @@ export async function readingPassOf(
   settings: ReadingSettings,
 ): Promise<ReadingWritten> {
   await timeFirst(benchmark, timing);
-  const counted = countingCalls(benchmark);
-  const counting = countingFlaggedPairs(gcProfilerDetector, counted.calls);
-  const sampleCalls = countingSampleCalls(counted.calls, settings.reading);
+  const callCount = countingCalls(benchmark);
+  const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
+  const pairsStartReading = countingSampleCalls(callCount.calls, settings.reading);
   const began = performance.now();
   const memory = await measureMemory(
-    counted.benchmark,
+    callCount.benchmark,
     {
-      reading: sampleCalls.reading,
-      detector: counting.detector,
+      reading: pairsStartReading.reading,
+      detector: flagCount.detector,
       sampleBytes: settings.sampleBytes,
     },
     settings.collect,
@@ -434,8 +434,8 @@ export async function readingPassOf(
   );
   const wallMs = performance.now() - began;
   return {
-    ...writtenOf(memory, counting),
-    startCalls: sampleCalls.pairsStart(),
+    ...writtenOf(memory, flagCount),
+    startCalls: pairsStartReading.pairsStart(),
     wallMs,
     peakResidentBytes: process.resourceUsage().maxRSS * 1024,
   };
@@ -466,15 +466,15 @@ export async function passReadingOf(
   { collect, startCalls }: PassSettings,
 ): Promise<Written> {
   await timeFirst(benchmark, timing);
-  const counted = countingCalls(benchmark);
-  const counting = countingFlaggedPairs(gcProfilerDetector, counted.calls);
+  const callCount = countingCalls(benchmark);
+  const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
   const memory = await measureMemory(
-    counted.benchmark,
-    { detector: counting.detector },
+    callCount.benchmark,
+    { detector: flagCount.detector },
     collect,
     startCalls,
   );
-  return writtenOf(memory, counting);
+  return writtenOf(memory, flagCount);
 }
 
 /** Names what failed: a run's phase and message, or the message of anything else thrown. */

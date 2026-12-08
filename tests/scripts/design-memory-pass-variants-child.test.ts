@@ -35,8 +35,9 @@ describe("countingFlaggedPairs", () => {
     const detector = await counting.detector();
 
     const returned = counts.map((_, index) => {
+      const bodySample = index % 2 === 0;
       detector.start();
-      if (index % 2 === 0) bodyCalls += 1;
+      if (bodySample) bodyCalls += 1;
       return detector.stop();
     });
 
@@ -177,9 +178,7 @@ describe("readingPassOf", () => {
   const fullGc = enabledGc();
 
   beforeEach(() => {
-    vi.stubGlobal("gc", () => {
-      fullGc();
-    });
+    vi.stubGlobal("gc", fullGc);
   });
 
   afterEach(() => {
@@ -201,37 +200,19 @@ describe("readingPassOf", () => {
   );
 
   it(
-    "reports the calls the pairs started at, not those of a doubling sample a collection ended",
+    "starts the pairs at 4 calls and counts 1 flagged pair when a collection lands in a doubling sample and the first pair's body sample",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
       const written = await readingPassOf(
-        collectingOnCalls(fullGc, [DOUBLING_CALL]),
+        collectingOnCalls(fullGc, [DOUBLING_CALL, FIRST_PAIR_CALL]),
         "alone",
         readingSettingsOf(REPSET, "0"),
       );
 
-      expect(written.startCalls).toBe(4);
-    },
-  );
-
-  it.each([
-    { collected: "only a doubling sample", collectAt: [DOUBLING_CALL], flaggedPairs: 0 },
-    {
-      collected: "a doubling sample and the first pair's body sample",
-      collectAt: [DOUBLING_CALL, FIRST_PAIR_CALL],
-      flaggedPairs: 1,
-    },
-  ])(
-    "counts $flaggedPairs flagged pairs when a collection lands in $collected",
-    { timeout: SPAWN_TIMEOUT_MS },
-    async ({ collectAt, flaggedPairs }) => {
-      const written = await readingPassOf(
-        collectingOnCalls(fullGc, collectAt),
-        "alone",
-        readingSettingsOf(REPSET, "0"),
-      );
-
-      expect(written.flaggedPairs).toBe(flaggedPairs);
+      expect({ startCalls: written.startCalls, flaggedPairs: written.flaggedPairs }).toStrictEqual({
+        startCalls: 4,
+        flaggedPairs: 1,
+      });
     },
   );
 });

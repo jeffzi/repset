@@ -28,6 +28,12 @@ const MOVERS = 4096;
 
 const ARRAY_LENGTH = 1024;
 
+/** The bytes of a two-field object of small integers on Node's 64-bit heap. */
+const OBJECT_BYTES = 40;
+
+/** The bytes of a heap number. */
+const HEAP_NUMBER_BYTES = 16;
+
 interface Mover {
   x: number;
   speed: number;
@@ -80,7 +86,7 @@ export const BODIES: readonly PassBody[] = [
   },
   {
     name: "object",
-    bytesPerCall: 40,
+    bytesPerCall: OBJECT_BYTES,
     benchmark: { kind: "sharedState", setup: () => VALUES, fn: () => ({ a: sum(VALUES), b: 1 }) },
   },
   {
@@ -94,7 +100,7 @@ export const BODIES: readonly PassBody[] = [
   },
   {
     name: "per-call",
-    bytesPerCall: 40,
+    bytesPerCall: OBJECT_BYTES,
     benchmark: {
       kind: "perCall",
       setup: () => VALUES,
@@ -144,14 +150,17 @@ const HEAP_NUMBERS = 62_000;
  */
 const PAST_YOUNG_OBJECTS = 1_000_000;
 
+/** The slots of each store ring, a power of two so an index wraps with a mask. */
+const RING_SLOTS = 1024;
+
 /** Where the object bodies store each object, by index, so no store can be dropped. */
-const ring: object[] = Array.from({ length: 1024 }, () => ({}));
+const ring: object[] = Array.from({ length: RING_SLOTS }, () => ({}));
 
 /**
  * Where the `numbers` body stores each number, by index. It starts holding objects, so its slots
  * stay tagged and each fractional number stored is boxed as a fresh heap number.
  */
-const numberRing: unknown[] = Array.from({ length: 1024 }, () => ({}));
+const numberRing: unknown[] = Array.from({ length: RING_SLOTS }, () => ({}));
 
 /** The bytes of an array of `slots` slots created at its final length. */
 function arrayBytes(slots: number): number {
@@ -180,7 +189,7 @@ function arrayBody(name: string, slots: { readonly length: number }): PassBody {
  * @returns The number ring, so the body returns a value that depends on the loop.
  */
 function storeNumbers(count: number): readonly unknown[] {
-  for (let index = 0; index < count; index++) numberRing[index & 1023] = index + 0.5;
+  for (let index = 0; index < count; index++) numberRing[index & (RING_SLOTS - 1)] = index + 0.5;
   return numberRing;
 }
 
@@ -191,8 +200,21 @@ function storeNumbers(count: number): readonly unknown[] {
  * @returns The ring, so the body returns a value that depends on the loop.
  */
 function storeObjects(count: number): readonly object[] {
-  for (let index = 0; index < count; index++) ring[index & 1023] = { a: index, b: 1 };
+  for (let index = 0; index < count; index++) ring[index & (RING_SLOTS - 1)] = { a: index, b: 1 };
   return ring;
+}
+
+/** A shared-state body that stores `count` fresh two-field objects per call. */
+function objectsBody(name: string, count: number): PassBody {
+  return {
+    name,
+    bytesPerCall: OBJECT_BYTES * count,
+    benchmark: {
+      kind: "sharedState",
+      setup: () => undefined,
+      fn: () => storeObjects(count),
+    },
+  };
 }
 
 /**
@@ -242,29 +264,13 @@ export const READING_BODIES: readonly PassBody[] = [
   },
   {
     name: "numbers",
-    bytesPerCall: 16 * HEAP_NUMBERS,
+    bytesPerCall: HEAP_NUMBER_BYTES * HEAP_NUMBERS,
     benchmark: {
       kind: "sharedState",
       setup: () => undefined,
       fn: () => storeNumbers(HEAP_NUMBERS),
     },
   },
-  {
-    name: "objects-10k",
-    bytesPerCall: 40 * TEN_THOUSAND_OBJECTS,
-    benchmark: {
-      kind: "sharedState",
-      setup: () => undefined,
-      fn: () => storeObjects(TEN_THOUSAND_OBJECTS),
-    },
-  },
-  {
-    name: "objects",
-    bytesPerCall: 40 * MANY_OBJECTS,
-    benchmark: {
-      kind: "sharedState",
-      setup: () => undefined,
-      fn: () => storeObjects(MANY_OBJECTS),
-    },
-  },
+  objectsBody("objects-10k", TEN_THOUSAND_OBJECTS),
+  objectsBody("objects", MANY_OBJECTS),
 ];

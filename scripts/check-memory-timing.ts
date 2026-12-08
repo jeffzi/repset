@@ -1,8 +1,10 @@
 /**
  * The memory timing check: for each body of `check-memory-timing.bench.ts`, on Node, it pairs one
- * run of the built repset command with `--measure time` with one run with `--measure time,memory`,
- * back to back, and judges the pairs with `check-timing-accuracy/verdict.ts`: timing alone is the
- * verdict's baseline side, timing with memory measured its repset side.
+ * run of the built repset command with `--measure time` with one run with
+ * `--measure time,memory,retained`, back to back, and judges the pairs with
+ * `check-timing-accuracy/verdict.ts`: timing alone is the verdict's baseline side, timing with memory
+ * measured its repset side. Memory measured means the whole memory pass, its pairs and its retained
+ * readings, since both run after timing in the child that timed the case.
  *
  *   node --import tsx scripts/check-memory-timing.ts
  *
@@ -13,6 +15,7 @@
  */
 import { join } from "node:path";
 
+import type { MeasuredResult } from "../src/report.js";
 import {
   MEMORY_BODY_NAMES,
   type MemoryBodyName,
@@ -26,7 +29,7 @@ import { judgeScenario, type Pairs } from "./check-timing-accuracy/verdict.js";
 export interface Readers {
   /** Reads the body with `--measure time`. */
   readonly alone: (body: MemoryBodyName) => RepsetReading;
-  /** Reads the body with `--measure time,memory`. */
+  /** Reads the body with `--measure time,memory,retained`. */
   readonly withMemory: (body: MemoryBodyName) => RepsetReading;
 }
 
@@ -36,7 +39,10 @@ type Pair = Readonly<Record<Side, RepsetReading>>;
 
 const BENCH_FILE = join("scripts", "check-memory-timing.bench.ts");
 
-const MEASURE: Readonly<Record<Side, string>> = { alone: "time", withMemory: "time,memory" };
+const MEASURE: Readonly<Record<Side, string>> = {
+  alone: "time",
+  withMemory: "time,memory,retained",
+};
 
 const SIDES: SideLabels = { baseline: MEASURE.alone, repset: MEASURE.withMemory };
 
@@ -51,7 +57,7 @@ const SIDES: SideLabels = { baseline: MEASURE.alone, repset: MEASURE.withMemory 
  * @param side - Whether the run measures time alone or time and memory.
  * @returns The reading of the body's one result.
  * @throws Error naming the body and the side when the command cannot start, its run cannot be
- *   trusted, or a run with memory measured holds no memory reading.
+ *   trusted, or a run with memory measured holds no memory or no retained reading.
  * @throws The filesystem error from creating or removing the run's temporary directory.
  */
 function readRun(body: MemoryBodyName, side: Side): RepsetReading {
@@ -68,11 +74,23 @@ function readRun(body: MemoryBodyName, side: Side): RepsetReading {
       MEASURE[side],
     ],
     (result) => {
-      if (side === "withMemory" && result.memory === null) {
-        throw new Error(`${name}: repset's report holds no memory reading`);
-      }
+      if (side === "withMemory") requireHeapReadings(name, result);
     },
   );
+}
+
+/**
+ * Refuses a result measured with memory that lacks its memory or its retained reading.
+ *
+ * @param name - The run's name, which the error starts with.
+ * @param result - The run's one result.
+ * @throws Error naming `name` and each reading `result` lacks.
+ */
+export function requireHeapReadings(name: string, result: MeasuredResult): void {
+  const missing = (["memory", "retained"] as const).filter((block) => result[block] === null);
+  if (missing.length > 0) {
+    throw new Error(`${name}: repset's report holds no ${missing.join(" and no ")} reading`);
+  }
 }
 
 // ---------------------------------------------------------------------------

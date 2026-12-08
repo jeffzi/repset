@@ -55,9 +55,10 @@ this file. It is gitignored for personal, machine-specific preferences and never
   lasted under its `minTime`, or when repset and the baseline differ significantly in the same
   direction in both rounds. It takes no arguments.
 - `task check-memory-timing` — build, then compare repset's timings on Node with `--measure time`
-  and with `--measure time,memory`, in alternating pairs. It exits 1 when a body's timing with
-  memory measured differs significantly from its timing alone, in the same direction, in both
-  rounds.
+  and with `--measure time,memory,retained`, one run of each in alternating pairs. The memory and
+  retained readings run after timing in the same child, so this checks that they leave its timing
+  alone. It exits 1 when a body's timing with memory and retained measured differs significantly
+  from its timing alone, in the same direction, in both rounds.
 
 ## Timing checks
 

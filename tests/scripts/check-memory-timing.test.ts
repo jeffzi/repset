@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { runCheck } from "../../scripts/check-memory-timing.js";
+import { requireHeapReadings, runCheck } from "../../scripts/check-memory-timing.js";
 import type { Readers } from "../../scripts/check-memory-timing.js";
+import { measured } from "../helpers/report-results.js";
 import { READING } from "../helpers/repset-reading.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
@@ -17,9 +18,7 @@ const ALONE = 1000.123_456_789;
 /** Matchers for a round's 12 pair lines, the pair at `index` reading `withMemory(index)` with memory measured. */
 function pairLines(body: string, round: string, withMemory: (index: number) => number): unknown[] {
   return Array.from({ length: 12 }, (_, index) =>
-    expect.stringMatching(
-      wordsInOrder(body, round, index + 1, "time", ALONE, "time,memory", withMemory(index)),
-    ),
+    expect.stringMatching(wordsInOrder(body, round, index + 1, ALONE, withMemory(index))),
   );
 }
 
@@ -32,7 +31,7 @@ function summaryLine(body: string, round: string, withMemoryMedian: number): unk
       round,
       "time",
       ALONE.toFixed(1),
-      "time,memory",
+      "time,memory,retained",
       withMemoryMedian.toFixed(1),
       gapPercent.toFixed(2),
     ),
@@ -112,5 +111,30 @@ describe("runCheck", () => {
         ),
       );
     });
+  });
+});
+
+describe("requireHeapReadings", () => {
+  const BYTES = { unit: "B/call", median: 40 } as const;
+  const BOTH = { ...measured("apple", "node", null, BYTES), retained: BYTES };
+
+  it.each([
+    { why: "no memory", result: { ...BOTH, memory: null }, named: /\bno memory reading$/u },
+    { why: "no retained", result: { ...BOTH, retained: null }, named: /\bno retained reading$/u },
+    {
+      why: "neither",
+      result: { ...BOTH, memory: null, retained: null },
+      named: /\bno memory and no retained reading$/u,
+    },
+  ])("names what a result holding $why reading lacks", ({ result, named }) => {
+    expect(() => {
+      requireHeapReadings("apple", result);
+    }).toThrow(named);
+  });
+
+  it("accepts a result holding both readings", () => {
+    expect(() => {
+      requireHeapReadings("apple", BOTH);
+    }).not.toThrow();
   });
 });

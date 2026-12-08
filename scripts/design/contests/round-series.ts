@@ -447,11 +447,11 @@ function signalsOf(input: RoundsInput): Pick<LoadInput, "signals"> {
 
 /**
  * Measures the rounds `source` asks for into `dir` when it asks for any, then prints what `dir`
- * keeps: the header, a blank line, then the tables.
+ * keeps: the one table asked for alone, or the header, a blank line, then every table.
  *
  * @param script - The script, which measures each round and prints the tables.
- * @param asked - What to measure, or a directory a past run kept, and the one table to print, or
- *   every table that has a line, a blank line between two, when `undefined`.
+ * @param asked - What to measure, or a directory a past run kept, and the one table to print alone,
+ *   or every table that has a line, a blank line between two, after the header when `undefined`.
  * @param dir - The directory that keeps the rounds.
  * @param input - Reads the load, names the repository and prints.
  * @returns The lines, and what failed in the rounds `dir` keeps; `undefined` when the rounds were
@@ -470,10 +470,10 @@ async function printedLines<Measurement, Table extends string>(
     return undefined;
   }
   const header = readFileSync(join(dir, HEADER_FILE), "utf8");
-  const lines = [...header.trimEnd().split("\n"), ""];
   const tables = script.tablesOf(dir, header);
   const failures = script.failuresOf?.(dir) ?? [];
-  if (table !== undefined) return { lines: [...lines, ...tables[table]()], failures };
+  if (table !== undefined) return { lines: tables[table](), failures };
+  const lines = [...header.trimEnd().split("\n"), ""];
   const printed = script.tables.map((name) => tables[name]()).filter((part) => part.length > 0);
   for (const [at, part] of printed.entries()) {
     if (at > 0) lines.push("");
@@ -506,7 +506,7 @@ function directoryOf<Measurement, Table extends string>(
 
 /**
  * Runs the rounds the arguments ask of `script`, or reads a directory a past run kept, and prints
- * the header, a blank line, then the tables.
+ * the table `--table` names alone, or else the header, a blank line, then every table.
  *
  * @param script - The script to run.
  * @param args - The command's arguments.

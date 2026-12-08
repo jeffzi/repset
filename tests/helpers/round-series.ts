@@ -30,6 +30,21 @@ export function afterHeader(lines: readonly string[], out: string): string[] {
   return lines.slice(headerLines(out).length);
 }
 
+/** The tables in `lines`, each the run of lines between blank lines. */
+export function tablesIn(lines: readonly string[]): string[][] {
+  const tables: string[][] = [];
+  let table: string[] = [];
+  for (const line of [...lines, ""]) {
+    if (line.trim() !== "") {
+      table.push(line);
+    } else if (table.length > 0) {
+      tables.push(table);
+      table = [];
+    }
+  }
+  return tables;
+}
+
 /** A fake machine: its clock, the sleeps it was asked for, and the hook each process calls. */
 export interface FakeMachine {
   readonly sleeps: number[];

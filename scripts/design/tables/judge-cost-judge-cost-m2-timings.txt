@@ -1,15 +1,3 @@
-# start 2026-12-06T08:14:24.037Z: repset 704a247, tree clean, dist current
-# arguments: --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# seed 7: one draw of log ratios per repetition count, judged at level 0.95
-# round 1, try 1: quiet at 1.54, start load 1.54, end load 1.62
-# round 2, try 1: quiet at 1.62, start load 1.62, end load 1.57
-# round 3, try 1: quiet at 1.57, start load 1.57, end load 1.56
-# round 4, try 1: quiet at 1.56, start load 1.56, end load 1.51
-# round 5, try 1: quiet at 1.51, start load 1.51, end load 1.55
-
 # contests record 4: judging one pair at level 0.95, median of every timing over 5 rounds
 repetitions  timings  median s per pair
         200        5             0.0866

@@ -1,21 +1,3 @@
-# start 2026-12-05T23:12:23.853Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case shared-state-1us --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.76, start load 1.76, end load 1.78
-# round 2, try 1: quiet at 1.78, start load 1.78, end load 1.88
-# round 3, try 1: quiet at 1.88, start load 1.88, end load 1.88
-# round 4, try 1: quiet at 1.88, start load 1.88, end load 1.97
-# round 5, try 1: quiet at 1.97, start load 1.97, end load 1.97
-# round 6, try 1: quiet at 1.97, start load 1.97, end load 1.89
-# round 7, try 1: quiet at 1.89, start load 1.89, end load 1.89
-# round 8, try 1: quiet at 1.89, start load 1.89, end load 1.98
-# round 9, try 1: quiet at 1.98, start load 1.98, end load 1.98
-# round 10, try 1: quiet at 1.98, start load 1.98, end load 1.98
-# round 11, try 1: quiet at 1.98, start load 1.98, end load 2.06
-# round 12, try 1: quiet at 1.44, start load 1.44, end load 1.48
-
 # the rounds each comparison needs for its interval to fit the 1 % margin
 count  rounds run  margin  half-width  rounds for margin
     2          12  1.00 %      0.53 %                  4

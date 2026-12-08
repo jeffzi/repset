@@ -31,9 +31,9 @@
  *   was rejected.
  *
  * An interval over too few rounds for its level prints `n/a`, as do the half-width and the rounds
- * that rest on it. `--table` prints one table alone, after the header. `--out` keeps each process's
- * report as `round-NN-<runtime>-<file>.json`; `--from` prints the same header and tables from such
- * a directory without measuring.
+ * that rest on it. `--table` prints one table alone, without the header. `--out` keeps each
+ * process's report as `round-NN-<runtime>-<file>.json`; `--from` prints the same header and tables
+ * from such a directory without measuring.
  *
  * Run it from the repository root, after a build: it runs `dist/cli.js`, one process at a time. It
  * exits 0 once printed, and 2 on bad arguments, a directory it may not use, an unreadable kept

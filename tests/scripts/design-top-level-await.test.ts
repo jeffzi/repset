@@ -18,6 +18,7 @@ import {
   fakeMachine,
   type Machine,
   QUIET,
+  tablesIn,
 } from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
@@ -129,11 +130,6 @@ function cellOf(
   ...keys: string[]
 ): string | undefined {
   return cellAt(tableOf(lines, title), column, ...keys);
-}
-
-/** The lines that hold more than whitespace. */
-function nonEmpty(lines: readonly string[]): string[] {
-  return lines.filter((line) => line.trim() !== "");
 }
 
 describe("runTopLevelAwait", () => {
@@ -274,21 +270,18 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it("prints with each --table name a part of the full tables, the parts together making all of them", async () => {
-    /** The non-empty lines the script prints after its header given `args` and a fresh --out. */
-    async function tablesPrinted(args: readonly string[]): Promise<string[]> {
-      const out = temporaryDir(DIR_PREFIX);
-      const run = await compared([...args, "--out", out]);
-      return nonEmpty(afterHeader(run.lines, out));
-    }
+  it.each([
+    { name: "processes", index: 0 },
+    { name: "estimates", index: 1 },
+    { name: "rounds", index: 2 },
+  ])("prints given --table $name that table alone", async ({ name, index }) => {
     const args = [...SEVEN_ROUNDS, ...NODE];
+    const wholeOut = temporaryDir(DIR_PREFIX);
+    const whole = await compared([...args, "--out", wholeOut]);
 
-    const parts = await Promise.all(
-      ["processes", "estimates", "rounds"].map((name) => tablesPrinted([...args, "--table", name])),
-    );
+    const table = await compared([...args, "--table", name]);
 
-    const full = await tablesPrinted(args);
-    expect(parts.flat().toSorted()).toStrictEqual(full.toSorted());
+    expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[index]);
   });
 
   describe("when --table names no table", () => {

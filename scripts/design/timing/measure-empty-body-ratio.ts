@@ -38,9 +38,9 @@
  * - `rejected`: each try rejected for its end load, and each round lost, with each try's start and
  *   end load; printed only when a round was rejected.
  *
- * `--table` prints one of them alone, after the header; `--from` prints the same header and tables
- * from a kept directory without measuring. It exits 0 once printed, and 2 on bad arguments, a
- * directory it may not use, an unreadable kept file or header, a wait that ran out, tries spent
+ * `--table` prints one of them alone, without the header; `--from` prints the same header and
+ * tables from a kept directory without measuring. It exits 0 once printed, and 2 on bad arguments,
+ * a directory it may not use, an unreadable kept file or header, a wait that ran out, tries spent
  * short of the rounds asked, a process that cannot start, or, once printed, when a process it just
  * measured failed, naming each; `--from` names a kept failed process and still exits 0.
  */

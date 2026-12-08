@@ -1070,18 +1070,6 @@ The cost of judging:
 -->
 
 ```text
-# start 2026-12-06T08:14:24.037Z: repset 704a247, tree clean, dist current
-# arguments: --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# seed 7: one draw of log ratios per repetition count, judged at level 0.95
-# round 1, try 1: quiet at 1.54, start load 1.54, end load 1.62
-# round 2, try 1: quiet at 1.62, start load 1.62, end load 1.57
-# round 3, try 1: quiet at 1.57, start load 1.57, end load 1.56
-# round 4, try 1: quiet at 1.56, start load 1.56, end load 1.51
-# round 5, try 1: quiet at 1.51, start load 1.51, end load 1.55
-
 # contests record 4: judging one pair at level 0.95, median of every timing over 5 rounds
 repetitions  timings  median s per pair
         200        5             0.0866
@@ -2108,25 +2096,6 @@ The sweep, per case and runtime:
 -->
 
 ```text
-# start 2026-12-06T08:05:52.275Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case shared-state-50ns --counts 22,43,86,172,344,688 --rounds 12
-#   --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.62, start load 1.62, end load 1.52
-# round 2, try 1: quiet at 1.52, start load 1.52, end load 1.48
-# round 3, try 1: quiet at 1.48, start load 1.48, end load 1.64
-# round 4, try 1: quiet at 1.64, start load 1.64, end load 1.63
-# round 5, try 1: quiet at 1.63, start load 1.63, end load 1.53
-# round 6, try 1: quiet at 1.53, start load 1.53, end load 1.52
-# round 7, try 1: quiet at 1.52, start load 1.52, end load 1.52
-# round 8, try 1: quiet at 1.52, start load 1.52, end load 1.51
-# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
-# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.69
-# round 11, try 1: quiet at 1.69, start load 1.69, end load 1.58
-# round 12, try 1: quiet at 1.58, start load 1.58, end load 1.56
-
 # each count over 688: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 688      low     high   level         p
    22       +4.44 %  +4.37 %  +4.50 %  99.0 %  0.000488
@@ -2144,25 +2113,6 @@ count  ratio to 688      low     high   level         p
 -->
 
 ```text
-# start 2026-12-06T08:10:02.906Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case shared-state-50ns --counts 9,18,37,73,146,292 --rounds 12
-#   --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.75, start load 1.75, end load 1.64
-# round 2, try 1: quiet at 1.64, start load 1.64, end load 1.54
-# round 3, try 1: quiet at 1.54, start load 1.54, end load 1.62
-# round 4, try 1: quiet at 1.62, start load 1.62, end load 1.60
-# round 5, try 1: quiet at 1.60, start load 1.60, end load 1.59
-# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
-# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.50
-# round 8, try 1: quiet at 1.50, start load 1.50, end load 1.57
-# round 9, try 1: quiet at 1.57, start load 1.57, end load 1.64
-# round 10, try 1: quiet at 1.64, start load 1.64, end load 1.70
-# round 11, try 1: quiet at 1.70, start load 1.70, end load 1.81
-# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.68
-
 # each count over 292: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 292      low      high   level         p
     9       +4.24 %  +2.25 %   +4.24 %  99.0 %  0.000488
@@ -2180,24 +2130,6 @@ count  ratio to 292      low      high   level         p
 -->
 
 ```text
-# start 2026-12-06T08:07:57.598Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case shared-state-1us --counts 1,2,5,9,18,36 --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.56, start load 1.56, end load 1.55
-# round 2, try 1: quiet at 1.55, start load 1.55, end load 1.57
-# round 3, try 1: quiet at 1.57, start load 1.57, end load 1.72
-# round 4, try 1: quiet at 1.72, start load 1.72, end load 1.85
-# round 5, try 1: quiet at 1.85, start load 1.85, end load 1.80
-# round 6, try 1: quiet at 1.80, start load 1.80, end load 1.76
-# round 7, try 1: quiet at 1.76, start load 1.76, end load 1.94
-# round 8, try 1: quiet at 1.94, start load 1.94, end load 1.80
-# round 9, try 1: quiet at 1.80, start load 1.80, end load 1.67
-# round 10, try 1: quiet at 1.67, start load 1.67, end load 1.73
-# round 11, try 1: quiet at 1.73, start load 1.73, end load 1.62
-# round 12, try 1: quiet at 1.62, start load 1.62, end load 1.75
-
 # each count over 36: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 36      low     high   level         p
     1      +0.26 %  +0.08 %  +2.43 %  99.0 %  0.000488
@@ -2215,24 +2147,6 @@ count  ratio to 36      low     high   level         p
 -->
 
 ```text
-# start 2026-12-06T08:11:58.490Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case shared-state-1us --counts 1,2,4,7,14,28 --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.68, start load 1.68, end load 1.58
-# round 2, try 1: quiet at 1.58, start load 1.58, end load 1.64
-# round 3, try 1: quiet at 1.64, start load 1.64, end load 1.78
-# round 4, try 1: quiet at 1.78, start load 1.78, end load 2.12
-# round 5, try 1: quiet at 1.70, start load 1.70, end load 1.59
-# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
-# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.42
-# round 8, try 1: quiet at 1.42, start load 1.42, end load 1.51
-# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
-# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.52
-# round 11, try 1: quiet at 1.52, start load 1.52, end load 1.56
-# round 12, try 1: quiet at 1.56, start load 1.56, end load 1.54
-
 # each count over 28: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 28      low     high   level         p
     1      +0.00 %  +0.00 %  +1.40 %  99.0 %    0.0151
@@ -2250,25 +2164,6 @@ count  ratio to 28      low     high   level         p
 -->
 
 ```text
-# start 2026-12-06T08:05:52.275Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case shared-state-50ns --counts 22,43,86,172,344,688 --rounds 12
-#   --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.62, start load 1.62, end load 1.52
-# round 2, try 1: quiet at 1.52, start load 1.52, end load 1.48
-# round 3, try 1: quiet at 1.48, start load 1.48, end load 1.64
-# round 4, try 1: quiet at 1.64, start load 1.64, end load 1.63
-# round 5, try 1: quiet at 1.63, start load 1.63, end load 1.53
-# round 6, try 1: quiet at 1.53, start load 1.53, end load 1.52
-# round 7, try 1: quiet at 1.52, start load 1.52, end load 1.52
-# round 8, try 1: quiet at 1.52, start load 1.52, end load 1.51
-# round 9, try 1: quiet at 1.51, start load 1.51, end load 1.43
-# round 10, try 1: quiet at 1.43, start load 1.43, end load 1.69
-# round 11, try 1: quiet at 1.69, start load 1.69, end load 1.58
-# round 12, try 1: quiet at 1.58, start load 1.58, end load 1.56
-
 # each count's processes over 12 rounds
 count  processes  median ns/call  log spread  distinct medians  clock steps
    22         12           51.14      0.00 %                 1         27.4
@@ -2287,25 +2182,6 @@ count  processes  median ns/call  log spread  distinct medians  clock steps
 -->
 
 ```text
-# start 2026-12-06T08:10:02.906Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case shared-state-50ns --counts 9,18,37,73,146,292 --rounds 12
-#   --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.75, start load 1.75, end load 1.64
-# round 2, try 1: quiet at 1.64, start load 1.64, end load 1.54
-# round 3, try 1: quiet at 1.54, start load 1.54, end load 1.62
-# round 4, try 1: quiet at 1.62, start load 1.62, end load 1.60
-# round 5, try 1: quiet at 1.60, start load 1.60, end load 1.59
-# round 6, try 1: quiet at 1.59, start load 1.59, end load 1.50
-# round 7, try 1: quiet at 1.50, start load 1.50, end load 1.50
-# round 8, try 1: quiet at 1.50, start load 1.50, end load 1.57
-# round 9, try 1: quiet at 1.57, start load 1.57, end load 1.64
-# round 10, try 1: quiet at 1.64, start load 1.64, end load 1.70
-# round 11, try 1: quiet at 1.70, start load 1.70, end load 1.81
-# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.68
-
 # each count's processes over 12 rounds
 count  processes  median ns/call  log spread  distinct medians  clock steps
     9         12          120.33      1.50 %                 4         26.4
@@ -2326,24 +2202,6 @@ Two counts, per case and runtime:
 -->
 
 ```text
-# start 2026-12-06T00:11:44.150Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case setup-per-call --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.67, start load 1.67, end load 1.69
-# round 2, try 1: quiet at 1.69, start load 1.69, end load 1.72
-# round 3, try 1: quiet at 1.72, start load 1.72, end load 1.72
-# round 4, try 1: quiet at 1.72, start load 1.72, end load 1.66
-# round 5, try 1: quiet at 1.66, start load 1.66, end load 1.66
-# round 6, try 1: quiet at 1.66, start load 1.66, end load 1.61
-# round 7, try 1: quiet at 1.61, start load 1.61, end load 1.56
-# round 8, try 1: quiet at 1.56, start load 1.56, end load 1.56
-# round 9, try 1: quiet at 1.56, start load 1.56, end load 1.51
-# round 10, try 1: quiet at 1.51, start load 1.51, end load 1.51
-# round 11, try 1: quiet at 1.51, start load 1.51, end load 1.63
-# round 12, try 1: quiet at 1.63, start load 1.63, end load 1.66
-
 # each count's processes over 12 rounds
 count  processes  median ns/call  log spread  distinct medians  clock steps
     2         12         2375.00      1.01 %                 6        115.9
@@ -2358,24 +2216,6 @@ count  processes  median ns/call  log spread  distinct medians  clock steps
 -->
 
 ```text
-# start 2026-12-06T00:11:44.150Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case setup-per-call --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.67, start load 1.67, end load 1.69
-# round 2, try 1: quiet at 1.69, start load 1.69, end load 1.72
-# round 3, try 1: quiet at 1.72, start load 1.72, end load 1.72
-# round 4, try 1: quiet at 1.72, start load 1.72, end load 1.66
-# round 5, try 1: quiet at 1.66, start load 1.66, end load 1.66
-# round 6, try 1: quiet at 1.66, start load 1.66, end load 1.61
-# round 7, try 1: quiet at 1.61, start load 1.61, end load 1.56
-# round 8, try 1: quiet at 1.56, start load 1.56, end load 1.56
-# round 9, try 1: quiet at 1.56, start load 1.56, end load 1.51
-# round 10, try 1: quiet at 1.51, start load 1.51, end load 1.51
-# round 11, try 1: quiet at 1.51, start load 1.51, end load 1.63
-# round 12, try 1: quiet at 1.63, start load 1.63, end load 1.66
-
 # each count over 4: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 4      low     high   level      p
     2     -0.22 %  -0.65 %  +0.66 %  95.0 %  0.465
@@ -2389,24 +2229,6 @@ count  ratio to 4      low     high   level      p
 -->
 
 ```text
-# start 2026-12-06T00:13:02.199Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case setup-per-call --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.87, start load 1.87, end load 1.87
-# round 2, try 1: quiet at 1.87, start load 1.87, end load 1.80
-# round 3, try 1: quiet at 1.80, start load 1.80, end load 1.80
-# round 4, try 1: quiet at 1.80, start load 1.80, end load 1.80
-# round 5, try 1: quiet at 1.80, start load 1.80, end load 1.82
-# round 6, try 1: quiet at 1.82, start load 1.82, end load 1.82
-# round 7, try 1: quiet at 1.82, start load 1.82, end load 1.82
-# round 8, try 1: quiet at 1.82, start load 1.82, end load 1.83
-# round 9, try 1: quiet at 1.83, start load 1.83, end load 1.83
-# round 10, try 1: quiet at 1.83, start load 1.83, end load 1.83
-# round 11, try 1: quiet at 1.83, start load 1.83, end load 1.76
-# round 12, try 1: quiet at 1.76, start load 1.76, end load 1.76
-
 # each count's processes over 12 rounds
 count  processes  median ns/call  log spread  distinct medians  clock steps
     2         12         1229.00      0.49 %                 7         60.0
@@ -2421,24 +2243,6 @@ count  processes  median ns/call  log spread  distinct medians  clock steps
 -->
 
 ```text
-# start 2026-12-06T00:13:02.199Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case setup-per-call --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.87, start load 1.87, end load 1.87
-# round 2, try 1: quiet at 1.87, start load 1.87, end load 1.80
-# round 3, try 1: quiet at 1.80, start load 1.80, end load 1.80
-# round 4, try 1: quiet at 1.80, start load 1.80, end load 1.80
-# round 5, try 1: quiet at 1.80, start load 1.80, end load 1.82
-# round 6, try 1: quiet at 1.82, start load 1.82, end load 1.82
-# round 7, try 1: quiet at 1.82, start load 1.82, end load 1.82
-# round 8, try 1: quiet at 1.82, start load 1.82, end load 1.83
-# round 9, try 1: quiet at 1.83, start load 1.83, end load 1.83
-# round 10, try 1: quiet at 1.83, start load 1.83, end load 1.83
-# round 11, try 1: quiet at 1.83, start load 1.83, end load 1.76
-# round 12, try 1: quiet at 1.76, start load 1.76, end load 1.76
-
 # each count over 4: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 4      low     high   level       p
     2     +0.82 %  +0.00 %  +0.83 %  95.0 %  0.0337
@@ -2452,24 +2256,6 @@ count  ratio to 4      low     high   level       p
 -->
 
 ```text
-# start 2026-12-06T00:12:20.198Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case shared-state-1us --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.66, start load 1.66, end load 1.66
-# round 2, try 1: quiet at 1.66, start load 1.66, end load 1.61
-# round 3, try 1: quiet at 1.61, start load 1.61, end load 1.56
-# round 4, try 1: quiet at 1.56, start load 1.56, end load 1.56
-# round 5, try 1: quiet at 1.56, start load 1.56, end load 1.51
-# round 6, try 1: quiet at 1.51, start load 1.51, end load 1.63
-# round 7, try 1: quiet at 1.63, start load 1.63, end load 1.63
-# round 8, try 1: quiet at 1.63, start load 1.63, end load 1.74
-# round 9, try 1: quiet at 1.74, start load 1.74, end load 1.84
-# round 10, try 1: quiet at 1.84, start load 1.84, end load 1.77
-# round 11, try 1: quiet at 1.77, start load 1.77, end load 1.77
-# round 12, try 1: quiet at 1.77, start load 1.77, end load 1.87
-
 # each count's processes over 12 rounds
 count  processes  median ns/call  log spread  distinct medians  clock steps
     2         12          958.50      0.82 %                 3         46.8
@@ -2484,24 +2270,6 @@ count  processes  median ns/call  log spread  distinct medians  clock steps
 -->
 
 ```text
-# start 2026-12-06T00:12:20.198Z: repset 704a247, tree clean, dist current
-# arguments: --runtime node --case shared-state-1us --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.66, start load 1.66, end load 1.66
-# round 2, try 1: quiet at 1.66, start load 1.66, end load 1.61
-# round 3, try 1: quiet at 1.61, start load 1.61, end load 1.56
-# round 4, try 1: quiet at 1.56, start load 1.56, end load 1.56
-# round 5, try 1: quiet at 1.56, start load 1.56, end load 1.51
-# round 6, try 1: quiet at 1.51, start load 1.51, end load 1.63
-# round 7, try 1: quiet at 1.63, start load 1.63, end load 1.63
-# round 8, try 1: quiet at 1.63, start load 1.63, end load 1.74
-# round 9, try 1: quiet at 1.74, start load 1.74, end load 1.84
-# round 10, try 1: quiet at 1.84, start load 1.84, end load 1.77
-# round 11, try 1: quiet at 1.77, start load 1.77, end load 1.77
-# round 12, try 1: quiet at 1.77, start load 1.77, end load 1.87
-
 # each count over 4: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 4      low     high   level      p
     2     +0.01 %  -0.52 %  +0.54 %  95.0 %  0.227
@@ -2515,24 +2283,6 @@ count  ratio to 4      low     high   level      p
 -->
 
 ```text
-# start 2026-12-06T00:13:23.262Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case shared-state-1us --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.76, start load 1.76, end load 1.70
-# round 2, try 1: quiet at 1.70, start load 1.70, end load 1.70
-# round 3, try 1: quiet at 1.70, start load 1.70, end load 1.89
-# round 4, try 1: quiet at 1.89, start load 1.89, end load 1.98
-# round 5, try 1: quiet at 1.98, start load 1.98, end load 1.98
-# round 6, try 1: quiet at 1.98, start load 1.98, end load 1.90
-# round 7, try 1: quiet at 1.90, start load 1.90, end load 1.83
-# round 8, try 1: quiet at 1.83, start load 1.83, end load 1.83
-# round 9, try 1: quiet at 1.83, start load 1.83, end load 1.76
-# round 10, try 1: quiet at 1.76, start load 1.76, end load 1.78
-# round 11, try 1: quiet at 1.78, start load 1.78, end load 1.78
-# round 12, try 1: quiet at 1.78, start load 1.78, end load 1.96
-
 # each count's processes over 12 rounds
 count  processes  median ns/call  log spread  distinct medians  clock steps
     2         12         1250.00      0.48 %                 3         61.0
@@ -2547,24 +2297,6 @@ count  processes  median ns/call  log spread  distinct medians  clock steps
 -->
 
 ```text
-# start 2026-12-06T00:13:23.262Z: repset 704a247, tree clean, dist current
-# arguments: --runtime bun --case shared-state-1us --rounds 12 --wait-quiet
-# machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
-# rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
-# round 1, try 1: quiet at 1.76, start load 1.76, end load 1.70
-# round 2, try 1: quiet at 1.70, start load 1.70, end load 1.70
-# round 3, try 1: quiet at 1.70, start load 1.70, end load 1.89
-# round 4, try 1: quiet at 1.89, start load 1.89, end load 1.98
-# round 5, try 1: quiet at 1.98, start load 1.98, end load 1.98
-# round 6, try 1: quiet at 1.98, start load 1.98, end load 1.90
-# round 7, try 1: quiet at 1.90, start load 1.90, end load 1.83
-# round 8, try 1: quiet at 1.83, start load 1.83, end load 1.83
-# round 9, try 1: quiet at 1.83, start load 1.83, end load 1.76
-# round 10, try 1: quiet at 1.76, start load 1.76, end load 1.78
-# round 11, try 1: quiet at 1.78, start load 1.78, end load 1.78
-# round 12, try 1: quiet at 1.78, start load 1.78, end load 1.96
-
 # each count over 4: Hodges–Lehmann ratio, exact interval, signed-rank p
 count  ratio to 4      low     high   level      p
     2     +0.00 %  -0.00 %  +0.00 %  95.0 %  0.891

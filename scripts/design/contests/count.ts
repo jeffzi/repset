@@ -45,7 +45,7 @@
  * - `rejected`: each try rejected for its end load, and each round lost, with each try's start and
  *   end load; printed only when a round was rejected.
  *
- * `--table` prints one of them alone, after the header. `--out` keeps each process's report as
+ * `--table` prints one of them alone, without the header. `--out` keeps each process's report as
  * `round-NN-count-C.json`; `--from` prints the same header and tables from such a directory
  * without measuring.
  *

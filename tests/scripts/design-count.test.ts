@@ -16,6 +16,7 @@ import {
   headerLines,
   type Machine,
   QUIET,
+  tablesIn,
 } from "../helpers/round-series.js";
 import { temporaryDir, temporaryProject } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -92,11 +93,6 @@ async function counted(
 /** The cells, separated by two or more spaces, of the first line whose first cell is `first`. */
 function rowOf(lines: readonly string[], first: number): string[] | undefined {
   return lines.map((line) => line.trim().split(/\s{2,}/u)).find(([cell]) => cell === String(first));
-}
-
-/** The lines that hold more than whitespace. */
-function nonEmpty(lines: readonly string[]): string[] {
-  return lines.filter((line) => line.trim() !== "");
 }
 
 /** The names of the round reports directly in `out`, sorted. */
@@ -305,22 +301,22 @@ describe("runCount", () => {
     });
   });
 
-  it("prints with each --table name a part of the full tables, the parts together making all of them", async () => {
-    /** The non-empty lines count.ts prints after its header given `args` and a fresh --out. */
-    async function tablesPrinted(args: readonly string[]): Promise<string[]> {
-      const out = temporaryDir(DIR_PREFIX);
-      const run = await counted([...args, "--out", out]);
-      return nonEmpty(afterHeader(run.lines, out));
-    }
-    const args = ["--counts", "2,4,8", ...SEVEN_ROUNDS];
+  it.each([
+    { name: "counts", index: 0 },
+    { name: "ratios", index: 1 },
+    { name: "rounds", index: 2 },
+  ])(
+    "prints given --table $name that table alone, with no header and no blank line before it",
+    async ({ name, index }) => {
+      const args = ["--counts", "2,4,8", ...SEVEN_ROUNDS];
+      const wholeOut = temporaryDir(DIR_PREFIX);
+      const whole = await counted([...args, "--out", wholeOut]);
 
-    const parts = await Promise.all(
-      ["counts", "ratios", "rounds"].map((name) => tablesPrinted([...args, "--table", name])),
-    );
+      const table = await counted([...args, "--table", name]);
 
-    const full = await tablesPrinted(args);
-    expect(parts.flat().toSorted()).toStrictEqual(full.toSorted());
-  });
+      expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[index]);
+    },
+  );
 
   describe("when --table names no table", () => {
     it("returns 2 listing the table names", async () => {

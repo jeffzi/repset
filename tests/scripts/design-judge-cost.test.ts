@@ -12,6 +12,7 @@ import {
   headerLines,
   type Machine,
   QUIET,
+  tablesIn,
 } from "../helpers/round-series.js";
 import { temporaryDir, temporaryProject } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -199,16 +200,15 @@ describe("runJudgeCost", () => {
   });
 
   describe("--table", () => {
-    it("prints given timings the same lines as without it", async () => {
+    it("prints given timings that table alone, as it stands after the header without it", async () => {
       const wholeOut = temporaryDir(DIR_PREFIX);
-      const tableOut = temporaryDir(DIR_PREFIX);
       const whole = await judged([...JUDGE_ARGS, "--out", wholeOut]);
 
-      const table = await judged([...JUDGE_ARGS, "--out", tableOut, "--table", "timings"]);
+      const table = await judged([...JUDGE_ARGS, "--table", "timings"]);
 
-      expect({ status: table.status, lines: afterHeader(table.lines, tableOut) }).toStrictEqual({
+      expect({ status: table.status, lines: table.lines }).toStrictEqual({
         status: 0,
-        lines: afterHeader(whole.lines, wholeOut),
+        lines: tablesIn(afterHeader(whole.lines, wholeOut))[0],
       });
     });
 

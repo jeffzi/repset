@@ -53,9 +53,9 @@
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, is the one `count.ts`
  * keeps, with the measure, its variants, the timings and the bodies. `--table` prints one table
- * alone, after the header; `--from` prints the same header and tables from a kept directory without
- * measuring. It exits 0 once printed, and 2 on bad arguments, a directory it may not use, an
- * unreadable kept file or header, a wait that ran out, tries spent short of the rounds asked, a
+ * alone, without the header; `--from` prints the same header and tables from a kept directory
+ * without measuring. It exits 0 once printed, and 2 on bad arguments, a directory it may not use,
+ * an unreadable kept file or header, a wait that ran out, tries spent short of the rounds asked, a
  * process that cannot start, or, once printed, when a process it just measured failed, naming each;
  * `--from` names a kept failed process and still exits 0. The tables,
  * each over the processes whose pass ran:

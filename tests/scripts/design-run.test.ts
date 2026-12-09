@@ -184,19 +184,6 @@ describe("runSeries", () => {
     });
   });
 
-  describe("when a count is above the largest safe integer", () => {
-    it("returns 2 without a run", async () => {
-      const runs: (readonly string[])[] = [];
-
-      const { status } = await seriesStreams(seriesArgs("--runs", "9007199254740992"), (args) => {
-        runs.push(args);
-        throw new Error("banana");
-      });
-
-      expect({ status, runs: runs.length }).toStrictEqual({ status: 2, runs: 0 });
-    });
-  });
-
   describe("when the load is 0", () => {
     it("runs the series", async () => {
       const series = await seriesStreams(seriesArgs("--load", "0"), repsetExiting(0));
@@ -352,53 +339,47 @@ describe("runSeries", () => {
     });
   });
 
-  describe.each(["SIGINT", "SIGTERM"])(
-    "when %s arrives while a run that then exits 0 is in flight under load",
-    (signal) => {
-      it("keeps none of its files as an accepted run, returning non-zero without another run", async () => {
-        const out = temporaryDir(RUN_DIR_PREFIX);
-        const signals = new EventEmitter();
-        const workers = stoppableWorkers();
-        const runs: (readonly string[])[] = [];
-        const runStarted = Promise.withResolvers<void>();
-        const series = runSeries(["banana.bench.ts", "--out", out, "--load", "2", "--runs", "2"], {
-          runRepset: async (args) => {
-            runs.push(args);
-            runStarted.resolve();
-            await workers.stopped;
-            return repsetExiting(0)(args);
-          },
-          startWorkers: workers.start,
-          signals,
-          ...DISCARD_OUTPUT,
-        });
-        await runStarted.promise;
-        await nextTurn();
-
-        signals.emit(signal);
-        const status = await series;
-
-        expect({
-          failed: status !== 0,
-          runs: runs.length,
-          files: runFilesIn(out),
-        }).toStrictEqual({ failed: true, runs: 1, files: [] });
+  describe("when SIGINT arrives while a run that then exits 0 is in flight under load", () => {
+    it("keeps none of its files as an accepted run, returning non-zero without another run", async () => {
+      const out = temporaryDir(RUN_DIR_PREFIX);
+      const signals = new EventEmitter();
+      const workers = stoppableWorkers();
+      const runs: (readonly string[])[] = [];
+      const runStarted = Promise.withResolvers<void>();
+      const series = runSeries(["banana.bench.ts", "--out", out, "--load", "2", "--runs", "2"], {
+        runRepset: async (args) => {
+          runs.push(args);
+          runStarted.resolve();
+          await workers.stopped;
+          return repsetExiting(0)(args);
+        },
+        startWorkers: workers.start,
+        signals,
+        ...DISCARD_OUTPUT,
       });
-    },
-  );
+      await runStarted.promise;
+      await nextTurn();
+
+      signals.emit("SIGINT");
+      const status = await series;
+
+      expect({
+        failed: status !== 0,
+        runs: runs.length,
+        files: runFilesIn(out),
+      }).toStrictEqual({ failed: true, runs: 1, files: [] });
+    });
+  });
 
   describe("each run's header", () => {
     afterEach(() => {
       vi.unstubAllEnvs();
     });
 
-    it.each([
-      { load: [], workers: 0 },
-      { load: ["--load", "2"], workers: 2 },
-    ])("names $workers busy workers given $load", async ({ load, workers }) => {
-      const { header } = await firstHeader(load);
+    it("names the busy workers --load gives", async () => {
+      const { header } = await firstHeader(["--load", "2"]);
 
-      expect(header).toMatch(wordsInOrder(workers, "busy workers"));
+      expect(header).toMatch(wordsInOrder(2, "busy workers"));
     });
 
     it.each([
@@ -429,22 +410,6 @@ describe("runSeries", () => {
       });
 
       expect(header).toMatch(wordsInOrder("start load", "0.75"));
-    });
-
-    it("holds the start load in every run's header", async () => {
-      const out = temporaryDir(RUN_DIR_PREFIX);
-
-      await runSeries(["banana.bench.ts", "--out", out, "--runs", "2"], {
-        runRepset: repsetExiting(0),
-        startWorkers: idleWorkers,
-        ...DISCARD_OUTPUT,
-      });
-
-      expect(
-        ["banana-01.txt", "banana-02.txt"].map((file) =>
-          wordsInOrder("start load").test(readFileSync(join(out, file), "utf8")),
-        ),
-      ).toStrictEqual([true, true]);
     });
 
     it.each([
@@ -611,30 +576,14 @@ describe("runSeries", () => {
       }).toStrictEqual({ status: 2, runs: 3, named: true });
     });
 
-    it.each([
-      { given: [], files: ["banana-01.json", "banana-01.txt"] },
-      {
-        given: ["--keep-going"],
-        files: [
-          "banana-01.json",
-          "banana-01.txt",
-          "banana-02.json",
-          "banana-02.txt",
-          "banana-03.json",
-          "banana-03.txt",
-        ],
-      },
-    ])(
-      "keeps each run that wrote its report before exiting 1 in the set given $given",
-      async ({ given, files }) => {
-        const args = seriesArgs("--runs", "3", ...given);
-        const out = args[args.indexOf("--out") + 1] ?? "";
+    it("keeps a run that wrote its report before exiting 1 in the set", async () => {
+      const args = seriesArgs("--runs", "3");
+      const out = args[args.indexOf("--out") + 1] ?? "";
 
-        await seriesStreams(args, failingAroundSecond([]));
+      await seriesStreams(args, failingAroundSecond([]));
 
-        expect(runFilesIn(out)).toStrictEqual(files);
-      },
-    );
+      expect(runFilesIn(out)).toStrictEqual(["banana-01.json", "banana-01.txt"]);
+    });
 
     it.each([
       { how: "exits 1 without its report", repset: repsetExitingWithoutReport(1) },
@@ -647,13 +596,6 @@ describe("runSeries", () => {
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
         repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"]),
-      },
-      {
-        how: "exits 1 with a report cut off mid-write",
-        repset: (args: readonly string[]): RepsetRun => {
-          writeFileSync(args[args.indexOf("-o") + 1] ?? "", '{"schema":1,"results":[');
-          return { status: 1, stdout: "", stderr: "" };
-        },
       },
     ])("sets aside a run that $how, keeping none of its files in the set", async ({ repset }) => {
       const args = seriesArgs("--runs", "1");

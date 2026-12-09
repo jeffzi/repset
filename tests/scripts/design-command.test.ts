@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { runCommand } from "../../scripts/design/contests/command.js";
+import { countOption, runCommand } from "../../scripts/design/contests/command.js";
+import { wordsInOrder } from "../helpers/words-in-order.js";
 
 /** Runs a `banana` command doing `work` on `args`, which it rejects unless empty, recording its output. */
 function bananaRun(work: () => readonly string[], args: readonly string[] = []) {
@@ -53,5 +54,11 @@ describe("runCommand", () => {
     });
 
     expect(run.errors).toStrictEqual(["banana: no kiwi"]);
+  });
+});
+
+describe("countOption", () => {
+  it("throws naming the option, the least count and the value when the value is under it", () => {
+    expect(() => countOption("--kiwi", "banana", 3)).toThrow(wordsInOrder("kiwi", 3, "banana"));
   });
 });

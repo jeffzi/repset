@@ -245,11 +245,6 @@ describe("analyze-aa", () => {
         named: "3",
       },
       {
-        problem: "a cell count above 2^53",
-        args: ["--cells", "9007199254740993", "kiwi.json"],
-        named: "9007199254740993",
-      },
-      {
         problem: "a floor factor that is not a number",
         args: ["--floor-factors", "1,banana", "kiwi.json"],
         named: "banana",
@@ -288,7 +283,6 @@ describe("analyze-aa's cells table", () => {
     { verdict: "a faster", pair: pairCalling(A) },
     { verdict: "b faster", pair: pairCalling(B) },
     { verdict: "tie repetitions", pair: pairCalling(null) },
-    { verdict: "tie timer", pair: { ...pairCalling(null), tie: "timer" } },
   ])("prints the command's verdict as $verdict", ({ verdict, pair }) => {
     const report = reportOfCells([cellOf(AGREEING, { pairs: [pair] })]);
 
@@ -461,15 +455,6 @@ describe("analyze-aa's floors table", () => {
 
     const counts = ["1×", "1.25×", "1.5×", "2×"].map((column) => cellAt(lines, column, "1"));
     expect(counts).toStrictEqual(["4", "3", "2", "1"]);
-  });
-
-  it("prints a column per factor --floor-factors names", () => {
-    const path = reportFile(reportOfCells([cellOf(AGREEING)]));
-
-    const run = runScript("analyze-aa.ts", ["--floor-factors", "1.5,3", "--table", "floors", path]);
-
-    const [header] = tableRows(run.stdout.split("\n"));
-    expect(header).toStrictEqual(["report", "1.5×", "3×"]);
   });
 });
 

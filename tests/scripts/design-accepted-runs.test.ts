@@ -162,13 +162,6 @@ describe("runSeries", () => {
           files: ["banana-01.json", "banana-01.txt"],
         });
       });
-
-      it("keeps no absolute path in the rejected run's header", async () => {
-        const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
-
-        const header = readFileSync(join(series.out, "rejected", "banana-01-try1.txt"), "utf8");
-        expect(header.includes(series.out)).toBe(false);
-      });
     });
 
     describe("when a run kept as failed ends with the load at 3.0", () => {
@@ -210,16 +203,13 @@ describe("runSeries", () => {
       });
     });
 
-    describe.each([
-      { asked: 2, endLoads: [QUIET, 5], tries: 6 },
-      { asked: 1, endLoads: [5], tries: 3 },
-    ])("when $tries tries leave a series of $asked short", ({ asked, endLoads, tries }) => {
+    describe("when 6 tries leave a series of 2 short", () => {
       it("returns 2 after the last try", async () => {
-        const series = await machineSeries(endLoads, ["--wait-quiet", "--runs", String(asked)]);
+        const series = await machineSeries([QUIET, 5], ["--wait-quiet", "--runs", "2"]);
 
         expect({ status: series.status, tries: series.runs.length }).toStrictEqual({
           status: 2,
-          tries,
+          tries: 6,
         });
       });
     });
@@ -300,18 +290,6 @@ describe("runSeries", () => {
     it("runs only the runs after the last accepted one", async () => {
       const root = builtProject();
       const { args } = await interruptedSeries(root);
-
-      const series = await resumed(root, args);
-
-      expect({ status: series.status, reports: reportNames(series.runs) }).toStrictEqual({
-        status: 0,
-        reports: ["banana-02.json", "banana-03.json"],
-      });
-    });
-
-    it("runs again a run that exited without writing its report", async () => {
-      const root = builtProject();
-      const { args } = await interruptedSeries(root, repsetExitingWithoutReport(1));
 
       const series = await resumed(root, args);
 

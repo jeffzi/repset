@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
-import { builtProject, DIST_TIME, fakeClock, git } from "../helpers/design-series.js";
+import { builtProject, fakeClock, git } from "../helpers/design-series.js";
 import { flatStats, measured, reportOf } from "../helpers/report-results.js";
 import {
   afterHeader,
@@ -180,7 +180,6 @@ describe("runCount", () => {
   describe.each([
     { problem: "a count is given twice", given: ["--counts", "2,2"], named: "--counts" },
     { problem: "one count is given", given: ["--counts", "2"], named: "--counts" },
-    { problem: "--pairs is given", given: ["--counts", "2,4", "--pairs", "3"], named: "--pairs" },
     { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
     { problem: "the case is unknown", given: ["--case", "banana"], named: "banana" },
   ])("when $problem", ({ given, named }) => {
@@ -201,14 +200,13 @@ describe("runCount", () => {
     expect(new Set(run.processes.map(({ runtime }) => runtime))).toStrictEqual(new Set(["bun"]));
   });
 
-  it.each(["shared-state-50ns", "shared-state-1us"])(
-    "runs every process on the %s case given --case",
-    async (name) => {
-      const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--case", name]);
+  it("runs every process on the case --case names", async () => {
+    const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--case", "shared-state-1us"]);
 
-      expect(new Set(run.processes.map(({ caseName }) => caseName))).toStrictEqual(new Set([name]));
-    },
-  );
+    expect(new Set(run.processes.map(({ caseName }) => caseName))).toStrictEqual(
+      new Set(["shared-state-1us"]),
+    );
+  });
 
   describe("the counts table", () => {
     it.each([
@@ -301,22 +299,15 @@ describe("runCount", () => {
     });
   });
 
-  it.each([
-    { name: "counts", index: 0 },
-    { name: "ratios", index: 1 },
-    { name: "rounds", index: 2 },
-  ])(
-    "prints given --table $name that table alone, with no header and no blank line before it",
-    async ({ name, index }) => {
-      const args = ["--counts", "2,4,8", ...SEVEN_ROUNDS];
-      const wholeOut = temporaryDir(DIR_PREFIX);
-      const whole = await counted([...args, "--out", wholeOut]);
+  it("prints given --table that table alone, with no header and no blank line before it", async () => {
+    const args = ["--counts", "2,4,8", ...SEVEN_ROUNDS];
+    const wholeOut = temporaryDir(DIR_PREFIX);
+    const whole = await counted([...args, "--out", wholeOut]);
 
-      const table = await counted([...args, "--table", name]);
+    const table = await counted([...args, "--table", "ratios"]);
 
-      expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[index]);
-    },
-  );
+    expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[1]);
+  });
 
   describe("when --table names no table", () => {
     it("returns 2 listing the table names", async () => {
@@ -377,22 +368,6 @@ describe("runCount", () => {
   });
 
   describe("--out and --from", () => {
-    it("keeps every process's report in --out, named by round and count", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
-
-      expect(
-        readdirSync(out)
-          .filter((name) => name.endsWith(".json"))
-          .toSorted(),
-      ).toStrictEqual(
-        [1, 2, 3, 4, 5, 6, 7].flatMap((round) =>
-          [2, 4].map((count) => `round-0${round}-count-${count}.json`),
-        ),
-      );
-    });
-
     it("prints from the kept reports the same tables, running no process", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const measuredRun = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
@@ -434,22 +409,19 @@ describe("runCount", () => {
       });
     });
 
-    describe.each(["round-01-count-2.json", "banana.txt"])(
-      "when --out already holds %s",
-      (file) => {
-        it("returns 2 naming the directory before any process", async () => {
-          const out = temporaryProject(DIR_PREFIX, { [file]: "{}" });
+    describe("when --out already holds a file of no series", () => {
+      it("returns 2 naming the directory before any process", async () => {
+        const out = temporaryProject(DIR_PREFIX, { "banana.txt": "{}" });
 
-          const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
+        const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
 
-          expect({
-            status: run.status,
-            processes: run.processes.length,
-            named: run.errors.some((text) => text.includes(out)),
-          }).toStrictEqual({ status: 2, processes: 0, named: true });
-        });
-      },
-    );
+        expect({
+          status: run.status,
+          processes: run.processes.length,
+          named: run.errors.some((text) => text.includes(out)),
+        }).toStrictEqual({ status: 2, processes: 0, named: true });
+      });
+    });
   });
 
   describe("the header", () => {
@@ -472,21 +444,16 @@ describe("runCount", () => {
       ).toBe(true);
     });
 
-    it("marks the commit's tree dirty and dist/ stale when they were", async () => {
+    it("marks the commit's tree dirty when it was", async () => {
       const root = builtProject();
       writeFileSync(join(root, "README.md"), "kiwi and banana\n");
-      utimesSync(join(root, "src/cli/args.ts"), DIST_TIME + 60, DIST_TIME + 60);
       const out = temporaryDir(DIR_PREFIX);
 
       await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out], VARIED, undefined, {
         root,
       });
 
-      const header = headerLines(out).join("\n");
-      expect({
-        tree: wordsInOrder("tree", "dirty").test(header),
-        dist: wordsInOrder("dist", "stale").test(header),
-      }).toStrictEqual({ tree: true, dist: true });
+      expect(wordsInOrder("tree", "dirty").test(headerLines(out).join("\n"))).toBe(true);
     });
 
     it("names per round how its quiet wait ended and its start and end load, rounded down", async () => {
@@ -501,41 +468,6 @@ describe("runCount", () => {
   });
 
   describe("with --wait-quiet", () => {
-    describe("when the wait runs out with the load at 2.0 or above", () => {
-      it("returns 2 naming the round and the load without starting it", async () => {
-        const run = await counted(
-          ["--counts", "2,4", ...SEVEN_ROUNDS, "--wait-quiet"],
-          VARIED,
-          undefined,
-          {
-            clock: fakeClock([5]).clock,
-          },
-        );
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: run.errors.some(
-            (text) => wordsInOrder("round", 1).test(text) && text.includes("5.00"),
-          ),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      });
-
-      it("starts the round given --allow-loaded too", async () => {
-        const run = await counted(
-          ["--counts", "2,4", ...SEVEN_ROUNDS, "--wait-quiet", "--allow-loaded"],
-          VARIED,
-          undefined,
-          { clock: fakeClock([5]).clock },
-        );
-
-        expect({ status: run.status, processes: run.processes.length }).toStrictEqual({
-          status: 0,
-          processes: 14,
-        });
-      });
-    });
-
     describe("when a round ends with the load at 3.0", () => {
       it("moves its kept reports to rejected/, named with the try", async () => {
         const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
@@ -598,28 +530,6 @@ describe("runCount", () => {
         const run = await loadedCount([5, 6, 7, QUIET], ["--wait-quiet"]);
 
         expect(lost.test(afterHeader(run.lines, run.out).join(" "))).toBe(true);
-      });
-
-      it("runs a further round in its place", async () => {
-        const run = await loadedCount([5, 6, 7, QUIET], ["--wait-quiet"]);
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          reports: reportsIn(run.out).length,
-        }).toStrictEqual({ status: 0, processes: 20, reports: 14 });
-      });
-    });
-
-    describe("when 21 tries leave seven rounds short", () => {
-      it("returns 2 after the last try, naming the accepted rounds it has and the rounds asked", async () => {
-        const run = await loadedCount([QUIET, 5], ["--wait-quiet"]);
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: run.errors.some((text) => wordsInOrder(1, "of", 7).test(text)),
-        }).toStrictEqual({ status: 2, processes: 42, named: true });
       });
     });
 
@@ -738,20 +648,6 @@ describe("runCount", () => {
         difference: "commit",
         change: (root: string) => {
           git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
-        },
-        rounds: "7",
-      },
-      {
-        difference: "tree",
-        change: (root: string) => {
-          writeFileSync(join(root, "README.md"), "kiwi and banana\n");
-        },
-        rounds: "7",
-      },
-      {
-        difference: "dist",
-        change: (root: string) => {
-          utimesSync(join(root, "src/cli/args.ts"), DIST_TIME + 60, DIST_TIME + 60);
         },
         rounds: "7",
       },

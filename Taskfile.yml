@@ -29,7 +29,7 @@ tasks:
       # pytest creates tests/scripts/__pycache__, which bumps that directory's mtime. Run it before
       # vitest so the coverage report is the newest file under tests/, or the quality check calls
       # the report stale.
-      - "{{.MISE}} uv run --locked pytest --cov=scripts tests/scripts/"
+      - "{{.MISE}} uv run --locked pytest"
       # A partial coverage report would skew the quality check.
       - "{{.MISE}} npx vitest run {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--coverage{{end}}"
 
@@ -45,8 +45,8 @@ tasks:
     desc: Run the checks, fixing what they can; ONLY=<names> runs some, files after -- narrow them
     vars:
       STEPS:
-        '{{.ONLY | default "design-tables docs mise-lock lint md fmt links types spelling actions
-        quality security secrets"}}'
+        '{{.ONLY | default "design-tables docs mise-lock lint py-lint md fmt py-fmt links types
+        py-types spelling actions quality security secrets"}}'
     cmds:
       - for:
           var: STEPS
@@ -56,7 +56,7 @@ tasks:
     desc: Fix what the checks can, then delete unused code
     deps: [_deps]
     cmds:
-      - for: [docs, lint, md, fmt]
+      - for: [docs, lint, py-lint, md, fmt, py-fmt]
         task: "_{{.ITEM}}"
       - "{{.MISE}} npx fallow fix --yes --no-create-config"
 
@@ -188,6 +188,19 @@ tasks:
           PATTERN: '\.(ts|tsx|mts|cts|js)$'
           CMD: "{{.MISE}} npx oxlint --fix"
 
+  _py-lint:
+    internal: true
+    deps: [_require-mise]
+    cmds:
+      - task: _on-files
+        vars:
+          PATTERN: '\.py$'
+          CMD: "{{.MISE}} uv run --locked ruff check --fix --force-exclude"
+      - task: _on-files
+        vars:
+          PATTERN: '\.py$'
+          CMD: "{{.MISE}} uv run --locked pymaxlines"
+
   # Copies each docs CODE marker's source file into the markdown, so markdownlint and oxfmt see the
   # embedded code.
   _docs:
@@ -217,6 +230,15 @@ tasks:
           PATTERN: '\.(ts|tsx|mts|cts|js|json|jsonc|md|yml|yaml)$'
           CMD: "{{.MISE}} npx oxfmt --no-error-on-unmatched-pattern"
 
+  _py-fmt:
+    internal: true
+    deps: [_require-mise]
+    cmds:
+      - task: _on-files
+        vars:
+          PATTERN: '\.py$'
+          CMD: "{{.MISE}} uv run --locked ruff format --force-exclude"
+
   _links:
     internal: true
     deps: [_require-mise]
@@ -245,6 +267,12 @@ tasks:
       - task: build
       - "{{.MISE}} npx tsc -p tsconfig.json"
       - "{{.MISE}} npx oxlint --type-aware --disable-nested-config"
+
+  _py-types:
+    internal: true
+    deps: [_require-mise]
+    cmds:
+      - "{{.MISE}} uv run --locked pyrefly check"
 
   _spelling:
     internal: true

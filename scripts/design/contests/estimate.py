@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Prints how often the median of per-repetition ratios points against the signed-rank statistic.
 
 One table, `disagreement`, for record 6. Each body's repetitions on a runtime are cut into
@@ -12,18 +14,21 @@ Usage: uv run --locked scripts/design/contests/estimate.py <report>... [--window
     [--table disagreement]
 """
 
-import argparse
 import statistics
 import sys
-from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
-from numpy.typing import NDArray
-from scipy import stats
-
 import reports
 from reports import Pair
+from scipy import stats
+
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterable, Iterator, Sequence
+
+    from numpy.typing import NDArray
 
 WINDOW = reports.DEFAULT_REPETITIONS
 
@@ -102,7 +107,13 @@ def _disagreement_table(options: argparse.Namespace) -> str:
         sum(count.passing_against for count in counts.values()),
     )
     rows = [
-        [runtime, str(count.windows), str(count.against), str(count.passing), str(count.passing_against)]
+        [
+            runtime,
+            str(count.windows),
+            str(count.against),
+            str(count.passing),
+            str(count.passing_against),
+        ]
         for runtime, count in [*counts.items(), ("all", total)]
     ]
     unit = "bodies" if options.window == 0 else f"windows of {options.window}"

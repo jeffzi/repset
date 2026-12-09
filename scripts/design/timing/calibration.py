@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Prints what calibration settled on for each body, per runtime, from repset reports.
 
 One table, `calibration`. Per runtime and body, over the processes that timed it in the reports
@@ -13,14 +15,12 @@ figure.
 Usage: uv run --locked scripts/design/timing/calibration.py <report>... [--table calibration]
 """
 
-import argparse
 import statistics
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 # The contests' report reader lives beside them; the path is resolved here so the script runs from
 # any directory.
@@ -28,10 +28,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contests"))
 
 import reports
 
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterator, Mapping, Sequence
+
 
 @dataclass(frozen=True, slots=True)
 class Calibrated:
-    """One timed process's sampling: its count, its median sample's span in clock steps, and its warmup."""
+    """A timed process's sampling: its count, median sample span in clock steps and warmup."""
 
     calls: int
     span_steps: float
@@ -48,8 +52,10 @@ def _calibrated(time: Mapping[str, Any]) -> Calibrated:
     calls = reports.whole(sampling["callsPerSample"], "callsPerSample")
     fixed = sampling["callsPerSampleFixed"]
     if not isinstance(fixed, bool):
-        raise ValueError(f"callsPerSampleFixed {fixed!r} is not a boolean")
-    # The report keeps per-call statistics only; a sample's span is its per-call median times its calls.
+        msg = f"callsPerSampleFixed {fixed!r} is not a boolean"
+        raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
+    # The report keeps per-call statistics only; a sample's span is its per-call median times its
+    # calls.
     span_ns = reports.above_zero(time["stats"]["median"], "median") * calls
     return Calibrated(
         calls,
@@ -80,7 +86,9 @@ def load_calibration(paths: Sequence[Path]) -> dict[Key, list[Calibrated]]:
         with reports.fields_of(path):
             for result in reports.read_results(path):
                 processes = cells[result["runtime"]["name"], result["name"]]
-                processes += [_calibrated(m["time"]) for m in result["measurements"] if m["time"] is not None]
+                processes += [
+                    _calibrated(m["time"]) for m in result["measurements"] if m["time"] is not None
+                ]
     return dict(cells)
 
 
@@ -109,9 +117,16 @@ def _row(runtime: str, body: str, processes: Sequence[Calibrated]) -> list[str]:
 
 
 def _calibration_table(options: argparse.Namespace) -> str:
-    rows = [_row(runtime, body, processes) for (runtime, body), processes in sorted(load_calibration(options.reports).items())]
+    rows = [
+        _row(runtime, body, processes)
+        for (runtime, body), processes in sorted(load_calibration(options.reports).items())
+    ]
     header = ["runtime", "body", "n", "calls", "span", "lowest", "warmup", "max", "ms", "count"]
-    return reports.table("Calibration: calls per sample, median sample's span in clock steps, warmup, timing", header, rows)
+    return reports.table(
+        "Calibration: calls per sample, median sample's span in clock steps, warmup, timing",
+        header,
+        rows,
+    )
 
 
 TABLES: dict[str, Callable[[argparse.Namespace], str]] = {"calibration": _calibration_table}

@@ -1,19 +1,21 @@
 import contextlib
 import io
+import itertools
 import json
 import math
 import re
 import statistics
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
 import scipy.stats
-
 import simulate
-from conftest import ContenderResult, ReportFile
 from simulate import Claim, Floats, Noise
 
+if TYPE_CHECKING:
+    from conftest import ContenderResult, ReportFile
 
 # ---------------------------------------------------------------------------
 # noise model
@@ -26,19 +28,23 @@ def contaminated() -> Noise:
     return Noise(normal_spread=0.03, slow_share=0.05, slow_shift=5.0)
 
 
-def test_process_sd_when_contaminated_does_keep_the_normal_part_at_the_normal_spread(contaminated: Noise):
+def test_process_sd_when_contaminated_does_keep_the_normal_part_at_the_normal_spread(
+    contaminated: Noise,
+):
     sd = contaminated.process_sd
 
     # The normal parts of a ratio's two processes add their variances: sqrt(2)·sd is the spread.
     assert sd == pytest.approx(0.03 / math.sqrt(2), rel=1e-12)
 
 
-def test_draw_when_contaminated_does_add_slow_processes_on_top_of_the_normal_spread(contaminated: Noise):
+def test_draw_when_contaminated_does_add_slow_processes_on_top_of_the_normal_spread(
+    contaminated: Noise,
+):
     rng = np.random.default_rng(7)
 
     log_ratios = contaminated.draw(rng, 200_000) - contaminated.draw(rng, 200_000)
 
-    # A process is sd·(z + k·B(p)), of variance sd²(1 + k²·p(1 − p)); a ratio of two has twice that.
+    # A process is sd·(z + k·B(p)), of variance sd²(1 + k²·p(1 - p)); a ratio of two has twice that.
     assert np.std(log_ratios) == pytest.approx(0.03 * math.sqrt(1 + 25 * 0.05 * 0.95), rel=0.02)
 
 
@@ -75,7 +81,7 @@ def test_sign_p_when_ratios_hold_a_zero_does_drop_it():
 
 
 def test_signed_rank_p_when_rank_10_of_100_dissents_does_count_partitions_into_distinct_ranks():
-    log_ratios = 0.01 * np.arange(1, 101)
+    log_ratios = 0.01 * np.arange(1, 101, dtype=np.float64)
     log_ratios[9] *= -1
 
     p = simulate.signed_rank_p(log_ratios)
@@ -89,7 +95,9 @@ SIGNED_RANK_CASES = json.loads(
 )["cases"]
 
 
-@pytest.mark.parametrize("case", [pytest.param(case, id=case["name"]) for case in SIGNED_RANK_CASES])
+@pytest.mark.parametrize(
+    "case", [pytest.param(case, id=case["name"]) for case in SIGNED_RANK_CASES]
+)
 def test_signed_rank_p_when_given_a_fixture_case_does_return_the_judge_p(case: dict[str, object]):
     log_ratios = np.array(case["differences"])
 
@@ -124,7 +132,9 @@ def test_floor_calls_when_ratios_straddle_the_floor_does_count_calls(straddling_
     assert calls.called == 3
 
 
-def test_floor_calls_when_ratios_straddle_the_floor_does_count_wrong_way_calls(straddling_ratios: Floats):
+def test_floor_calls_when_ratios_straddle_the_floor_does_count_wrong_way_calls(
+    straddling_ratios: Floats,
+):
     calls = simulate.floor_calls(straddling_ratios, floor=0.1)
 
     assert calls.wrong_way == 1
@@ -215,7 +225,9 @@ def readings() -> Floats:
     """Log readings over 8 repetitions: contender 1 is fastest, then 2, then 0, every pair the same way in all of them."""
     repetitions = 8
     steps = np.arange(repetitions)
-    return np.column_stack([2 + 0.01 * steps, np.zeros(repetitions), 1 + 0.02 * steps])
+    return np.column_stack([2 + 0.01 * steps, np.zeros(repetitions), 1 + 0.02 * steps]).astype(
+        np.float64
+    )
 
 
 @pytest.fixture
@@ -226,7 +238,9 @@ def neighbors_dissent_once() -> Floats:
     return np.column_stack([fast_to_middle + middle_to_slow, np.zeros(8), fast_to_middle])
 
 
-def test_contest_claims_when_index_order_differs_from_speed_does_claim_by_direction(neighbors_dissent_once: Floats):
+def test_contest_claims_when_index_order_differs_from_speed_does_claim_by_direction(
+    neighbors_dissent_once: Floats,
+):
     # Pair (0, 1) agrees in all 8 repetitions, p = 2 / 256; pairs (0, 2) and (1, 2) each dissent
     # once at rank 3, p = 10 / 256, which the uncorrected test rejects and Holm does not.
     claims = simulate.contest_claims(neighbors_dissent_once)
@@ -246,7 +260,9 @@ def test_contest_claims_when_neighbors_pass_only_uncorrected_does_claim_none_und
     assert claims["Holm, neighbors"] == set()
 
 
-def test_contest_claims_when_index_order_differs_from_speed_does_claim_sorted_neighbors(readings: Floats):
+def test_contest_claims_when_index_order_differs_from_speed_does_claim_sorted_neighbors(
+    readings: Floats,
+):
     claims = simulate.contest_claims(readings)
 
     assert claims["Holm, neighbors"] == {(1, 2), (2, 0)}
@@ -270,7 +286,7 @@ def test_table_stream_when_tables_differ_does_draw_from_different_streams():
 def test_staggered_gaps_when_given_a_gap_does_step_each_contender_by_the_same_ratio_over_its_neighbor():
     gaps = simulate.staggered_gaps(4, 0.05)
 
-    ratios = [(1 + slower) / (1 + faster) for faster, slower in zip(gaps, gaps[1:])]
+    ratios = [(1 + slower) / (1 + faster) for faster, slower in itertools.pairwise(gaps)]
     assert (gaps[0], ratios) == (0.0, pytest.approx([1.05] * 3))
 
 
@@ -278,7 +294,7 @@ def test_contest_claims_when_median_and_hodges_lehmann_disagree_does_claim_by_ho
     # 16 of 30 log ratios are negative, so the median is; they hold ranks 1 to 16, so the negative
     # ranks sum to 136 and p = 0.047. Most Walsh averages are positive, and so is the estimate.
     log_ratios = np.concatenate([-0.01 * np.arange(1, 17), 0.01 * np.arange(17, 31)])
-    readings = np.column_stack([log_ratios, np.zeros(30)])
+    readings = np.column_stack([log_ratios, np.zeros(30)]).astype(np.float64)
 
     claims = simulate.contest_claims(readings)
 
@@ -318,7 +334,11 @@ def table_rows(out: str, record: int) -> list[dict[str, str]]:
 
 def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(default_run: str):
     shared = [
-        [row for row in table_rows(default_run, record) if (row["repetitions"], row["gap"]) == ("7", "5 %")]
+        [
+            row
+            for row in table_rows(default_run, record)
+            if (row["repetitions"], row["gap"]) == ("7", "5 %")
+        ]
         for record in (4, 8)
     ]
     assert shared[0] == shared[1]
@@ -332,7 +352,8 @@ def test_main_when_record_1_calls_a_normal_gap_far_past_the_floor_does_show_ever
     [row] = [
         row
         for row in rows
-        if (row["model"], row["floor"], row["normal spread"], row["gap"]) == ("normal", "1.9 %", "3.0 %", "10 %")
+        if (row["model"], row["floor"], row["normal spread"], row["gap"])
+        == ("normal", "1.9 %", "3.0 %", "10 %")
     ]
     assert row["called"] == "100 %"
 
@@ -345,7 +366,7 @@ def test_main_when_a_cell_has_no_gap_does_print_na_wrong_way_rates(default_run: 
 
 def test_main_when_a_table_prints_a_model_does_print_its_total_spread_beside_it(default_run: str):
     rows = table_rows(default_run, 4)
-    # Contamination multiplies the normal spread by sqrt(1 + 5² × 0.05 × 0.95) = 1.479.
+    # Contamination multiplies the normal spread by sqrt(1 + 5² x 0.05 x 0.95) = 1.479.
     assert {(row["model"], row["normal spread"], row["total spread"]) for row in rows} == {
         ("normal", "3.0 %", "3.0 %"),
         ("contaminated", "3.0 %", "4.4 %"),
@@ -380,9 +401,23 @@ def correction_points(out: str) -> dict[str, list[dict[str, str]]]:
     return points
 
 
-def correction_rows(argv: list[str], capsys: pytest.CaptureFixture[str]) -> dict[tuple[str, str], dict[str, str]]:
+def correction_rows(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> dict[tuple[str, str], dict[str, str]]:
     """Run record 5 alone at one grid point and key its rows by model and rule."""
-    simulate.main(["--simulations", "40", "--contenders", "4", "--group-repetitions", "8", "--table", "5", *argv])
+    simulate.main(
+        [
+            "--simulations",
+            "40",
+            "--contenders",
+            "4",
+            "--group-repetitions",
+            "8",
+            "--table",
+            "5",
+            *argv,
+        ]
+    )
     (rows,) = correction_points(capsys.readouterr().out).values()
     return {(row["model"], row["rule"]): row for row in rows}
 
@@ -395,7 +430,9 @@ def percent(cell: str) -> float:
 def test_main_when_points_are_given_does_print_each_rule_under_both_models_per_point(
     capsys: pytest.CaptureFixture[str],
 ):
-    simulate.main(["--simulations", "40", "--table", "5", "--point", "0.03,0.05,5", "--point", "0.06,0.1,3"])
+    simulate.main(
+        ["--simulations", "40", "--table", "5", "--point", "0.03,0.05,5", "--point", "0.06,0.1,3"]
+    )
 
     points = correction_points(capsys.readouterr().out)
     assert sorted(len(rows) for rows in points.values()) == [6, 6]
@@ -406,14 +443,16 @@ def test_main_when_a_point_is_given_does_print_each_models_total_spread_at_that_
 ):
     rows = correction_rows(["--point", "0.06,0.1,3"], capsys)
 
-    # The point's slow processes multiply its normal part by sqrt(1 + 3² × 0.1 × 0.9) = 1.345.
+    # The point's slow processes multiply its normal part by sqrt(1 + 3² x 0.1 x 0.9) = 1.345.
     assert {(model, row["total spread"]) for (model, _), row in rows.items()} == {
         ("normal", "6.00 %"),
         ("contaminated", "8.07 %"),
     }
 
 
-def test_main_when_no_point_is_given_does_print_the_default_grid(capsys: pytest.CaptureFixture[str]):
+def test_main_when_no_point_is_given_does_print_the_default_grid(
+    capsys: pytest.CaptureFixture[str],
+):
     grid = [
         argument
         for noise in simulate.DEFAULT_POINTS
@@ -440,7 +479,9 @@ def test_main_when_a_point_has_slow_processes_does_print_its_normal_part_alone_b
     # A 0.1 % normal part never hides a 1 % step; 30 % of processes 10 % slow often do.
     rows = correction_rows(["--point", "0.001,0.3,100"], capsys)
 
-    found = {model: percent(rows[(model, "none")]["all 1 %"]) for model in ("normal", "contaminated")}
+    found = {
+        model: percent(rows[(model, "none")]["all 1 %"]) for model in ("normal", "contaminated")
+    }
     assert found["normal"] == 100
     assert found["contaminated"] < 100
 
@@ -451,7 +492,9 @@ def test_main_when_every_contest_claims_an_order_does_print_a_false_rate_of_ever
     # Seed 18's one contest of identical contenders draws readings the uncorrected tests order.
     rows = correction_rows(["--simulations", "1", "--seed", "18", "--point", "0.03,0.05,5"], capsys)
 
-    assert [rows[(model, "none")]["false"] for model in ("contaminated", "normal")] == ["100.0 %"] * 2
+    assert [rows[(model, "none")]["false"] for model in ("contaminated", "normal")] == [
+        "100.0 %"
+    ] * 2
 
 
 def test_main_when_contenders_are_identical_does_print_the_share_of_contests_claiming_an_order(
@@ -518,20 +561,29 @@ CONTESTS = 2000
 SPLIT = [0.5, 0.52, -0.4, -0.42]
 
 
-def aa_results(contender_result: ContenderResult, body: str, log_ratios: list[float]) -> list[dict[str, object]]:
+def aa_results(
+    contender_result: ContenderResult, body: str, log_ratios: list[float]
+) -> list[dict[str, object]]:
     """Return the results of an A/A body whose repetitions read `log_ratios` as ln(b / a)."""
     repetitions = range(1, len(log_ratios) + 1)
     return [
         contender_result(body, "a", [(repetition, 1, 1.0) for repetition in repetitions]),
         contender_result(
-            body, "b", [(repetition, 2, math.exp(ratio)) for repetition, ratio in zip(repetitions, log_ratios)]
+            body,
+            "b",
+            [
+                (repetition, 2, math.exp(ratio))
+                for repetition, ratio in zip(repetitions, log_ratios, strict=False)
+            ],
         ),
     ]
 
 
 def resampled_lines(out: str) -> list[str]:
     """Return the lines of a printed run's resampled table, title and header first."""
-    return next(block for block in out.split("\n\n") if "resampled" in block.partition("\n")[0]).splitlines()
+    return next(
+        block for block in out.split("\n\n") if "resampled" in block.partition("\n")[0]
+    ).splitlines()
 
 
 def resampled_rows(out: str) -> list[dict[str, str]]:
@@ -586,7 +638,10 @@ def test_main_when_reports_are_passed_does_print_a_resampled_row_per_gap_of_each
     contender_result: ContenderResult, report_file: ReportFile, tmp_path: Path
 ):
     first = report_file(
-        [*aa_results(contender_result, "apple", SPLIT), *aa_results(contender_result, "cherry", SPLIT)]
+        [
+            *aa_results(contender_result, "apple", SPLIT),
+            *aa_results(contender_result, "cherry", SPLIT),
+        ]
     ).rename(tmp_path / "first.json")
     second = report_file(aa_results(contender_result, "apple", SPLIT))
 
@@ -609,7 +664,9 @@ def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_sca
 
     out = resample([path])
 
-    found = {row["gap"]: {estimate(row[column])[0] for column in FOUND} for row in resampled_rows(out)}
+    found = {
+        row["gap"]: {estimate(row[column])[0] for column in FOUND} for row in resampled_rows(out)
+    }
     assert found == {"1 %": {0.0}, "5 %": {100.0}}
 
 
@@ -648,27 +705,39 @@ def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carl
 
     # Each contest gives 0 or 1, or for 6 less 7 here 0 or -1: the sample SD is sqrt(p(1 - p)) at n - 1.
     printed = [estimate(row["rank 6"]) for row in resampled_rows(out)]
-    expected = [100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1)) for value, _ in printed]
+    expected = [
+        100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1))
+        for value, _ in printed
+    ]
     assert [se for _, se in printed] == pytest.approx(expected, abs=0.006)
 
 
-def test_main_when_reports_are_passed_does_summarize_each_gap_by_the_mean_over_cells_of_6_less_7(three_cells: Path):
+def test_main_when_reports_are_passed_does_summarize_each_gap_by_the_mean_over_cells_of_6_less_7(
+    three_cells: Path,
+):
     out = resample([three_cells])
 
     differences = {
-        gap: [estimate(row["6 less 7"])[0] for row in resampled_rows(out) if row["gap"] == f"{gap} %"]
+        gap: [
+            estimate(row["6 less 7"])[0] for row in resampled_rows(out) if row["gap"] == f"{gap} %"
+        ]
         for gap in ("1", "5")
     }
     assert {gap: float(match["mean"]) for gap, match in summaries(out).items()} == {
-        gap: pytest.approx(sum(values) / len(values), abs=0.01) for gap, values in differences.items()
+        gap: pytest.approx(sum(values) / len(values), abs=0.01)
+        for gap, values in differences.items()
     }
 
 
-def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_error_over_cells(three_cells: Path):
+def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_error_over_cells(
+    three_cells: Path,
+):
     out = resample([three_cells])
 
     differences = {
-        gap: [estimate(row["6 less 7"])[0] for row in resampled_rows(out) if row["gap"] == f"{gap} %"]
+        gap: [
+            estimate(row["6 less 7"])[0] for row in resampled_rows(out) if row["gap"] == f"{gap} %"
+        ]
         for gap in ("1", "5")
     }
     assert {gap: float(match["se"]) for gap, match in summaries(out).items()} == {
@@ -677,14 +746,18 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_
     }
 
 
-def test_main_when_reports_are_passed_does_print_a_level_corrected_for_every_summary_line(three_cells: Path):
+def test_main_when_reports_are_passed_does_print_a_level_corrected_for_every_summary_line(
+    three_cells: Path,
+):
     out = resample([three_cells])
 
     # Two summary lines share 5 %.
     assert {float(match["level"]) for match in summaries(out).values()} == {97.5}
 
 
-def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_interval(three_cells: Path):
+def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_interval(
+    three_cells: Path,
+):
     out = resample([three_cells])
 
     # Three cells leave 2 degrees of freedom; a 97.5 % interval leaves 1.25 % in each tail.

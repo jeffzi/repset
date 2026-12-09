@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Writes tests/fixtures/signed-rank.json, the expected values tests/signed-rank.test.ts checks.
 
 Each case holds its differences beside `p`, the two-sided exact signed-rank p value with zeros
@@ -12,6 +14,7 @@ so the case past 53 keeps p above 1e-6.
 """
 
 import json
+import pathlib
 import random
 import statistics
 import sys
@@ -80,7 +83,7 @@ def scipy_untied_p(n: int, c: int) -> float:
         scipy's exact two-sided `wilcoxon` p value for those signed ranks.
 
     Raises:
-        AssertionError: When no subset of ranks 1..n sums to c.
+        ValueError: When no subset of ranks 1..n sums to c.
     """
     values = list(range(1, n + 1))
     remaining = c
@@ -88,7 +91,9 @@ def scipy_untied_p(n: int, c: int) -> float:
         if r <= remaining:
             values[r - 1] = -r
             remaining -= r
-    assert remaining == 0
+    if remaining != 0:
+        msg = f"{c} is not a sum of distinct ranks up to {n}"
+        raise ValueError(msg)
     return float(stats.wilcoxon(values, method="exact").pvalue)
 
 
@@ -107,7 +112,7 @@ def critical(n: int, level: float) -> int:
         interval exists at this n and level.
 
     Raises:
-        AssertionError: When scipy's exact p value disagrees with the untied tail.
+        RuntimeError: When scipy's exact p value disagrees with the untied tail.
     """
     alpha = 1 - level
     found = 0
@@ -120,7 +125,9 @@ def critical(n: int, level: float) -> int:
         for c in (found - 1, found):
             ours = min(1.0, float(2 * untied_cdf(n, c)))
             theirs = scipy_untied_p(n, c)
-            assert abs(ours - theirs) <= SCIPY_AGREEMENT_RTOL * theirs, (n, c, ours, theirs)
+            if abs(ours - theirs) > SCIPY_AGREEMENT_RTOL * theirs:
+                msg = f"n = {n}, c = {c}: our p {ours} disagrees with scipy's {theirs}"
+                raise RuntimeError(msg)
     return found
 
 
@@ -137,7 +144,7 @@ def p_value(d: list[float]) -> float:
         The two-sided exact p value, or 1.0 when every difference is zero.
 
     Raises:
-        AssertionError: When n is past `SCIPY_EXACT_MAX_N` and scipy's p is not above
+        RuntimeError: When n is past `SCIPY_EXACT_MAX_N` and scipy's p is not above
             `MIN_P_PAST_EXACT_MAX_N`.
     """
     nonzero = np.array([x for x in d if x != 0])
@@ -146,14 +153,17 @@ def p_value(d: list[float]) -> float:
     magnitudes = np.abs(nonzero)
     if len(np.unique(magnitudes)) == len(magnitudes):
         p = float(stats.wilcoxon(nonzero, method="exact").pvalue)
-        assert len(nonzero) <= SCIPY_EXACT_MAX_N or p > MIN_P_PAST_EXACT_MAX_N, (len(nonzero), p)
+        if len(nonzero) > SCIPY_EXACT_MAX_N and p <= MIN_P_PAST_EXACT_MAX_N:
+            msg = f"scipy's exact p {p} at n = {len(nonzero)} is too small to trust"
+            raise RuntimeError(msg)
         return p
     ranks = stats.rankdata(magnitudes)
 
     def statistic(x: np.ndarray, axis: int) -> np.ndarray:
         return np.sum(np.where(x > 0, ranks, 0), axis=axis)
 
-    result = stats.permutation_test(
+    # scipy documents n_resamples=np.inf as the exact test; scipy-stubs types it as int only.
+    result = stats.permutation_test(  # pyrefly: ignore[no-matching-overload]
         (nonzero,),
         statistic,
         permutation_type="samples",
@@ -197,7 +207,8 @@ def case(name: str, d: list[float]) -> Case:
 def main() -> None:
     """Writes the fixture cases as JSON to the path in argv[1]."""
     out = sys.argv[1]
-    rng = random.Random(20261119)
+    # The fixed seed keeps the fixture cases the same from one run to the next.
+    rng = random.Random(20261119)  # noqa: S311 - fixture data, not a secret
 
     def draws(n: int, mean: float, sd: float = 0.05) -> list[float]:
         return [rng.gauss(mean, sd) for _ in range(n)]
@@ -208,10 +219,10 @@ def main() -> None:
     cases = [
         case("untied, n = 6", draws(6, 0.02)),
         case("ties, n = 10", on_grid(draws(10, 0.02, 0.03))),
-        case("zeros, n = 12", [0.0, 0.0, 0.0] + draws(9, 0.03)),
+        case("zeros, n = 12", [0.0, 0.0, 0.0, *draws(9, 0.03)]),
         case("untied, n = 54", draws(54, 0.01)),
     ]
-    with open(out, "w") as f:
+    with pathlib.Path(out).open("w") as f:
         json.dump(
             {
                 "generator": "scripts/signed-rank-fixtures.py",

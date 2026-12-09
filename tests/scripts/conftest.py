@@ -40,7 +40,11 @@ def contender_result() -> ContenderResult:
 
     def build(body: str, side: str | None, processes: list[ProcessRow]) -> dict[str, object]:
         measurements: list[dict[str, object]] = [
-            {"repetition": repetition, "orderInRepetition": order, "time": {"stats": {"median": median}}}
+            {
+                "repetition": repetition,
+                "orderInRepetition": order,
+                "time": {"stats": {"median": median}},
+            }
             for repetition, order, median in processes
         ]
         return result_of(body, measurements, contender=side)
@@ -54,7 +58,9 @@ def named_report_file(tmp_path: Path) -> NamedReportFile:
 
     def write(name: str, results: list[dict[str, object]]) -> Path:
         path = tmp_path / name
-        path.write_text(json.dumps({"schema": 1, "results": results, "contests": []}), encoding="utf8")
+        path.write_text(
+            json.dumps({"schema": 1, "results": results, "contests": []}), encoding="utf8"
+        )
         return path
 
     return write

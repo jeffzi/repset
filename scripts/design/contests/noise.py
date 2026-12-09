@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Prints how far processes of identical code read apart, per runtime.
 
 Give it reports of contests whose contenders `a` and `b` run identical code, so any gap between them
@@ -14,10 +16,10 @@ is process-to-process noise. `--table <name>` prints one table alone:
 - **slowest** (record 4): the slowest process against the median of its contender's processes, as
   a log ratio and as a percentage above that median.
 - **slow-shape** (record 4): per body, from the paired log ratios, the robust standard deviation
-  (1.4826 × their median absolute deviation); the far share, the share of repetitions more than
+  (1.4826 x their median absolute deviation); the far share, the share of repetitions more than
   `--slow-threshold` robust standard deviations from the median log ratio; their mean distance in
-  those deviations; and the same read as one process slow: share (1 - √(1 - 2 × far share)) / 2 and
-  distance × √2. A repetition is far when one of its processes is slow, since two slow processes
+  those deviations; and the same read as one process slow: share (1 - √(1 - 2 x far share)) / 2 and
+  distance x √2. A repetition is far when one of its processes is slow, since two slow processes
   cancel in the log ratio. A body with no robust spread, or a far share above one half, reads n/a.
 - **settled** (record 9): per body and contender, each calls-per-sample count that at least
   5 processes settled, with their median reading and the median sample's span in
@@ -30,7 +32,6 @@ Usage: uv run --locked scripts/design/contests/noise.py <report>... [--table <na
     [--slow-threshold 3]
 """
 
-import argparse
 import math
 import statistics
 import sys
@@ -38,15 +39,18 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
-from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
-from numpy.typing import NDArray
-from scipy import stats
-
 import reports
 from reports import Pair, Processes, SampledProcess
+from scipy import stats
+
+if TYPE_CHECKING:
+    import argparse
+    from pathlib import Path
+
+    from numpy.typing import NDArray
 
 # Scales a median absolute deviation to the standard deviation of a normal distribution.
 ROBUST_SD_PER_MAD = 1.4826
@@ -129,7 +133,7 @@ def size_order(bodies: Mapping[str, Sequence[Pair]]) -> float:
 
     Returns:
         Spearman's rho between each body's median process median and its spread, NaN with fewer than
-        three bodies of two or more repetitions.
+        three bodies of two or more repetitions, or when every size or every spread is the same.
     """
     spreads = body_spreads(bodies)
     if len(spreads) < MIN_BODIES_TO_ORDER:
@@ -138,6 +142,8 @@ def size_order(bodies: Mapping[str, Sequence[Pair]]) -> float:
         statistics.median(m for pair in bodies[body] for m in (pair.a.median, pair.b.median))
         for body in spreads
     ]
+    if len(set(sizes)) == 1 or len(set(spreads.values())) == 1:
+        return math.nan
     return float(stats.spearmanr(sizes, list(spreads.values())).statistic)
 
 
@@ -250,7 +256,7 @@ def one_process(shape: SlowShape) -> tuple[float, float] | None:
         shape: A body's slow shape.
 
     Returns:
-        The share p = (1 - √(1 - 2s)) / 2 and the distance × √2, or None when the far share is above
+        The share p = (1 - √(1 - 2s)) / 2 and the distance x √2, or None when the far share is above
         one half, which no p gives.
     """
     if shape.share > 1 / 2:
@@ -347,13 +353,22 @@ def _gaps_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
             [
                 runtime,
                 str(sum(len(pairs) for pairs in bodies.values())),
-                reports.percent(largest_gap(pair for pairs in bodies.values() for pair in pairs), 1),
+                reports.percent(
+                    largest_gap(pair for pairs in bodies.values() for pair in pairs), 1
+                ),
                 f"{quietest} {reports.percent(spreads[quietest], 1)}",
                 f"{noisiest} {reports.percent(spreads[noisiest], 1)}",
                 "∞" if math.isinf(ratio) else f"{ratio:.0f}x",
             ]
         )
-    header = ["runtime", "pairs", "largest gap", "quietest body", "noisiest body", "noisiest/quietest"]
+    header = [
+        "runtime",
+        "pairs",
+        "largest gap",
+        "quietest body",
+        "noisiest body",
+        "noisiest/quietest",
+    ]
     return reports.table("Record 1: two processes of identical code", header, rows)
 
 
@@ -430,13 +445,22 @@ def _slow_shape_table(loaded: _Loaded, options: argparse.Namespace) -> str:
         for body, pairs in sorted(bodies.items())
         if len(pairs) >= reports.MIN_REPETITIONS
     ]
-    header = ["runtime", "body", "reps", "robust SD", "far share", "far dist", "1-proc share", "1-proc dist"]
+    header = [
+        "runtime",
+        "body",
+        "reps",
+        "robust SD",
+        "far share",
+        "far dist",
+        "1-proc share",
+        "1-proc dist",
+    ]
     title = f"Record 4: slow shape, far beyond {options.slow_threshold:g} robust SD of ln(b / a)"
     return reports.table(title, header, rows)
 
 
-def _settled_table(loaded: _Loaded, options: argparse.Namespace) -> str:
-    rows = []
+def _settled_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
+    rows: list[list[str]] = []
     sampled = reports.load_sampling(loaded.paths, loaded.cells)
     for cell in sorted(sampled, key=lambda cell: (cell.runtime, cell.body, cell.contender)):
         counts = _settled_counts(sampled[cell], MIN_PROCESSES)
@@ -449,18 +473,30 @@ def _settled_table(loaded: _Loaded, options: argparse.Namespace) -> str:
                 str(calls),
                 str(len(kept)),
                 np.format_float_positional(
-                    statistics.median(process.median for process in kept), precision=4, fractional=False, trim="-"
+                    statistics.median(process.median for process in kept),
+                    precision=4,
+                    fractional=False,
+                    trim="-",
                 ),
                 f"{_span(calls, kept):.0f}",
                 "-" if math.isnan(gap) else reports.percent(gap, 1),
             ]
             for calls, kept in counts.items()
         ]
-    header = ["runtime", "body", "side", "calls/sample", "processes", "median ns", "span steps", "largest gap"]
+    header = [
+        "runtime",
+        "body",
+        "side",
+        "calls/sample",
+        "processes",
+        "median ns",
+        "span steps",
+        "largest gap",
+    ]
     return reports.table("Record 9: reading by settled count", header, rows)
 
 
-def _floor_table(loaded: _Loaded, options: argparse.Namespace) -> str:
+def _floor_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     rows = [
         [runtime, reports.percent(one_run_floor(bodies.values(), FLOOR_QUANTILE), 1)]
         for runtime, bodies in sorted(loaded.paired.items())
@@ -488,7 +524,7 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Prints the tables of records 1, 4 and 9 for the reports `argv` names, or the one `--table` names.
+    """Prints records 1, 4 and 9's tables for the reports `argv` names, or the one `--table` names.
 
     Args:
         argv: The command's arguments, or `None` for the process's own.

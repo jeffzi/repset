@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Prints how much pairing a repetition's two processes cuts the variance, per body and runtime.
 
 One table, `variance`, for record 1. Per body and runtime: the variance of the paired log ratio,
@@ -9,14 +11,17 @@ report, numbered in the order given, and one row, `all`, pooling every report's 
 Usage: uv run --locked scripts/design/contests/pairing.py <report>... [--table variance]
 """
 
-import argparse
 import math
 import statistics
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from typing import TYPE_CHECKING
 
 import reports
 from reports import Pair, Processes
+
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterator, Sequence
 
 
 def _log_medians(pairs: Sequence[Pair]) -> tuple[list[float], list[float]]:
@@ -69,7 +74,11 @@ def within_correlation(pairs: Sequence[Pair]) -> float:
 
 def _of_report(cells: Processes, index: int) -> Processes:
     return {
-        cell: {repetition: process for repetition, process in processes.items() if repetition.report == index}
+        cell: {
+            repetition: process
+            for repetition, process in processes.items()
+            if repetition.report == index
+        }
         for cell, processes in cells.items()
     }
 
@@ -92,10 +101,13 @@ def _variance_table(options: argparse.Namespace) -> str:
         reports.by_runtime(reports.require_pairs(_of_report(cells, index), [path]))
         for index, path in enumerate(options.reports)
     ]
-    rows = []
+    rows: list[list[str]] = []
     for runtime, bodies in sorted(pooled.items()):
         for body, pairs in sorted(reports.repeated(runtime, bodies).items()):
-            by_report = [(str(number), run.get(runtime, {}).get(body, [])) for number, run in enumerate(runs, 1)]
+            by_report = [
+                (str(number), run.get(runtime, {}).get(body, []))
+                for number, run in enumerate(runs, 1)
+            ]
             rows += [
                 _row(runtime, body, report, kept)
                 for report, kept in [*by_report, ("all", pairs)]

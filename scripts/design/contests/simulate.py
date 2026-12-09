@@ -1,22 +1,24 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Prints how often the contest tests find gaps and make false claims, by simulation.
 
 The noise model draws each process's log median independently. The two processes of a repetition
 also share some noise, but that shared term is the same in both and cancels in the log ratio
 ln(b / a), so the model leaves it out. A process's log median is
 
-    sd × (z + k × slow),
+    sd x (z + k x slow),
 
 with z standard normal and `slow` 1 for a share p of processes (`--slow-share`) and 0 otherwise, so
 a slow process reads k of the normal part's standard deviation sd slower. Without
 contamination, p = 0. The normal parts of a log ratio's two processes add their variances, so
 sd = s / sqrt(2) gives the normal part of a repetition's log ratio the standard deviation s, its
 normal spread, with or without contamination. Slow processes add on top: one
-process's variance is sd² × (1 + k² × p × (1 - p)) and a log ratio's is twice that, so a log ratio's
-total spread is s × sqrt(1 + k² × p × (1 - p)). Both processes of a repetition draw from the same
+process's variance is sd² x (1 + k² x p x (1 - p)) and a log ratio's is twice that, so a log ratio's
+total spread is s x sqrt(1 + k² x p x (1 - p)). Both processes of a repetition draw from the same
 distribution, so the log ratio stays symmetric; contender b's reading is then multiplied by 1 + gap.
 Records 1, 4, 5 and 8 show the normal model beside the contaminated one and print each row's total
 spread; every test runs at a two-sided level of 0.05. A claim calls slower the contender
-the Hodges–Lehmann estimate of the pair's log ratios names, as repset's judge does.
+the Hodges-Lehmann estimate of the pair's log ratios names, as repset's judge does.
 
 Each table draws from its own random stream, derived from `--seed` (default 7) and the table's
 name, so printing, leaving out or reordering one table changes no other table's figures.
@@ -49,7 +51,7 @@ share of contests in which the signed-rank test finds b slower on the first rati
 smaller count of them, and on all of them, and the sign test on all of them, each with its Monte
 Carlo standard error; then the share at the smaller count less the share at the default, with the
 standard error of the per-contest differences. A slowdown is found when p < 0.05 and the
-Hodges–Lehmann estimate is positive. Under the table, one line per gap averages that difference over
+Hodges-Lehmann estimate is positive. Under the table, one line per gap averages that difference over
 the cells, with a Student's t interval whose level is Bonferroni-corrected over the summary lines
 printed.
 
@@ -71,15 +73,17 @@ import argparse
 import itertools
 import math
 import sys
-from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+import reports
 from numpy.typing import NDArray
 from scipy import stats
 
-import reports
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
 SEED = 7
 SIMULATIONS = 2000
@@ -92,6 +96,10 @@ REPETITIONS = reports.DEFAULT_REPETITIONS
 FEWER_REPETITIONS = 6
 SIGN_SPREAD = 0.06
 SIGN_REPETITIONS = 8
+# The signed-rank test needs two nonzero log ratios to rank.
+MIN_NONZERO = 2
+# A contaminated model's parts: the normal spread, the slow share and the slow shift.
+MODEL_PARTS = 3
 LOW_FLOOR = 0.019
 HIGH_FLOOR = 0.062
 NOISY_SPREAD = 0.089
@@ -202,7 +210,7 @@ def signed_rank_p(log_ratios: Floats) -> float:
         The p value, 1 when fewer than two log ratios are nonzero.
     """
     nonzero = log_ratios[log_ratios != 0]
-    if len(nonzero) < 2:
+    if len(nonzero) < MIN_NONZERO:
         return 1.0
     ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
     observed = int(ranks[nonzero > 0].sum())
@@ -363,15 +371,17 @@ def _floor_table(options: argparse.Namespace) -> str:
         for model, noise in _models(options, normal_spread).items():
             calls = floor_calls(draw_log_ratios(rng, noise, gap, options.simulations), floor)
             wrong_way = calls.wrong_way / options.simulations if gap > 0 else math.nan
-            rows.append([
-                model,
-                reports.percent(floor, 1),
-                reports.percent(normal_spread, 1),
-                reports.percent(noise.total_spread, 1),
-                reports.percent(gap, 0),
-                reports.percent(calls.called / options.simulations, 0),
-                reports.percent(wrong_way, 1),
-            ])
+            rows.append(
+                [
+                    model,
+                    reports.percent(floor, 1),
+                    reports.percent(normal_spread, 1),
+                    reports.percent(noise.total_spread, 1),
+                    reports.percent(gap, 0),
+                    reports.percent(calls.called / options.simulations, 0),
+                    reports.percent(wrong_way, 1),
+                ]
+            )
     header = ["model", "floor", "normal spread", "total spread", "gap", "called", "wrong way"]
     return reports.table("Record 1: a rank from one run, called past a floor", header, rows)
 
@@ -425,8 +435,8 @@ def _point_cells(
 def _group_table(options: argparse.Namespace) -> str:
     rng = table_stream(options.seed, GROUP_TABLE)
     points = options.point or DEFAULT_POINTS
-    labels = []
-    rows = []
+    labels: list[str] = []
+    rows: list[list[str]] = []
     for noise in points:
         # The slow-shape table's precision, so each point reads as the cell it came from.
         spread = reports.percent(noise.normal_spread)
@@ -452,7 +462,9 @@ def _group_table(options: argparse.Namespace) -> str:
     per_point = len(rows) // len(points)
     grouped = (
         line
-        for label, point_lines in zip(labels, itertools.batched(lines, per_point), strict=True)
+        for label, point_lines in zip(
+            labels, itertools.batched(lines, per_point, strict=True), strict=True
+        )
         for line in (label, *point_lines)
     )
     return "\n".join([title, header_line, *grouped])
@@ -466,15 +478,17 @@ def _rejection_rows(
         draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
         rank = np.mean([signed_rank_p(d) < reports.ALPHA for d in draws])
         sign = np.mean([sign_p(d) < reports.ALPHA for d in draws])
-        rows.append([
-            model,
-            reports.percent(normal_spread, 1),
-            reports.percent(noise.total_spread, 1),
-            str(n),
-            reports.percent(gap, 0),
-            reports.percent(float(rank), 0),
-            reports.percent(float(sign), 0),
-        ])
+        rows.append(
+            [
+                model,
+                reports.percent(normal_spread, 1),
+                reports.percent(noise.total_spread, 1),
+                str(n),
+                reports.percent(gap, 0),
+                reports.percent(float(rank), 0),
+                reports.percent(float(sign), 0),
+            ]
+        )
     return rows
 
 
@@ -528,7 +542,7 @@ def _rejection_tables(options: argparse.Namespace) -> dict[str, str]:
 
 
 def _found(log_ratios: Floats, p_value: Callable[[Floats], float]) -> bool:
-    """Whether a test finds b slower: p below alpha, and the Hodges–Lehmann estimate above 0."""
+    """Whether a test finds b slower: p below alpha, and the Hodges-Lehmann estimate above 0."""
     return p_value(log_ratios) < reports.ALPHA and hodges_lehmann(log_ratios) > 0
 
 
@@ -549,14 +563,17 @@ def _resampled_contests(
     drawn = rng.choice(
         log_ratios, size=(options.simulations, max(options.repetitions, FEWER_REPETITIONS))
     )
-    return np.array([
+    return np.array(
         [
-            _found(contest[:FEWER_REPETITIONS], signed_rank_p),
-            _found(contest[: options.repetitions], signed_rank_p),
-            _found(contest[: options.repetitions], sign_p),
-        ]
-        for contest in drawn
-    ], dtype=np.float64)
+            [
+                _found(contest[:FEWER_REPETITIONS], signed_rank_p),
+                _found(contest[: options.repetitions], signed_rank_p),
+                _found(contest[: options.repetitions], sign_p),
+            ]
+            for contest in drawn
+        ],
+        dtype=np.float64,
+    )
 
 
 def _standard_error(values: Floats) -> float:
@@ -671,10 +688,9 @@ def point(text: str) -> Noise:
         ValueError: When a part is not a number.
     """
     parts = text.split(",")
-    if len(parts) != 3:
-        raise argparse.ArgumentTypeError(
-            f"{text} is not a normal part, a slow share and a slow shift"
-        )
+    if len(parts) != MODEL_PARTS:
+        msg = f"{text} is not a normal part, a slow share and a slow shift"
+        raise argparse.ArgumentTypeError(msg)
     normal_spread, slow_share, slow_shift = parts
     return Noise(
         reports.positive(normal_spread), reports.fraction(slow_share), reports.positive(slow_shift)

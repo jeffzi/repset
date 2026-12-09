@@ -3,9 +3,8 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-import pytest
-
 import memory_spread
+import pytest
 from conftest import find_row
 
 type MemoryReport = Callable[[list[str], list[dict[str, object]]], Path]
@@ -30,7 +29,7 @@ def memory_report(tmp_path: Path) -> MemoryReport:
 
     def write(measure: list[str], results: list[dict[str, object]]) -> Path:
         path = tmp_path / f"report-{next(numbers)}.json"
-        report = {
+        report: dict[str, object] = {
             "schema": 1,
             "interrupted": False,
             "options": {"measure": measure},
@@ -59,7 +58,9 @@ def test_main_when_runs_read_apart_does_print_count_range_distinct_readings_and_
     memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
 ):
     paths = [
-        memory_report(["time", "memory"], [_reading("apple", "a", reading), _reading("apple", "b", 200.0)])
+        memory_report(
+            ["time", "memory"], [_reading("apple", "a", reading), _reading("apple", "b", 200.0)]
+        )
         for reading in (120.0, 100.0, 150.0, 100.0)
     ]
 
@@ -85,12 +86,21 @@ def test_main_when_reports_measured_with_and_without_time_does_keep_each_mode_in
 @pytest.mark.parametrize(
     ("result", "keys"),
     [
-        pytest.param(_contender("apple", "a", None, runtime="bun"), ("bun", "apple", "a"), id="no-memory-block"),
-        pytest.param(_contender("apple", "a", {"median": None}), ("node", "apple", "a"), id="no-median"),
+        pytest.param(
+            _contender("apple", "a", None, runtime="bun"),
+            ("bun", "apple", "a"),
+            id="no-memory-block",
+        ),
+        pytest.param(
+            _contender("apple", "a", {"median": None}), ("node", "apple", "a"), id="no-median"
+        ),
     ],
 )
 def test_main_when_a_contender_read_no_memory_does_print_its_row_as_na(
-    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str], result: dict[str, object], keys: tuple[str, ...]
+    memory_report: MemoryReport,
+    capsys: pytest.CaptureFixture[str],
+    result: dict[str, object],
+    keys: tuple[str, ...],
 ):
     path = memory_report(["time", "memory"], [result])
 
@@ -132,7 +142,10 @@ def test_main_when_a_table_is_named_does_print_it_within_100_characters(
 def test_main_when_the_lowest_reading_is_zero_does_print_highest_over_lowest_as_na(
     memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
 ):
-    paths = [memory_report(["time", "memory"], [_reading("apple", "a", reading)]) for reading in (0.0, 40.0)]
+    paths = [
+        memory_report(["time", "memory"], [_reading("apple", "a", reading)])
+        for reading in (0.0, 40.0)
+    ]
 
     code = memory_spread.main([*map(str, paths), "--table", "time-memory"])
 

@@ -17,10 +17,11 @@ this file. It is gitignored for personal, machine-specific preferences and never
   `docs CODE` comment block of a Markdown file with the file its `src` names, in the language its
   `lang` names (`ts` when it names none). The README's examples live in `docs/snippets/`. To change
   a README example, edit its snippet file; an edit to the fence is overwritten. The types step
-  builds `dist/` before it type-checks. The quality step refuses a coverage report older than
-  `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test` first. `ONLY=<names>` runs
-  some steps; files after `--` narrow them. Security candidates never fail the run: verify each
-  before reporting it.
+  builds `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes
+  through ruff, pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a
+  coverage report older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test`
+  first. `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never
+  fail the run: verify each before reporting it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
 - `task design-tables` — build, then write each table the design records embed to
@@ -130,10 +131,11 @@ user and wait for explicit approval; never promote a suppression into config on 
 ## Module layout
 
 A line-count check caps a file's code lines and a function's: `max-lines` and
-`max-lines-per-function` in `.oxlintrc.json`, with a higher file cap for tests. Blank lines and
-comments, TSDoc included, are not code lines. The cap marks a file that holds more than one concern;
-it is not a budget. These rules decide where code lives. A reason that is not written here does not
-move code: apply the rules as written and report the reason in one line.
+`max-lines-per-function` in `.oxlintrc.json`, with a higher file cap for tests, and
+`[tool.pymaxlines]` in `pyproject.toml` for the Python under `scripts/`. Blank lines and comments,
+TSDoc included, are not code lines. The cap marks a file that holds more than one concern; it is not
+a budget. These rules decide where code lives. A reason that is not written here does not move code:
+apply the rules as written and report the reason in one line.
 
 A module's **importers** are the project modules that import it in any form: a static `import`, an
 `import type`, an `export … from`, or a dynamic `import()`. Tests, files under `scripts/`, and the

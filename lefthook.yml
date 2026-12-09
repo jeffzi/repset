@@ -12,6 +12,11 @@ pre-commit:
       priority: 1
       run: mise exec -- task check ONLY=lint -- {staged_files}
       stage_fixed: true
+    py-lint:
+      priority: 1
+      glob: "**/*.py"
+      run: mise exec -- task check ONLY=py-lint -- {staged_files}
+      stage_fixed: true
     md:
       priority: 2
       run: mise exec -- task check ONLY=md -- {staged_files}
@@ -20,6 +25,11 @@ pre-commit:
       priority: 3
       run: mise exec -- task check ONLY=fmt -- {staged_files}
       stage_fixed: true
+    py-fmt:
+      priority: 3
+      glob: "**/*.py"
+      run: mise exec -- task check ONLY=py-fmt -- {staged_files}
+      stage_fixed: true
     links:
       priority: 3
       run: mise exec -- task check ONLY=links -- {staged_files}
@@ -27,6 +37,10 @@ pre-commit:
       priority: 4
       glob: "**/*.{ts,tsx,mts,cts}"
       run: mise exec -- task check ONLY=types
+    py-types:
+      priority: 4
+      glob: "**/*.py"
+      run: mise exec -- task check ONLY=py-types
     spelling:
       priority: 4
       run: mise exec -- task check ONLY=spelling -- {staged_files}

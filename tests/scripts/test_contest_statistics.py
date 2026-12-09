@@ -2,15 +2,17 @@ import json
 import math
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
-
-import pytest
+from typing import TYPE_CHECKING
 
 import estimate
 import noise
 import pairing
+import pytest
 from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
 from reports import Pair, Process
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 type BodiesReport = Callable[[dict[str, tuple[list[float], list[float]]]], Path]
 type RuntimesReport = Callable[[dict[tuple[str, str], int]], Path]
@@ -39,8 +41,10 @@ def _ratios(log_ratios: list[float]) -> list[Pair]:
 
 
 def _bodies_of_ratios(ratios: dict[str, list[float]]) -> dict[str, tuple[list[float], list[float]]]:
-    """Per body, a's process medians, all 100, and b's, 100 × exp(log ratio) for each log ratio."""
-    return {body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()}
+    """Per body, a's process medians, all 100, and b's, 100 x exp(log ratio) for each log ratio."""
+    return {
+        body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()
+    }
 
 
 @pytest.fixture
@@ -49,7 +53,9 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 
     def write(bodies: dict[str, tuple[list[float], list[float]]]) -> Path:
         results = [
-            contender_result(body, side, [(index + 1, order, median) for index, median in enumerate(medians)])
+            contender_result(
+                body, side, [(index + 1, order, median) for index, median in enumerate(medians)]
+            )
             for body, (a, b) in bodies.items()
             for side, order, medians in (("a", 1, a), ("b", 2, b))
         ]
@@ -62,7 +68,7 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 def sampled_report(named_report_file: NamedReportFile) -> SampledReport:
     """Writes a report of one A/A contest per body on Node from a's (median, calls per sample) per repetition.
 
-    Contender b settles the same counts, reading a's median times exp(0.002 × (repetition index mod 3)).
+    Contender b settles the same counts, reading a's median times exp(0.002 x (repetition index mod 3)).
     """
 
     def measurement(index: int, order: int, median: float, calls: int) -> dict[str, object]:
@@ -120,7 +126,9 @@ def test_main_when_bodies_differ_does_print_each_body_spread(
 
     noise.main([str(path), "--table", "spread"])
 
-    rows = [line.split() for line in capsys.readouterr().out.splitlines() if line.startswith("node ")]
+    rows = [
+        line.split() for line in capsys.readouterr().out.splitlines() if line.startswith("node ")
+    ]
     assert [row[:4] for row in rows] == [
         ["node", "apple", "2", "14.1"],
         ["node", "kiwi", "2", "28.3"],
@@ -148,7 +156,10 @@ def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
     ],
 )
 def test_main_when_gaps_table_prints_does_show_noisiest_over_quietest_ratio(
-    pear: list[float], expected: str, bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
+    pear: list[float],
+    expected: str,
+    bodies_report: BodiesReport,
+    capsys: pytest.CaptureFixture[str],
 ):
     ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": pear}
     path = bodies_report(_bodies_of_ratios(ratios))
@@ -185,7 +196,9 @@ def test_main_when_contenders_differ_does_measure_slowest_against_its_own_conten
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
     # Against b's own median, 200, b's slowest reads ln 1.4158; pooled with a's processes the center drops to about 141.
-    path = bodies_report({"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 200.0 * math.exp(0.3477)])})
+    path = bodies_report(
+        {"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 200.0 * math.exp(0.3477)])}
+    )
 
     noise.main([str(path), "--table", "slowest"])
 
@@ -227,6 +240,18 @@ def test_size_order_when_larger_bodies_are_quieter_does_return_negative_one():
     rho = noise.size_order(bodies)
 
     assert rho == pytest.approx(-1.0)
+
+
+def test_size_order_when_every_body_is_the_same_size_does_return_nan():
+    bodies = {
+        "apple": [_pair(100.0, 100.0), _pair(100.0, 110.0)],
+        "kiwi": [_pair(100.0, 100.0), _pair(100.0, 130.0)],
+        "pear": [_pair(100.0, 100.0), _pair(100.0, 150.0)],
+    }
+
+    rho = noise.size_order(bodies)
+
+    assert math.isnan(rho)
 
 
 def test_slowest_when_cells_differ_does_return_largest_log_excess_over_cell_median():
@@ -419,7 +444,10 @@ def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) 
                 **contender_result(
                     body,
                     side,
-                    [(index + 1, order, 100.0 * math.exp(0.1 * index * (order - 1))) for index in range(count)],
+                    [
+                        (index + 1, order, 100.0 * math.exp(0.1 * index * (order - 1)))
+                        for index in range(count)
+                    ],
                 ),
                 "runtime": {"name": runtime, "version": "1.0.0"},
             }
@@ -451,7 +479,11 @@ def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each
 
     code = pairing.main([str(path)])
 
-    rows = [line.split()[:2] for line in capsys.readouterr().out.splitlines() if line.startswith(("node ", "bun "))]
+    rows = [
+        line.split()[:2]
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith(("node ", "bun "))
+    ]
     assert code == 0
     assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
@@ -465,8 +497,12 @@ def runs_reports(
     def write(runs: list[list[Pair]]) -> list[str]:
         paths = []
         for number, pairs in enumerate(runs, start=1):
-            a = contender_result("apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)])
-            b = contender_result("apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)])
+            a = contender_result(
+                "apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)]
+            )
+            b = contender_result(
+                "apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)]
+            )
             paths.append(str(named_report_file(f"report-{number}.json", [a, b])))
         return paths
 
@@ -477,8 +513,16 @@ def test_main_when_two_reports_ran_a_body_does_print_a_row_per_report_and_the_po
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
-        [_pair(math.exp(0.0), math.exp(1.0)), _pair(math.exp(1.0), math.exp(1.0)), _pair(math.exp(2.0), math.exp(3.0))],
-        [_pair(math.exp(0.0), math.exp(0.5)), _pair(math.exp(1.0), math.exp(0.5)), _pair(math.exp(2.0), math.exp(2.2))],
+        [
+            _pair(math.exp(0.0), math.exp(1.0)),
+            _pair(math.exp(1.0), math.exp(1.0)),
+            _pair(math.exp(2.0), math.exp(3.0)),
+        ],
+        [
+            _pair(math.exp(0.0), math.exp(0.5)),
+            _pair(math.exp(1.0), math.exp(0.5)),
+            _pair(math.exp(2.0), math.exp(2.2)),
+        ],
     ]
     paths = runs_reports(runs)
 
@@ -497,7 +541,11 @@ def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
-        [_pair(math.exp(0.0), math.exp(1.0)), _pair(math.exp(1.0), math.exp(1.0)), _pair(math.exp(2.0), math.exp(3.0))],
+        [
+            _pair(math.exp(0.0), math.exp(1.0)),
+            _pair(math.exp(1.0), math.exp(1.0)),
+            _pair(math.exp(2.0), math.exp(3.0)),
+        ],
         [_pair(math.exp(0.0), math.exp(0.5))],
     ]
     paths = runs_reports(runs)
@@ -575,7 +623,9 @@ def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
     }
     results = [
         {
-            **contender_result(body, side, [(index + 1, order, median) for index, median in enumerate(medians)]),
+            **contender_result(
+                body, side, [(index + 1, order, median) for index, median in enumerate(medians)]
+            ),
             "runtime": {"name": runtime, "version": "1.0.0"},
         }
         for (runtime, body), log_ratios in cells.items()
@@ -611,7 +661,10 @@ def test_main_when_a_table_is_named_does_print_it_within_100_characters(
     bodies = ["aa-setup-per-call", "aa-allocating", "aa-inlined"]
     path = sampled_report(
         {
-            body: [(100.0 * (k + 1) * math.exp(0.3 if index == 6 else 0.01 * index), 100) for index in range(7)]
+            body: [
+                (100.0 * (k + 1) * math.exp(0.3 if index == 6 else 0.01 * index), 100)
+                for index in range(7)
+            ]
             for k, body in enumerate(bodies)
         }
     )

@@ -25,6 +25,7 @@ import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned, wrapped } from "../../../src/utils.js";
+import { MARKDOWN_WIDTH } from "./command.js";
 import {
   analysisOptions,
   type AnalysisOptions,
@@ -52,9 +53,6 @@ const OUTLIER_PERCENT = 5;
 
 /** A repetition this far from its cell's pooled estimate, in log ratio, counts as an outlier. */
 const OUTLIER = Math.log(1 + OUTLIER_PERCENT / 100);
-
-/** The longest line a table prints, the width `task check`'s Markdown step allows in a code block. */
-const WIDTH = 100;
 
 const TABLES = ["calls", "floors"] as const;
 
@@ -135,7 +133,7 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
       ...wrapped(
         `  tie in run ${run}: p ${pair.p.toPrecision(3)}, repetitions`,
         ratios.map(percent),
-        WIDTH,
+        MARKDOWN_WIDTH,
       ),
     );
   }
@@ -192,7 +190,7 @@ function cellLines(key: string, cell: Cell): string[] {
     ...wrapped(
       `  ${outliers.length} repetitions more than ${OUTLIER_PERCENT} % from the estimate:`,
       outliers,
-      WIDTH,
+      MARKDOWN_WIDTH,
     ),
     ...cell.ties,
   ];

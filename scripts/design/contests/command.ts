@@ -6,6 +6,12 @@ import { countFrom } from "../../../src/command-line.js";
 import { thrownMessage } from "../../../src/utils.js";
 
 /**
+ * The longest line the design records' Markdown holds in a code block: the line length
+ * `.markdownlint-cli2.jsonc` gives MD013.
+ */
+export const MARKDOWN_WIDTH = 100;
+
+/**
  * Reads a command-line option's count of `least` or more.
  *
  * @param option - The option the value belongs to, which the error names.

@@ -41,13 +41,14 @@ import {
   type CollectionDetector,
   gcProfilerDetector,
   measureMemory,
+  PASS_CALLS,
   sampledHeapReading,
   type SampleReading,
 } from "../../../dist/child.js";
 import { type Case, collectGarbage, measure, MeasureError } from "../../../dist/measure/measure.js";
 import { thrownMessage } from "../../../dist/utils.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
-import { REPSET_START, SAMPLE_BUDGETS, START } from "./pass-start.js";
+import { SAMPLE_BUDGETS, START } from "./pass-start.js";
 
 type Collector = NonNullable<typeof globalThis.gc>;
 
@@ -130,10 +131,10 @@ interface PassSettings {
  */
 export function settingsOf(measureName: string, variant: string): PassSettings {
   if (measureName === "collection" && variant === "repset") {
-    return { collect: collectGarbage, startCalls: REPSET_START };
+    return { collect: collectGarbage, startCalls: PASS_CALLS };
   }
   if (measureName === "collection" && variant === "no-collection") {
-    return { collect: noCollection, startCalls: REPSET_START };
+    return { collect: noCollection, startCalls: PASS_CALLS };
   }
   if (measureName === "start" && START.test(variant)) {
     return { collect: collectGarbage, startCalls: Number(variant) };
@@ -265,7 +266,7 @@ function readingVariantOf(variant: string): ReadingVariant {
  */
 export function readingSettingsOf(variant: string, fill: string): ReadingSettings {
   const collect = collectThenFill(fillBytesOf(fill));
-  return { collect, startCalls: REPSET_START, ...readingVariantOf(variant) };
+  return { collect, startCalls: PASS_CALLS, ...readingVariantOf(variant) };
 }
 
 /**

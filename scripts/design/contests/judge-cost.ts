@@ -43,7 +43,7 @@ import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { property, thrownMessage } from "../../../src/utils.js";
 import { CONSOLE_OUTPUT, countOption } from "./command.js";
-import { rejectedTable, triesOf } from "./count-tables.js";
+import { rejectedTable, rightAligned, triesOf } from "./count-tables.js";
 import {
   type RoundScript,
   roundFile,
@@ -70,10 +70,6 @@ type TableName = (typeof TABLES)[number];
 
 /** A kept timing's file name (see `roundFile`): its round, then its repetition count. */
 const TIMING_FILE = /^round-(\d+)-repetitions-(\d+)\.json$/u;
-
-const REPETITIONS_LABEL = "repetitions";
-const TIMINGS_LABEL = "timings";
-const MEDIAN_LABEL = "median s per pair";
 
 /**
  * Times judging one pair of log ratios once.
@@ -246,18 +242,14 @@ function timingsTable(dir: string, rounds: readonly number[]): string[] {
     const seconds = rounds.flatMap((round) =>
       keptSeconds(join(dir, timingFile(round, count)), count),
     );
-    return [
-      String(count).padStart(REPETITIONS_LABEL.length),
-      String(seconds.length).padStart(TIMINGS_LABEL.length),
-      medianOf(seconds).toFixed(4).padStart(MEDIAN_LABEL.length),
-    ].join("  ");
+    return [String(count), String(seconds.length), medianOf(seconds).toFixed(4)];
   });
-  return [
+  return rightAligned(
     `# contests record 4: judging one pair at level ${String(LEVEL)}, ` +
       `median of every timing over ${String(rounds.length)} rounds`,
-    `${REPETITIONS_LABEL}  ${TIMINGS_LABEL}  ${MEDIAN_LABEL}`,
-    ...rows,
-  ];
+    ["repetitions", "timings", "median s per pair"],
+    rows,
+  );
 }
 
 /**

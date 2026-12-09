@@ -3,7 +3,6 @@
  */
 import { basename } from "node:path";
 
-import { thrownMessage } from "../../../src/utils.js";
 import type { SeriesPlan } from "./accepted-runs.js";
 import { countOption } from "./command.js";
 
@@ -22,9 +21,6 @@ export const PROGRAM = "run.ts";
 export const USAGE = `usage: ${PROGRAM} <bench> --out <dir> [--runs <k>] [--load <n> | --wait-quiet [--allow-loaded]] [--keep-going] [--resume] [repset options...]`;
 
 const BENCH_SUFFIX = ".bench.ts";
-
-/** Thrown for arguments the series cannot run with; its message names the argument. */
-class UsageError extends Error {}
 
 /** The series' own options that take a value; every option outside these and {@link FLAGS} goes to repset. */
 const VALUE_OPTIONS: ReadonlySet<string> = new Set(["--out", "--runs", "--load"]);
@@ -57,7 +53,7 @@ interface SplitOptions {
  * @param fallback - The count when the option is not given.
  * @param least - The smallest count allowed.
  * @returns The count.
- * @throws UsageError when the option is given without a value, or with one that is not decimal
+ * @throws Error when the option is given without a value, or with one that is not decimal
  *   digits naming a safe integer of `least` or more.
  */
 function countOf(
@@ -68,12 +64,8 @@ function countOf(
 ): number {
   if (!values.has(option)) return fallback;
   const value = values.get(option);
-  if (value === undefined) throw new UsageError(`${option} needs a value`);
-  try {
-    return countOption(option, value, least);
-  } catch (error) {
-    throw new UsageError(thrownMessage(error), { cause: error });
-  }
+  if (value === undefined) throw new Error(`${option} needs a value`);
+  return countOption(option, value, least);
 }
 
 /**
@@ -81,7 +73,7 @@ function countOf(
  *
  * @param rest - The arguments after the bench file.
  * @returns The series' options and the arguments left for repset, in order.
- * @throws UsageError when repset's own output option is given.
+ * @throws Error when repset's own output option is given.
  */
 function splitOptions(rest: readonly string[]): SplitOptions {
   const values = new Map<string, string | undefined>();
@@ -89,7 +81,7 @@ function splitOptions(rest: readonly string[]): SplitOptions {
   const repsetArgs: string[] = [];
   for (let index = 0; index < rest.length; index++) {
     const arg = rest[index] ?? "";
-    if (OUTPUT_OPTIONS.has(arg)) throw new UsageError(`${arg} is set per run from --out`);
+    if (OUTPUT_OPTIONS.has(arg)) throw new Error(`${arg} is set per run from --out`);
     if (VALUE_OPTIONS.has(arg)) values.set(arg, rest[++index]);
     else if (FLAGS.has(arg)) flags.add(arg);
     else repsetArgs.push(arg);
@@ -118,27 +110,25 @@ function startArgsOf(args: readonly string[]): string[] {
  *
  * @param args - The command's arguments.
  * @returns The series.
- * @throws UsageError when the bench file or `--out` is missing, the bench file's name does not end
+ * @throws Error when the bench file or `--out` is missing, the bench file's name does not end
  *   in `.bench.ts`, a count is not a whole number in range, repset's own output option is given,
  *   `--allow-loaded` comes without `--wait-quiet`, or `--wait-quiet` comes with a `--load` above 0.
  */
 export function parseSeries(args: readonly string[]): SeriesArgs {
   const [bench, ...rest] = args;
-  if (bench === undefined || bench.startsWith("-")) throw new UsageError("no bench file given");
+  if (bench === undefined || bench.startsWith("-")) throw new Error("no bench file given");
   if (!bench.endsWith(BENCH_SUFFIX)) {
-    throw new UsageError(`the bench file ${bench} does not end in ${BENCH_SUFFIX}`);
+    throw new Error(`the bench file ${bench} does not end in ${BENCH_SUFFIX}`);
   }
   const { values, flags, repsetArgs } = splitOptions(rest);
   const out = values.get("--out");
-  if (out === undefined) throw new UsageError("no --out directory given");
+  if (out === undefined) throw new Error("no --out directory given");
   const waitQuiet = flags.has("--wait-quiet");
   const allowLoaded = flags.has("--allow-loaded");
-  if (allowLoaded && !waitQuiet) throw new UsageError("--allow-loaded needs --wait-quiet");
+  if (allowLoaded && !waitQuiet) throw new Error("--allow-loaded needs --wait-quiet");
   const load = countOf("--load", values, 0, 0);
   if (waitQuiet && load > 0) {
-    throw new UsageError(
-      "--wait-quiet cannot come with --load: it would wait out the workers' load",
-    );
+    throw new Error("--wait-quiet cannot come with --load: it would wait out the workers' load");
   }
   return {
     bench,

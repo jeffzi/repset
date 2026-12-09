@@ -103,7 +103,7 @@ function comparisonsOf(groups: readonly (readonly Reading[])[]): Comparison[] {
 }
 
 /** Lines of right-aligned columns two spaces apart, under a title line and a header line. */
-function aligned(
+export function rightAligned(
   title: string,
   header: readonly string[],
   rows: readonly (readonly string[])[],
@@ -118,7 +118,7 @@ function aligned(
 
 function countsTable(groups: readonly (readonly Reading[])[]): string[] {
   const rounds = valueAt(groups, 0).length;
-  return aligned(
+  return rightAligned(
     `# each count's processes over ${String(rounds)} rounds`,
     ["count", "processes", "median ns/call", "log spread", "distinct medians", "clock steps"],
     groups.map((group) => {
@@ -136,7 +136,7 @@ function countsTable(groups: readonly (readonly Reading[])[]): string[] {
 }
 
 function ratiosTable(largest: number, comparisons: readonly Comparison[]): string[] {
-  return aligned(
+  return rightAligned(
     `# each count over ${String(largest)}: Hodges–Lehmann ratio, exact interval, signed-rank p`,
     ["count", `ratio to ${String(largest)}`, "low", "high", "level", "p"],
     comparisons.map(({ count, logRatios, estimate, interval, level }) => [
@@ -168,7 +168,7 @@ export function roundsForMargin(rounds: number, halfWidth: number): number {
 }
 
 function roundsTable(comparisons: readonly Comparison[]): string[] {
-  return aligned(
+  return rightAligned(
     `# the rounds each comparison needs for its interval to fit the ${percentOf(MARGIN, 0)} margin`,
     ["count", "rounds run", "margin", "half-width", "rounds for margin"],
     comparisons.map(({ count, logRatios, interval }) => {
@@ -197,7 +197,7 @@ function lastAttempts(
 }
 
 function rejectedSection(rejected: readonly RoundTry[]): string[] {
-  return aligned(
+  return rightAligned(
     "# rounds rejected for their end load: each try's start and end one-minute load",
     ["round", "try", "start load", "end load"],
     rejected.map(({ round, attempt, startLoad, endLoad }) => [
@@ -210,7 +210,7 @@ function rejectedSection(rejected: readonly RoundTry[]): string[] {
 }
 
 function lostSection(lost: readonly (readonly [number, readonly RoundTry[]])[]): string[] {
-  return aligned(
+  return rightAligned(
     `# rounds lost after ${String(TRIES_PER_RUN)} rejected tries: each try's start/end load`,
     ["round", "loads"],
     lost.map(([round, roundTries]) => [

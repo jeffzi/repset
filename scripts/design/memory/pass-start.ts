@@ -1,9 +1,5 @@
-// The calls per sample the memory pass starts at, and the sample byte budgets `reading` sweeps
-// around repset's own.
-import { PASS_CALLS, SAMPLE_BYTES } from "../../../dist/child.js";
-
-/** The calls per sample repset's own pass starts at, which `collection` starts both variants at. */
-export const REPSET_START = PASS_CALLS;
+// The starts `start` takes, and the sample byte budgets `reading` sweeps around repset's own.
+import { SAMPLE_BYTES } from "../../../dist/child.js";
 
 /** A start `start` takes: a whole number of 1 or more, without a leading zero. */
 export const START = /^[1-9]\d*$/u;

@@ -80,11 +80,12 @@
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PASS_CALLS } from "../../../dist/child.js";
 import { hasHeapReading } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, valueAt, wrapped } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
-import { CONSOLE_OUTPUT } from "../contests/command.js";
+import { CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText, NOT_AVAILABLE, percentOf } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
@@ -124,7 +125,7 @@ import {
   type Timing,
   TIMINGS,
 } from "./memory-pass-kept.js";
-import { REPSET_START, SAMPLE_BUDGETS, START } from "./pass-start.js";
+import { SAMPLE_BUDGETS, START } from "./pass-start.js";
 
 const PROGRAM = "memory-pass-variants.ts";
 
@@ -168,9 +169,6 @@ const BUDGET_VARIANTS = [...SAMPLE_BUDGETS.keys()].map((budget) => `repset ${bud
 const YOUNG_PAGE = 256 * 1024;
 
 const MIB = 1024 * 1024;
-
-/** The longest header line, which the design records embed under markdownlint's line length. */
-const HEADER_WIDTH = 100;
 
 const TABLES = ["collection", "start", "reading", "rejected"] as const;
 
@@ -403,7 +401,7 @@ function readingsOf(read: readonly ReadLine[]): number[] {
 
 /**
  * The `collection` table: per body, timing and variant, the processes, their end counts, those
- * that ended under {@link REPSET_START}, the flagged pairs and the median bytes per call.
+ * that ended under {@link PASS_CALLS}, the flagged pairs and the median bytes per call.
  *
  * @param lines - Every kept line.
  * @returns The table's lines; none when no line is `collection`'s.
@@ -421,7 +419,7 @@ function collectionTable(lines: readonly KeptLine[]): string[] {
       String(read.length),
       lowest,
       median,
-      String(read.filter(({ callsPerSample }) => callsPerSample < REPSET_START).length),
+      String(read.filter(({ callsPerSample }) => callsPerSample < PASS_CALLS).length),
       String(read.reduce((sum, { flaggedPairs }) => sum + flaggedPairs, 0)),
       medianText(readings, 1),
     ];
@@ -660,7 +658,7 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
         bodiesOf(measure).map(({ name, bytesPerCall }) =>
           bytesPerCall === null ? name : `${name} (${String(bytesPerCall)} B)`,
         ),
-        HEADER_WIDTH - 1,
+        MARKDOWN_WIDTH - 1,
       ).map((line, index) => (index === 0 ? line : `#${line}`)),
     ],
     measure: (measurement, dir, round) => measureRound(measurement, dir, round, context),

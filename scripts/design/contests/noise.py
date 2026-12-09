@@ -112,13 +112,13 @@ def spread_ratio(spreads: Mapping[str, float]) -> float:
         spreads: Each body's spread.
 
     Returns:
-        The ratio, infinite when the smallest spread is zero.
+        The ratio, infinite when the smallest spread is under `NO_SPREAD`.
 
     Raises:
         ValueError: `spreads` is empty.
     """
     smallest = min(spreads.values())
-    return math.inf if smallest == 0 else max(spreads.values()) / smallest
+    return math.inf if smallest < NO_SPREAD else max(spreads.values()) / smallest
 
 
 def size_order(bodies: Mapping[str, Sequence[Pair]]) -> float:
@@ -342,6 +342,7 @@ def _gaps_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
         spreads = body_spreads(reports.repeated(runtime, bodies))
         quietest = min(spreads, key=spreads.__getitem__)
         noisiest = max(spreads, key=spreads.__getitem__)
+        ratio = spread_ratio(spreads)
         rows.append(
             [
                 runtime,
@@ -349,7 +350,7 @@ def _gaps_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
                 reports.percent(largest_gap(pair for pairs in bodies.values() for pair in pairs), 1),
                 f"{quietest} {reports.percent(spreads[quietest], 1)}",
                 f"{noisiest} {reports.percent(spreads[noisiest], 1)}",
-                f"{spread_ratio(spreads):.0f}x",
+                "∞" if math.isinf(ratio) else f"{ratio:.0f}x",
             ]
         )
     header = ["runtime", "pairs", "largest gap", "quietest body", "noisiest body", "noisiest/quietest"]

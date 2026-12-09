@@ -126,7 +126,7 @@ node     700    59.7 %       aa-1us 0.2 %      aa-inlined 10.1 %  65x
 ```text
 Record 1: two processes of identical code
 runtime  pairs  largest gap  quietest body   noisiest body         noisiest/quietest
-bun      700    223.3 %      aa-each 0.0 %   aa-allocating 33.5 %  262183513067x
+bun      700    223.3 %      aa-each 0.0 %   aa-allocating 33.5 %  ∞
 node     700    56.1 %       aa-100us 0.1 %  aa-inlined 10.4 %     146x
 ```
 

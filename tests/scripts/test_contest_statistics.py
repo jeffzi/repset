@@ -140,6 +140,25 @@ def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
     assert row[3].split()[0] == "pear"
 
 
+@pytest.mark.parametrize(
+    ("pear", "expected"),
+    [
+        pytest.param([0.0, 0.1], "4x", id="finite"),
+        pytest.param([0.0, 0.0], "∞", id="quietest-has-no-spread"),
+    ],
+)
+def test_main_when_gaps_table_prints_does_show_noisiest_over_quietest_ratio(
+    pear: list[float], expected: str, bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
+):
+    ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": pear}
+    path = bodies_report(_bodies_of_ratios(ratios))
+
+    noise.main([str(path), "--table", "gaps"])
+
+    [row] = find_rows(capsys.readouterr().out, "node")
+    assert row[5] == expected
+
+
 def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
@@ -180,6 +199,22 @@ def test_spread_ratio_when_bodies_differ_does_divide_largest_by_smallest():
     ratio = noise.spread_ratio(spreads)
 
     assert ratio == pytest.approx(30.0)
+
+
+def test_spread_ratio_when_smallest_spread_is_float_error_does_return_infinity():
+    spreads = {"apple": 1e-15, "kiwi": 0.3}
+
+    ratio = noise.spread_ratio(spreads)
+
+    assert ratio == math.inf
+
+
+def test_spread_ratio_when_smallest_spread_is_no_spread_does_return_finite_ratio():
+    spreads = {"apple": noise.NO_SPREAD, "kiwi": 0.3}
+
+    ratio = noise.spread_ratio(spreads)
+
+    assert ratio == pytest.approx(0.3 / noise.NO_SPREAD)
 
 
 def test_size_order_when_larger_bodies_are_quieter_does_return_negative_one():

@@ -24,6 +24,8 @@ from typing import Any
 
 REPORT_SCHEMA = 1
 DEFAULT_REPETITIONS = 7
+# The two-sided level every contest test runs at.
+ALPHA = 0.05
 # A spread or an effect over a body's repetitions needs two or more of them.
 MIN_REPETITIONS = 2
 # What a table prints where a statistic has no value.
@@ -376,6 +378,13 @@ def percent(value: float, digits: int = 2) -> str:
         The percentage, such as "12.34 %", or "n/a".
     """
     return NOT_AVAILABLE if math.isnan(value) else f"{100 * value:.{digits}f} %"
+
+
+def figure(value: float | None, spec: str) -> str:
+    """Formats `value` with the format spec `spec`; `None` and NaN format as "n/a"."""
+    if value is None or math.isnan(value):
+        return NOT_AVAILABLE
+    return format(value, spec)
 
 
 def fraction(text: str) -> float:

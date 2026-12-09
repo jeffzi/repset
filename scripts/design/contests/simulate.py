@@ -7,10 +7,10 @@ ln(b / a), so the model leaves it out. A process's log median is
     sd × (z + k × slow),
 
 with z standard normal and `slow` 1 for a share p of processes (`--slow-share`) and 0 otherwise, so
-a slow process reads k (`--slow-shift`) of the normal part's standard deviation sd slower. Without
+a slow process reads k of the normal part's standard deviation sd slower. Without
 contamination, p = 0. The normal parts of a log ratio's two processes add their variances, so
 sd = s / sqrt(2) gives the normal part of a repetition's log ratio the standard deviation s, its
-normal spread (`--normal-spread`), with or without contamination. Slow processes add on top: one
+normal spread, with or without contamination. Slow processes add on top: one
 process's variance is sd² × (1 + k² × p × (1 - p)) and a log ratio's is twice that, so a log ratio's
 total spread is s × sqrt(1 + k² × p × (1 - p)). Both processes of a repetition draw from the same
 distribution, so the log ratio stays symmetric; contender b's reading is then multiplied by 1 + gap.
@@ -45,11 +45,11 @@ A fifth table, `--table resampled`, prints only when A/A reports are passed: rec
 on measured noise instead of a model. Each cell, a body on one runtime, holds the log ratios
 ln(b / a) its repetitions measured. Each contest draws the default repetition count of them with
 replacement and adds a gap on the log scale, ln(1 + gap). Per gap, a row prints the share of
-contests in which the signed-rank test finds b slower on the first `--fewer-repetitions` ratios and
-on all of them, and the sign test on all of them, each with its Monte Carlo standard error; then the
-share at the smaller count less the share at the default, with the standard error of the
-per-contest differences. A slowdown is found when p < 0.05 and the Hodges–Lehmann estimate is
-positive. Under the table, one line per gap averages that difference over the cells, with a
+contests in which the signed-rank test finds b slower on the first ratios, record 8's smaller count
+of them, and on all of them, and the sign test on all of them, each with its Monte Carlo standard
+error; then the share at the smaller count less the share at the default, with the standard error
+of the per-contest differences. A slowdown is found when p < 0.05 and the Hodges–Lehmann estimate
+is positive. Under the table, one line per gap averages that difference over the cells, with a
 Student's t interval whose level is Bonferroni-corrected over the summary lines printed.
 
 The defaults read from the committed A/A outputs, under `scripts/design/tables/`:
@@ -60,7 +60,7 @@ The defaults read from the committed A/A outputs, under `scripts/design/tables/`
   the cell's robust SD as the normal part, and its 1-proc share and 1-proc dist as the slow share
   and shift. In `aa-m2-light-1` three cells print the lowest robust SD, 0.02 %, and each is a point;
   the lower median falls among them, and `node aa-each` has the largest far share.
-- **Record 1's floors**: `--low-floor` and `--high-floor` are the per-runtime one-run floors of
+- **Record 1's floors**: the lower and higher floor are the per-runtime one-run floors of
   `noise-aa-m2-light-1-floor.txt`, Bun's 1.9 % and Node's 6.2 %.
 
 Usage: uv run --locked scripts/design/contests/simulate.py [--seed 7] [--table 4] [...] [report ...]
@@ -80,7 +80,6 @@ from scipy import stats
 
 import reports
 
-ALPHA = 0.05
 SEED = 7
 SIMULATIONS = 2000
 # SLOW_SHARE and SLOW_SHIFT are provisional: never measured.
@@ -236,7 +235,7 @@ def floor_calls(log_ratios: Floats, floor: float) -> FloorCalls:
     )
 
 
-def holm_rejects(p_values: Sequence[float], alpha: float = ALPHA) -> list[bool]:
+def holm_rejects(p_values: Sequence[float], alpha: float = reports.ALPHA) -> list[bool]:
     """Holm's step-down: rejects the smallest p values in turn until one misses its threshold.
 
     Args:
@@ -334,7 +333,7 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
     neighbors = tested[HOLM_NEIGHBORS]
     p_neighbors = [signed_rank_p(_ratios(readings, a, b)) for a, b in neighbors]
     return {
-        NO_CORRECTION: _claims(readings, every, [p < ALPHA for p in p_every]),
+        NO_CORRECTION: _claims(readings, every, [p < reports.ALPHA for p in p_every]),
         HOLM_EVERY_PAIR: _claims(readings, every, holm_rejects(p_every)),
         HOLM_NEIGHBORS: _claims(readings, neighbors, holm_rejects(p_neighbors)),
     }
@@ -343,7 +342,7 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
 def _models(options: argparse.Namespace, normal_spread: float) -> dict[str, Noise]:
     return {
         "normal": Noise(normal_spread),
-        "contaminated": Noise(normal_spread, options.slow_share, options.slow_shift),
+        "contaminated": Noise(normal_spread, options.slow_share, SLOW_SHIFT),
     }
 
 
@@ -356,9 +355,9 @@ def _floor_table(options: argparse.Namespace) -> str:
     rng = table_stream(options.seed, FLOOR_TABLE)
     rows = []
     for floor, normal_spread, gap in itertools.product(
-        (options.low_floor, options.high_floor),
-        (options.normal_spread, options.noisy_spread),
-        (0.0, options.floor_gap),
+        (LOW_FLOOR, HIGH_FLOOR),
+        (NORMAL_SPREAD, NOISY_SPREAD),
+        (0.0, FLOOR_GAP),
     ):
         for model, noise in _models(options, normal_spread).items():
             calls = floor_calls(draw_log_ratios(rng, noise, gap, options.simulations), floor)
@@ -464,8 +463,8 @@ def _rejection_rows(
     rows = []
     for model, noise in _models(options, normal_spread).items():
         draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
-        rank = np.mean([signed_rank_p(d) < ALPHA for d in draws])
-        sign = np.mean([sign_p(d) < ALPHA for d in draws])
+        rank = np.mean([signed_rank_p(d) < reports.ALPHA for d in draws])
+        sign = np.mean([sign_p(d) < reports.ALPHA for d in draws])
         rows.append([
             model,
             reports.percent(normal_spread, 1),
@@ -494,16 +493,16 @@ def _rejection_tables(options: argparse.Namespace) -> dict[str, str]:
         SIGNED_RANK_TABLE: (
             "Record 4: rejection rates of the signed-rank and sign tests",
             [
-                (options.normal_spread, options.repetitions, 0.0),
-                (options.normal_spread, options.repetitions, options.gap),
-                (options.sign_spread, options.sign_repetitions, options.gap),
+                (NORMAL_SPREAD, options.repetitions, 0.0),
+                (NORMAL_SPREAD, options.repetitions, GAP),
+                (SIGN_SPREAD, SIGN_REPETITIONS, GAP),
             ],
         ),
         REPETITIONS_TABLE: (
             "Record 8: rejection rates at the default repetition count and a smaller one",
             [
-                (options.normal_spread, options.fewer_repetitions, options.gap),
-                (options.normal_spread, options.repetitions, options.gap),
+                (NORMAL_SPREAD, FEWER_REPETITIONS, GAP),
+                (NORMAL_SPREAD, options.repetitions, GAP),
             ],
         ),
     }
@@ -529,7 +528,7 @@ def _rejection_tables(options: argparse.Namespace) -> dict[str, str]:
 
 def _found(log_ratios: Floats, p_value: Callable[[Floats], float]) -> bool:
     """Whether a test finds b slower: p below alpha, and the Hodges–Lehmann estimate above 0."""
-    return p_value(log_ratios) < ALPHA and hodges_lehmann(log_ratios) > 0
+    return p_value(log_ratios) < reports.ALPHA and hodges_lehmann(log_ratios) > 0
 
 
 def _resampled_contests(
@@ -544,14 +543,14 @@ def _resampled_contests(
 
     Returns:
         One row per contest: 1 or 0 for found by the signed-rank test on the first
-        `fewer_repetitions` ratios, by it on all `repetitions`, and by the sign test on all of them.
+        `FEWER_REPETITIONS` ratios, by it on all `repetitions`, and by the sign test on all of them.
     """
     drawn = rng.choice(
-        log_ratios, size=(options.simulations, max(options.repetitions, options.fewer_repetitions))
+        log_ratios, size=(options.simulations, max(options.repetitions, FEWER_REPETITIONS))
     )
     return np.array([
         [
-            _found(contest[: options.fewer_repetitions], signed_rank_p),
+            _found(contest[:FEWER_REPETITIONS], signed_rank_p),
             _found(contest[: options.repetitions], signed_rank_p),
             _found(contest[: options.repetitions], sign_p),
         ]
@@ -591,7 +590,7 @@ def _summary(gap: float, differences: Floats, level: float) -> str:
 
 def _resampled_table(options: argparse.Namespace, paired: reports.Paired) -> str:
     rng = table_stream(options.seed, RESAMPLED_TABLE)
-    fewer, default = options.fewer_repetitions, options.repetitions
+    fewer, default = FEWER_REPETITIONS, options.repetitions
     rows = []
     differences: dict[float, list[float]] = {gap: [] for gap in RESAMPLED_GAPS}
     for runtime, bodies in sorted(reports.by_runtime(paired).items()):
@@ -616,7 +615,7 @@ def _resampled_table(options: argparse.Namespace, paired: reports.Paired) -> str
         f"Record 8, resampled from A/A reports: slowdowns found in {options.simulations} contests,"
         " in % ± standard error"
     )
-    level = 1 - ALPHA / len(RESAMPLED_GAPS)
+    level = 1 - reports.ALPHA / len(RESAMPLED_GAPS)
     summaries = [_summary(gap, np.array(values), level) for gap, values in differences.items()]
     return "\n".join([reports.table(title, header, rows), *summaries])
 
@@ -692,32 +691,7 @@ def _parser() -> argparse.ArgumentParser:
             SLOW_SHARE,
             "share of slow processes; provisional, never measured",
         ),
-        (
-            "--slow-shift",
-            reports.positive,
-            SLOW_SHIFT,
-            "a slow process's shift in normal-part SDs; provisional, never measured",
-        ),
-        (
-            "--normal-spread",
-            reports.positive,
-            NORMAL_SPREAD,
-            "SD of the normal part of a repetition's log ratio",
-        ),
-        ("--gap", reports.positive, GAP, "gap the tests of records 4 and 8 look for"),
         ("--repetitions", whole, REPETITIONS, "repetitions of records 4 and 8"),
-        ("--fewer-repetitions", whole, FEWER_REPETITIONS, "the smaller count of record 8"),
-        (
-            "--sign-spread",
-            reports.positive,
-            SIGN_SPREAD,
-            "normal spread of record 4's sign-test row",
-        ),
-        ("--sign-repetitions", whole, SIGN_REPETITIONS, "repetitions of record 4's sign-test row"),
-        ("--low-floor", reports.fraction, LOW_FLOOR, "lower floor of record 1"),
-        ("--high-floor", reports.fraction, HIGH_FLOOR, "higher floor of record 1"),
-        ("--noisy-spread", reports.positive, NOISY_SPREAD, "noisy normal spread of record 1"),
-        ("--floor-gap", reports.positive, FLOOR_GAP, "gap of record 1"),
         ("--contenders", whole, CONTENDERS, "contenders of record 5"),
         ("--group-repetitions", whole, GROUP_REPETITIONS, "repetitions of record 5"),
     ]

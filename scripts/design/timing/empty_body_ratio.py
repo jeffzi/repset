@@ -274,16 +274,12 @@ def _difference(reading: Reading) -> float:
     return _divided(reading.measured.median - reading.empty.median, larger_sd)
 
 
-def _figure(value: float | None, spec: str) -> str:
-    return reports.NOT_AVAILABLE if value is None else format(value, spec)
-
-
 def _spread_columns(values: Sequence[float]) -> list[str]:
     found = spread(values)
     if found is None:
         return [reports.NOT_AVAILABLE] * 5
     figures = (found.lowest, found.low_bound, found.median, found.high_bound, found.highest)
-    return [_figure(value, ".3f") for value in figures]
+    return [reports.figure(value, ".3f") for value in figures]
 
 
 RATIO_HEADER = ["lowest", "p1 bound", "median", "p99 bound", "highest"]

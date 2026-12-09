@@ -26,7 +26,6 @@ import reports
 from reports import Pair
 
 WINDOW = reports.DEFAULT_REPETITIONS
-ALPHA = 0.05
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +57,7 @@ def signed_rank_statistic(log_ratios: Sequence[float] | NDArray[np.float64]) -> 
 
 def _passes(log_ratios: Sequence[float]) -> bool:
     nonzero = [ratio for ratio in log_ratios if ratio != 0]
-    return bool(nonzero) and float(stats.wilcoxon(nonzero).pvalue) < ALPHA
+    return bool(nonzero) and float(stats.wilcoxon(nonzero).pvalue) < reports.ALPHA
 
 
 def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Count:
@@ -70,7 +69,7 @@ def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Coun
 
     Returns:
         The windows read and those pointing against, over every window and over the windows whose
-        two-sided signed-rank p is under `ALPHA`.
+        two-sided signed-rank p is under `reports.ALPHA`.
 
     Raises:
         ValueError: `window` is 0 and a cell holds no pairs.

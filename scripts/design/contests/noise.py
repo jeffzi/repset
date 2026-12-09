@@ -20,14 +20,14 @@ is process-to-process noise. `--table <name>` prints one table alone:
   distance × √2. A repetition is far when one of its processes is slow, since two slow processes
   cancel in the log ratio. A body with no robust spread, or a far share above one half, reads n/a.
 - **settled** (record 9): per body and contender, each calls-per-sample count that at least
-  `--min-processes` processes settled, with their median reading and the median sample's span in
+  5 processes settled, with their median reading and the median sample's span in
   clock steps; and the largest relative gap between two counts' medians, compared only between
   counts whose spans differ by a quarter or more.
-- **floor** (record 1): the one-run floor, the `--quantile` quantile of one pair's absolute gap from
+- **floor** (record 1): the one-run floor, the 0.95 quantile of one pair's absolute gap from
   its body's median ratio, |exp(ln(b / a) - median) - 1|, pooled over every body.
 
 Usage: uv run --locked scripts/design/contests/noise.py <report>... [--table <name>]
-    [--slow-threshold 3] [--min-processes 5] [--quantile 0.95]
+    [--slow-threshold 3]
 """
 
 import argparse
@@ -326,10 +326,6 @@ def _largest_count_gap(counts: Mapping[int, Sequence[SampledProcess]]) -> float:
     return max(gaps, default=math.nan)
 
 
-def _figure(value: float, spec: str) -> str:
-    return reports.NOT_AVAILABLE if math.isnan(value) else format(value, spec)
-
-
 type ByRuntime = Mapping[str, Mapping[str, Sequence[Pair]]]
 
 
@@ -378,8 +374,8 @@ def _size_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
             [
                 runtime,
                 str(ranked),
-                _figure(size_order(bodies), "+.2f"),
-                _figure(critical_correlation(ranked), ".3f"),
+                reports.figure(size_order(bodies), "+.2f"),
+                reports.figure(critical_correlation(ranked), ".3f"),
             ]
         )
     header = ["runtime", "bodies", "size rank corr", f"smallest corr off zero at {ALPHA:g}"]
@@ -414,13 +410,13 @@ def _slow_shape_row(runtime: str, body: str, pairs: Sequence[Pair], threshold: f
     one_process_share, one_process_distance = (
         (reports.NOT_AVAILABLE, reports.NOT_AVAILABLE)
         if process is None
-        else (reports.percent(process[0], 1), _figure(process[1], ".1f"))
+        else (reports.percent(process[0], 1), reports.figure(process[1], ".1f"))
     )
     return [
         *leading,
         reports.percent(shape.sd),
         reports.percent(shape.share, 1),
-        _figure(shape.distance, ".1f"),
+        reports.figure(shape.distance, ".1f"),
         one_process_share,
         one_process_distance,
     ]
@@ -442,7 +438,7 @@ def _settled_table(loaded: _Loaded, options: argparse.Namespace) -> str:
     rows = []
     sampled = reports.load_sampling(loaded.paths, loaded.cells)
     for cell in sorted(sampled, key=lambda cell: (cell.runtime, cell.body, cell.contender)):
-        counts = _settled_counts(sampled[cell], options.min_processes)
+        counts = _settled_counts(sampled[cell], MIN_PROCESSES)
         gap = _largest_count_gap(counts)
         rows += [
             [
@@ -465,10 +461,10 @@ def _settled_table(loaded: _Loaded, options: argparse.Namespace) -> str:
 
 def _floor_table(loaded: _Loaded, options: argparse.Namespace) -> str:
     rows = [
-        [runtime, reports.percent(one_run_floor(bodies.values(), options.quantile), 1)]
+        [runtime, reports.percent(one_run_floor(bodies.values(), FLOOR_QUANTILE), 1)]
         for runtime, bodies in sorted(loaded.paired.items())
     ]
-    header = ["runtime", f"p{100 * options.quantile:g} of one pair's gap"]
+    header = ["runtime", f"p{100 * FLOOR_QUANTILE:g} of one pair's gap"]
     return reports.table("Record 1: one-run floor", header, rows)
 
 
@@ -514,18 +510,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=SLOW_THRESHOLD,
         help="robust standard deviations from its body's median that make a repetition far"
         " (default: %(default)s)",
-    )
-    arguments.add_argument(
-        "--min-processes",
-        type=reports.count,
-        default=MIN_PROCESSES,
-        help="fewest processes a calls-per-sample count needs to be printed (default: %(default)s)",
-    )
-    arguments.add_argument(
-        "--quantile",
-        type=reports.fraction,
-        default=FLOOR_QUANTILE,
-        help="quantile of the one-run floor (default: %(default)s)",
     )
     return reports.run(arguments, _report, argv)
 

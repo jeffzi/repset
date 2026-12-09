@@ -205,8 +205,24 @@ function failedResult(name: string, reportPath: string): FailedResult | undefine
   return firstFailedResult(report);
 }
 
-function caseFailure(name: string, failed: FailedResult): string {
+/** The error line of a case that failed: `name`, then the phase it failed in and its message. */
+export function caseFailure(name: string, failed: FailedResult): string {
   return `${name}: the case failed in phase ${failed.error.phase}: ${failed.error.message}`;
+}
+
+/**
+ * Says why a run of the repset command did not end cleanly.
+ *
+ * @param name - What the run read, which the line names.
+ * @param end - The command's exit status and the signal that killed it.
+ * @param reportPath - The file the command wrote its report to.
+ * @returns The case's failure (see {@link caseFailure}) when the command exited 1 and its report
+ *   holds a failed result, otherwise how the command ended (see {@link howRunEnded}).
+ */
+export function unfinishedRun(name: string, end: RunEnd, reportPath: string): string {
+  // repset exits 1 when a case fails, and its report then says why.
+  const failed = end.status === 1 ? failedResult(name, reportPath) : undefined;
+  return failed === undefined ? howRunEnded(`${name}: repset`, end) : caseFailure(name, failed);
 }
 
 /**
@@ -273,13 +289,7 @@ export function repsetReading(
   reportPath: string,
   check: (result: MeasuredResult, sampling: SamplingReport) => void,
 ): RepsetReading {
-  if (end.status !== 0) {
-    // repset exits 1 when a case fails, and its report then says why.
-    const failed = end.status === 1 ? failedResult(name, reportPath) : undefined;
-    throw new Error(
-      failed === undefined ? howRunEnded(`${name}: repset`, end) : caseFailure(name, failed),
-    );
-  }
+  if (end.status !== 0) throw new Error(unfinishedRun(name, end, reportPath));
   const { report, result } = onlyResult(name, reportPath);
   if (result.status === "failed") throw new Error(caseFailure(name, result));
   const { time } = result.measurements[0];

@@ -37,8 +37,9 @@
  *
  * Run it from the repository root, after a build: it runs `dist/cli.js`, one process at a time. It
  * exits 0 once printed, and 2 on bad arguments, a directory it may not use, an unreadable kept
- * report or header, a wait that ran out, tries spent short of the rounds asked, or at the first
- * process that fails, naming its round, runtime and file.
+ * report or header, a kept report whose body failed, a wait that ran out, tries spent short of the
+ * rounds asked, or at the first process that fails, naming its round, runtime and file, and the
+ * phase and message of a body that failed.
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -51,11 +52,12 @@ import { isRuntime } from "../../../src/options.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned, thrownMessage, valueAt } from "../../../src/utils.js";
 import {
+  caseFailure,
   CLI,
-  howRunEnded,
   repsetEnv,
   type RunEnd,
   TS_LOADER,
+  unfinishedRun,
 } from "../../check-timing-accuracy.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
@@ -192,18 +194,19 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
  * @param reportPath - The report the process wrote.
  * @param end - How the process ended.
  * @returns Each body's median in nanoseconds per call, in {@link BODIES}' order.
- * @throws Error naming the process when it did not exit 0, its report is missing or unreadable, or
- *   a body is missing from it, failed or holds no time.
+ * @throws Error naming the process and the failed body's phase and message when a body failed: the
+ *   process exited 1 and its report holds a failed result, or the report holds one for a body.
+ * @throws Error naming the process and how it ended when it ended otherwise than with status 0.
+ * @throws Error naming the process when its report is missing or unreadable, or a body is missing
+ *   from it or holds no time.
  */
 function mediansOf(name: string, reportPath: string, end: RunEnd): number[] {
-  if (!exitedCleanly(end)) throw new Error(howRunEnded(`${name}: repset`, end));
+  if (!exitedCleanly(end)) throw new Error(unfinishedRun(name, end, reportPath));
   const { results } = readReport(name, reportPath);
   return BODIES.map((body) => {
     const result = results.find(({ id }) => id === body);
     if (result === undefined) throw new Error(`${name}: ${reportPath} holds no ${body}`);
-    if (result.status === "failed") {
-      throw new Error(`${name}: ${body} failed in phase ${result.error.phase}`);
-    }
+    if (result.status === "failed") throw new Error(caseFailure(name, result));
     if (result.time === null) throw new Error(`${name}: ${body} holds no time`);
     return result.time.median;
   });
@@ -240,7 +243,8 @@ async function measureRound(
  *
  * @param dir - The directory `--out` kept the reports in.
  * @returns One reading per body, runtime, file and round, ordered by body, runtime, file, round.
- * @throws Error naming a report that is unreadable (see {@link mediansOf}).
+ * @throws Error naming a report that is unreadable, or whose body failed or is missing or holds no
+ *   time (see {@link mediansOf}).
  * @throws The filesystem error from listing `dir`.
  */
 function keptReadings(dir: string): VariantReading[] {
@@ -414,9 +418,9 @@ function awaitScript(runProcess: RunProcess): RoundScript<Measurement, TableName
  * @param input - Runs each process, reads the load, names the repository, and where the lines,
  *   the progress and the error go.
  * @returns 0 once printed; 2 on bad arguments, a directory it may not use, an unreadable kept
- *   report or header, a wait that ran out, tries spent short of the rounds asked or a failed
- *   process, each named on the error output, after the usage line when the arguments are not
- *   valid.
+ *   report or header, a kept report whose body failed, a wait that ran out, tries spent short of
+ *   the rounds asked or a failed process, each named on the error output, after the usage line when
+ *   the arguments are not valid.
  * @throws The filesystem error from creating the temporary directory or removing it.
  */
 export function runTopLevelAwait(args: readonly string[], input: AwaitInput): Promise<0 | 2> {

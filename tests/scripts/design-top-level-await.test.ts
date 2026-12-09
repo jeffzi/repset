@@ -11,11 +11,12 @@ import {
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
 import { builtProject } from "../helpers/design-series.js";
-import { flatStats, measured, reportOf } from "../helpers/report-results.js";
+import { failed, flatStats, measured, reportOf } from "../helpers/report-results.js";
 import {
   capturedRun,
   compressMatching,
   fakeRunner,
+  filesUnder,
   type Machine,
 } from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
@@ -59,30 +60,50 @@ const RATIO_READING: Reading = (round, file) => {
   return file === "plain" ? plain : plain * 1.01 ** (RATIO_POWERS[round - 1] ?? 0);
 };
 
-/** The report one process writes, each body reading `reading` times its scale. */
-function reportText(process: AwaitProcess, reading: Reading): string {
+/** The failure a failed body's report holds; `body` must name a `BODIES` entry to be failed. */
+const FAILURE = { body: "inlined", phase: "fn", message: "kiwi" } as const;
+
+/**
+ * The report one process writes, each body reading `reading` times its scale, the `FAILURE` body
+ * failed when `bodyFailed`.
+ */
+function reportText(process: AwaitProcess, reading: Reading, bodyFailed = false): string {
   const results = BODIES.map((body) =>
-    measured(
-      body,
-      process.runtime,
-      flatStats(BODY_SCALES[body] * reading(process.round, process.file)),
-    ),
+    bodyFailed && body === FAILURE.body
+      ? failed(body, FAILURE.phase, FAILURE.message)
+      : measured(
+          body,
+          process.runtime,
+          flatStats(BODY_SCALES[body] * reading(process.round, process.file)),
+        ),
   );
   return JSON.stringify(reportOf(results, { runtimes: [process.runtime] }));
 }
 
-/** Runs the script on a fake runner and machine; returns status, lines, errors and processes. */
+/**
+ * Runs the script on a fake runner and machine; returns status, lines, errors and processes. A
+ * process exits with `exitStatus`'s status when it gives one, else 1 when it fails, else 0.
+ */
 async function compared(
   args: readonly string[],
   {
     reading = VARIED,
     fails = () => false,
+    bodyFails = () => false,
+    exitStatus = () => undefined,
     machine = {},
-  }: { reading?: Reading; fails?: (process: AwaitProcess) => boolean; machine?: Machine } = {},
+  }: {
+    reading?: Reading;
+    fails?: (process: AwaitProcess) => boolean;
+    bodyFails?: (process: AwaitProcess) => boolean;
+    exitStatus?: (process: AwaitProcess) => number | undefined;
+    machine?: Machine;
+  } = {},
 ) {
   const runner = fakeRunner((process: AwaitProcess) => {
-    writeFileSync(process.reportPath, reportText(process, reading));
-    return fails(process) ? 1 : 0;
+    const bodyFailed = bodyFails(process);
+    writeFileSync(process.reportPath, reportText(process, reading, bodyFailed));
+    return exitStatus(process) ?? (fails(process) || bodyFailed ? 1 : 0);
   }, machine);
   const run = await capturedRun(machine, (input) =>
     runTopLevelAwait(args, { runProcess: runner.runProcess, ...input }),
@@ -226,6 +247,35 @@ describe("runTopLevelAwait", () => {
         ),
       }).toStrictEqual({ status: 2, last: 2, lastFile: "waiting", named: true });
     });
+
+    it("returns 2 naming the failed body's phase and message after its round and file when repset exits 1 on it", async () => {
+      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
+        bodyFails: ({ round, file }) => round === 2 && file === "waiting",
+      });
+
+      expect({
+        status: run.status,
+        named: run.errors.some(
+          (text) =>
+            wordsInOrder("round", 2).test(text) &&
+            wordsInOrder("waiting", FAILURE.phase, FAILURE.message).test(text),
+        ),
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("returns 2 naming how repset ended, not the failed body, when it exits other than 1", async () => {
+      const failing = ({ round, file }: AwaitProcess): boolean => round === 2 && file === "waiting";
+      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
+        bodyFails: failing,
+        exitStatus: (process) => (failing(process) ? 3 : undefined),
+      });
+
+      expect({
+        status: run.status,
+        ended: run.errors.some((text) => wordsInOrder("waiting", "status", 3).test(text)),
+        caseNamed: run.errors.some((text) => text.includes(FAILURE.message)),
+      }).toStrictEqual({ status: 2, ended: true, caseNamed: false });
+    });
   });
 
   describe("--out and --from", () => {
@@ -242,6 +292,26 @@ describe("runTopLevelAwait", () => {
         status: 0,
         lines: measuredRun.lines,
       });
+    });
+
+    it("returns 2 naming the phase and message of a kept report's failed body", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
+      const kept = filesUnder(out).find((path) => /^round-0*3-node-waiting\.json$/u.test(path));
+      if (kept === undefined) throw new Error(`expected round 3's node waiting report in ${out}`);
+      writeFileSync(
+        join(out, kept),
+        reportText({ round: 3, runtime: "node", file: "waiting", reportPath: "" }, VARIED, true),
+      );
+
+      const run = await compared(["--from", out]);
+
+      expect({
+        status: run.status,
+        named: run.errors.some((text) =>
+          wordsInOrder("waiting", FAILURE.phase, FAILURE.message).test(text),
+        ),
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 

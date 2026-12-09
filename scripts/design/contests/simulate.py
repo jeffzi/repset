@@ -41,16 +41,17 @@ Four tables, which `--table` names by record number:
 - **Record 8**: the signed-rank and sign tests' rejection rates at the default repetition count and
   at a smaller one.
 
-A fifth table, `--table resampled`, prints only when A/A reports are passed: record 8's comparison
-on measured noise instead of a model. Each cell, a body on one runtime, holds the log ratios
-ln(b / a) its repetitions measured. Each contest draws the default repetition count of them with
-replacement and adds a gap on the log scale, ln(1 + gap). Per gap, a row prints the share of
-contests in which the signed-rank test finds b slower on the first ratios, record 8's smaller count
-of them, and on all of them, and the sign test on all of them, each with its Monte Carlo standard
-error; then the share at the smaller count less the share at the default, with the standard error
-of the per-contest differences. A slowdown is found when p < 0.05 and the Hodges–Lehmann estimate
-is positive. Under the table, one line per gap averages that difference over the cells, with a
-Student's t interval whose level is Bonferroni-corrected over the summary lines printed.
+A fifth table, `--table resampled`, prints only when A/A reports are passed. Record 4 embeds it:
+record 8's comparison on measured noise instead of a model. Each cell, a body on one runtime, holds
+the log ratios ln(b / a) its repetitions measured. Each contest draws the default repetition count
+of them with replacement and adds a gap on the log scale, ln(1 + gap). Per gap, a row prints the
+share of contests in which the signed-rank test finds b slower on the first ratios, record 8's
+smaller count of them, and on all of them, and the sign test on all of them, each with its Monte
+Carlo standard error; then the share at the smaller count less the share at the default, with the
+standard error of the per-contest differences. A slowdown is found when p < 0.05 and the
+Hodges–Lehmann estimate is positive. Under the table, one line per gap averages that difference over
+the cells, with a Student's t interval whose level is Bonferroni-corrected over the summary lines
+printed.
 
 The defaults read from the committed A/A outputs, under `scripts/design/tables/`:
 
@@ -612,7 +613,7 @@ def _resampled_table(options: argparse.Namespace, paired: reports.Paired) -> str
         f"{fewer} less {default}",
     ]
     title = (
-        f"Record 8, resampled from A/A reports: slowdowns found in {options.simulations} contests,"
+        f"Record 4, resampled from A/A reports: slowdowns found in {options.simulations} contests,"
         " in % ± standard error"
     )
     level = 1 - reports.ALPHA / len(RESAMPLED_GAPS)

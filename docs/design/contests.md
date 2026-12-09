@@ -876,7 +876,7 @@ The resampled table, per run:
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  11.70 ± 0.72   28.70 ± 1.01   8.15 ± 0.61    -17.00 ± 0.88
 aa-100us           bun      5 %  100.00 ± 0.00  100.00 ± 0.00  100.00 ± 0.00  0.00 ± 0.00
@@ -918,7 +918,7 @@ gap 5 %: mean -1.22 % ± 0.98 %, 97.5 % interval -3.70 % to 1.25 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  16.25 ± 0.83   38.80 ± 1.09   11.70 ± 0.72   -22.55 ± 0.95
 aa-100us           bun      5 %  100.00 ± 0.00  100.00 ± 0.00  100.00 ± 0.00  0.00 ± 0.00
@@ -960,7 +960,7 @@ gap 5 %: mean -2.51 % ± 1.21 %, 97.5 % interval -5.57 % to 0.54 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  12.05 ± 0.73   22.00 ± 0.93   8.80 ± 0.63    -9.95 ± 0.77
 aa-100us           bun      5 %  38.20 ± 1.09   32.90 ± 1.05   32.70 ± 1.05   5.30 ± 0.52
@@ -1002,7 +1002,7 @@ gap 5 %: mean -0.85 % ± 1.11 %, 97.5 % interval -3.67 % to 1.97 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  10.55 ± 0.69   20.85 ± 0.91   6.80 ± 0.56    -10.30 ± 0.77
 aa-100us           bun      5 %  52.05 ± 1.12   46.30 ± 1.12   46.30 ± 1.12   5.75 ± 0.52
@@ -1044,7 +1044,7 @@ gap 5 %: mean -1.16 % ± 1.35 %, 97.5 % interval -4.57 % to 2.26 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  17.60 ± 0.85   25.65 ± 0.98   13.10 ± 0.75   -8.05 ± 0.80
 aa-100us           bun      5 %  83.60 ± 0.83   85.60 ± 0.79   81.00 ± 0.88   -2.00 ± 0.53

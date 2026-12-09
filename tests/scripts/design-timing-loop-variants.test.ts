@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { type Case, collectGarbage, MeasureError } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
@@ -164,6 +164,35 @@ describe("runTimingLoopVariants", () => {
       expect(factors).toStrictEqual(["10", "1000"]);
     });
 
+    it("returns 2 naming --factors when the measure is not growth, before any process", async () => {
+      const run = await variantsRun([...COLLECTION_ROUNDS, "--factors", "10"]);
+
+      expect({
+        status: run.status,
+        processes: run.processes.length,
+        named: run.errors.some((text) => text.includes("--factors")),
+      }).toStrictEqual({ status: 2, processes: 0, named: true });
+    });
+
+    it("keeps a process that wrote no warmupMs as failed, with no reading and a null growth", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+
+      const run = await variantsRun([...GROWTH, "--rounds", "1", "--out", out], {
+        behavior: (process, call) => {
+          const { warmupMs: _dropped, ...rest } = GROWTH_ROUNDS[0] ?? {};
+          return call === 1
+            ? { status: 0, written: { ...rest, stepNs: STEP_NS } }
+            : GROWN(process, call);
+        },
+      });
+
+      const failed = keptLineOf(out, processAt(run.processes, 1), PROCESS_KEYS);
+      expect({
+        reading: property(failed, "reading"),
+        growth: property(failed, "growth"),
+      }).toStrictEqual({ reading: null, growth: null });
+    });
+
     it.each(["1", "2.5"])(
       "returns 2 naming --factors for %s, before any process",
       async (factor) => {
@@ -269,13 +298,16 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  it("returns 2 naming an unknown measure before any process", async () => {
-    const run = await variantsRun(["--measure", "banana"]);
+  it.each([
+    { args: ["--measure", "banana"], named: "banana" },
+    { args: ["--rounds", "1"], named: "none" },
+  ])("returns 2 naming the measure $named before any process", async ({ args, named }) => {
+    const run = await variantsRun(args);
 
     expect({
       status: run.status,
       processes: run.processes.length,
-      named: run.errors.some((text) => text.includes("banana")),
+      named: run.errors.some((text) => text.includes(named)),
     }).toStrictEqual({ status: 2, processes: 0, named: true });
   });
 
@@ -414,6 +446,49 @@ describe("runTimingLoopVariants", () => {
         estimates: headings.some((line) => line.includes(ESTIMATES)),
         processes: headings.some((line) => line.includes("processes")),
       }).toStrictEqual({ estimates: true, processes: false });
+    });
+  });
+
+  describe("--from", () => {
+    it.each([
+      { measure: COLLECTION_ROUNDS, line: "a round of 0", change: { round: 0 } },
+      { measure: COLLECTION_ROUNDS, line: "an unknown runtime", change: { runtime: "banana" } },
+      { measure: COLLECTION_ROUNDS, line: "a body that is no name", change: { body: 7 } },
+      {
+        measure: COLLECTION_ROUNDS,
+        line: "a variant its file does not name",
+        change: { variant: "banana" },
+      },
+      {
+        measure: COLLECTION_ROUNDS,
+        line: "neither a reading nor an error",
+        change: { reading: null },
+      },
+      { measure: GROWTH, line: "a null growth beside a reading", change: { growth: null } },
+      {
+        measure: GROWTH,
+        line: "a growth that is no warmup",
+        change: { growth: { applied: true } },
+      },
+    ])("returns 2 naming the file of a kept line with $line", async ({ measure, change }) => {
+      const out = temporaryDir(DIR_PREFIX);
+      const measured = await variantsRun([...measure, "--rounds", "1", "--out", out], {
+        behavior: measure === GROWTH ? GROWN : MEASURED,
+      });
+      const { runtime, body, variant } = processAt(measured.processes, 1);
+      const name = `${runtime}-${body}-${variant}.jsonl`;
+      const [first = "", ...rest] = readFileSync(join(out, name), "utf8").split("\n");
+      writeFileSync(
+        join(out, name),
+        [JSON.stringify({ ...JSON.parse(first), ...change }), ...rest].join("\n"),
+      );
+
+      const run = await variantsRun(["--from", out]);
+
+      expect({
+        status: run.status,
+        named: run.errors.some((text) => text.includes(name)),
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 
@@ -568,11 +643,15 @@ const RESOLUTION_MS = 0.001;
 /** The fewest timed samples a body run takes: far more than the 64 timed samples of repset's empty run. */
 const MIN_SAMPLES = 1000;
 
-/** A child's runs on a clock 1 ms on at every read, logging into `events` each read, setup and body call; `collect` logs by default. */
-function runsOf(events: string[], collect: () => void = () => events.push("collect")) {
+/** A child's runs of a `kind` body on a clock 1 ms on at every read, logging into `events` each read, setup and body call; `collect` logs by default. */
+function runsOf(
+  events: string[],
+  collect: () => void = () => events.push("collect"),
+  kind: Case<unknown>["kind"] = "sharedState",
+) {
   let ms = 0;
   const benchmark: Case<unknown> = {
-    kind: "sharedState",
+    kind,
     setup: () => events.push("setup"),
     fn: () => events.push("fn"),
   };
@@ -645,6 +724,32 @@ describe("orderReading", () => {
       }).toStrictEqual({ setup: true, emptyRan, collectedAlone });
     },
   );
+
+  it.each([
+    { kind: "sharedState", statePerCall: false },
+    { kind: "perCall", statePerCall: true },
+  ] as const)(
+    "builds a state for every body call: $statePerCall, for a $kind body",
+    async ({ kind, statePerCall }) => {
+      const events: string[] = [];
+
+      await orderReading(
+        runsOf(events, () => events.push("collect"), kind),
+        REPSET,
+      );
+
+      const count = (event: string) => events.filter((logged) => logged === event).length;
+      expect(count("setup") === count("fn")).toBe(statePerCall);
+    },
+  );
+
+  it("reads the body without a collection observer, as under Bun", async () => {
+    vi.stubGlobal("PerformanceObserver", undefined);
+
+    const written = await orderReading(runsOf([]), REPSET);
+
+    expect(Number.isFinite(written.reading)).toBe(true);
+  });
 });
 
 describe("emptyReading", () => {

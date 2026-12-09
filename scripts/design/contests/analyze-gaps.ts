@@ -274,6 +274,8 @@ function parseGapsArgs(args: readonly string[]): AnalysisOptions {
   });
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-contests.test.ts runs this script that way. */
 if (import.meta.main) {
   process.exitCode = runAnalysis("analyze-gaps.ts", USAGE, parseGapsArgs, analyzeGaps);
 }

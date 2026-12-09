@@ -49,6 +49,18 @@ describe("checkCoverageFresh", () => {
     });
   });
 
+  describe("when there is no coverage report", () => {
+    it("returns without throwing", () => {
+      const dir = temporaryProject("coverage-fresh-", { "src/query.ts": "" });
+
+      const check = (): void => {
+        checkCoverageFresh(dir);
+      };
+
+      expect(check).not.toThrow();
+    });
+  });
+
   describe("when only Python bytecode under tests/ is newer than the coverage report", () => {
     it("returns without throwing", () => {
       const dir = createProject(

@@ -4,7 +4,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { prepareDesignReports } from "../../scripts/prepare-design-reports.js";
+import { prepareDesignReports, realOxfmt } from "../../scripts/prepare-design-reports.js";
 import type { RunOxfmt } from "../../scripts/prepare-design-reports.js";
 import { temporaryProject } from "../helpers/temporary-dir.js";
 
@@ -242,6 +242,17 @@ describe("prepareDesignReports", () => {
         status: 2,
         named: true,
       });
+    });
+  });
+});
+
+describe("realOxfmt", () => {
+  it("returns the project's oxfmt output for the text, parsed by the path's file type", () => {
+    const run = realOxfmt(COMPACT, REPORT);
+
+    expect({ status: run.status, parsed: JSON.parse(run.stdout) }).toStrictEqual({
+      status: 0,
+      parsed: JSON.parse(COMPACT),
     });
   });
 });

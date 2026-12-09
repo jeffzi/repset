@@ -353,6 +353,27 @@ describe("runCount", () => {
     });
   });
 
+  describe("when a process ran another count than the one it fixed", () => {
+    it("returns 2 naming its round and count", async () => {
+      const runner = fakeRunner((process: CountProcess) => {
+        writeFileSync(
+          process.reportPath,
+          reportText({ ...process, count: process.count + 1 }, 100),
+        );
+        return 0;
+      });
+
+      const run = await capturedRun({}, (input) =>
+        runCount(["--counts", "2,4", ...SEVEN_ROUNDS], { runProcess: runner.runProcess, ...input }),
+      );
+
+      expect({
+        status: run.status,
+        named: run.errors.some((text) => wordsInOrder(1, 2, "ran 3").test(text)),
+      }).toStrictEqual({ status: 2, named: true });
+    });
+  });
+
   describe("--out and --from", () => {
     it("prints from the kept reports the same tables, running no process", async () => {
       const out = temporaryDir(DIR_PREFIX);
@@ -391,6 +412,23 @@ describe("runCount", () => {
         expect({
           status: kept.status,
           named: kept.errors.some((text) => text.includes("round-03-count-4.json")),
+        }).toStrictEqual({ status: 2, named: true });
+      });
+    });
+
+    describe("when the kept reports are of one count", () => {
+      it("returns 2 naming the directory", async () => {
+        const out = temporaryDir(DIR_PREFIX);
+        await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
+        for (const name of reportsIn(out).filter((file) => file.endsWith("-count-4.json"))) {
+          rmSync(join(out, name));
+        }
+
+        const kept = await counted(["--from", out]);
+
+        expect({
+          status: kept.status,
+          named: kept.errors.some((text) => text.includes(out)),
         }).toStrictEqual({ status: 2, named: true });
       });
     });
@@ -627,6 +665,42 @@ describe("runCount", () => {
         processes: run.processes.length,
         reports: reportsIn(out).length,
       }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7], processes: 10, reports: 14 });
+    });
+
+    describe("when the arguments wrap over lines in the header", () => {
+      it("runs only the rounds after the last accepted one", async () => {
+        const root = builtProject();
+        const out = temporaryDir(DIR_PREFIX);
+        const counts = Array.from({ length: 40 }, (_, index) => index + 1).join(",");
+        const args = ["--counts", counts, "--rounds", "2", "--out", out];
+        await counted(args, VARIED, ({ round }) => round === 2, { root });
+        const wrapped = headerLines(out).some((line) => line.startsWith("#   "));
+
+        const run = await counted([...args, "--resume"], VARIED, undefined, { root });
+
+        expect({
+          wrapped,
+          rounds: [...new Set(run.processes.map(({ round }) => round))],
+        }).toStrictEqual({ wrapped: true, rounds: [2] });
+      });
+    });
+
+    describe("when the set's header names no start of the series", () => {
+      it("returns 2 naming the header before any process", async () => {
+        const root = builtProject();
+        const out = temporaryDir(DIR_PREFIX);
+        await countInto(root, out, { failing: true });
+        const header = readdirSync(out).find((name) => name.endsWith(".txt")) ?? "";
+        writeFileSync(join(out, header), "# start banana\n");
+
+        const run = await countInto(root, out, { extra: ["--resume"] });
+
+        expect({
+          status: run.status,
+          processes: run.processes.length,
+          named: run.errors.some((text) => text.includes(header)),
+        }).toStrictEqual({ status: 2, processes: 0, named: true });
+      });
     });
 
     describe.each([

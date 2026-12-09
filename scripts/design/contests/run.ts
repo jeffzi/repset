@@ -393,6 +393,8 @@ async function runBuiltRepset(args: readonly string[]): Promise<RepsetRun> {
   };
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-run.test.ts runs this script that way. */
 if (import.meta.main) {
   process.exitCode = await runSeries(process.argv.slice(2), {
     runRepset: runBuiltRepset,

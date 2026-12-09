@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -7,26 +8,37 @@ import {
   baselineMedian,
   baselineSpawn,
   checkCount,
+  readRepsetRun,
   repsetEnv,
+  repsetReading,
   runCheck,
   throwSpawnError,
 } from "../../scripts/check-timing-accuracy.js";
-import type { BaselineRun, Readers, Scenario } from "../../scripts/check-timing-accuracy.js";
+import type {
+  BaselineRun,
+  Readers,
+  RunEnd,
+  Scenario,
+} from "../../scripts/check-timing-accuracy.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
   baselineName,
 } from "../../scripts/check-timing-accuracy/bodies.js";
+import { roundLines } from "../../scripts/check-timing-accuracy/round-lines.js";
 import { countFromEnv } from "../../scripts/check-timing-accuracy/timing-accuracy.bench.js";
 import { judgeScenario } from "../../scripts/check-timing-accuracy/verdict.js";
 import type { Pairs } from "../../scripts/check-timing-accuracy/verdict.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
+import type { Report } from "../../src/report.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { errorOf } from "../helpers/error-of.js";
 import { failureLine, FN_KIWI } from "../helpers/fake-children.js";
 import { ROOT } from "../helpers/fixture-path.js";
+import { failed, flatStats, measured, reportOf } from "../helpers/report-results.js";
 import { READING } from "../helpers/repset-reading.js";
 import { cpu } from "../helpers/run-here.js";
+import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
 /** Readers for every scenario: baseline medians of 1000, and repset readings whose timing lasted their `minTime`. */
@@ -181,6 +193,10 @@ describe("baselineMedian", () => {
         run: { ...CLEAN_RUN, written: "" },
       },
       {
+        ending: "stdout that is not JSON",
+        run: { ...CLEAN_RUN, stdout: "banana\n" },
+      },
+      {
         ending: "stdout holding no median",
         run: { ...CLEAN_RUN, stdout: `${JSON.stringify({ mean: 1234.5 })}\n` },
       },
@@ -316,6 +332,26 @@ describe("throwSpawnError", () => {
 
       expect(error.message).toMatch(/^repset /u);
       expect(error.message).not.toMatch(/cannot start/u);
+    });
+  });
+
+  describe("when the command could not start", () => {
+    it("names the subject and the spawn error", () => {
+      const missing = Object.assign(new Error("spawnSync banana ENOENT"), { code: "ENOENT" });
+
+      const error = errorOf(() => {
+        throwSpawnError("repset", missing);
+      });
+
+      expect(error.message).toMatch(wordsInOrder("repset", "cannot start", "banana ENOENT"));
+    });
+  });
+
+  describe("when the spawn reported no error", () => {
+    it("returns without throwing", () => {
+      expect(() => {
+        throwSpawnError("repset", undefined);
+      }).not.toThrow();
     });
   });
 });
@@ -562,6 +598,149 @@ describe("runCheck", () => {
       const { names, lastLines } = outcomesOn(READERS, () => cpus);
 
       expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
+    });
+  });
+});
+
+/** Writes `report` to a report file in a fresh directory, returning its path. */
+function reportFile(report: Report): string {
+  const path = join(temporaryDir("check-timing-accuracy-"), "report.json");
+  writeFileSync(path, JSON.stringify(report));
+  return path;
+}
+
+/** A repset check that accepts every result. */
+function acceptAll(): void {
+  // Every result passes.
+}
+
+const EXITED_0: RunEnd = { status: 0, signal: null };
+
+const EXITED_1: RunEnd = { status: 1, signal: null };
+
+describe("repsetReading", () => {
+  describe("when the run exited 0 with one timed result", () => {
+    it("returns the result's median and sampling, with the report's minTime", () => {
+      const result = measured("kiwi", "node", flatStats(1234.5));
+      const sampling = result.measurements[0].time?.sampling;
+      const path = reportFile({
+        ...reportOf([result]),
+        options: { ...reportOf([]).options, minTime: 250 },
+      });
+
+      const reading = repsetReading("kiwi", EXITED_0, path, acceptAll);
+
+      expect(reading).toStrictEqual({
+        median: 1234.5,
+        callsPerSample: sampling?.callsPerSample,
+        sampleCount: 64,
+        timerResolutionNs: sampling?.timerResolutionNs,
+        timingMs: sampling?.timingMs,
+        minTime: 250,
+      });
+    });
+  });
+
+  describe("when the run exited 1", () => {
+    it("names the case's phase and message when the report holds a failed result", () => {
+      const path = reportFile(reportOf([failed("kiwi", "setup", "banana split")]));
+
+      const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi", "setup", "banana split"));
+    });
+
+    it("says how the command ended when it left no report", () => {
+      const path = join(temporaryDir("check-timing-accuracy-"), "missing.json");
+
+      const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi", "status 1"));
+    });
+  });
+
+  describe("when a signal killed the run", () => {
+    it("names the signal even when the report holds a failed result", () => {
+      const path = reportFile(reportOf([failed("kiwi", "setup", "banana split")]));
+
+      const error = errorOf(() =>
+        repsetReading("kiwi", { status: null, signal: "SIGKILL" }, path, acceptAll),
+      );
+
+      expect(error.message).toMatch(wordsInOrder("kiwi", "SIGKILL"));
+      expect(error.message).not.toMatch(/banana split/u);
+    });
+  });
+
+  describe("when the run exited 0", () => {
+    it.each([
+      { holding: "no result", results: [] },
+      {
+        holding: "two results",
+        results: [measured("kiwi", "node", flatStats(1)), measured("fig", "node", flatStats(1))],
+      },
+    ])("throws naming the count when the report holds $holding", ({ results }) => {
+      const path = reportFile(reportOf(results));
+
+      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
+
+      expect(error.message).toMatch(
+        wordsInOrder("kiwi", "holds", String(results.length), "results, not 1"),
+      );
+    });
+
+    it("names the case's phase and message when its one result failed", () => {
+      const path = reportFile(reportOf([failed("kiwi", "fn", "banana split")]));
+
+      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi", "fn", "banana split"));
+    });
+
+    it("throws naming the case when its one result holds no time", () => {
+      const path = reportFile(reportOf([measured("kiwi", "node", null)]));
+
+      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi", "no time"));
+    });
+  });
+});
+
+describe("readRepsetRun", () => {
+  it("reads the built command's one result at the fixed count", () => {
+    const file = join(temporaryDir("check-timing-accuracy-"), "fruit.bench.ts");
+    writeFileSync(
+      file,
+      [
+        `import { bench } from ${JSON.stringify(join(ROOT, "dist", "index.js"))};`,
+        "const values = Array.from({ length: 200 }, (_, index) => (index * 7919) % 101);",
+        "bench('kiwi', () => values.toSorted((left, right) => left - right));",
+      ].join("\n"),
+    );
+
+    const reading = readRepsetRun(
+      "kiwi",
+      [file, "--filter", "^kiwi$", "--min-time", "1", "--min-sample-count", "1"],
+      acceptAll,
+      3,
+    );
+
+    expect(reading).toMatchObject({ callsPerSample: 3, minTime: 1 });
+  });
+});
+
+describe("roundLines", () => {
+  describe("when a confirmation round was taken but the verdict holds no confirmation", () => {
+    it("throws naming the scenario", () => {
+      const round = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
+      const verdict = judgeScenario(round, noConfirmation);
+
+      const error = errorOf(() =>
+        roundLines("kiwi", verdict, [round, round], { baseline: "baseline", repset: "repset" }),
+      );
+
+      expect(error.message).toMatch(wordsInOrder("kiwi", "confirmation"));
     });
   });
 });

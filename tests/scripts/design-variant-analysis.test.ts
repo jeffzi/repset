@@ -294,6 +294,19 @@ describe("analysisLines' comparison tables", () => {
     });
   });
 
+  describe("when a cell holds no repset run", () => {
+    it("prints n/a for what repset's side cannot give", () => {
+      const readings = readingsOf(VARIANT, REPSET_THREE_SLOW);
+
+      const printed = [
+        ...["ratio", "low", "high"].map((column) => comparisonCell(readings, ESTIMATES, column)),
+        ...["power", "rounds"].map((column) => comparisonCell(readings, SLOW_COUNTS, column)),
+      ];
+
+      expect(printed).toStrictEqual(["n/a", "n/a", "n/a", "n/a", "n/a"]);
+    });
+  });
+
   describe("when too few rounds read for the interval", () => {
     it("prints n/a for the interval but still the ratio", () => {
       const repset = [100, 101, 102, 103, 104];

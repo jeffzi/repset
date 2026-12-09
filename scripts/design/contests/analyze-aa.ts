@@ -452,6 +452,8 @@ function parseAaArgs(args: readonly string[]): AaOptions {
   return { ...shared, cells, window };
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-analyze-aa.test.ts runs this script that way. */
 if (import.meta.main) {
   process.exitCode = runAnalysis("analyze-aa.ts", USAGE, parseAaArgs, analyzeAa);
 }

@@ -27,6 +27,7 @@ import {
   contender,
   contenderOver,
   contest,
+  failedContender,
   processesAt,
   reportOf,
   type Runtime,
@@ -216,6 +217,23 @@ describe("analyze-aa", () => {
     });
   });
 
+  describe("when a contender of a contest failed", () => {
+    it("names the cell in the report's header and gives it no row", () => {
+      const { results, entry } = cellOf(AGREEING);
+      const failed = failedContender(CONTEST, "b", []);
+      const report = reportOf([results[0], failed], { contests: [entry] });
+
+      const lines = analyzed([report], { table: "cells" });
+
+      expect({
+        named: lines.some((line) =>
+          wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line),
+        ),
+        row: cellAt(lines, "cell", "1", `node ${CONTEST}`),
+      }).toStrictEqual({ named: true, row: undefined });
+    });
+  });
+
   describe("when the report is interrupted", () => {
     it("exits 2 naming the file", () => {
       const path = reportFile({ ...reportOfCells([cellOf(AGREEING)]), interrupted: true });
@@ -376,6 +394,16 @@ describe("analyze-aa's spread table", () => {
     const passed = cellOfTable(report, "spread", "pass");
 
     expect(passed).toBe(passing);
+  });
+
+  describe("when the cell fills no window", () => {
+    it.each(["low", "high", "window sd", "half-width"])("prints - for %s", (column) => {
+      const report = reportOfCells([cellOf(AGREEING.slice(0, 3))]);
+
+      const printed = cellOfTable(report, "spread", column);
+
+      expect(printed).toBe("-");
+    });
   });
 
   it("reads each window's interval at 95 %, whatever the joint level", () => {

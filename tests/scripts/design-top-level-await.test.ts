@@ -1,17 +1,19 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
 import {
   type AwaitProcess,
   runBuiltRepset,
   runTopLevelAwait,
 } from "../../scripts/design/timing/top-level-await.js";
+import type { Result } from "../../src/report.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
 import { builtProject } from "../helpers/design-series.js";
-import { failed, flatStats, measured, reportOf } from "../helpers/report-results.js";
+import { failed, flatStats, measured, reportOf, type Runtime } from "../helpers/report-results.js";
 import {
   capturedRun,
   compressMatching,
@@ -82,7 +84,8 @@ function reportText(process: AwaitProcess, reading: Reading, bodyFailed = false)
 
 /**
  * Runs the script on a fake runner and machine; returns status, lines, errors and processes. A
- * process exits with `exitStatus`'s status when it gives one, else 1 when it fails, else 0.
+ * process writes the report of `results` when given, and exits with `exitStatus`'s status when it
+ * gives one, else 1 when it fails, else 0.
  */
 async function compared(
   args: readonly string[],
@@ -91,18 +94,25 @@ async function compared(
     fails = () => false,
     bodyFails = () => false,
     exitStatus = () => undefined,
+    results,
     machine = {},
   }: {
     reading?: Reading;
     fails?: (process: AwaitProcess) => boolean;
     bodyFails?: (process: AwaitProcess) => boolean;
     exitStatus?: (process: AwaitProcess) => number | undefined;
+    results?: (process: AwaitProcess) => Result[];
     machine?: Machine;
   } = {},
 ) {
   const runner = fakeRunner((process: AwaitProcess) => {
     const bodyFailed = bodyFails(process);
-    writeFileSync(process.reportPath, reportText(process, reading, bodyFailed));
+    writeFileSync(
+      process.reportPath,
+      results === undefined
+        ? reportText(process, reading, bodyFailed)
+        : JSON.stringify(reportOf(results(process), { runtimes: [process.runtime] })),
+    );
     return exitStatus(process) ?? (fails(process) || bodyFailed ? 1 : 0);
   }, machine);
   const run = await capturedRun(machine, (input) =>
@@ -276,6 +286,31 @@ describe("runTopLevelAwait", () => {
         caseNamed: run.errors.some((text) => text.includes(FAILURE.message)),
       }).toStrictEqual({ status: 2, ended: true, caseNamed: false });
     });
+    it.each([
+      {
+        problem: "a body missing from its report",
+        results: (runtime: Runtime) => [
+          measured("each", runtime, flatStats(100)),
+          measured("square-roots", runtime, flatStats(100)),
+        ],
+      },
+      {
+        problem: "a body with no time",
+        results: (runtime: Runtime) =>
+          BODIES.map((body) => measured(body, runtime, body === "inlined" ? null : flatStats(100))),
+      },
+    ])("returns 2 naming its file and the body at $problem", async ({ results }) => {
+      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
+        results: ({ runtime }) => results(runtime),
+      });
+
+      expect({
+        status: run.status,
+        named: run.errors.some(
+          (text) => wordsInOrder("round", 1).test(text) && text.includes("inlined"),
+        ),
+      }).toStrictEqual({ status: 2, named: true });
+    });
   });
 
   describe("--out and --from", () => {
@@ -293,6 +328,34 @@ describe("runTopLevelAwait", () => {
         lines: measuredRun.lines,
       });
     });
+
+    it("keeps the reports in an --out directory that does not exist yet", async () => {
+      const out = join(temporaryDir(DIR_PREFIX), "kiwi");
+
+      const run = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
+
+      expect({
+        status: run.status,
+        reports: filesUnder(out).filter((name) => name.endsWith(".json")).length,
+      }).toStrictEqual({ status: 0, reports: 14 });
+    });
+
+    it.each(["plain", "waiting"] as const)(
+      "prints n/a for the ratio and p of a cell whose kept reports hold no %s reading",
+      async (file) => {
+        const out = temporaryDir(DIR_PREFIX);
+        await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
+        for (const path of filesUnder(out).filter((name) => name.endsWith(`-${file}.json`))) {
+          rmSync(join(out, path));
+        }
+
+        const run = await compared(["--from", out]);
+
+        expect(
+          ["ratio", "p"].map((column) => cellOf(run.lines, "# estimates", column, "each", "node")),
+        ).toStrictEqual([NOT_AVAILABLE, NOT_AVAILABLE]);
+      },
+    );
 
     it("returns 2 naming the phase and message of a kept report's failed body", async () => {
       const out = temporaryDir(DIR_PREFIX);

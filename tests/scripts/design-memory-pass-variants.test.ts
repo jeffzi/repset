@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
 import { READING_BODIES } from "../../scripts/design/memory/memory-pass-bodies.js";
 import {
   bandOf,
@@ -11,7 +12,7 @@ import {
   runMemoryPassVariants,
 } from "../../scripts/design/memory/memory-pass-variants.js";
 import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
-import { property } from "../../src/utils.js";
+import { isRecord, property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
 import {
   capturedRun,
@@ -297,6 +298,22 @@ describe("runMemoryPassVariants", () => {
       expect(numbersIn(cell)).toStrictEqual([8200, 8300]);
     });
 
+    it.each(["in band", "lowest"])(
+      "prints n/a under %s for a body of no known size whose every process failed",
+      async (column) => {
+        const run = await variantsRun(
+          [...START, "--rounds", "1", "--starts", "16"],
+          (process, call) =>
+            process.body === "array" && process.timing === "alone"
+              ? { status: 1, written: { error: "RangeError: banana" } }
+              : MEASURED(process, call),
+        );
+
+        const cell = cellAt(tableOf(run.lines, "# start:"), column, "array", "alone", "16");
+        expect(cell).toBe(NOT_AVAILABLE);
+      },
+    );
+
     it("prints for a body of known size whose process read nothing the processes within its band out of all", async () => {
       const run = await variantsRun(
         [...START, "--rounds", "3", "--starts", "16"],
@@ -501,13 +518,17 @@ describe("runMemoryPassVariants", () => {
     },
   );
 
-  it("returns 2 naming an unknown measure before any process", async () => {
-    const run = await variantsRun(["--measure", "banana"]);
+  it.each([
+    { args: ["--measure", "banana"], named: "banana" },
+    { args: ["--rounds", "1"], named: "none" },
+    { args: [...COLLECTION_ROUNDS, "--starts", "8"], named: "--starts" },
+  ])("returns 2 naming $named before any process for $args", async ({ args, named }) => {
+    const run = await variantsRun(args);
 
     expect({
       status: run.status,
       processes: run.processes.length,
-      named: run.errors.some((text) => text.includes("banana")),
+      named: run.errors.some((text) => text.includes(named)),
     }).toStrictEqual({ status: 2, processes: 0, named: true });
   });
 
@@ -534,6 +555,36 @@ describe("runMemoryPassVariants", () => {
         },
       });
     });
+  });
+
+  describe("--from", () => {
+    it.each([
+      { field: "round", value: 0 },
+      { field: "body", value: 7 },
+      { field: "reading", value: "banana" },
+      { field: "variant", value: "banana" },
+      { field: "error", value: "banana" },
+    ])(
+      "returns 2 naming a kept file whose line holds a $field of $value",
+      async ({ field, value }) => {
+        const out = temporaryDir(DIR_PREFIX);
+        await variantsRun(["--measure", "collection", "--rounds", "1", "--out", out]);
+        const name = readdirSync(out).find((entry) => entry.endsWith(".jsonl")) ?? "";
+        const [first = "", ...rest] = readFileSync(join(out, name), "utf8").trimEnd().split("\n");
+        const line: unknown = JSON.parse(first);
+        writeFileSync(
+          join(out, name),
+          [JSON.stringify({ ...(isRecord(line) ? line : {}), [field]: value }), ...rest].join("\n"),
+        );
+
+        const kept = await variantsRun(["--from", out]);
+
+        expect({
+          status: kept.status,
+          named: kept.errors.some((text) => text.includes(name)),
+        }).toStrictEqual({ status: 2, named: true });
+      },
+    );
   });
 
   describe("when a process exits 1 after its body threw", () => {

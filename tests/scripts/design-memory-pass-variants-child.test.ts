@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type CollectionDetector, sampledHeapReading } from "../../dist/child.js";
+import { type CollectionDetector, PASS_CALLS, sampledHeapReading } from "../../dist/child.js";
 import { type Case, DEFAULT_MIN_SAMPLES, MeasureError } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
@@ -66,9 +66,42 @@ describe("settingsOf", () => {
       expect(collections).toStrictEqual(collected);
     },
   );
+
+  it("starts the start pass at the variant's calls, collecting before each sample", () => {
+    const collections: string[] = [];
+    const settings = settingsOf("start", "8");
+
+    settings.collect(loggingCollector(collections));
+
+    expect({ startCalls: settings.startCalls, collections }).toStrictEqual({
+      startCalls: 8,
+      collections: ["minor", "full"],
+    });
+  });
+
+  it.each([
+    { measureName: "collection", variant: "banana" },
+    { measureName: "start", variant: "banana" },
+    { measureName: "banana", variant: "8" },
+  ])(
+    "throws naming $measureName and $variant when either is not known",
+    ({ measureName, variant }) => {
+      expect(() => settingsOf(measureName, variant)).toThrow(
+        new Error(`no variant ${variant} of measure ${measureName}`),
+      );
+    },
+  );
 });
 
 describe("readingSettingsOf", () => {
+  it.each(["", "-1", "1.5", "banana"])("throws naming a fill of %j", (fill) => {
+    expect(() => readingSettingsOf(REPSET, fill)).toThrow(new Error(`no fill ${fill}`));
+  });
+
+  it("throws naming a variant that is not known", () => {
+    expect(() => readingSettingsOf("banana", NO_FILL)).toThrow(/\bbanana\b/u);
+  });
+
   it("allocates before each sample a young filler of the fill's bytes", async () => {
     const reading = await sampledHeapReading();
     const fullGc = enabledGc();
@@ -139,6 +172,12 @@ describe("passReadingOf", () => {
       }).toStrictEqual({ passRan: true, timedFirst });
     },
   );
+
+  it("rejects naming a timing that is not known", async () => {
+    await expect(
+      passReadingOf(countingBody().benchmark, "banana", settingsOf("collection", REPSET)),
+    ).rejects.toThrow(new Error("no timing banana"));
+  });
 });
 
 /** The body's call inside the doubling's 8-call sample, calls 8 to 15. */
@@ -197,6 +236,20 @@ describe("readingPassOf", () => {
       );
 
       expect(written.flaggedPairs).toBe(1);
+    },
+  );
+
+  it(
+    "starts the pairs of a heap-used pass at its 64 starting calls, taking no doubling sample",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const written = await readingPassOf(
+        collectingOnCalls(fullGc, [DOUBLING_CALL]),
+        "alone",
+        readingSettingsOf("heap-used", NO_FILL),
+      );
+
+      expect(written.startCalls).toBe(PASS_CALLS);
     },
   );
 });

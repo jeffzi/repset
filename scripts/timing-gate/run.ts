@@ -170,6 +170,8 @@ function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): Chil
   );
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/timing-gate.test.ts runs this script that way. */
 if (import.meta.main) {
   const headCheckout = process.env[HEAD_CHECKOUT_VAR];
   if (headCheckout === undefined || headCheckout === "") {

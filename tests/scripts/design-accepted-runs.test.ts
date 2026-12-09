@@ -333,6 +333,37 @@ describe("runSeries", () => {
       });
     });
 
+    describe("when --out holds no started series", () => {
+      it("returns 2 naming the directory before any run", async () => {
+        const out = temporaryDir(RUN_DIR_PREFIX);
+
+        const series = await resumed(builtProject(), ["banana.bench.ts", "--out", out]);
+
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          named: series.stderr.some((text) => text.includes(out)),
+        }).toStrictEqual({ status: 2, runs: 0, named: true });
+      });
+    });
+
+    describe("when the set's header names no start of the series", () => {
+      it("returns 2 naming the header before any run", async () => {
+        const root = builtProject();
+        const { out, args } = await interruptedSeries(root);
+        const setHeader = join(out, setFilesIn(out)[0] ?? "");
+        writeFileSync(setHeader, "# banana\n");
+
+        const series = await resumed(root, args);
+
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          named: series.stderr.some((text) => text.includes(setHeader)),
+        }).toStrictEqual({ status: 2, runs: 0, named: true });
+      });
+    });
+
     describe.each([
       {
         difference: "commit",

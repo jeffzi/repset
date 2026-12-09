@@ -489,6 +489,8 @@ export function failureOf(error: unknown): string {
   return `${failure.phase}: ${failure.message}`;
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-memory-pass-variants.test.ts runs this script that way. */
 if (import.meta.main) {
   const [measureName = "", body = "", timing = "", variant = "", fill = "", readingPath = ""] =
     process.argv.slice(2);

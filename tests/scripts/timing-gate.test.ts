@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { CountMode } from "../../scripts/check-timing-accuracy/bodies.js";
 import { documentSaver, gateCommand, runGate } from "../../scripts/timing-gate/gate.js";
 import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
-import { gateReport, HEAD_CHECKOUT_VAR } from "../../scripts/timing-gate/run.js";
+import { gateReport, HEAD_CHECKOUT_VAR, spawnChild } from "../../scripts/timing-gate/run.js";
 import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
 import type { Report, Result } from "../../src/report.js";
 import { errorOf } from "../helpers/error-of.js";
@@ -153,6 +153,16 @@ describe("gateReport", () => {
     });
   });
 
+  describe("when a run prints JSON that is not a report", () => {
+    it("throws naming the count mode", () => {
+      const runRepset = reportsAllBut("calibrated", { status: 0, stdout: "{}" });
+
+      const error = errorOf(() => gateReportIn(runRepset));
+
+      expect(error.message).toMatch(wordsInOrder("calibrated", "no report"));
+    });
+  });
+
   describe("when a case fails", () => {
     it("throws naming the case and its runtime", () => {
       const runRepset = reportsAllBut("calibrated", {
@@ -165,6 +175,30 @@ describe("gateReport", () => {
       const error = errorOf(() => gateReportIn(runRepset));
 
       expect(error.message).toMatch(wordsInOrder("node", "cherry/calibrated"));
+    });
+  });
+});
+
+describe("spawnChild", () => {
+  it("returns how the command ended and what it printed on stdout", () => {
+    const run = spawnChild("node", process.execPath, ["-e", "process.stdout.write('apple')"], {
+      cwd: ROOT,
+      env: process.env,
+    });
+
+    expect({ status: run.status, stdout: run.stdout }).toStrictEqual({
+      status: 0,
+      stdout: "apple",
+    });
+  });
+
+  describe("when the command cannot start", () => {
+    it("throws naming the subject", () => {
+      const error = errorOf(() =>
+        spawnChild("the banana run", join(ROOT, "banana"), [], { cwd: ROOT, env: process.env }),
+      );
+
+      expect(error.message).toMatch(wordsInOrder("the banana run"));
     });
   });
 });
@@ -358,6 +392,20 @@ describe("runGate", () => {
       expect(printed).toMatch(wordsInOrder("apple#time", "no finite percentage", "8.4"));
     });
 
+    it.each([
+      { change: 12.5, named: "+12.5%" },
+      { change: -4.2, named: "-4.2%" },
+    ])("names a change of $change as $named", ({ change, named }) => {
+      const { printed } = gateWith(
+        compared({ "apple#time": { verdict: "regressed", change } }),
+        compared({ "apple#time": { verdict: "regressed", change } }),
+      );
+
+      const tokens = printed.split(/\s+/u);
+
+      expect(tokens.filter((token) => token === named)).toHaveLength(2);
+    });
+
     it.each<{ when: string; second: ChildRun }>([
       {
         when: "the second compare regressed nothing",
@@ -414,6 +462,28 @@ describe("runGate", () => {
         when: "the second compare exits 2",
         runs: [regressed, { status: 2, stdout: "" }],
         named: ["second", "2"],
+      },
+      {
+        when: "the first compare exits 1 printing JSON with no metrics",
+        runs: [{ status: 1, stdout: "{}" }],
+        named: ["first", "1"],
+      },
+      {
+        when: "the first compare exits 1 with a metric whose candidate has no change",
+        runs: [
+          {
+            status: 1,
+            stdout: JSON.stringify({
+              metrics: {
+                "apple#time": {
+                  gating: true,
+                  candidates: [{ label: "head", verdict: "regressed" }],
+                },
+              },
+            }),
+          },
+        ],
+        named: ["first", "1"],
       },
       {
         when: "a compare is killed by a signal",

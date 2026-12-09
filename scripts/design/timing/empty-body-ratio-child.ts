@@ -187,6 +187,8 @@ export function failureOf(error: unknown): string {
   return `${failure.phase}: ${failure.message}`;
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-measure-empty-body-ratio.test.ts runs this script that way. */
 if (import.meta.main) {
   const [body = "", readingPath = ""] = process.argv.slice(2);
   try {

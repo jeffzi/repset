@@ -95,6 +95,20 @@ function keptLines(
     .map((line): unknown => JSON.parse(line));
 }
 
+/** A kept line of round 1 for `runtime` and `body` holding a full reading, and `error` (none by default). */
+function keptLineText({
+  runtime,
+  body,
+  error = null,
+}: {
+  runtime: string;
+  body: string;
+  error?: string | null;
+}): string {
+  const reading = readingOf({ round: 1, runtime: "node", body, readingPath: "" });
+  return JSON.stringify({ round: 1, runtime, body, ...reading, error });
+}
+
 /** The kept files of every runtime and body that `processes` ran. */
 function keptFilesOf(processes: readonly RatioProcess[]): string[] {
   return [...new Set(processes.map(({ runtime, body }) => `${runtime}-${body}.jsonl`))].toSorted();
@@ -198,12 +212,31 @@ describe("runEmptyBodyRatio", () => {
       }).toStrictEqual({ status: 2, named: true });
     });
 
-    it("returns 2 naming the file and line of a kept line that does not parse", async () => {
+    it.each([
+      { problem: "is not JSON", line: () => "banana" },
+      {
+        problem: "names another runtime",
+        line: (body: string) => keptLineText({ runtime: "bun", body }),
+      },
+      {
+        problem: "names another body",
+        line: () => keptLineText({ runtime: "node", body: "banana" }),
+      },
+      {
+        problem: "holds no reading and no error",
+        line: (body: string) => JSON.stringify({ round: 1, runtime: "node", body, error: null }),
+      },
+      {
+        problem: "holds an error beside a reading",
+        line: (body: string) =>
+          keptLineText({ runtime: "node", body, error: "RangeError: banana" }),
+      },
+    ])("returns 2 naming the file and line of a kept line that $problem", async ({ line }) => {
       const out = temporaryDir(DIR_PREFIX);
       const measured = await ratioRun([...NODE_ROUNDS, "--out", out]);
       const { runtime, body } = processAt(measured.processes, 1);
       const name = `${runtime}-${body}.jsonl`;
-      appendFileSync(join(out, name), "banana\n");
+      appendFileSync(join(out, name), `${line(body)}\n`);
 
       const kept = await ratioRun(["--from", out]);
 

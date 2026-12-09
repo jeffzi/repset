@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { analyzeGaps, callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
 import {
+  analysisOptions,
   logRatios,
   positionRatios,
+  runAnalysis,
   signedPercent,
   standardDeviation,
 } from "../../scripts/design/contests/report.js";
@@ -24,6 +26,7 @@ import {
   tableRows,
   WIDE_RATIOS,
 } from "../helpers/contest-scripts.js";
+import { errorOf } from "../helpers/error-of.js";
 import {
   contender,
   contenderOver,
@@ -106,6 +109,122 @@ describe("positionRatios", () => {
 
     expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(120 / 100), Math.log(150 / 200)]);
   });
+
+  describe("when a repetition ran only one process", () => {
+    it("leaves that repetition out", () => {
+      const a = contenderOf("a", firstAt([100, 120]));
+      const b = contenderOf("b", [{ repetition: 1, order: 2, median: 110 }]);
+      const entry = contestOf(2);
+      const report = reportOf([a, b], { contests: [entry] });
+
+      const ratios = positionRatios(report, entry);
+
+      expect(ratios).toStrictEqual([Math.log(110 / 100)]);
+    });
+  });
+
+  describe("when a process ran in no repetition", () => {
+    it("leaves it out", () => {
+      const a = contenderOf("a", firstAt([100]));
+      const [process] = a.measurements;
+      const outside = { ...a, measurements: nonEmpty([process, { ...process, repetition: null }]) };
+      const b = contenderOf("b", secondAt([110]));
+      const entry = contestOf(1);
+      const report = reportOf([outside, b], { contests: [entry] });
+
+      const ratios = positionRatios(report, entry);
+
+      expect(ratios).toStrictEqual([Math.log(110 / 100)]);
+    });
+  });
+});
+
+describe("analysisOptions", () => {
+  it("reads the floor factors in the order given, with the paths and the table", () => {
+    const options = analysisOptions(["kiwi", "fig"], {
+      floorFactors: "2, 1.5",
+      table: "fig",
+      paths: ["banana.json"],
+    });
+
+    expect(options).toStrictEqual({ paths: ["banana.json"], floorFactors: [2, 1.5], table: "fig" });
+  });
+
+  it.each([
+    { case: "an empty factor", floorFactors: "1,,7" },
+    { case: "a word", floorFactors: "7,banana" },
+    { case: "zero", floorFactors: "0.0" },
+  ])("throws naming the factors when one is $case", ({ floorFactors }) => {
+    const error = errorOf(() =>
+      analysisOptions([], { floorFactors, table: undefined, paths: ["banana.json"] }),
+    );
+
+    expect(error.message).toMatch(wordsInOrder("floor-factors", floorFactors));
+  });
+
+  it("throws when no report is named", () => {
+    const error = errorOf(() =>
+      analysisOptions([], { floorFactors: "1", table: undefined, paths: [] }),
+    );
+
+    expect(error.message).toMatch(wordsInOrder("no report"));
+  });
+});
+
+describe("runAnalysis", () => {
+  let argv: string[];
+
+  beforeEach(() => {
+    argv = process.argv;
+  });
+
+  afterEach(() => {
+    process.argv = argv;
+  });
+
+  /** Runs an analysis named `banana.ts` over the reports at `paths`, printing each report's path; records what it prints. */
+  function analyzePaths(paths: readonly string[]) {
+    process.argv = ["node", "banana.ts", ...paths];
+    const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const status = runAnalysis(
+      "banana.ts",
+      "usage: banana.ts <report.json>",
+      (args) => ({ paths: args, floorFactors: [1] }),
+      (reports) => reports.map(({ path }) => path),
+    );
+    return {
+      status,
+      lines: lines.mock.calls.map(([line]: unknown[]) => line),
+      errors: errors.mock.calls.map(([line]: unknown[]) => line),
+    };
+  }
+
+  it("prints the lines the analysis makes of the reports the arguments name, returning 0", () => {
+    const path = reportFile(reportOf([]));
+
+    const run = analyzePaths([path]);
+
+    expect(run).toStrictEqual({ status: 0, lines: [path], errors: [] });
+  });
+
+  describe("when a report is of an interrupted run", () => {
+    it("returns 2 naming the file", () => {
+      const path = reportFile({ ...reportOf([]), interrupted: true });
+
+      const run = analyzePaths([path]);
+
+      expect({
+        status: run.status,
+        lines: run.lines,
+        named: String(run.errors[0]).includes(path),
+      }).toStrictEqual({
+        status: 2,
+        lines: [],
+        named: true,
+      });
+    });
+  });
 });
 
 describe("standardDeviation", () => {
@@ -177,6 +296,51 @@ function analyzedGaps(reports: readonly Report[], table?: string): string[] {
   const options = { paths: [], floorFactors: [1, 1.25, 1.5, 2] };
   return analyzeGaps(readReports(reports), table === undefined ? options : { ...options, table });
 }
+
+/** `report` with its one contest's pair calling `faster`, a tie on the repetitions when `null`; without a pair when `undefined`. */
+function calling(report: Report, faster: string | null | undefined): Report {
+  const [entry] = report.contests;
+  const [pair] = entry?.pairs ?? [];
+  if (entry === undefined || pair === undefined) throw new Error("expected a judged contest");
+  const pairs: ContestPair[] =
+    faster === undefined ? [] : [{ ...pair, faster, tie: faster === null ? "repetitions" : null }];
+  return { ...report, contests: [{ ...entry, pairs }] };
+}
+
+describe("analyzeGaps's calls", () => {
+  it("lists a tied run's repetitions under its cell, naming the run", () => {
+    const tied = calling(gapReport(steadyAt(1.1)), null);
+
+    const lines = analyzedGaps([gapReport(steadyAt(1.1)), tied], "calls");
+
+    expect(lines.some((line) => wordsInOrder("tie in run 2", "repetitions").test(line))).toBe(true);
+  });
+
+  describe("when a run's contest judged no pair", () => {
+    it("counts the run as failed and leaves its repetitions out of the estimate", () => {
+      const withoutPair = calling(gapReport([...steadyAt(1.1), ...steadyAt(1.1)]), undefined);
+
+      const lines = analyzedGaps([gapReport(steadyAt(1.1)), withoutPair], "calls");
+
+      expect({
+        calls: lines.some((line) => wordsInOrder("faster 1/1", "failed 1").test(line)),
+        estimate: lines.some((line) => /slow\/base: .*, n 7$/u.test(line)),
+      }).toStrictEqual({ calls: true, estimate: true });
+    });
+  });
+
+  describe("when no run has a repetition both contenders ran", () => {
+    it("throws a RangeError naming the cell", () => {
+      const base = contenderOver(CONTEST, "base", firstAt([100]));
+      const slow = failedContender(CONTEST, "slow", []);
+
+      const error = errorOf(() => analyzedGaps([contestReport(base, slow, 1)]));
+
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder("node", CONTEST));
+    });
+  });
+});
 
 describe("analyze-gaps's floors table", () => {
   // Windows of 7, read in each run apart: the first run holds three full windows and 3 repetitions
@@ -308,22 +472,6 @@ describe("the contest scripts' count options", () => {
       expect(outcomes).toStrictEqual(
         rejected.map(() => ({ status: 2, prefixed: true, named: true })),
       );
-    });
-  });
-});
-
-describe("analyze-gaps", () => {
-  describe("when a cell has no shared repetition", () => {
-    it("exits 2 with one line naming the cell", () => {
-      const base = contenderOver(CONTEST, "base", firstAt([100]));
-      const slow = failedContender(CONTEST, "slow", []);
-      const path = reportFile(contestReport(base, slow, 1));
-
-      const run = runScript("analyze-gaps.ts", [path]);
-
-      expect(run.status).toBe(2);
-      expect(run.stderr).toMatch(/^analyze-gaps\.ts: [^\n]*\n$/u);
-      expect(run.stderr).toMatch(wordsInOrder("node", CONTEST));
     });
   });
 });

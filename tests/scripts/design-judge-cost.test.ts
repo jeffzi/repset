@@ -1,4 +1,4 @@
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -78,6 +78,18 @@ describe("runJudgeCost", () => {
     });
   });
 
+  describe("--repetitions", () => {
+    it("returns 2 naming a count given twice, timing nothing", async () => {
+      const run = await judged(["--repetitions", "10,20,10"]);
+
+      expect({
+        status: run.status,
+        timings: run.ratios.length,
+        named: run.errors.some((text) => text.includes("10,20,10")),
+      }).toStrictEqual({ status: 2, timings: 0, named: true });
+    });
+  });
+
   describe("the header", () => {
     it("names the seed --seed gives", async () => {
       const out = temporaryDir(DIR_PREFIX);
@@ -106,6 +118,7 @@ describe("runJudgeCost", () => {
       "banana",
       '{"repetitions":20,"seconds":[0.01]}',
       '{"repetitions":10,"seconds":[]}',
+      '{"repetitions":10,"seconds":"banana"}',
       '{"repetitions":10,"seconds":[0.01,"banana"]}',
       '{"repetitions":10,"seconds":[-0.01]}',
       '{"repetitions":10,"seconds":[1e999]}',
@@ -123,6 +136,21 @@ describe("runJudgeCost", () => {
       expect({
         status: kept.status,
         named: kept.errors.some((error) => error.includes(file)),
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("returns 2 naming a --from directory that keeps no timing", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      await judged([...JUDGE_ARGS, "--out", out]);
+      for (const name of readdirSync(out).filter((file) => file.endsWith(".json"))) {
+        rmSync(join(out, name));
+      }
+
+      const kept = await judged(["--from", out]);
+
+      expect({
+        status: kept.status,
+        named: kept.errors.some((error) => error.includes(out)),
       }).toStrictEqual({ status: 2, named: true });
     });
 

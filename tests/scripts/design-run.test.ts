@@ -1,5 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
+import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -208,6 +207,11 @@ describe("runSeries", () => {
       given: ["--wait-quiet", "--load", "2"],
       options: ["--wait-quiet", "--load"],
     },
+    {
+      problem: "repset's --output is given",
+      given: ["--output", "kiwi.json"],
+      options: ["--output"],
+    },
   ])("when $problem", ({ given, options }) => {
     it(`returns 2 with a usage error naming ${options.join(" and ")} before any run`, async () => {
       const runs: (readonly string[])[] = [];
@@ -223,6 +227,29 @@ describe("runSeries", () => {
           return text.startsWith("run.ts: ") && options.every((option) => message.includes(option));
         }),
       }).toStrictEqual({ status: 2, runs: 0, stdout: [], named: true });
+    });
+  });
+
+  describe.each([
+    { problem: "no bench file is given", args: ["--out", "kiwi"], named: "run.ts: " },
+    { problem: "an option comes first", args: ["--runs", "1", "--out", "kiwi"], named: "run.ts: " },
+    {
+      problem: "the bench file does not end in .bench.ts",
+      args: ["banana.ts", "--out", "kiwi"],
+      named: "banana.ts",
+    },
+    { problem: "no --out is given", args: ["banana.bench.ts"], named: "--out" },
+  ])("when $problem", ({ args, named }) => {
+    it("returns 2 with a usage error before any run", async () => {
+      const runs: (readonly string[])[] = [];
+
+      const series = await seriesStreams(args, recordingRepset(runs));
+
+      expect({
+        status: series.status,
+        runs: runs.length,
+        named: series.stderr.some((text) => (text.split("\nusage: ")[0] ?? "").includes(named)),
+      }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
 
@@ -336,6 +363,51 @@ describe("runSeries", () => {
         runs: runs.length,
         stopped: workers.isStopped(),
       }).toStrictEqual({ inFlightAtSignal: true, failed: true, runs: 1, stopped: true });
+    });
+  });
+
+  describe("when SIGTERM arrives while the busy workers start", () => {
+    it("returns 2 naming the signal, starting no run", async () => {
+      const signals = new EventEmitter();
+      const runs: (readonly string[])[] = [];
+
+      const series = await seriesStreams(seriesArgs("--load", "2"), recordingRepset(runs), {
+        startWorkers: () => {
+          signals.emit("SIGTERM");
+          return idleWorkers();
+        },
+        signals,
+      });
+
+      expect({
+        status: series.status,
+        runs: runs.length,
+        named: series.stderr.some((text) => text.includes("SIGTERM")),
+      }).toStrictEqual({ status: 2, runs: 0, named: true });
+    });
+  });
+
+  describe("when the busy workers fail to stop after SIGTERM", () => {
+    it("returns 2 naming their error", async () => {
+      const signals = new EventEmitter();
+
+      const series = await seriesStreams(
+        seriesArgs("--load", "2"),
+        (args) => {
+          if (!args.includes("--list")) signals.emit("SIGTERM");
+          return repsetExiting(0)(args);
+        },
+        {
+          startWorkers: () =>
+            Promise.resolve({ processIds: [], stop: () => Promise.reject(new Error("banana")) }),
+          signals,
+        },
+      );
+
+      expect({
+        status: series.status,
+        named: series.stderr.some((text) => text.includes("banana")),
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 
@@ -652,6 +724,57 @@ describe("runSeries", () => {
 });
 
 describe("startWorkers", () => {
+  describe("when a worker starts without a process id", () => {
+    it("rejects saying so", async () => {
+      const rejection = await startWorkers(1, () => {
+        const child = new ChildProcess();
+        setImmediate(() => child.emit("spawn"));
+        return child;
+      }).catch((error: unknown) => error);
+
+      expect(rejection).toBeInstanceOf(Error);
+      expect(String(rejection)).toMatch(wordsInOrder("without a process id"));
+    });
+  });
+
+  describe("when a worker emits an error once started", () => {
+    it("rejects the stop naming the error, with it as the cause", async () => {
+      const spawned: ChildProcess[] = [];
+      const workers = await startWorkers(1, (command, args, options) => {
+        const child = spawn(command, args, options);
+        spawned.push(child);
+        return child;
+      });
+      const error = new Error("banana");
+      for (const child of spawned) child.emit("error", error);
+
+      const rejection = await workers.stop().catch((stopError: unknown) => stopError);
+
+      expect(rejection).toMatchObject({ cause: error });
+      expect(String(rejection)).toMatch(wordsInOrder("banana"));
+    });
+  });
+
+  describe("when a worker has already exited", () => {
+    it("stops the others", async () => {
+      const spawned: ChildProcess[] = [];
+      const workers = await startWorkers(2, (command, args, options) => {
+        const child = spawn(command, args, options);
+        spawned.push(child);
+        return child;
+      });
+      const [first] = spawned;
+      if (first === undefined) throw new Error("expected a worker");
+      const exited = new Promise((resolve) => first.once("exit", resolve));
+      first.kill("SIGKILL");
+      await exited;
+
+      await workers.stop();
+
+      expect(workers.processIds.filter(isAlive)).toStrictEqual([]);
+    });
+  });
+
   describe("when a worker cannot start", () => {
     it("rejects naming the worker and the spawn error, with that error as the cause", async () => {
       const spawned: ChildProcess[] = [];

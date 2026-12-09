@@ -1,38 +1,38 @@
 Counts at the decision's threshold: removed side at or above it, placing body under it
-kind      dir        runtime  body              count  processes  k   counts  verdict
-per-call  m2-light   bun      per-call-nothing  0      310        10  12      confirms
-per-call  m2-light   bun      per-call-sort     0      310        10  12      confirms
-per-call  m2-light   node     per-call-nothing  0      310        10  12      confirms
-per-call  m2-light   node     per-call-sort     0      310        10  12      confirms
-per-call  m2-load16  bun      per-call-nothing  0      310        10  12      confirms
-per-call  m2-load16  bun      per-call-sort     0      310        10  12      confirms
-per-call  m2-load16  node     per-call-nothing  0      310        10  12      confirms
-per-call  m2-load16  node     per-call-sort     0      310        10  12      confirms
-per-call  runner     bun      per-call-nothing  0      310        10  12      confirms
-per-call  runner     bun      per-call-sort     0      310        10  12      confirms
-per-call  runner     node     per-call-nothing  0      310        10  12      confirms
-per-call  runner     node     per-call-sort     0      310        10  12      confirms
+kind               dir        runtime  body              count  processes  k   counts  verdict
+shared-state node  m2-light   node     nothing           0      310        10  18      confirms
+shared-state node  m2-light   node     object-2          0      310        10  18      confirms
+shared-state node  m2-load16  node     nothing           0      310        10  18      confirms
+shared-state node  m2-load16  node     object-2          0      310        10  18      confirms
+shared-state node  runner     node     nothing           0      310        10  18      confirms
+shared-state node  runner     node     object-2          0      310        10  18      confirms
+per-call           m2-light   bun      per-call-nothing  0      310        10  18      confirms
+per-call           m2-light   bun      per-call-sort     0      310        10  18      confirms
+per-call           m2-light   node     per-call-nothing  0      310        10  18      confirms
+per-call           m2-light   node     per-call-sort     0      310        10  18      confirms
+per-call           m2-load16  bun      per-call-nothing  0      310        10  18      confirms
+per-call           m2-load16  bun      per-call-sort     0      310        10  18      confirms
+per-call           m2-load16  node     per-call-nothing  0      310        10  18      confirms
+per-call           m2-load16  node     per-call-sort     0      310        10  18      confirms
+per-call           runner     bun      per-call-nothing  0      310        10  18      confirms
+per-call           runner     bun      per-call-sort     0      310        10  18      confirms
+per-call           runner     node     per-call-nothing  0      310        10  18      confirms
+per-call           runner     node     per-call-sort     0      310        10  18      confirms
 
 Kinds the decision gave no threshold: both placements
-decision  shared-state  pure body  m2-light  bun  2 of 310 removed
-decision  shared-state  pure body  m2-light  node  removed
-decision  shared-state  pure body  m2-load16  bun  not removed here
-decision  shared-state  pure body  m2-load16  node  251 of 310 removed
-decision  shared-state  pure body  runner  bun  14 of 310 removed
-decision  shared-state  pure body  runner  node  removed
-decision  shared-state  ratio  N  1.247
-decision  shared-state  ratio  L  object-2  0.780  does not qualify
-decision  shared-state  difference  N  2.865
-decision  shared-state  difference  L  object-2  -0.159  does not qualify
-decision  shared-state  outcome  nothing separates
-other  shared-state  pure body  m2-light  bun  1 of 310 removed
-other  shared-state  pure body  m2-light  node  removed
-other  shared-state  pure body  m2-load16  bun  not removed here
-other  shared-state  pure body  m2-load16  node  285 of 310 removed
-other  shared-state  pure body  runner  bun  19 of 310 removed
-other  shared-state  pure body  runner  node  removed
-other  shared-state  ratio  N  4.344
-other  shared-state  ratio  L  object-2  0.822  does not qualify
-other  shared-state  difference  N  3.536
-other  shared-state  difference  L  object-2  -0.136  does not qualify
-other  shared-state  outcome  nothing separates
+decision  shared-state bun  pure body  m2-light  bun  2 of 310 removed
+decision  shared-state bun  pure body  m2-load16  bun  not removed here
+decision  shared-state bun  pure body  runner  bun  14 of 310 removed
+decision  shared-state bun  ratio  N  1.247
+decision  shared-state bun  ratio  L  object-2  0.780  does not qualify
+decision  shared-state bun  difference  N  2.865
+decision  shared-state bun  difference  L  object-2  -0.159  does not qualify
+decision  shared-state bun  outcome  nothing separates
+other  shared-state bun  pure body  m2-light  bun  1 of 310 removed
+other  shared-state bun  pure body  m2-load16  bun  not removed here
+other  shared-state bun  pure body  runner  bun  19 of 310 removed
+other  shared-state bun  ratio  N  4.344
+other  shared-state bun  ratio  L  object-2  0.822  does not qualify
+other  shared-state bun  difference  N  3.536
+other  shared-state bun  difference  L  object-2  -0.136  does not qualify
+other  shared-state bun  outcome  nothing separates

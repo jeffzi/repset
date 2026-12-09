@@ -621,11 +621,13 @@ A case that reads too close to the empty body of its lifecycle fails in phase `o
 
 - A per-call case whose calls per sample were calibrated fails when its median per call is under
   1.51 times the empty body's median.
+- On Node, a shared-state case whose calls per sample were calibrated fails when its median per call
+  is under 1.42 times the empty body's median.
 - Every other process fails when its mean per call is under 1.42 times the empty body's mean: a
-  shared-state case, and any case at a fixed calls-per-sample count.
+  shared-state case on Bun, and any case at a fixed calls-per-sample count.
 
 `checks.ratioToEmptyBody` is the ratio the process was judged by: of medians for a calibrated
-per-call case, of means otherwise.
+per-call case and for a calibrated shared-state case on Node, of means otherwise.
 
 **Why.** A body the engine optimized away reads like the loop around it. After timing the body,
 repset times an empty body in the same lifecycle, over 64 samples, and compares the two. A reading
@@ -644,19 +646,31 @@ bound rather than midway. A second run of the same three cells, `empty-body-rati
 confirmed 1.51 in all 12 per-call counts: no removed process read at or above it, and no sorting
 process read under it.
 
-For shared-state cases nothing separates. On Bun on the runner, the 2-field allocation (`object-2`)
-reads as low as 0.780 times the empty body's median. That is under the 1.247 the empty body reaches
-against itself. The difference of the two medians over the larger standard deviation does not
-separate them either. A body costing about a nanosecond above the loop cannot be told from one the
-engine removed. So shared-state cases keep the ratio of means at 1.42, from
+Shared-state cases are placed per runtime, since the runtimes read them apart. On Node the ratio of
+medians separates. In no cell does Node's removed side pass 1.123, at the 95 % upper bound of the
+99th percentile, and `object-2` never reads under 4.381 at the 95 % lower bound of its 1st
+percentile, so the procedure keeps 1.42, on medians. The confirmation set confirms it in all 6 of
+Node's shared-state counts. Means would not do: under 16 busy workers, a few samples the system
+paused raise the empty body's mean far more than its median, and real bodies read a ratio of means
+as low as 0.132 (`counter`) and 0.407 (`object-1`), while their ratios of medians stay at or above
+1.164 and 4.314. The cost is `counter`, an increment about half a nanosecond above the loop: under
+16 busy workers its median ratio is 1.188, so it fails in most processes there. On a quiet M2 Max
+and on the runner it reads at least 1.858.
+
+On Bun nothing separates. On the runner, the 2-field allocation (`object-2`) reads as low as 0.780
+times the empty body's median. That is under the 1.247 the empty body reaches against itself. The
+difference of the two medians over the larger standard deviation does not separate them either. A
+body costing about a nanosecond above the loop cannot be told from one the engine removed. So
+shared-state cases on Bun keep the ratio of means at 1.42, from
 [pmndrs/labs](https://github.com/pmndrs/labs), a JavaScript benchmark library. On Bun on the EPYC
 9V45, five shared-state bodies no engine can remove fail it in 57 to 59 of 59 processes of
 `empty-body-ratio-bench-runner`: `counter`, `object-1`, `object-2`, `roots-1` and `roots-2`. On the
-M2 Max, `empty-body-ratio-bench-m2` fails none of them. A process at a fixed count keeps it too: at
-one call per sample the empty body reads one clock step, so there the check only catches bodies
-under about 1.4 clock steps.
+M2 Max, `empty-body-ratio-bench-m2` fails none of them. A process at a fixed count keeps the ratio
+of means too, on either runtime, since no set measured a fixed count: at one call per sample the
+empty body reads one clock step, so there the check only catches bodies under about 1.4 clock steps.
 
-**Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too.
+**Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too, and
+for shared-state cases on Node.
 
 **Revisit when** Node or Bun is bumped, or a runner reports a CPU model the decision set did not
 measure: rerun the empty-body probe and read the placement again.
@@ -673,17 +687,43 @@ The decision set's placement per kind:
 
 ```text
 Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
-shared-state  pure body  m2-light  bun  2 of 310 removed
-shared-state  pure body  m2-light  node  removed
-shared-state  pure body  m2-load16  bun  not removed here
-shared-state  pure body  m2-load16  node  251 of 310 removed
-shared-state  pure body  runner  bun  14 of 310 removed
-shared-state  pure body  runner  node  removed
-shared-state  ratio  N  1.247
-shared-state  ratio  L  object-2  0.780  does not qualify
-shared-state  difference  N  2.865
-shared-state  difference  L  object-2  -0.159  does not qualify
-shared-state  outcome  nothing separates
+shared-state node  pure body  m2-light  node  removed
+shared-state node  pure body  m2-load16  node  251 of 310 removed  0 at or above
+shared-state node  pure body  runner  node  removed
+shared-state node  ratio  N  1.123
+shared-state node  ratio  L  object-2  4.381  qualifies
+shared-state node  difference  N  2.252
+shared-state node  difference  L  object-2  0.003  does not qualify
+shared-state node  outcome  keeps 1.42
+shared-state node  m2-light  node  counter  passes
+shared-state node  m2-light  node  object-1  passes
+shared-state node  m2-light  node  object-4  passes
+shared-state node  m2-light  node  object-8  passes
+shared-state node  m2-light  node  roots-1  passes
+shared-state node  m2-light  node  roots-2  passes
+shared-state node  m2-light  node  roots-4  passes
+shared-state node  m2-load16  node  counter  fails
+shared-state node  m2-load16  node  object-1  passes
+shared-state node  m2-load16  node  object-4  passes
+shared-state node  m2-load16  node  object-8  passes
+shared-state node  m2-load16  node  roots-1  passes
+shared-state node  m2-load16  node  roots-2  passes
+shared-state node  m2-load16  node  roots-4  passes
+shared-state node  runner  node  counter  passes
+shared-state node  runner  node  object-1  passes
+shared-state node  runner  node  object-4  passes
+shared-state node  runner  node  object-8  passes
+shared-state node  runner  node  roots-1  passes
+shared-state node  runner  node  roots-2  passes
+shared-state node  runner  node  roots-4  passes
+shared-state bun  pure body  m2-light  bun  2 of 310 removed
+shared-state bun  pure body  m2-load16  bun  not removed here
+shared-state bun  pure body  runner  bun  14 of 310 removed
+shared-state bun  ratio  N  1.247
+shared-state bun  ratio  L  object-2  0.780  does not qualify
+shared-state bun  difference  N  2.865
+shared-state bun  difference  L  object-2  -0.159  does not qualify
+shared-state bun  outcome  nothing separates
 per-call  ratio  N  1.502
 per-call  ratio  L  per-call-sort  26.098  qualifies
 per-call  outcome  threshold 1.51
@@ -936,43 +976,43 @@ The confirmation's counts at the decision's threshold:
 
 ```text
 Counts at the decision's threshold: removed side at or above it, placing body under it
-kind      dir        runtime  body              count  processes  k   counts  verdict
-per-call  m2-light   bun      per-call-nothing  0      310        10  12      confirms
-per-call  m2-light   bun      per-call-sort     0      310        10  12      confirms
-per-call  m2-light   node     per-call-nothing  0      310        10  12      confirms
-per-call  m2-light   node     per-call-sort     0      310        10  12      confirms
-per-call  m2-load16  bun      per-call-nothing  0      310        10  12      confirms
-per-call  m2-load16  bun      per-call-sort     0      310        10  12      confirms
-per-call  m2-load16  node     per-call-nothing  0      310        10  12      confirms
-per-call  m2-load16  node     per-call-sort     0      310        10  12      confirms
-per-call  runner     bun      per-call-nothing  0      310        10  12      confirms
-per-call  runner     bun      per-call-sort     0      310        10  12      confirms
-per-call  runner     node     per-call-nothing  0      310        10  12      confirms
-per-call  runner     node     per-call-sort     0      310        10  12      confirms
+kind               dir        runtime  body              count  processes  k   counts  verdict
+shared-state node  m2-light   node     nothing           0      310        10  18      confirms
+shared-state node  m2-light   node     object-2          0      310        10  18      confirms
+shared-state node  m2-load16  node     nothing           0      310        10  18      confirms
+shared-state node  m2-load16  node     object-2          0      310        10  18      confirms
+shared-state node  runner     node     nothing           0      310        10  18      confirms
+shared-state node  runner     node     object-2          0      310        10  18      confirms
+per-call           m2-light   bun      per-call-nothing  0      310        10  18      confirms
+per-call           m2-light   bun      per-call-sort     0      310        10  18      confirms
+per-call           m2-light   node     per-call-nothing  0      310        10  18      confirms
+per-call           m2-light   node     per-call-sort     0      310        10  18      confirms
+per-call           m2-load16  bun      per-call-nothing  0      310        10  18      confirms
+per-call           m2-load16  bun      per-call-sort     0      310        10  18      confirms
+per-call           m2-load16  node     per-call-nothing  0      310        10  18      confirms
+per-call           m2-load16  node     per-call-sort     0      310        10  18      confirms
+per-call           runner     bun      per-call-nothing  0      310        10  18      confirms
+per-call           runner     bun      per-call-sort     0      310        10  18      confirms
+per-call           runner     node     per-call-nothing  0      310        10  18      confirms
+per-call           runner     node     per-call-sort     0      310        10  18      confirms
 
 Kinds the decision gave no threshold: both placements
-decision  shared-state  pure body  m2-light  bun  2 of 310 removed
-decision  shared-state  pure body  m2-light  node  removed
-decision  shared-state  pure body  m2-load16  bun  not removed here
-decision  shared-state  pure body  m2-load16  node  251 of 310 removed
-decision  shared-state  pure body  runner  bun  14 of 310 removed
-decision  shared-state  pure body  runner  node  removed
-decision  shared-state  ratio  N  1.247
-decision  shared-state  ratio  L  object-2  0.780  does not qualify
-decision  shared-state  difference  N  2.865
-decision  shared-state  difference  L  object-2  -0.159  does not qualify
-decision  shared-state  outcome  nothing separates
-other  shared-state  pure body  m2-light  bun  1 of 310 removed
-other  shared-state  pure body  m2-light  node  removed
-other  shared-state  pure body  m2-load16  bun  not removed here
-other  shared-state  pure body  m2-load16  node  285 of 310 removed
-other  shared-state  pure body  runner  bun  19 of 310 removed
-other  shared-state  pure body  runner  node  removed
-other  shared-state  ratio  N  4.344
-other  shared-state  ratio  L  object-2  0.822  does not qualify
-other  shared-state  difference  N  3.536
-other  shared-state  difference  L  object-2  -0.136  does not qualify
-other  shared-state  outcome  nothing separates
+decision  shared-state bun  pure body  m2-light  bun  2 of 310 removed
+decision  shared-state bun  pure body  m2-load16  bun  not removed here
+decision  shared-state bun  pure body  runner  bun  14 of 310 removed
+decision  shared-state bun  ratio  N  1.247
+decision  shared-state bun  ratio  L  object-2  0.780  does not qualify
+decision  shared-state bun  difference  N  2.865
+decision  shared-state bun  difference  L  object-2  -0.159  does not qualify
+decision  shared-state bun  outcome  nothing separates
+other  shared-state bun  pure body  m2-light  bun  1 of 310 removed
+other  shared-state bun  pure body  m2-load16  bun  not removed here
+other  shared-state bun  pure body  runner  bun  19 of 310 removed
+other  shared-state bun  ratio  N  4.344
+other  shared-state bun  ratio  L  object-2  0.822  does not qualify
+other  shared-state bun  difference  N  3.536
+other  shared-state bun  difference  L  object-2  -0.136  does not qualify
+other  shared-state bun  outcome  nothing separates
 ```
 
 <!-- /docs -->

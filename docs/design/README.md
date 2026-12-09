@@ -380,8 +380,9 @@ until a measurement backs it or replaces it.
 - [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
   does to the median, and to the mean of a body that allocates.
 - [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
-  at 1.42, for shared-state cases and fixed counts, comes from pmndrs/labs. The decision set found
-  nothing that separates a removed shared-state body from a real one, so no table places it.
+  at 1.42, for shared-state cases on Bun and fixed counts, comes from pmndrs/labs. The decision set
+  found nothing that separates a removed shared-state body on Bun from a real one, and no set
+  measured a fixed count, so no table places it.
 - [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
   module code that never runs moves a Bun reading.
 - [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`

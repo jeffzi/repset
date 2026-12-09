@@ -1,15 +1,41 @@
 Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
-shared-state  pure body  m2-light  bun  1 of 310 removed
-shared-state  pure body  m2-light  node  removed
-shared-state  pure body  m2-load16  bun  not removed here
-shared-state  pure body  m2-load16  node  285 of 310 removed
-shared-state  pure body  runner  bun  19 of 310 removed
-shared-state  pure body  runner  node  removed
-shared-state  ratio  N  4.344
-shared-state  ratio  L  object-2  0.822  does not qualify
-shared-state  difference  N  3.536
-shared-state  difference  L  object-2  -0.136  does not qualify
-shared-state  outcome  nothing separates
+shared-state node  pure body  m2-light  node  removed
+shared-state node  pure body  m2-load16  node  285 of 310 removed  0 at or above
+shared-state node  pure body  runner  node  removed
+shared-state node  ratio  N  1.158
+shared-state node  ratio  L  object-2  4.408  qualifies
+shared-state node  difference  N  2.701
+shared-state node  difference  L  object-2  0.016  does not qualify
+shared-state node  outcome  keeps 1.42
+shared-state node  m2-light  node  counter  passes
+shared-state node  m2-light  node  object-1  passes
+shared-state node  m2-light  node  object-4  passes
+shared-state node  m2-light  node  object-8  passes
+shared-state node  m2-light  node  roots-1  passes
+shared-state node  m2-light  node  roots-2  passes
+shared-state node  m2-light  node  roots-4  passes
+shared-state node  m2-load16  node  counter  fails
+shared-state node  m2-load16  node  object-1  passes
+shared-state node  m2-load16  node  object-4  passes
+shared-state node  m2-load16  node  object-8  passes
+shared-state node  m2-load16  node  roots-1  passes
+shared-state node  m2-load16  node  roots-2  passes
+shared-state node  m2-load16  node  roots-4  passes
+shared-state node  runner  node  counter  passes
+shared-state node  runner  node  object-1  passes
+shared-state node  runner  node  object-4  passes
+shared-state node  runner  node  object-8  passes
+shared-state node  runner  node  roots-1  passes
+shared-state node  runner  node  roots-2  passes
+shared-state node  runner  node  roots-4  passes
+shared-state bun  pure body  m2-light  bun  1 of 310 removed
+shared-state bun  pure body  m2-load16  bun  not removed here
+shared-state bun  pure body  runner  bun  19 of 310 removed
+shared-state bun  ratio  N  4.344
+shared-state bun  ratio  L  object-2  0.822  does not qualify
+shared-state bun  difference  N  3.536
+shared-state bun  difference  L  object-2  -0.136  does not qualify
+shared-state bun  outcome  nothing separates
 per-call  ratio  N  1.502
 per-call  ratio  L  per-call-sort  26.793  qualifies
 per-call  outcome  threshold 1.51

@@ -197,7 +197,8 @@ A case can fail before it gives a reading. Two failures have a fix in how you wr
 
 - **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, or
   for a per-call case whose calls per sample were calibrated, its median under 1.51 times the empty
-  function's, so the engine most likely removed its work. Return the body's result, or make it
+  function's, so the engine most likely removed its work. On Node, a shared-state case whose calls
+  per sample were calibrated compares medians too, at 1.42. Return the body's result, or make it
   depend on its input.
 - **`failed in calibration`.** repset could not settle the calls per sample. Either the body kept
   getting faster through three timing attempts, or the calls per sample passed the cap set for the
@@ -448,7 +449,9 @@ Each entry of `results` holds:
   `callsPerSample`, `callsPerSampleFixed`, `warmupSampleCount`, `timingAttemptCount` and `timingMs`.
 - `measurements[].time.checks.ratioToEmptyBody`, the body's time per call divided by an empty
   function's: the ratio of medians for a per-call case whose calls per sample were calibrated, which
-  fails in `optimized-away` under 1.51, and the ratio of means otherwise, which fails under 1.42.
+  fails in `optimized-away` under 1.51; the ratio of medians for a shared-state case on Node whose
+  calls per sample were calibrated, which fails under 1.42; and the ratio of means otherwise, which
+  fails under 1.42.
 - `measurements[].time.gc`, the garbage collections seen while the samples were timed:
   `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
   `nodeMajorCollectionCount`. It is `null` unless `--debug` is on, and on a runtime that delivers no

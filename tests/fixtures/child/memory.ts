@@ -189,9 +189,13 @@ let keptCount = 0;
 
 // Each call keeps one two-field object, 40 bytes on Node's 64-bit heap, in a slot no other call of
 // the same sample writes.
+//
+// The sum gives the timing that runs first thousands of times the empty body's cost. Keeping only
+// the object reads about 12 times it, and on a loaded machine the empty run's mean can rise past
+// that, so the optimized-away check refuses the body before its retained bytes are read.
 bench("kept-object", () => {
   keptCount = (keptCount + 1) & SMALL_INT_MASK;
-  const kept = { a: keptCount, b: 1 };
+  const kept = { a: keptCount, b: sum(VALUES) };
   keptRing[keptCount & RING_MASK] = kept;
   return kept;
 });

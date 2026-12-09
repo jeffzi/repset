@@ -9,6 +9,9 @@ export const FINE_RESOLUTION = 2 ** -10;
 /** A timer resolution coarse enough that short samples span few multiples of the resolution or none. */
 export const COARSE_RESOLUTION = 2 ** -4;
 
+/** The resolution of the scripted clock, in milliseconds. */
+export const STEP_MS = 0.125;
+
 /** A state a recorded lifecycle builds, named by how many states were built before it. */
 export interface RecordedWorld {
   readonly id: number;

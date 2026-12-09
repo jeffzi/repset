@@ -21,6 +21,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking:** A per-call case whose calls per sample were calibrated now fails in `optimized-away`
   when its median per call is under 1.51 times the empty body's median, instead of its mean under
   1.42 times, and its `checks.ratioToEmptyBody` is that ratio of medians.
+- **Breaking:** On Node, a shared-state case whose calls per sample were calibrated now fails in
+  `optimized-away` when its median per call is under 1.42 times the empty body's median, instead of
+  its mean, and its `checks.ratioToEmptyBody` is that ratio of medians. On a loaded machine, a few
+  samples the system paused raised the empty body's mean enough to fail real bodies.
 - **Breaking:** Rename `--min-samples` and `minSamples` to `--min-sample-count` and
   `minSampleCount`, and `--rounds` and `rounds` to `--contest-repetition-count` and
   `contestRepetitionCount`; update your config files and scripts.

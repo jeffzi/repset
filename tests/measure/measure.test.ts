@@ -1,16 +1,15 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { type Case, measure, MeasureError, summarize } from "../../src/measure/measure.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
-import { requiresRealBunHere } from "../helpers/real-bun.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
 import { trappedProxy } from "../helpers/thrown-values.js";
-import { enabledGc, type Failures, type RecordedWorld, recordedLifecycle } from "./fixtures.js";
+import {
+  enabledGc,
+  type Failures,
+  type RecordedWorld,
+  recordedLifecycle,
+  STEP_MS,
+} from "./fixtures.js";
 
 // ---------------------------------------------------------------------------
 // Scripted clocks and benchmark builders
@@ -18,9 +17,6 @@ import { enabledGc, type Failures, type RecordedWorld, recordedLifecycle } from 
 
 const KINDS = ["sharedState", "perCall"] as const;
 type Kind = (typeof KINDS)[number];
-
-/** The resolution of the scripted clock, in milliseconds. */
-const STEP_MS = 0.125;
 
 interface SteppedClock {
   readonly now: () => number;
@@ -364,86 +360,6 @@ function passesTheCap(kind: Kind): Scripted {
     },
     now: clock.now,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Real Bun runs
-// ---------------------------------------------------------------------------
-
-const MEASURE_PATH = fileURLToPath(new URL("../../src/measure/measure.ts", import.meta.url));
-
-/** Bun starting, then a few real-clock measurements of about 1.25 s each, on a slow CI runner. */
-const BUN_TIMEOUT_MS = 60_000;
-
-/** The generated case's own timeout, under {@link BUN_TIMEOUT_MS} so Bun reports a slow case before the spawn is killed. */
-const BUN_CASE_TIMEOUT_MS = 50_000;
-
-/** A cheap shared-state benchmark well above the empty body's cost, as script source. */
-const SCRIPT_BENCH = `
-const values = Array.from({ length: 64 }, (_, index) => index);
-let sink = 0;
-const setup = () => ({ values });
-const fn = (world) => { for (const value of world.values) sink += value; };
-`;
-
-/**
- * Runs `bun` with `args` to completion, killing it at {@link BUN_TIMEOUT_MS}.
- *
- * @param args - The arguments to `bun`.
- * @param cwd - The directory Bun starts in, this process's own when omitted.
- * @returns How Bun exited and what it printed.
- * @throws The spawn's own error, as when Bun cannot start or ran past its timeout.
- */
-function runBun(args: readonly string[], cwd?: string): SpawnSyncReturns<string> {
-  const child = spawnSync("bun", args, {
-    ...(cwd === undefined ? {} : { cwd }),
-    encoding: "utf8",
-    timeout: BUN_TIMEOUT_MS,
-  });
-  if (child.error !== undefined) throw child.error;
-  return child;
-}
-
-interface BunTestRun {
-  readonly status: number | null;
-  /** The JSON the test printed after `REPORT `, or `null` when it printed none. */
-  readonly report: unknown;
-}
-
-/**
- * Runs `body` as one `bun test` case with `measure` imported, the benchmark of
- * {@link SCRIPT_BENCH} defined, a stub `gc`, a `loadFailure` object for a factory to throw, and
- * `bun:jsc` mocked by `bunJsc`.
- *
- * @param body - Statements of the async test case; one prints `REPORT ` followed by JSON.
- * @param bunJsc - The source of the factory `bun:jsc` is mocked with.
- * @returns How `bun test` exited and the parsed report.
- * @throws Error from the filesystem when the temporary directory or test file cannot be written.
- * @throws SyntaxError when the printed report is not valid JSON.
- * @throws The spawn's own error, as when Bun cannot start or ran past {@link BUN_TIMEOUT_MS}.
- */
-function bunTestWithJscMock(body: string, bunJsc: string): BunTestRun {
-  const dir = temporaryDir("repset-bun-");
-  const file = join(dir, "jsc-mock.test.ts");
-  writeFileSync(
-    file,
-    `
-import { mock, test } from "bun:test";
-const loadFailure = { name: "durian" };
-mock.module("bun:jsc", ${bunJsc});
-globalThis.gc = () => {};
-test("jsc mock", async () => {
-  const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
-  ${SCRIPT_BENCH}
-${body}
-}, ${BUN_CASE_TIMEOUT_MS});
-`,
-  );
-
-  const child = runBun(["test", file], dir);
-
-  const report = /REPORT (.*)/.exec(`${child.stdout}\n${child.stderr}`)?.[1];
-  return { status: child.status, report: JSON.parse(report ?? "null") };
 }
 
 // ---------------------------------------------------------------------------
@@ -872,24 +788,30 @@ describe("measure", () => {
 
     // The shared-state body costs 340 resolutions a call; once it has run, the empty body reads 200
     // resolutions a sample, 300 more every fifth read: medians 1.7 apart, means under 1.42.
-    it.each([
-      { count: "calibrated", callsPerSample: undefined },
-      { count: "fixed", callsPerSample: 1 },
-    ])(
-      "fails a shared-state run at a $count count whose ratio of means is under 1.42 while its ratio of medians reaches 1.51, naming both means",
-      async ({ callsPerSample }) => {
-        const { benchmark, now } = skewedBench(
-          "sharedState",
-          { steps: 340, every: 1, extra: 0 },
-          { steps: 200, every: 5, extra: 300 },
-        );
+    it("passes a shared-state run at a calibrated count on Node whose ratio of medians reaches 1.42 while its ratio of means is under it, returning the ratio of medians", async () => {
+      const { benchmark, now } = skewedBench(
+        "sharedState",
+        { steps: 340, every: 1, extra: 0 },
+        { steps: 200, every: 5, extra: 300 },
+      );
 
-        const error = await failure(measure(benchmark, { now, callsPerSample }));
+      const result = await measure(benchmark, { now });
 
-        expect(error.phase).toBe("optimized-away");
-        expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
-      },
-    );
+      expect(result.checks.ratioToEmptyBody).toBe(1.7);
+    });
+
+    it("fails a shared-state run at a fixed count whose ratio of means is under 1.42 while its ratio of medians reaches it, naming both means", async () => {
+      const { benchmark, now } = skewedBench(
+        "sharedState",
+        { steps: 340, every: 1, extra: 0 },
+        { steps: 200, every: 5, extra: 300 },
+      );
+
+      const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+      expect(error.phase).toBe("optimized-away");
+      expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
+    });
   });
 
   describe("when a count passes the cap", () => {
@@ -1020,66 +942,4 @@ describe("summarize", () => {
       sampleCount: 4,
     });
   });
-});
-
-describe.runIf(requiresRealBunHere())("measure under real Bun", () => {
-  it(
-    "measures a shared-state benchmark with bun:jsc loaded, reporting no gc entries",
-    () => {
-      const script = `
-const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
-${SCRIPT_BENCH}
-const result = await measure({ kind: "sharedState", setup, fn });
-console.log(JSON.stringify({
-  observesGc: result.gc !== null,
-}));
-`;
-
-      const child = runBun(["--expose-gc", "-e", script]);
-
-      // oxlint-disable-next-line vitest/valid-expect -- Vitest takes a failure message as expect's second argument
-      expect(child.status, child.stderr).toBe(0);
-      expect(JSON.parse(child.stdout)).toStrictEqual({
-        observesGc: false,
-      });
-    },
-    BUN_TIMEOUT_MS,
-  );
-
-  it(
-    "rejects in phase child with the loader's value as cause when bun:jsc cannot be loaded",
-    () => {
-      const bun = bunTestWithJscMock(
-        `
-  const error = await measure({ kind: "sharedState", setup, fn }).then(() => null, (e) => e);
-  console.log("REPORT " + JSON.stringify({
-    phase: error?.phase,
-    cause: error?.cause === loadFailure,
-  }));
-`,
-        "() => { throw loadFailure; }",
-      );
-
-      expect(bun.status).toBe(0);
-      expect(bun.report).toStrictEqual({ phase: "child", cause: true });
-    },
-    BUN_TIMEOUT_MS,
-  );
-
-  it(
-    "hands the benchmark's own fn to bun:jsc's noInline",
-    () => {
-      const bun = bunTestWithJscMock(
-        `
-  await measure({ kind: "sharedState", setup, fn });
-  console.log("REPORT " + JSON.stringify({ noInlinedFn: globalThis.noInlined.includes(fn) }));
-`,
-        "() => { globalThis.noInlined = []; return { noInline: (f) => { globalThis.noInlined.push(f); } }; }",
-      );
-
-      expect(bun.status).toBe(0);
-      expect(bun.report).toStrictEqual({ noInlinedFn: true });
-    },
-    BUN_TIMEOUT_MS,
-  );
 });

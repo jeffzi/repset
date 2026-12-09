@@ -24,7 +24,8 @@ only when `--decision` is given:
   `optimized-away` as `k of n`, with the exact one-sided 95 % upper bound on that share
   (Clopper-Pearson).
 - **placement**: the threshold the record's fixed procedure places from every cell passed, once for
-  shared-state cases and once for per-call cases (a body named `per-call-…`). The removed side is
+  shared-state cases on each runtime, from that runtime's cells alone, and once for per-call cases
+  (a body named `per-call-…`) from every runtime's. The removed side is
   the kind's do-nothing body and, for shared-state cases, the pure body `roots-4-unused` in each
   directory and runtime where 299 or more of its processes count as removed: nearer, on the log
   scale, to the median ratio of medians of the do-nothing body in that directory and runtime than
@@ -427,21 +428,37 @@ class Kind:
     shared_state: bool
     pure: str | None = None
     twin: str | None = None
+    # The runtime whose cells alone place it; `None` places it from every runtime's.
+    runtime: str | None = None
+
+    def covers(self, key: CellKey) -> bool:
+        """Whether the cell `key` names is one this kind places from."""
+        _, runtime, body = key
+        return body.startswith(PER_CALL_PREFIX) != self.shared_state and self.runtime in (None, runtime)
 
 
-SHARED_STATE = Kind("shared-state", "nothing", "object-2", shared_state=True, pure="roots-4-unused", twin="roots-4")
+# repset judges shared-state cases by a different statistic on each runtime, so each runtime's cells
+# place its own threshold.
+SHARED_STATE_NODE, SHARED_STATE_BUN = (
+    Kind(
+        f"shared-state {runtime}",
+        "nothing",
+        "object-2",
+        shared_state=True,
+        pure="roots-4-unused",
+        twin="roots-4",
+        runtime=runtime,
+    )
+    for runtime in ("node", "bun")
+)
 PER_CALL = Kind("per-call", "per-call-nothing", "per-call-sort", shared_state=False)
-KINDS = (SHARED_STATE, PER_CALL)
+KINDS = (SHARED_STATE_NODE, SHARED_STATE_BUN, PER_CALL)
 PER_CALL_PREFIX = "per-call-"
 # Today's empty-body threshold, in hundredths.
 TODAY_CENTS = 142
 # The share of processes past a tail bound when the bound is right: 1 % past the 1st or 99th percentile.
 TAIL_SHARE = 0.01
 CONFIRMATION_LEVEL = 1 - CONFIDENCE
-
-
-def _kind_of(body: str) -> Kind:
-    return PER_CALL if body.startswith(PER_CALL_PREFIX) else SHARED_STATE
 
 
 def _ratio_of(reading: Reading) -> float:
@@ -479,12 +496,14 @@ class PureCell:
         return _bounded(len(self.removed))
 
 
-def _pure_cells(cells: Mapping[CellKey, KeptCell]) -> dict[Location, PureCell]:
+def _pure_cells(kind: Kind, cells: Mapping[CellKey, KeptCell]) -> dict[Location, PureCell]:
     """Per directory and runtime whose do-nothing body and twin both read, the pure body's processes, classed."""
+    if kind.pure is None or kind.twin is None:
+        return {}
     classed = {}
     for (directory, runtime, body), cell in cells.items():
-        nothing, twin = (cells.get((directory, runtime, name)) for name in (SHARED_STATE.nothing, SHARED_STATE.twin))
-        if body != SHARED_STATE.pure or nothing is None or twin is None or not nothing.readings or not twin.readings:
+        nothing, twin = (cells.get((directory, runtime, name)) for name in (kind.nothing, kind.twin))
+        if body != kind.pure or nothing is None or twin is None or not nothing.readings or not twin.readings:
             continue
         removed_at = statistics.median(map(_ratio_of, nothing.readings))
         kept_at = statistics.median(map(_ratio_of, twin.readings))
@@ -572,16 +591,18 @@ def _unplaced(kind: Kind, cells: Mapping[CellKey, KeptCell]) -> list[tuple[CellK
 
 
 def place(kind: Kind, cells: Mapping[CellKey, KeptCell]) -> Placement:
-    """Places one kind's threshold from every cell, by the record's fixed procedure.
+    """Places one kind's threshold from every cell of its runtime, or of every runtime, by the record's fixed procedure.
 
     Args:
         kind: The kind of case.
-        cells: The cells, per (directory name, runtime, body).
+        cells: The cells, per (directory name, runtime, body); those of another runtime than the
+            kind's are not read.
 
     Returns:
         The placement; it holds no outcome when a cell was too few or no cell was read.
     """
-    pure = _pure_cells(cells) if kind.pure else {}
+    cells = {key: cell for key, cell in cells.items() if kind.runtime in (None, key[1])}
+    pure = _pure_cells(kind, cells)
     unplaced = _unplaced(kind, cells)
     locations = _locations(cells)
     if unplaced or not locations:
@@ -660,7 +681,7 @@ def _placement_rows(placement: Placement) -> list[list[str]]:
         rows += [
             [kind.name, *key, _passes(cell, placement.threshold)]
             for key, cell in sorted(placement.cells.items())
-            if _kind_of(key[2]) is kind and key[2] not in placing
+            if kind.covers(key) and key[2] not in placing
         ]
     return rows
 

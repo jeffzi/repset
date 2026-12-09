@@ -45,7 +45,7 @@ function isBunJsc(value: object | undefined): value is BunJsc {
  * @throws Error naming `name` and its value when the variable is missing or not decimal digits
  *   naming a safe integer of 1 or more.
  */
-function countFromEnv(name: string): number {
+export function countFromEnv(name: string): number {
   const text = process.env[name];
   const count = text !== undefined && /^\d+$/u.test(text) ? Number(text) : Number.NaN;
   if (!Number.isSafeInteger(count) || count < 1) {

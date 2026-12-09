@@ -6,18 +6,21 @@ import { describe, expect, it, vi } from "vitest";
 import {
   baselineMedian,
   baselineSpawn,
+  checkCount,
   repsetEnv,
   runCheck,
   throwSpawnError,
 } from "../../scripts/check-timing-accuracy.js";
-import type { BaselineRun, Readers } from "../../scripts/check-timing-accuracy.js";
+import type { BaselineRun, Readers, Scenario } from "../../scripts/check-timing-accuracy.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
   baselineName,
 } from "../../scripts/check-timing-accuracy/bodies.js";
+import { countFromEnv } from "../../scripts/check-timing-accuracy/timing-accuracy.bench.js";
 import { judgeScenario } from "../../scripts/check-timing-accuracy/verdict.js";
 import type { Pairs } from "../../scripts/check-timing-accuracy/verdict.js";
+import type { SamplingReport } from "../../src/measure/measure.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { errorOf } from "../helpers/error-of.js";
 import { failureLine, FN_KIWI } from "../helpers/fake-children.js";
@@ -223,6 +226,83 @@ describe("the baseline case", () => {
       expect(error.message).toMatch(wordsInOrder(BASELINE_CALLS_VAR, "0x10"));
     });
   });
+});
+
+describe("countFromEnv", () => {
+  describe("when the variable names a whole number of 1 or more", () => {
+    it("returns it", () => {
+      vi.stubEnv(BASELINE_CALLS_VAR, "64");
+
+      const count = countFromEnv(BASELINE_CALLS_VAR);
+
+      expect(count).toBe(64);
+    });
+  });
+
+  describe.each([
+    { value: undefined, shown: "undefined" },
+    { value: "0x10", shown: "0x10" },
+    { value: "0", shown: "0" },
+  ])("when the variable is $shown", ({ value, shown }) => {
+    it("throws naming the variable and its value", () => {
+      vi.stubEnv(BASELINE_CALLS_VAR, value);
+
+      const error = errorOf(() => countFromEnv(BASELINE_CALLS_VAR));
+
+      expect(error.message).toMatch(wordsInOrder(BASELINE_CALLS_VAR, shown));
+    });
+  });
+});
+
+/** How a process sampled, at `callsPerSample` calls, fixed or calibrated. */
+function samplingAt(callsPerSample: number, callsPerSampleFixed: boolean): SamplingReport {
+  return {
+    timerResolutionNs: 41.67,
+    callsPerSample,
+    callsPerSampleFixed,
+    warmupSampleCount: 8,
+    timingAttemptCount: 1,
+    timingMs: 100,
+  };
+}
+
+describe("checkCount", () => {
+  describe.each([
+    { countMode: "one-call", callsPerSample: 1, fixed: true },
+    { countMode: "calibrated", callsPerSample: 512, fixed: false },
+  ] as const)(
+    "when a $countMode scenario reports $callsPerSample calls, fixed $fixed",
+    ({ countMode, callsPerSample, fixed }) => {
+      it("returns without throwing", () => {
+        const scenario: Scenario = { runtime: "node", countMode, body: "each" };
+
+        const check = (): void => {
+          checkCount(SCENARIO_NAME, scenario, samplingAt(callsPerSample, fixed));
+        };
+
+        expect(check).not.toThrow();
+      });
+    },
+  );
+
+  describe.each([
+    { countMode: "one-call", callsPerSample: 1, fixed: false },
+    { countMode: "one-call", callsPerSample: 2, fixed: true },
+    { countMode: "calibrated", callsPerSample: 512, fixed: true },
+  ] as const)(
+    "when a $countMode scenario reports $callsPerSample calls, fixed $fixed",
+    ({ countMode, callsPerSample, fixed }) => {
+      it("throws naming the scenario and the count", () => {
+        const scenario: Scenario = { runtime: "node", countMode, body: "each" };
+
+        const error = errorOf(() => {
+          checkCount(SCENARIO_NAME, scenario, samplingAt(callsPerSample, fixed));
+        });
+
+        expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, String(callsPerSample)));
+      });
+    },
+  );
 });
 
 describe("throwSpawnError", () => {

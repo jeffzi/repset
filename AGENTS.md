@@ -18,9 +18,9 @@ this file. It is gitignored for personal, machine-specific preferences and never
   `lang` names (`ts` when it names none). The README's examples live in `docs/snippets/`. To change
   a README example, edit its snippet file; an edit to the fence is overwritten. The types step
   builds `dist/` before it type-checks. The quality step refuses a coverage report older than
-  `src/`, `tests/` or `vitest.config.ts`: run `task test` first. `ONLY=<names>` runs some steps;
-  files after `--` narrow them. Security candidates never fail the run: verify each before reporting
-  it.
+  `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test` first. `ONLY=<names>` runs
+  some steps; files after `--` narrow them. Security candidates never fail the run: verify each
+  before reporting it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
 - `task design-tables` — build, then write each table the design records embed to

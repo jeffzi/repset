@@ -9,12 +9,23 @@ import { temporaryProject } from "../helpers/temporary-dir.js";
 const COVERAGE_MTIME = 1_700_000_000;
 const OLDER = COVERAGE_MTIME - 100;
 
-/** A throwaway project holding each file at its mtime and a coverage report at `coverageMtime`. */
+/** An input under each of `src/`, `tests/` and `scripts/`, and the Vitest config, all older than the report. */
+const OLDER_INPUTS: Record<string, number> = {
+  "src/query.ts": OLDER,
+  "tests/query.test.ts": OLDER,
+  "scripts/build.ts": OLDER,
+  "vitest.config.ts": OLDER,
+};
+
+/**
+ * A throwaway project holding {@link OLDER_INPUTS} and each of `files` at its mtime, and a coverage
+ * report at `coverageMtime`.
+ */
 function createProject(files: Record<string, number>, coverageMtime: number): string {
   const report = join("coverage", "coverage-final.json");
-  const timeOf = { ...files, [report]: coverageMtime };
+  const timeOf = { ...OLDER_INPUTS, ...files, [report]: coverageMtime };
   const dir = temporaryProject("coverage-fresh-", {
-    ...Object.fromEntries(Object.keys(files).map((path) => [path, ""])),
+    ...Object.fromEntries(Object.keys(timeOf).map((path) => [path, ""])),
     [report]: "{}",
   });
   for (const [path, mtime] of Object.entries(timeOf)) utimesSync(join(dir, path), mtime, mtime);
@@ -28,14 +39,7 @@ function createProject(files: Record<string, number>, coverageMtime: number): st
 describe("checkCoverageFresh", () => {
   describe("when no input is newer than the coverage report", () => {
     it("returns without throwing", () => {
-      const dir = createProject(
-        {
-          "src/query.ts": COVERAGE_MTIME,
-          "tests/query.test.ts": OLDER,
-          "vitest.config.ts": OLDER,
-        },
-        COVERAGE_MTIME,
-      );
+      const dir = createProject({ "src/query.ts": COVERAGE_MTIME }, COVERAGE_MTIME);
 
       const check = (): void => {
         checkCoverageFresh(dir);
@@ -49,8 +53,6 @@ describe("checkCoverageFresh", () => {
     it("returns without throwing", () => {
       const dir = createProject(
         {
-          "src/query.ts": OLDER,
-          "vitest.config.ts": OLDER,
           "tests/scripts/test_stats.py": OLDER,
           "tests/scripts/__pycache__/test_stats.pyc": COVERAGE_MTIME + 100,
         },
@@ -65,13 +67,41 @@ describe("checkCoverageFresh", () => {
     });
   });
 
+  describe("when a script source is newer than the coverage report", () => {
+    it("throws naming the source", () => {
+      const source = "scripts/design/contests/count.ts";
+      const dir = createProject({ [source]: COVERAGE_MTIME + 100 }, COVERAGE_MTIME);
+
+      const check = (): void => {
+        checkCoverageFresh(dir);
+      };
+
+      expect(check).toThrow(source);
+    });
+  });
+
+  describe.each(["scripts/design/tables", "scripts/design/reports/floor-m2"])(
+    "when only the data directory %s is newer than the coverage report",
+    (directory) => {
+      it("returns without throwing", () => {
+        const dir = createProject({ [`${directory}/data.txt`]: OLDER }, COVERAGE_MTIME);
+        const later = COVERAGE_MTIME + 100;
+        utimesSync(join(dir, directory), later, later);
+
+        const check = (): void => {
+          checkCoverageFresh(dir);
+        };
+
+        expect(check).not.toThrow();
+      });
+    },
+  );
+
   describe("when a Python test source is newer than the coverage report", () => {
     it("throws naming the source", () => {
       const source = "tests/scripts/test_stats.py";
       const dir = createProject(
         {
-          "src/query.ts": OLDER,
-          "vitest.config.ts": OLDER,
           [source]: COVERAGE_MTIME + 100,
           "tests/scripts/__pycache__/test_stats.pyc": OLDER,
         },

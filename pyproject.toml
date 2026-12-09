@@ -14,9 +14,18 @@ python-preference = "only-system"
 [dependency-groups]
 dev = [
     "pytest>=9.2,<10",
+    "pytest-cov>=7.1,<8",
     "scipy-stubs>=1.18,<2",
 ]
 
 [tool.pytest.ini_options]
 pythonpath = ["scripts/design/contests", "scripts/design/memory", "scripts/design/timing"]
 testpaths = ["tests/scripts"]
+
+[tool.coverage.run]
+branch = true
+
+# The floor is the measured coverage: it fails when a design script's branch loses its last test.
+[tool.coverage.report]
+precision = 2
+fail_under = 89.50

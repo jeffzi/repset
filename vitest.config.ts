@@ -17,12 +17,12 @@ export default defineConfig({
     },
     coverage: {
       provider: "istanbul",
-      include: ["src/**/*.ts"],
+      include: ["src/**/*.ts", "scripts/**/*.ts"],
+      // A global threshold counts every included file, so each tree gets its own. The scripts'
+      // floor is their measured coverage: it fails when a script branch loses its last test.
       thresholds: {
-        lines: 90,
-        functions: 90,
-        branches: 90,
-        statements: 90,
+        "src/**": { lines: 90, functions: 90, branches: 90, statements: 90 },
+        "scripts/**": { lines: 81.31, functions: 81.11, branches: 78.04, statements: 80.05 },
       },
     },
   },

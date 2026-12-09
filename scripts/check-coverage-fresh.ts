@@ -5,12 +5,25 @@ const COVERAGE_REPORT = "coverage/coverage-final.json";
 const VITEST_CONFIG = "vitest.config.ts";
 const PYTHON_CACHE = "__pycache__";
 
+/**
+ * Directories under `scripts/` that hold the design records' data: `task design-tables` writes the
+ * tables and `task prepare-design-reports` the report sets. Neither holds a source.
+ */
+const DATA_DIRECTORIES = ["scripts/design/tables", "scripts/design/reports"];
+
 function isSourceFile(name: string): boolean {
   return name.endsWith(".ts") && !name.endsWith(".d.ts");
 }
 
 function isInPythonCache(root: string, path: string): boolean {
   return relative(root, path).split(sep).includes(PYTHON_CACHE);
+}
+
+function isInDataDirectory(root: string, path: string): boolean {
+  const projectPath = relative(root, path).replaceAll(sep, "/");
+  return DATA_DIRECTORIES.some(
+    (directory) => projectPath === directory || projectPath.startsWith(`${directory}/`),
+  );
 }
 
 /**
@@ -28,17 +41,21 @@ function listInputs(dir: string, isInput: (name: string) => boolean): string[] {
 }
 
 /**
- * Fail when `src/`, `tests/`, a directory below them, a `.ts` source under `src/`, any regular
- * file under `tests/` (fixtures included), or `vitest.config.ts` is newer than the coverage
- * report. A missing report passes.
+ * Fail when `src/`, `tests/`, `scripts/`, a directory below them, a `.ts` source under `src/` or
+ * `scripts/`, any regular file under `tests/` (fixtures included), or `vitest.config.ts` is newer
+ * than the coverage report. A missing report passes.
  *
- * Every `__pycache__` directory under `tests/`, and every file below one, is not an input: the
- * Python test run writes that bytecode whenever its cache is missing or older than a test file, so
- * a Python test run after Vitest's would call the report stale with no source changed. The `.py`
- * sources still count. Creating a `__pycache__` directory still moves its parent's time, which is
+ * Every `__pycache__` directory, and every file below one, is not an input: the Python test run
+ * writes that bytecode whenever its cache is missing or older than a test file, so a Python test
+ * run after Vitest's would call the report stale with no source changed. The `.py` sources under
+ * `tests/` still count. Creating a `__pycache__` directory still moves its parent's time, which is
  * why `task test` runs the Python tests before Vitest.
  *
- * @param projectRoot - Directory holding `src/`, `tests/`, `vitest.config.ts` and `coverage/`.
+ * The design records' tables and report sets under `scripts/design/` are not inputs either: `task
+ * check` writes tables before this check runs, and neither directory holds a source.
+ *
+ * @param projectRoot - Directory holding `src/`, `tests/`, `scripts/`, `vitest.config.ts` and
+ *   `coverage/`.
  * @throws Error naming each stale input, or the filesystem error.
  */
 export function checkCoverageFresh(projectRoot: string): void {
@@ -49,11 +66,10 @@ export function checkCoverageFresh(projectRoot: string): void {
 
   const inputs = [
     ...listInputs(join(projectRoot, "src"), isSourceFile),
-    ...listInputs(join(projectRoot, "tests"), () => true).filter(
-      (path) => !isInPythonCache(projectRoot, path),
-    ),
+    ...listInputs(join(projectRoot, "tests"), () => true),
+    ...listInputs(join(projectRoot, "scripts"), isSourceFile),
     join(projectRoot, VITEST_CONFIG),
-  ];
+  ].filter((path) => !isInPythonCache(projectRoot, path) && !isInDataDirectory(projectRoot, path));
   const stale = inputs
     .filter((path) => statSync(path).mtimeMs > coverage.mtimeMs)
     .map((path) => relative(projectRoot, path).replaceAll(sep, "/"))

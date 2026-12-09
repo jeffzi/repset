@@ -234,7 +234,7 @@ export function unfinishedRun(name: string, end: RunEnd, reportPath: string): st
  * @param sampling - How the process sampled.
  * @throws Error naming the scenario when the count does not match.
  */
-function checkCount(name: string, scenario: Scenario, sampling: SamplingReport): void {
+export function checkCount(name: string, scenario: Scenario, sampling: SamplingReport): void {
   const fixed = sampling.callsPerSampleFixed;
   const reported = `${String(sampling.callsPerSample)} ${fixed ? "fixed" : "calibrated"}`;
   if (scenario.countMode === "one-call" && (!fixed || sampling.callsPerSample !== 1)) {

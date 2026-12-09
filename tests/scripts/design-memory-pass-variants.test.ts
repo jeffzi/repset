@@ -501,16 +501,6 @@ describe("runMemoryPassVariants", () => {
     },
   );
 
-  it("returns 2 naming bun and its missing heap reading when bun is asked for, before any process", async () => {
-    const run = await variantsRun([...COLLECTION_ROUNDS, "--runtime", "node,bun"]);
-
-    expect({
-      status: run.status,
-      processes: run.processes.length,
-      named: run.errors.some((text) => text.includes("bun") && text.includes("heap")),
-    }).toStrictEqual({ status: 2, processes: 0, named: true });
-  });
-
   it("returns 2 naming an unknown measure before any process", async () => {
     const run = await variantsRun(["--measure", "banana"]);
 

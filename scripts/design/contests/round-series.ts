@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { property, quotedList, thrownMessage } from "../../../src/utils.js";
+import { property, thrownMessage } from "../../../src/utils.js";
 import {
   END_LOAD,
   loadText,
@@ -33,7 +33,7 @@ import {
 } from "./accepted-runs.js";
 import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
-import { type CONSOLE_OUTPUT, countOption } from "./command.js";
+import { checkQuietOptions, type CONSOLE_OUTPUT, countOption, tableOption } from "./command.js";
 import { triesOf } from "./count-tables.js";
 
 /** The header's file name in the directory that keeps the rounds. */
@@ -209,15 +209,12 @@ function roundsOf(
 ): Rounds {
   const waitQuiet = valueOf("wait-quiet") === true;
   const allowLoaded = valueOf("allow-loaded") === true;
-  if (allowLoaded && !waitQuiet) throw new Error("--allow-loaded needs --wait-quiet");
   const resume = valueOf("resume") === true;
   const out = stringOf(valueOf("out"));
   if (resume && out === undefined) throw new Error("--resume needs --out");
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
   const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
-  if (load > 0 && waitQuiet) {
-    throw new Error("--load above 0 refuses --wait-quiet, whose wait would read the workers' load");
-  }
+  checkQuietOptions(waitQuiet, allowLoaded, load);
   return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs: startArgsOf(args) };
 }
 
@@ -244,10 +241,7 @@ function parsed<Measurement, Table extends string>(
   const { values } = parseArgs({ args: [...args], options: { ...own, ...ROUND_OPTIONS } });
   const valueOf = (option: string): unknown => property(values, option);
   const tableText = stringOf(values.table);
-  const table = script.tables.find((name) => name === tableText);
-  if (tableText !== undefined && table === undefined) {
-    throw new Error(`--table needs ${quotedList(script.tables, "or")}, got ${tableText}`);
-  }
+  const table = tableText === undefined ? undefined : tableOption(tableText, script.tables);
   const from = stringOf(values.from);
   if (from === undefined) {
     const measurement = script.measurementOf((option) => stringOf(valueOf(option)));

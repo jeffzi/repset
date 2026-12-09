@@ -18,7 +18,7 @@ import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
 import { readReport } from "../../read-report.js";
-import { CONSOLE_OUTPUT, runCommand } from "./command.js";
+import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 
 /**
  * The fewest repetitions a window can hold for an interval at level `1 − ALPHA` to exist, and the
@@ -216,22 +216,6 @@ function floorFactorsOption(text: string): number[] {
 }
 
 /**
- * Reads `--table`.
- *
- * @param text - The name given.
- * @param names - The script's table names.
- * @returns The name, as one of `names`.
- * @throws RangeError listing `names` when `text` is none of them.
- */
-function tableOption<Name extends string>(text: string, names: readonly Name[]): Name {
-  const found = names.find((name) => name === text);
-  if (found === undefined) {
-    throw new RangeError(`--table names one of ${names.join(", ")}, got ${text}`);
-  }
-  return found;
-}
-
-/**
  * Reads the options every analysis script's command line holds.
  *
  * @param tables - The script's table names.
@@ -239,7 +223,7 @@ function tableOption<Name extends string>(text: string, names: readonly Name[]):
  * @returns The report paths, the floor factors and the table.
  * @throws Error naming `--floor-factors`' text when a factor is not a number above 0, or saying no
  *   report is named when there is no path.
- * @throws RangeError listing `tables` when `--table` names none of them.
+ * @throws Error listing `tables` when `--table` names none of them.
  */
 export function analysisOptions(
   tables: readonly string[],
@@ -261,7 +245,7 @@ export function analysisOptions(
  * @param names - The script's table names.
  * @param table - The one table asked for, `undefined` for all of them.
  * @returns `names`, or the one name asked for.
- * @throws RangeError listing `names` when `table` is none of them.
+ * @throws Error listing `names` when `table` is none of them.
  */
 export function tableNames<Name extends string>(
   names: readonly Name[],

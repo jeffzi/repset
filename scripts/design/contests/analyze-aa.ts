@@ -394,9 +394,9 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * @param options - The joint family's size, the null spread's window, the floor factors, and the
  *   one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
- * @throws RangeError When the table asked for is none of the tables, a contest does not have exactly
- *   two contenders, its repetitions are too few for an interval at its level, or its two contenders
- *   ran different repetitions.
+ * @throws Error listing the tables' names when the table asked for is none of them.
+ * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
+ *   few for an interval at its level, or its two contenders ran different repetitions.
  */
 export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
   const names = tableNames(TABLES, options.table);
@@ -422,7 +422,7 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
  * @throws Error saying what is wrong when `--cells` or `--window` is not a whole number of 1 or
  *   more, the window is too short for an interval at level `1 − ALPHA`, a floor factor is not a
  *   number above 0, or no report is named.
- * @throws RangeError listing the tables' names when `--table` names none of them.
+ * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseAaArgs(args: readonly string[]): AaOptions {
   const parsed = parseArgs({

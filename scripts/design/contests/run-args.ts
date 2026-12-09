@@ -4,7 +4,7 @@
 import { basename } from "node:path";
 
 import type { SeriesPlan } from "./accepted-runs.js";
-import { countOption } from "./command.js";
+import { checkQuietOptions, countOption } from "./command.js";
 
 /** What the arguments ask for, as far as the arguments say it. */
 export interface SeriesArgs extends Omit<SeriesPlan, "layout"> {
@@ -125,11 +125,8 @@ export function parseSeries(args: readonly string[]): SeriesArgs {
   if (out === undefined) throw new Error("no --out directory given");
   const waitQuiet = flags.has("--wait-quiet");
   const allowLoaded = flags.has("--allow-loaded");
-  if (allowLoaded && !waitQuiet) throw new Error("--allow-loaded needs --wait-quiet");
   const load = countOf("--load", values, 0, 0);
-  if (waitQuiet && load > 0) {
-    throw new Error("--wait-quiet cannot come with --load: it would wait out the workers' load");
-  }
+  checkQuietOptions(waitQuiet, allowLoaded, load);
   return {
     bench,
     name: basename(bench, BENCH_SUFFIX),

@@ -231,9 +231,9 @@ function floorsTable(cells: ReadonlyMap<string, Cell>, factors: readonly number[
  * @param options - The floor factors and the one table to print.
  * @returns The run count and each run's path, then each table, or the one asked for, under its
  *   name.
- * @throws RangeError When the table asked for is none of the tables, a contest's repetitions, over
- *   every run, are none or too few for an interval at 95 %, or a run's two contenders ran
- *   different repetitions.
+ * @throws Error listing the tables' names when the table asked for is none of them.
+ * @throws RangeError When a contest's repetitions, over every run, are none or too few for an
+ *   interval at 95 %, or a run's two contenders ran different repetitions.
  */
 export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOptions): string[] {
   const names = tableNames(TABLES, options.table);
@@ -256,7 +256,7 @@ export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOpt
  * @returns The options.
  * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
  * @throws Error When a floor factor is not a number above 0, or no report is named.
- * @throws RangeError listing the tables' names when `--table` names none of them.
+ * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseGapsArgs(args: readonly string[]): AnalysisOptions {
   const parsed = parseArgs({

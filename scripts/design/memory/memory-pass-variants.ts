@@ -6,7 +6,7 @@
  * the pass alone, `alone`.
  *
  *   node --import tsx scripts/design/memory/memory-pass-variants.ts --measure <name>
- *     [--starts <list>] [--runtime node] [--rounds <n>] [--wait-quiet [--allow-loaded]]
+ *     [--starts <list>] [--rounds <n>] [--wait-quiet [--allow-loaded]]
  *     [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/memory/memory-pass-variants.ts --from <dir> [--table <name>]
  *
@@ -28,10 +28,9 @@
  *   along, rounded down to whole 8-byte words, so the rounds spread their starts evenly across one
  *   page, the same place for every variant of a round.
  *
- * The pass runs on Node alone: `--runtime` naming a runtime with no heap reading, as Bun has none,
- * exits 2. `--rounds` sets how many accepted rounds the series holds (default 59, at most 100):
- * with none of 59 processes outside a body's band, the exact bound on the share outside it is under
- * 5 %.
+ * The pass runs on Node alone, as Bun has no heap reading. `--rounds` sets how many accepted rounds
+ * the series holds (default 59, at most 100): with none of 59 processes outside a body's band, the
+ * exact bound on the share outside it is under 5 %.
  * Each round runs one process per body, timing and variant, the variants' order reversed in even
  * rounds. Rounds follow the rules of `count.ts`'s rounds: `--wait-quiet`, `--allow-loaded` and
  * `--resume` act on each round as they do there, a round rejected for its end load runs again, and
@@ -81,7 +80,6 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PASS_CALLS } from "../../../dist/child.js";
-import { hasHeapReading } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, valueAt, wrapped } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
@@ -105,7 +103,6 @@ import {
   ROUND_FILE,
   roundFile,
   runChild,
-  runtimesOf,
   setAsideUnaccepted,
   writtenAt,
 } from "../timing/process-rounds.js";
@@ -130,7 +127,7 @@ import { SAMPLE_BUDGETS, START } from "./pass-start.js";
 const PROGRAM = "memory-pass-variants.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} --measure <name> [--starts <list>] [--runtime node] [--rounds <n>]`,
+  `usage: ${PROGRAM} --measure <name> [--starts <list>] [--rounds <n>]`,
   "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
@@ -221,9 +218,8 @@ function processName({ round, body, timing, variant }: Omit<KeptIdentity, "measu
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
  * @throws Error naming `--measure` when it names no measure, `--starts` when the measure is not
- *   `start` or a start is not a whole number of 1 or more or comes twice, `--rounds` when it is not
- *   a whole number from 1 to 100, and `--runtime` when it names a runtime twice, one not known, or
- *   one with no heap reading.
+ *   `start` or a start is not a whole number of 1 or more or comes twice, and `--rounds` when it is
+ *   not a whole number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const measure = valueOf("measure");
@@ -233,12 +229,6 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const variants = variantsOf(measure, valueOf("starts"));
   const rounds = valueOf("rounds") ?? DEFAULT_PASS_ROUNDS;
   checkRounds(rounds);
-  const refused = runtimesOf(valueOf("runtime") ?? "node").filter(
-    (runtime) => !hasHeapReading(runtime),
-  );
-  if (refused.length > 0) {
-    throw new Error(`--runtime ${refused.join(", ")} has no heap reading: the pass runs on node`);
-  }
   return { measure, variants, rounds: Number(rounds) };
 }
 
@@ -644,7 +634,7 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     program: PROGRAM,
     usage: USAGE,
     defaultRounds: DEFAULT_PASS_ROUNDS,
-    options: ["measure", "runtime", "starts"],
+    options: ["measure", "starts"],
     measurementOf,
     tables: TABLES,
     filesOf: (_measurement, round) => [roundFile(round)],

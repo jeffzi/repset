@@ -393,14 +393,11 @@ until a measurement backs it or replaces it.
 - [Contests #7](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied): the floor's factor of
   1.25 is gymrat's. `floor-m2` found no wrong verdict at any factor from 1 to 2, and its gaps did
   not separate neighboring factors.
-- [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
-  the pass halving its calls twice, from 64 to 16, without the collection.
 - [Memory #2](memory.md#2-the-reading-is-an-allocation-count): no recorded measurement compares the
   allocation count with `heapUsed`: none shows the count reading each body at its size, or
   `heapUsed` moving with where a sample starts on its page.
-- [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
-  under 64 calls since the empty-body subtraction was added. No measurement sets the budget of 16
-  000 000 bytes per sample from the profiler's time and resident memory per profile entry. No
+- [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no measurement sets the budget
+  of 16 000 000 bytes per sample from the profiler's time and resident memory per profile entry. No
   recorded measurement shows what the doubling start costs on a cold body.
 - [Memory #8](memory.md#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): no recorded
   measurement shows whether a collection inside a sample still moves the allocation count, which

@@ -1267,7 +1267,7 @@ the child exited before the send called back.
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
 collector (`exposedGc`, `src/measure/measure.ts:385`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/child.ts:120`).
+it, needs none (`runOnce`, `src/child.ts:136`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)

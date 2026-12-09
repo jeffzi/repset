@@ -21,11 +21,11 @@
  * `top-level-await.ts` prints this module's processes table and builds its own comparisons from
  * the cells, paired log ratios and intervals here.
  */
-import { hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
-import { medianOf } from "../../../src/run.js";
+import { fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned, valueAt } from "../../../src/utils.js";
-import { percent } from "../contests/report.js";
+import { medianText, NOT_AVAILABLE, percent } from "../contests/report.js";
+import { MOST_ROUNDS } from "./process-rounds.js";
 
 /** One process's reading of one variant: nanoseconds per call, or `null` on failure. */
 export interface VariantReading {
@@ -49,11 +49,11 @@ const SLOW_FACTOR = 1.1;
 const TARGET_POWER = 0.8;
 
 /**
- * The most rounds `roundsForPower` reports: twice the 100 rounds the probe takes at most, so a
- * count the probe cannot reach still reads as how far out of reach it is. The power at every round
- * count up to it is computed once per process and takes about a second.
+ * The most rounds `roundsForPower` reports: twice the most a series takes, so a count the probe
+ * cannot reach still reads as how far out of reach it is. The power at every round count up to it
+ * is computed once per process and takes about a second.
  */
-export const ROUNDS_CAP = 200;
+export const ROUNDS_CAP = 2 * MOST_ROUNDS;
 
 /**
  * The relative margin within which a table counts as exactly as likely as the observed one, as
@@ -61,8 +61,6 @@ export const ROUNDS_CAP = 200;
  * last bits once computed.
  */
 const TIE_TOLERANCE = 1 + 1e-7;
-
-export const NOT_AVAILABLE = "n/a";
 
 const logFactorials = [0];
 
@@ -233,7 +231,7 @@ export function processesTable(cells: readonly Cell[]): string[] {
   const rows = cells.flatMap((cell) =>
     [...cell.variants].map(([variant, readings]) => {
       const values = readValues(readings);
-      const median = values.length === 0 ? NOT_AVAILABLE : medianOf(values).toFixed(2);
+      const median = medianText(values, 2);
       const { slow } = slowCount(cell, variant);
       return [cell.body, cell.runtime, variant, String(values.length), median, String(slow)];
     }),
@@ -258,26 +256,21 @@ export function pairedLogRatios(
   });
 }
 
-/** The fewest differences `signedRankInterval` gives an interval for at `confidence`. */
-function fewestForInterval(confidence: number): number {
-  let count = 1;
-  while (2 * 2 ** -count > 1 - confidence) count++;
-  return count;
-}
-
 /**
- * The exact signed-rank interval of the log ratios at a level.
+ * The exact signed-rank interval of the log ratios at the level `1 − ALPHA / pairCount`, as the
+ * judge splits `ALPHA` over a contest's pairs.
  *
  * @param logRatios - The paired rounds' log ratios.
- * @param level - The interval's level.
- * @returns The interval, or `undefined` when the rounds are too few for the level.
+ * @param pairCount - How many comparisons share `ALPHA`.
+ * @returns The interval, or `undefined` when the rounds are fewer than the judge's
+ *   `fewestRepetitions` for that many pairs.
  */
 export function intervalAt(
   logRatios: readonly number[],
-  level: number,
+  pairCount: number,
 ): readonly [number, number] | undefined {
-  return logRatios.length >= fewestForInterval(level)
-    ? signedRankInterval(logRatios, level)
+  return logRatios.length >= fewestRepetitions(pairCount)
+    ? signedRankInterval(logRatios, 1 - ALPHA / pairCount)
     : undefined;
 }
 
@@ -296,9 +289,8 @@ interface Comparison {
 
 /** The estimates row: the variant's ratio over repset's and its interval at the joint level. */
 function estimateRow({ cell, variant, repset, comparisons }: Comparison): string[] {
-  const confidence = 1 - ALPHA / comparisons;
   const logs = pairedLogRatios(cell.variants.get(variant) ?? [], cell.variants.get(repset) ?? []);
-  const interval = intervalAt(logs, confidence)?.map(percent) ?? [NOT_AVAILABLE, NOT_AVAILABLE];
+  const interval = intervalAt(logs, comparisons)?.map(percent) ?? [NOT_AVAILABLE, NOT_AVAILABLE];
   const ratio = logs.length === 0 ? NOT_AVAILABLE : percent(hodgesLehmann(logs));
   return [cell.body, cell.runtime, variant, ratio, ...interval];
 }

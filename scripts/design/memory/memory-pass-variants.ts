@@ -77,7 +77,6 @@
  *   highest peak resident memory of a process.
  * - `rejected`: each try rejected for its end load and each round lost, with both loads.
  */
-import { appendFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,7 +86,7 @@ import { aligned, valueAt, wrapped } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
-import { percentOf } from "../contests/report.js";
+import { medianText, NOT_AVAILABLE, percentOf } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import { shareBound } from "../contests/share-bound.js";
 import {
@@ -98,6 +97,7 @@ import {
   exitedCleanly,
   failuresIn,
   inRoundOrder,
+  keepProcess,
   markRound,
   type Places,
   READING_FILE,
@@ -345,13 +345,14 @@ async function measureRound(
     const ordered = inRoundOrder(variantsFor(measurement, body), round);
     for (const timing of TIMINGS) {
       for (const variant of ordered) {
-        rmSync(readingPath, { force: true });
         const flags = flagsOf(variant);
         const passProcess = { round, measure, body, timing, variant, fill, flags, readingPath };
-        const end = await context.runProcess(passProcess);
-        const line = keptLineOf(passProcess, end, places);
-        rmSync(readingPath, { force: true });
-        appendFileSync(join(dir, keptFile(passProcess)), `${JSON.stringify(line)}\n`);
+        await keepProcess(
+          passProcess,
+          context.runProcess,
+          (kept, end) => keptLineOf(kept, end, places),
+          join(dir, keptFile(passProcess)),
+        );
         processes += 1;
       }
     }
@@ -390,7 +391,7 @@ function readLines(group: readonly KeptLine[]): ReadLine[] {
 
 /** A group's lowest and median calls per sample the pass ended at, `n/a` when no pass ran. */
 function callsCells(read: readonly ReadLine[]): [string, string] {
-  if (read.length === 0) return ["n/a", "n/a"];
+  if (read.length === 0) return [NOT_AVAILABLE, NOT_AVAILABLE];
   const calls = read.map(({ callsPerSample }) => callsPerSample);
   return [String(Math.min(...calls)), String(medianOf(calls))];
 }
@@ -422,7 +423,7 @@ function collectionTable(lines: readonly KeptLine[]): string[] {
       median,
       String(read.filter(({ callsPerSample }) => callsPerSample < REPSET_START).length),
       String(read.reduce((sum, { flaggedPairs }) => sum + flaggedPairs, 0)),
-      readings.length === 0 ? "n/a" : medianOf(readings).toFixed(1),
+      medianText(readings, 1),
     ];
   });
   if (rows.length === 0) return [];
@@ -462,7 +463,7 @@ export function bandOf(size: number): number {
 function bandCells(size: number | null, read: readonly ReadLine[]): [string, string, string] {
   const readings = readingsOf(read);
   if (size === null) {
-    if (readings.length === 0) return ["n/a", "-", "-"];
+    if (readings.length === 0) return [NOT_AVAILABLE, "-", "-"];
     const range = `${Math.min(...readings).toFixed(1)} to ${Math.max(...readings).toFixed(1)}`;
     return [range, "-", "-"];
   }
@@ -473,7 +474,7 @@ function bandCells(size: number | null, read: readonly ReadLine[]): [string, str
   return [
     `${String(within)} of ${String(n)}`,
     n === 0 ? "-" : percentOf(1 - shareBound(n - within, n), 2),
-    misses.length === 0 ? "n/a" : Math.max(...misses).toFixed(1),
+    misses.length === 0 ? NOT_AVAILABLE : Math.max(...misses).toFixed(1),
   ];
 }
 
@@ -511,7 +512,7 @@ function costedLines(read: readonly ReadLine[]): PassCost[] {
 
 /** A cell of the lowest and highest of `values`, one number when they are equal, `n/a` with none. */
 function rangeCell(values: readonly number[]): string {
-  if (values.length === 0) return "n/a";
+  if (values.length === 0) return NOT_AVAILABLE;
   const [lowest, highest] = [Math.min(...values), Math.max(...values)];
   return lowest === highest ? String(lowest) : `${String(lowest)}..${String(highest)}`;
 }
@@ -537,7 +538,7 @@ function distanceCell(distance: number): string {
  */
 function distanceCells(size: number | null, read: readonly ReadLine[]): [string, string] {
   const readings = readingsOf(read);
-  if (readings.length === 0) return ["n/a", "n/a"];
+  if (readings.length === 0) return [NOT_AVAILABLE, NOT_AVAILABLE];
   const [lowest, highest] = [Math.min(...readings), Math.max(...readings)];
   if (size === null) return [lowest.toFixed(0), highest.toFixed(0)];
   return [distanceCell(lowest - size), distanceCell(highest - size)];
@@ -572,8 +573,10 @@ function readingTable(lines: readonly KeptLine[]): string[] {
       highest,
       rangeCell(costed.map(({ startCalls }) => startCalls)),
       rangeCell(read.map(({ callsPerSample }) => callsPerSample)),
-      costed.length === 0 ? "n/a" : secondsCell(medianOf(costed.map(({ wallMs }) => wallMs))),
-      peaks.length === 0 ? "n/a" : (Math.max(...peaks) / MIB).toFixed(0),
+      costed.length === 0
+        ? NOT_AVAILABLE
+        : secondsCell(medianOf(costed.map(({ wallMs }) => wallMs))),
+      peaks.length === 0 ? NOT_AVAILABLE : (Math.max(...peaks) / MIB).toFixed(0),
     ];
   });
   if (rows.length === 0) return [];

@@ -44,11 +44,11 @@
  * short of the rounds asked, a process that cannot start, or, once printed, when a process it just
  * measured failed, naming each; `--from` names a kept failed process and still exits 0.
  */
-import { appendFileSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { aligned, isCount, property } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
@@ -60,9 +60,9 @@ import {
   exitedCleanly,
   failureIn,
   failuresIn,
-  isRuntime,
+  keepProcess,
+  keptLinesIn,
   markRound,
-  nonEmptyLines,
   parsedLine,
   type Places,
   READING_FILE,
@@ -107,7 +107,7 @@ const TABLES = ["processes", "rejected"] as const;
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name: the runtime in the first capture group, the body in the second. */
-const KEPT_FILE = /^(node|bun)-(.+)\.jsonl$/u;
+const KEPT_FILE = new RegExp(`^(${RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
 
 const SIDE_FIELDS = ["min", "p25", "median", "p75", "mean", "sd", "callsPerSample"] as const;
 
@@ -234,12 +234,12 @@ async function measureRound(
   const places = { root: context.root, dir: resolve(dir) };
   for (const runtime of measurement.runtimes) {
     for (const body of BODIES) {
-      rmSync(readingPath, { force: true });
-      const ratioProcess = { round, runtime, body, readingPath };
-      const end = await context.runProcess(ratioProcess);
-      const line = keptLineOf(ratioProcess, end, places);
-      rmSync(readingPath, { force: true });
-      appendFileSync(join(dir, keptFile(runtime, body)), `${JSON.stringify(line)}\n`);
+      await keepProcess(
+        { round, runtime, body, readingPath },
+        context.runProcess,
+        (ratioProcess, end) => keptLineOf(ratioProcess, end, places),
+        join(dir, keptFile(runtime, body)),
+      );
     }
   }
   markRound(dir, round, measurement.runtimes.length * BODIES.length);
@@ -293,16 +293,11 @@ function keptLineFrom(text: string, runtime: string, body: string): KeptLine | u
  * @throws The filesystem error from reading `dir` or a kept file.
  */
 function keptLines(dir: string): KeptLine[] {
-  const names = readdirSync(dir).filter((name) => KEPT_FILE.test(name));
-  if (names.length === 0) throw new Error(`${dir} keeps no ${keptFile("node", "<body>")} file`);
-  return names.flatMap((name) => {
+  const lineFrom = (text: string, name: string): KeptLine | undefined => {
     const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
-    return nonEmptyLines(join(dir, name)).map((text, at) => {
-      const line = keptLineFrom(text, runtime, body);
-      if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
-      return line;
-    });
-  });
+    return keptLineFrom(text, runtime, body);
+  };
+  return keptLinesIn(dir, KEPT_FILE, lineFrom, keptFile("node", "<body>"));
 }
 
 /** Where `runtime` and `body` sort: by runtime, then in the bench file's order. */

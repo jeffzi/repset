@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -176,6 +176,38 @@ describe("runEmptyBodyRatio", () => {
         measured: 2,
         status: 0,
       });
+    });
+  });
+
+  describe("--from", () => {
+    it("returns 2 naming the directory when it keeps no kept file", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      await ratioRun([...NODE_ROUNDS, "--out", out]);
+      for (const name of readdirSync(out).filter((file) => file.endsWith(".jsonl"))) {
+        rmSync(join(out, name));
+      }
+
+      const kept = await ratioRun(["--from", out]);
+
+      expect({
+        status: kept.status,
+        named: kept.errors.some((text) => text.includes(out)),
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("returns 2 naming the file and line of a kept line that does not parse", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const measured = await ratioRun([...NODE_ROUNDS, "--out", out]);
+      const { runtime, body } = processAt(measured.processes, 1);
+      const name = `${runtime}-${body}.jsonl`;
+      appendFileSync(join(out, name), "banana\n");
+
+      const kept = await ratioRun(["--from", out]);
+
+      expect({
+        status: kept.status,
+        named: kept.errors.some((text) => wordsInOrder(name, "line", 3).test(text)),
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 

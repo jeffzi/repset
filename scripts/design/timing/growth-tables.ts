@@ -2,6 +2,7 @@
 // steps, and per factor the processes whose warmup applied it and the others, apart.
 import { medianOf } from "../../../src/run.js";
 import { aligned, valueAt } from "../../../src/utils.js";
+import { medianText } from "../contests/report.js";
 import type { VariantReading } from "./variant-analysis.js";
 
 /** What a `growth` process's warmup did, as its child wrote it. */
@@ -45,11 +46,6 @@ const GROUPS = [
   ["applied", true],
   ["other", false],
 ] as const;
-
-/** A median printed with `digits` decimals, or `n/a` when there is no value. */
-function medianText(values: readonly number[], digits: number): string {
-  return values.length === 0 ? "n/a" : medianOf(values).toFixed(digits);
-}
 
 /**
  * The `growth` table: per body, runtime, factor and group, the processes and their medians.

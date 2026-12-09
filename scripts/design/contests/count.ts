@@ -59,6 +59,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { quotedList } from "../../../src/utils.js";
 import {
   CLI,
@@ -101,8 +102,6 @@ const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as con
 
 const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
-const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
-
 /**
  * A kept report's file name (see `roundFile`): its round, then its count; `.json.gz` once the set
  * is prepared for publishing.
@@ -137,10 +136,6 @@ interface Measurement {
   readonly counts: readonly number[];
   readonly runtime: Runtime;
   readonly caseName: string;
-}
-
-function isRuntime(name: string): name is Runtime {
-  return RUNTIME_NAMES.has(name);
 }
 
 function reportFile(round: number, count: number): string {

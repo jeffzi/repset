@@ -20,6 +20,7 @@ import { join, sep } from "node:path";
 
 import { childRuntimeFlags } from "../../../src/children.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, TS_LOADER } from "../../check-timing-accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
@@ -35,26 +36,16 @@ export const READING_FILE = "reading.json";
 /** A file of kept lines, by its extension: rejected rounds' lines leave every file that matches. */
 const LINES_FILE = /\.jsonl$/u;
 
-const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
-
 /** The `--rounds` text a series uses when the option is absent. */
 export const DEFAULT_ROUNDS = "12";
 
-/**
- * The most rounds a series takes. `ROUNDS_CAP` in `variant-analysis.ts` is twice this, so a rounds
- * count the series cannot reach still reads as out of reach.
- */
-const MOST_ROUNDS = 100;
+/** The most rounds a series takes. */
+export const MOST_ROUNDS = 100;
 
 /** The repository and the directory, each absolute, whose paths an error loses. */
 export interface Places {
   readonly root: string;
   readonly dir: string;
-}
-
-/** Whether `name` is a runtime repset runs on. */
-export function isRuntime(name: string): name is Runtime {
-  return RUNTIME_NAMES.has(name);
 }
 
 /** The marker file of an accepted round. */
@@ -250,6 +241,30 @@ export function keptLinesIn<Line>(
       return line;
     }),
   );
+}
+
+/**
+ * Runs one process and keeps its line: clears the reading file, runs the process, turns what it
+ * left into its kept line, clears the reading file again, and appends the line to `keptPath`.
+ *
+ * @param process - The process, with the path it writes its reading to.
+ * @param runProcess - Runs the process.
+ * @param lineOf - Turns the process and how it ended into its kept line.
+ * @param keptPath - The file the line goes to.
+ * @throws Error from `runProcess` when the process cannot start.
+ * @throws The filesystem error from clearing the reading or appending the line.
+ */
+export async function keepProcess<Process extends { readonly readingPath: string }>(
+  process: Process,
+  runProcess: (process: Process) => RunEnd | Promise<RunEnd>,
+  lineOf: (process: Process, end: RunEnd) => object,
+  keptPath: string,
+): Promise<void> {
+  rmSync(process.readingPath, { force: true });
+  const end = await runProcess(process);
+  const line = lineOf(process, end);
+  rmSync(process.readingPath, { force: true });
+  appendFileSync(keptPath, `${JSON.stringify(line)}\n`);
 }
 
 /**

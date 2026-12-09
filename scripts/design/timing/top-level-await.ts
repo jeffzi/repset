@@ -47,6 +47,7 @@ import { join } from "node:path";
 
 import { hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned, thrownMessage, valueAt } from "../../../src/utils.js";
 import {
@@ -65,7 +66,7 @@ import {
   roundsForMargin,
   triesOf,
 } from "../contests/count-tables.js";
-import { percent, percentOf } from "../contests/report.js";
+import { NOT_AVAILABLE, percent, percentOf } from "../contests/report.js";
 import {
   type RoundScript,
   roundsIn,
@@ -77,14 +78,12 @@ import {
   DEFAULT_ROUNDS,
   exitedCleanly,
   inRoundOrder,
-  isRuntime,
   runtimesOf,
 } from "./process-rounds.js";
 import {
   type Cell,
   cellsOf,
   intervalAt,
-  NOT_AVAILABLE,
   pairedLogRatios,
   processesTable,
   pText,
@@ -120,7 +119,10 @@ type TableName = (typeof TABLES)[number];
  * A kept report's file name, as `reportFile` writes it: its round, runtime and file; `.json.gz`
  * once the set is prepared for publishing.
  */
-const REPORT_FILE = /^round-(\d+)-(node|bun)-(plain|waiting)\.json(?:\.gz)?$/u;
+const REPORT_FILE = new RegExp(
+  `^round-(\\d+)-(${RUNTIMES.join("|")})-(plain|waiting)\\.json(?:\\.gz)?$`,
+  "u",
+);
 
 /** One process of the comparison: its round, what it runs, and where its report goes. */
 export interface AwaitProcess {
@@ -278,7 +280,7 @@ function comparisonsOf(cells: readonly Cell[]): Comparison[] {
       cell.variants.get("waiting") ?? [],
       cell.variants.get("plain") ?? [],
     );
-    return { cell, logRatios, level, interval: intervalAt(logRatios, level) };
+    return { cell, logRatios, level, interval: intervalAt(logRatios, cells.length) };
   });
 }
 

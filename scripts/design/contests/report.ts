@@ -15,6 +15,7 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
+import { medianOf } from "../../../src/run.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand } from "./command.js";
@@ -27,6 +28,14 @@ export const MIN_WINDOW = fewestRepetitions(1);
 
 /** The repetitions repset runs for a two-contender contest that measures time and sets no count. */
 export const DEFAULT_WINDOW = repetitionsOf(2, { measure: ["time"] });
+
+/** What a table prints where a statistic has no value. */
+export const NOT_AVAILABLE = "n/a";
+
+/** The median of `values` with `digits` decimals, or {@link NOT_AVAILABLE} when there is none. */
+export function medianText(values: readonly number[], digits: number): string {
+  return values.length === 0 ? NOT_AVAILABLE : medianOf(values).toFixed(digits);
+}
 
 /** The timer resolutions per call a window's gap is held to when `--floor-factors` is not given. */
 export const DEFAULT_FLOOR_FACTORS = "1,1.25,1.5,2";

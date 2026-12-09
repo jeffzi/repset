@@ -63,11 +63,11 @@
  *   change, `applied`, and the rest, `other`: how many, and their medians of the warmup samples, the
  *   calls per sample the timing settled on, the warmup time and the reading.
  */
-import { appendFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { isCount, property } from "../../../src/utils.js";
 import type { RunEnd } from "../../check-timing-accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
@@ -84,7 +84,7 @@ import {
   failureIn,
   failuresIn,
   inRoundOrder,
-  isRuntime,
+  keepProcess,
   keptLinesIn,
   markRound,
   parsedKeptLine,
@@ -160,7 +160,7 @@ const TABLES = ["processes", "estimates", "slow-counts", "steps", "growth", "rej
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name as `keptFile` writes it: a change to `keptFile` changes this pattern. */
-const KEPT_FILE = /^(?:node|bun)-.+\.jsonl$/u;
+const KEPT_FILE = new RegExp(`^(?:${RUNTIMES.join("|")})-.+\\.jsonl$`, "u");
 
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface VariantProcess {
@@ -349,12 +349,12 @@ async function measureRound(
   for (const runtime of runtimes) {
     for (const body of bodies) {
       for (const variant of ordered) {
-        rmSync(readingPath, { force: true });
-        const variantProcess = { round, runtime, measure, body, variant, readingPath };
-        const end = await context.runProcess(variantProcess);
-        const line = keptLineOf(variantProcess, end, places);
-        rmSync(readingPath, { force: true });
-        appendFileSync(join(dir, keptFile(runtime, body, variant)), `${JSON.stringify(line)}\n`);
+        await keepProcess(
+          { round, runtime, measure, body, variant, readingPath },
+          context.runProcess,
+          (variantProcess, end) => keptLineOf(variantProcess, end, places),
+          join(dir, keptFile(runtime, body, variant)),
+        );
       }
     }
   }

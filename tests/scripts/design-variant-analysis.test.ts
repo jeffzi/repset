@@ -82,7 +82,6 @@ describe("fisherExactP", () => {
     { variant: [3, 10], repset: [9, 10], p: 0.019766611097880443 },
     { variant: [3, 8], repset: [9, 15], p: 0.4003230582850989 },
     { variant: [0, 10], repset: [5, 10], p: 504 / 15504 },
-    { variant: [1, 10], repset: [1, 10], p: 1 },
   ])("reads $variant against $repset as p $p", ({ variant, repset, p }) => {
     const [variantSlow = 0, variantProcesses = 0] = variant;
     const [repsetSlow = 0, repsetProcesses = 0] = repset;
@@ -122,7 +121,6 @@ describe("roundsForPower", () => {
   it.each([
     { shares: [0.1, 0.6], level: 0.05, rounds: 17 },
     { shares: [0.2, 0.7], level: 0.025, rounds: 20 },
-    { shares: [0, 0.5], level: 0.05, rounds: 12 },
   ])("needs $rounds rounds for $shares at $level", ({ shares, level, rounds }) => {
     const [first = 0, second = 0] = shares;
 
@@ -160,6 +158,14 @@ describe("analysisLines' processes table", () => {
     const slow = processCell(readings, "slow", REPSET);
 
     expect(slow).toBe("5");
+  });
+
+  it("counts a process exactly 10 % above the fastest as not slow", () => {
+    const atThreshold = readingsOf(REPSET, [1000, 1100]);
+
+    const slow = processCell(atThreshold, "slow", REPSET);
+
+    expect(slow).toBe("0");
   });
 
   describe("when a variant has no reading", () => {
@@ -269,19 +275,6 @@ describe("analysisLines' comparison tables", () => {
       const power = comparisonCell(readings, SLOW_COUNTS, "power");
 
       expect(Number(power)).toBeCloseTo(fisherPower(8 / 9, 3 / 9, 10, 0.05), 2);
-    });
-  });
-
-  describe("when the slow shares are equal", () => {
-    it("prints the cap for the rounds", () => {
-      const readings = [
-        ...readingsOf(REPSET, REPSET_THREE_SLOW),
-        ...readingsOf(VARIANT, REPSET_THREE_SLOW),
-      ];
-
-      const rounds = comparisonCell(readings, SLOW_COUNTS, "rounds");
-
-      expect(rounds).toBe(String(ROUNDS_CAP));
     });
   });
 

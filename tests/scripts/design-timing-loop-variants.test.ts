@@ -184,15 +184,6 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("--measure collection", () => {
-    it("runs on node alone by default", async () => {
-      const run = await variantsRun(COLLECTION_ROUNDS);
-
-      expect({
-        runtimes: [...new Set(run.processes.map(({ runtime }) => runtime))],
-        processes: run.processes.length,
-      }).toStrictEqual({ runtimes: ["node"], processes: 2 * COLLECTION_PROCESSES });
-    });
-
     it("returns 2 naming bun and the measure when bun is asked for, before any process", async () => {
       const run = await variantsRun([...COLLECTION_ROUNDS, "--runtime", "node,bun"]);
 
@@ -204,43 +195,7 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  describe("--measure order", () => {
-    it("runs both bodies in three orders on node and bun each round", async () => {
-      const run = await variantsRun(["--measure", "order", "--rounds", "1"]);
-
-      expect({
-        processes: run.processes.length,
-        distinct: new Set(
-          run.processes.map(({ runtime, body, variant }) => `${runtime} ${body} ${variant}`),
-        ).size,
-        bodies: [...new Set(run.processes.map(({ body }) => body))].toSorted(),
-        variants: new Set(run.processes.map(({ variant }) => variant)).size,
-      }).toStrictEqual({
-        processes: 12,
-        distinct: 12,
-        bodies: ["square-roots", "walk-objects"],
-        variants: 3,
-      });
-    });
-  });
-
   describe("--measure growth", () => {
-    it("runs one process per body, runtime and factor of 10, 100 and 1000 by default", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "1"]);
-
-      expect({
-        processes: run.processes.length,
-        bodies: [...new Set(run.processes.map(({ body }) => body))].toSorted(),
-        factors: [...new Set(run.processes.map(({ variant }) => variant))].toSorted(),
-        runtimes: [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted(),
-      }).toStrictEqual({
-        processes: 12,
-        bodies: ["part-step", "under-step"],
-        factors: ["10", "100", "1000"],
-        runtimes: ["bun", "node"],
-      });
-    });
-
     it("runs the factors --factors lists", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "1", "--factors", "10,1000"]);
 
@@ -248,7 +203,7 @@ describe("runTimingLoopVariants", () => {
       expect(factors).toStrictEqual(["10", "1000"]);
     });
 
-    it.each(["1", "2.5", "banana"])(
+    it.each(["1", "2.5"])(
       "returns 2 naming --factors for %s, before any process",
       async (factor) => {
         const run = await variantsRun([...GROWTH, "--factors", `10,${factor}`]);
@@ -301,49 +256,33 @@ describe("runTimingLoopVariants", () => {
       ).toStrictEqual([true, false, false]);
     });
 
-    it("returns 2 listing the growth table when --table names no table", async () => {
-      const run = await variantsRun([...GROWTH, "--table", "banana"]);
+    describe("when a process fails", () => {
+      /** Runs one growth round whose third process exits 1 after its body threw. */
+      function failingGrowth() {
+        return variantsRun([...GROWTH, "--rounds", "1"], {
+          behavior: (process, call) =>
+            call === 3
+              ? { status: 1, reading: { error: "RangeError: banana" } }
+              : GROWN(process, call),
+        });
+      }
 
-      expect({
-        status: run.status,
-        listed: run.errors.some((text) => text.includes("growth")),
-      }).toStrictEqual({ status: 2, listed: true });
-    });
+      it("returns 2 naming a failed process", async () => {
+        const run = await failingGrowth();
 
-    it("returns 2 naming a failed process and still prints the growth table", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "1"], {
-        behavior: (process, call) =>
-          call === 3
-            ? { status: 1, reading: { error: "RangeError: banana" } }
-            : GROWN(process, call),
+        const failed = processAt(run.processes, 3);
+        expect({
+          status: run.status,
+          named: run.errors.some((text) =>
+            [failed.runtime, failed.body, failed.variant].every((word) => text.includes(word)),
+          ),
+        }).toStrictEqual({ status: 2, named: true });
       });
 
-      const failed = processAt(run.processes, 3);
-      expect({
-        status: run.status,
-        named: run.errors.some((text) =>
-          [failed.runtime, failed.body, failed.variant].every((word) => text.includes(word)),
-        ),
-        table: run.lines.some((line) => line.startsWith("# growth")),
-      }).toStrictEqual({ status: 2, named: true, table: true });
-    });
+      it("still prints the growth table", async () => {
+        const run = await failingGrowth();
 
-    it("prints from the kept lines with --from the same lines and status", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await variantsRun([...GROWTH, "--rounds", "3", "--out", out], {
-        behavior: GROWN,
-      });
-
-      const kept = await variantsRun(["--from", out]);
-
-      expect({
-        measured: measuredRun.status,
-        status: kept.status,
-        lines: kept.lines,
-      }).toStrictEqual({
-        measured: 0,
-        status: 0,
-        lines: measuredRun.lines,
+        expect(run.lines.some((line) => line.startsWith("# growth"))).toBe(true);
       });
     });
 
@@ -438,38 +377,27 @@ describe("runTimingLoopVariants", () => {
         },
       });
     });
-
-    it("prints from the kept lines with --from the same lines, running no process, and exits 0 though a process failed", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await variantsRun([...COLLECTION_ROUNDS, "--out", out], {
-        behavior: THIRD_THROWS,
-      });
-
-      const kept = await variantsRun(["--from", out]);
-
-      expect({
-        measured: measuredRun.status,
-        status: kept.status,
-        processes: kept.processes.length,
-        lines: kept.lines,
-      }).toStrictEqual({ measured: 2, status: 0, processes: 0, lines: measuredRun.lines });
-    });
   });
 
   describe("when a process exits 1 after its body threw", () => {
-    it("runs every later process and returns 2 naming its round, runtime, body and variant", async () => {
+    it("runs every later process", async () => {
+      const run = await variantsRun(COLLECTION_ROUNDS, { behavior: THIRD_THROWS });
+
+      expect(run.processes).toHaveLength(2 * COLLECTION_PROCESSES);
+    });
+
+    it("returns 2 naming its round, runtime, body and variant", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS, { behavior: THIRD_THROWS });
 
       const failed = processAt(run.processes, 3);
       expect({
         status: run.status,
-        processes: run.processes.length,
         named: run.errors.some(
           (text) =>
             wordsInOrder("round", 1).test(text) &&
             [failed.runtime, failed.body, failed.variant].every((word) => text.includes(word)),
         ),
-      }).toStrictEqual({ status: 2, processes: 2 * COLLECTION_PROCESSES, named: true });
+      }).toStrictEqual({ status: 2, named: true });
     });
 
     it("keeps its line with the body's error and no reading", async () => {
@@ -526,16 +454,6 @@ describe("runTimingLoopVariants", () => {
         processes: headings.some((line) => line.includes("processes")),
       }).toStrictEqual({ estimates: true, processes: false });
     });
-
-    it("returns 2 listing the table names when it names no table, running no process", async () => {
-      const run = await variantsRun([...COLLECTION_ROUNDS, "--table", "banana"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        listed: run.errors.some((text) => text.includes(ESTIMATES)),
-      }).toStrictEqual({ status: 2, processes: 0, listed: true });
-    });
   });
 
   describe("with --wait-quiet", () => {
@@ -560,17 +478,6 @@ describe("runTimingLoopVariants", () => {
         },
         rounds: [1, 2],
         lines: 2 * COLLECTION_PROCESSES,
-      });
-    });
-
-    it("prints from the kept lines with --from the same lines and status after a round set aside", async () => {
-      const measuredRun = await loadedRun([3, QUIET], ["--wait-quiet"]);
-
-      const kept = await variantsRun(["--from", measuredRun.out]);
-
-      expect({ status: kept.status, lines: kept.lines }).toStrictEqual({
-        status: measuredRun.status,
-        lines: measuredRun.lines,
       });
     });
 

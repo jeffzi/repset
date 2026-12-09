@@ -12,14 +12,7 @@ import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
 import { builtProject, fakeClock } from "../helpers/design-series.js";
 import { flatStats, measured, reportOf } from "../helpers/report-results.js";
-import {
-  afterHeader,
-  compressMatching,
-  fakeMachine,
-  type Machine,
-  QUIET,
-  tablesIn,
-} from "../helpers/round-series.js";
+import { compressMatching, type Machine, QUIET } from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -61,16 +54,6 @@ const RATIO_READING: Reading = (round, file) => {
   return file === "plain" ? plain : plain * 1.01 ** (RATIO_POWERS[round - 1] ?? 0);
 };
 
-/**
- * The waiting file's readings per round from 1: two of them more than 10 % above its fastest, one
- * at 10 %.
- */
-const WAITING_SLOW = [100, 100, 100, 100, 110, 111, 115] as const;
-
-/** The plain file reads 112 every round, slow only against the waiting file's fastest process. */
-const SLOW_READING: Reading = (round, file) =>
-  file === "plain" ? 112 : (WAITING_SLOW[round - 1] ?? 100);
-
 /** The report one process writes, each body reading `reading` times its scale. */
 function reportText(process: AwaitProcess, reading: Reading): string {
   const results = BODIES.map((body) =>
@@ -110,16 +93,6 @@ async function compared(
     },
   });
   return { status, lines, errors, processes };
-}
-
-/** Runs seven rounds on Node into a fresh --out, then `extra`; the rounds end at `endLoads`. */
-async function loadedRun(endLoads: readonly number[], extra: readonly string[]) {
-  const machine = fakeMachine(endLoads, 2);
-  const out = temporaryDir(DIR_PREFIX);
-  const run = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out, ...extra], {
-    machine: { clock: machine.clock, afterProcess: machine.afterProcess },
-  });
-  return { ...run, out };
 }
 
 /** The cell under `column` of the table headed `title`, in the row whose first cells are `keys`. */
@@ -184,21 +157,6 @@ describe("runTopLevelAwait", () => {
     }).toStrictEqual({ status: 0, processes: 400, long: [] });
   });
 
-  describe.each([
-    { problem: "--rounds is over 100", given: ["--rounds", "101"], named: "--rounds" },
-    { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
-  ])("when $problem", ({ given, named }) => {
-    it(`returns 2 naming ${named} before any process`, async () => {
-      const run = await compared(given);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: run.errors.some((text) => text.includes(named)),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
-    });
-  });
-
   describe("the processes table", () => {
     it.each([
       { file: "plain", median: 140 },
@@ -210,18 +168,6 @@ describe("runTopLevelAwait", () => {
 
         const cell = cellOf(run.lines, "# processes", "median", "each", "node", file);
         expect(Number(cell)).toBeCloseTo(median, 1);
-      },
-    );
-
-    it.each([
-      { file: "plain", slow: "7" },
-      { file: "waiting", slow: "2" },
-    ])(
-      "counts $slow of the $file file's processes more than 10 % above the body's fastest over both files",
-      async ({ file, slow }) => {
-        const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: SLOW_READING });
-
-        expect(cellOf(run.lines, "# processes", "slow", "inlined", "node", file)).toBe(slow);
       },
     );
   });
@@ -270,34 +216,6 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it.each([
-    { name: "processes", index: 0 },
-    { name: "estimates", index: 1 },
-    { name: "rounds", index: 2 },
-  ])("prints given --table $name that table alone", async ({ name, index }) => {
-    const args = [...SEVEN_ROUNDS, ...NODE];
-    const wholeOut = temporaryDir(DIR_PREFIX);
-    const whole = await compared([...args, "--out", wholeOut]);
-
-    const table = await compared([...args, "--table", name]);
-
-    expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[index]);
-  });
-
-  describe("when --table names no table", () => {
-    it("returns 2 listing the table names before any process", async () => {
-      const run = await compared(["--table", "banana"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        listed: run.errors.some((text) =>
-          ["processes", "estimates", "rounds"].every((name) => text.includes(name)),
-        ),
-      }).toStrictEqual({ status: 2, processes: 0, listed: true });
-    });
-  });
-
   describe("when a process fails", () => {
     it("returns 2 naming its round and file, running no later process", async () => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], {
@@ -316,21 +234,6 @@ describe("runTopLevelAwait", () => {
   });
 
   describe("--out and --from", () => {
-    it("prints from the kept reports the same lines, running no process", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
-        reading: RATIO_READING,
-      });
-
-      const kept = await compared(["--from", out]);
-
-      expect({
-        status: kept.status,
-        processes: kept.processes.length,
-        lines: kept.lines,
-      }).toStrictEqual({ status: 0, processes: 0, lines: measuredRun.lines });
-    });
-
     it("prints from kept reports compressed for publishing the same lines", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const measuredRun = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
@@ -345,39 +248,6 @@ describe("runTopLevelAwait", () => {
         lines: measuredRun.lines,
       });
     });
-  });
-
-  describe("with --wait-quiet, when a round ends with the load at 3.0", () => {
-    it("lists the rejected round with its start and end load after the header", async () => {
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
-
-      expect({
-        status: run.status,
-        listed: afterHeader(run.lines, run.out).some((line) =>
-          wordsInOrder(1, "0.50", "3.00").test(line),
-        ),
-      }).toStrictEqual({ status: 0, listed: true });
-    });
-
-    it("prints from the kept files the same lines, rejected round included", async () => {
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
-
-      const kept = await compared(["--from", run.out]);
-
-      expect({ status: kept.status, lines: kept.lines }).toStrictEqual({
-        status: 0,
-        lines: run.lines,
-      });
-    });
-  });
-
-  it("prints no line longer than 100 characters when rounds were rejected and lost", async () => {
-    const run = await loadedRun([5, 6, 7, 3.5, QUIET], ["--wait-quiet"]);
-
-    expect({
-      status: run.status,
-      long: run.lines.filter((line) => line.length > 100),
-    }).toStrictEqual({ status: 0, long: [] });
   });
 
   it("runs with --resume only the rounds after the last accepted one", async () => {

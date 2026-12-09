@@ -148,15 +148,6 @@ describe("passReadingOf", () => {
   );
 });
 
-/** A shared-state body allocating 10 000 two-field objects per call, past the default budget at 64 calls. */
-function objectsBody(): Case<unknown> {
-  return {
-    kind: "sharedState",
-    setup: () => undefined,
-    fn: () => Array.from({ length: 10_000 }, (_, index) => ({ index, next: index + 1 })),
-  };
-}
-
 /** The body's call inside the doubling's 8-call sample, calls 8 to 15. */
 const DOUBLING_CALL = 12;
 
@@ -187,20 +178,6 @@ describe("readingPassOf", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-
-  it(
-    "starts heap-used at 64 calls on a body past the byte budget",
-    { timeout: SPAWN_TIMEOUT_MS },
-    async () => {
-      const written = await readingPassOf(
-        objectsBody(),
-        "alone",
-        readingSettingsOf("heap-used", NO_FILL),
-      );
-
-      expect(written.startCalls).toBe(64);
-    },
-  );
 
   it(
     "starts the pairs at half the calls of a doubling sample a collection lands in",

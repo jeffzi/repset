@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type CollectionDetector, sampledHeapReading } from "../../dist/child.js";
-import { type Case, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
+import { type Case, DEFAULT_MIN_SAMPLES, MeasureError } from "../../dist/measure/measure.js";
+import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   countingFlaggedPairs,
+  failureOf,
   passReadingOf,
   readingPassOf,
   readingSettingsOf,
@@ -197,4 +199,16 @@ describe("readingPassOf", () => {
       expect(written.flaggedPairs).toBe(1);
     },
   );
+});
+
+describe("failureOf", () => {
+  it.each([
+    { thrown: new MeasureError("fn", new RangeError("banana")), expected: "fn: banana" },
+    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
+    { thrown: new RangeError("banana"), expected: "child: banana" },
+  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
+    const failure = failureOf(thrown);
+
+    expect(failure).toBe(expected);
+  });
 });

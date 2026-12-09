@@ -45,8 +45,7 @@ import {
   sampledHeapReading,
   type SampleReading,
 } from "../../../dist/child.js";
-import { type Case, collectGarbage, measure, MeasureError } from "../../../dist/measure/measure.js";
-import { thrownMessage } from "../../../dist/utils.js";
+import { type Case, collectGarbage, failedIn, measure } from "../../../dist/measure/measure.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
 import { SAMPLE_BUDGETS, START } from "./pass-start.js";
 
@@ -478,11 +477,16 @@ export async function passReadingOf(
   return writtenOf(memory, flagCount);
 }
 
-/** Names what failed: a run's phase and message, or the message of anything else thrown. */
-function failureOf(error: unknown): string {
-  return error instanceof MeasureError
-    ? `${error.phase}: ${error.message}`
-    : `child: ${thrownMessage(error)}`;
+/**
+ * Names what failed in the phase `measure` would file it under: a run's own phase, `calibration`
+ * for a sampler's refusal, `child` for anything else thrown.
+ *
+ * @param error - The value thrown.
+ * @returns The phase and the message, as `<phase>: <message>`.
+ */
+export function failureOf(error: unknown): string {
+  const failure = failedIn("child", error);
+  return `${failure.phase}: ${failure.message}`;
 }
 
 if (import.meta.main) {

@@ -3,10 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { type Case, collectGarbage } from "../../dist/measure/measure.js";
+import { type Case, collectGarbage, MeasureError } from "../../dist/measure/measure.js";
+import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   collectionReading,
   emptyReading,
+  failureOf,
   firstSampleReadNoChange,
   orderReading,
 } from "../../scripts/design/timing/timing-loop-variants-child.js";
@@ -664,4 +666,16 @@ describe("emptyReading", () => {
       }).toStrictEqual({ bodyRan: true, heldToMinSamples });
     },
   );
+});
+
+describe("failureOf", () => {
+  it.each([
+    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
+    { thrown: new MeasureError("fn", new Error("banana")), expected: "fn: banana" },
+    { thrown: new RangeError("banana"), expected: "child: banana" },
+  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
+    const failure = failureOf(thrown);
+
+    expect(failure).toBe(expected);
+  });
 });

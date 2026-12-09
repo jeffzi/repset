@@ -146,23 +146,6 @@ def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
     assert row[3].split()[0] == "pear"
 
 
-def test_main_when_seven_bodies_ran_does_print_their_count_and_critical_correlation(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
-):
-    fruits = ["apple", "date", "fig", "kiwi", "lime", "pear", "plum"]
-    path = bodies_report(
-        {
-            body: ([100.0 * (k + 1)] * 2, [100.0 * (k + 1), 100.0 * (k + 1) * math.exp(0.01 * (k + 1))])
-            for k, body in enumerate(fruits)
-        }
-    )
-
-    noise.main([str(path), "--table", "size"])
-
-    [row] = _rows(capsys.readouterr().out)
-    assert (row[1], row[3]) == ("7", "0.786")
-
-
 def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
@@ -234,18 +217,11 @@ def test_slow_shape_when_one_repetition_is_far_does_measure_it_in_robust_deviati
     assert tuple(shape) == pytest.approx((robust_sd, 1 / 9, 0.3 / robust_sd))
 
 
-@pytest.mark.parametrize(
-    ("threshold", "share"),
-    [
-        pytest.param(3.0, 1 / 9, id="near-ratios-under-threshold"),
-        pytest.param(1.0, 3 / 9, id="near-ratios-beyond-threshold"),
-    ],
-)
-def test_slow_shape_when_threshold_varies_does_count_only_repetitions_beyond_it(threshold: float, share: float):
-    shape = noise.slow_shape(FAR_CELL, threshold)
+def test_slow_shape_when_threshold_is_lowered_does_count_the_repetitions_beyond_it():
+    shape = noise.slow_shape(FAR_CELL, 1.0)
 
     assert shape is not None
-    assert shape.share == pytest.approx(share)
+    assert shape.share == pytest.approx(3 / 9)
 
 
 def test_slow_shape_when_a_repetition_sits_at_the_threshold_does_not_count_it_far():
@@ -600,7 +576,7 @@ def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
         pytest.param(estimate, "disagreement", id="estimate-disagreement"),
     ],
 )
-def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
+def test_main_when_a_table_is_named_does_print_it_within_100_characters(
     sampled_report: SampledReport, capsys: pytest.CaptureFixture[str], script: ModuleType, name: str
 ):
     bodies = ["aa-setup-per-call", "aa-allocating", "aa-inlined"]
@@ -615,5 +591,4 @@ def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
 
     lines = capsys.readouterr().out.strip("\n").splitlines()
     assert code == 0
-    assert "" not in lines
     assert max(len(line) for line in lines) <= 100

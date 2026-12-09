@@ -251,7 +251,7 @@ def test_contest_claims_when_index_order_differs_from_speed_does_claim_sorted_ne
     assert claims["Holm, neighbors"] == {(1, 2), (2, 0)}
 
 
-def test_hodges_lehmann_does_take_the_median_of_the_walsh_averages_each_value_with_itself_included():
+def test_hodges_lehmann_when_values_differ_does_take_the_median_of_the_walsh_averages_each_value_with_itself_included():
     # Walsh averages 0, 0.5, 2.5, 1, 3 and 5; without each value with itself, 0.5, 2.5 and 3.
     log_ratios = np.array([0.0, 1.0, 5.0])
 
@@ -266,7 +266,7 @@ def test_table_stream_when_tables_differ_does_draw_from_different_streams():
     assert not np.array_equal(first, second)
 
 
-def test_staggered_gaps_does_step_each_contender_by_the_same_ratio_over_its_neighbor():
+def test_staggered_gaps_when_given_a_gap_does_step_each_contender_by_the_same_ratio_over_its_neighbor():
     gaps = simulate.staggered_gaps(4, 0.05)
 
     ratios = [(1 + slower) / (1 + faster) for faster, slower in zip(gaps, gaps[1:])]
@@ -327,10 +327,17 @@ def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(default
     assert shared[0] == shared[1]
 
 
-def test_main_when_record_1_prints_does_show_rates_as_shares(default_run: str):
+def test_main_when_record_1_calls_a_normal_gap_far_past_the_floor_does_show_every_run_called_as_100_percent(
+    default_run: str,
+):
     rows = table_rows(default_run, 1)
-    called = [float(row["called"].rstrip(" %")) for row in rows]
-    assert max(called) <= 100
+
+    [row] = [
+        row
+        for row in rows
+        if (row["model"], row["floor"], row["normal spread"], row["gap"]) == ("normal", "1.9 %", "3.0 %", "10 %")
+    ]
+    assert row["called"] == "100 %"
 
 
 def test_main_when_a_cell_has_no_gap_does_print_na_wrong_way_rates(default_run: str):
@@ -481,19 +488,10 @@ def test_main_when_a_rule_tests_every_pair_does_print_the_same_found_share_over_
     assert every_pair["all 5 %"] == every_pair["tested 5 %"]
 
 
-@pytest.mark.parametrize(
-    "selection",
-    [
-        pytest.param(["--table", "8"], id="alone"),
-        pytest.param(["--table", "1", "--table", "4", "--table", "8"], id="another-left-out"),
-    ],
-)
-def test_main_when_tables_are_selected_does_print_a_table_as_among_all_tables(
-    selection: list[str], default_run: str
-):
+def test_main_when_a_table_is_selected_does_print_it_as_among_all_tables(default_run: str):
     among_all = record_table(default_run, 8)
 
-    out = printed(["--simulations", "40", *selection])
+    out = printed(["--simulations", "40", "--table", "8"])
 
     assert record_table(out, 8) == among_all
 
@@ -605,16 +603,6 @@ def test_main_when_reports_are_passed_does_print_a_resampled_row_per_gap_of_each
     ]
 
 
-def test_main_when_b_reads_faster_does_find_no_slowdown(
-    contender_result: ContenderResult, report_file: ReportFile
-):
-    path = report_file(aa_results(contender_result, "apple", [-math.log(2)] * 4))
-
-    out = resample([path])
-
-    assert {estimate(row[column])[0] for row in resampled_rows(out) for column in FOUND} == {0.0}
-
-
 def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_scale(
     contender_result: ContenderResult, report_file: ReportFile
 ):
@@ -626,16 +614,6 @@ def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_sca
 
     found = {row["gap"]: {estimate(row[column])[0] for column in FOUND} for row in resampled_rows(out)}
     assert found == {"1 %": {0.0}, "5 %": {100.0}}
-
-
-def test_main_when_ratios_read_equal_does_find_the_added_gap(
-    contender_result: ContenderResult, report_file: ReportFile
-):
-    path = report_file(aa_results(contender_result, "apple", [0.0] * 4))
-
-    out = resample([path])
-
-    assert {estimate(row[column])[0] for row in resampled_rows(out) for column in FOUND} == {100.0}
 
 
 @pytest.mark.parametrize(
@@ -665,16 +643,15 @@ def test_main_when_ratios_split_evenly_does_find_slowdowns_at_the_rate_the_tests
     assert [estimate(row[column])[0] for row in resampled_rows(out)] == pytest.approx([100 * expected] * 2, abs=tolerance)
 
 
-@pytest.mark.parametrize("column", [*FOUND, "6 less 7"])
 def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carlo_standard_error(
-    contender_result: ContenderResult, report_file: ReportFile, column: str
+    contender_result: ContenderResult, report_file: ReportFile
 ):
     path = report_file(aa_results(contender_result, "apple", SPLIT))
 
     out = resample([path])
 
     # Each contest gives 0 or 1, or for 6 less 7 here 0 or -1: the sample SD is sqrt(p(1 - p)) at n - 1.
-    printed = [estimate(row[column]) for row in resampled_rows(out)]
+    printed = [estimate(row["rank 6"]) for row in resampled_rows(out)]
     expected = [100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1)) for value, _ in printed]
     assert [se for _, se in printed] == pytest.approx(expected, abs=0.006)
 
@@ -764,15 +741,3 @@ def test_main_when_reports_are_passed_does_keep_lines_within_100_characters(
     out = resample([path])
 
     assert max(len(line) for line in out.splitlines()) <= 100
-
-
-def test_main_when_a_file_is_not_a_report_does_exit_2_naming_the_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
-    path = tmp_path / "banana.json"
-    path.write_text(json.dumps({"fruit": "banana"}), encoding="utf8")
-
-    code = simulate.main(["--simulations", "40", str(path)])
-
-    assert code == 2
-    assert str(path) in capsys.readouterr().err

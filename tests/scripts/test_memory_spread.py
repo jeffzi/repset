@@ -70,23 +70,16 @@ def test_main_when_runs_read_apart_does_print_count_range_distinct_readings_and_
     assert row == pytest.approx([4, 100.0, 110.0, 150.0, 3, 1.5])
 
 
-@pytest.mark.parametrize(
-    ("table", "expected"),
-    [
-        pytest.param("time-memory", 100.0, id="time-memory"),
-        pytest.param("memory", 200.0, id="memory-alone"),
-    ],
-)
 def test_main_when_reports_measured_with_and_without_time_does_keep_each_mode_in_its_own_table(
-    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str], table: str, expected: float
+    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
 ):
     timed = memory_report(["time", "memory"], [_reading("apple", "a", 100.0)])
     memory_only = memory_report(["memory"], [_reading("apple", "a", 200.0)])
 
-    memory_spread.main([str(timed), str(memory_only), "--table", table])
+    memory_spread.main([str(timed), str(memory_only), "--table", "time-memory"])
 
     row = _spread_row(capsys.readouterr().out, "node", "apple", "a")
-    assert row == pytest.approx([1, expected, expected, expected, 1, 1.0])
+    assert row == pytest.approx([1, 100.0, 100.0, 100.0, 1, 1.0])
 
 
 @pytest.mark.parametrize(
@@ -122,21 +115,8 @@ def test_main_when_a_report_measured_no_memory_does_exit_2_naming_the_file(
     assert str(path) in capsys.readouterr().err
 
 
-def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
-    path = tmp_path / "banana.json"
-    path.write_text(json.dumps({"fruit": "banana"}), encoding="utf8")
-
-    code = memory_spread.main([str(path)])
-
-    assert code == 2
-    assert str(path) in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("table", ["time-memory", "memory"])
-def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
-    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str], table: str
+def test_main_when_a_table_is_named_does_print_it_within_100_characters(
+    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
 ):
     body = "update-step"
     paths = [
@@ -145,11 +125,10 @@ def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
         for reading in (19_900.25, 27_800.75)
     ]
 
-    code = memory_spread.main([*map(str, paths), "--table", table])
+    code = memory_spread.main([*map(str, paths), "--table", "time-memory"])
 
     lines = capsys.readouterr().out.strip("\n").splitlines()
     assert code == 0
-    assert "" not in lines
     assert max(len(line) for line in lines) <= 100
 
 

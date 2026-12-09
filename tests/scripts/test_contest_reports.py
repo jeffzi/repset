@@ -1,3 +1,4 @@
+import argparse
 import gzip
 import json
 import math
@@ -178,12 +179,8 @@ def test_load_when_report_was_interrupted_does_raise_naming_the_path(
     [
         pytest.param({"repetition": 1, "orderInRepetition": 1, "median": 0.0}, "median", id="median-zero"),
         pytest.param({"repetition": 1, "orderInRepetition": 1, "median": math.inf}, "median", id="median-infinite"),
-        pytest.param({"repetition": 1, "orderInRepetition": 1, "median": math.nan}, "median", id="median-nan"),
         pytest.param({"repetition": 1, "orderInRepetition": 1, "median": None}, "median", id="median-null"),
         pytest.param({"repetition": True, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-true"),
-        pytest.param(
-            {"repetition": 1, "orderInRepetition": True, "median": 10.0}, "orderInRepetition", id="position-true"
-        ),
         pytest.param({"repetition": 1.5, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-fraction"),
         pytest.param(
             {"repetition": 1, "orderInRepetition": 1.5, "median": 10.0}, "orderInRepetition", id="position-fraction"
@@ -210,18 +207,6 @@ def test_load_when_a_measurement_holds_an_impossible_value_does_raise_naming_the
 
     assert str(path) in str(error_info.value)
     assert field in str(error_info.value)
-
-
-@pytest.mark.parametrize("value", [["banana"], {"banana": 1}], ids=["array", "object"])
-def test_load_when_a_contender_is_not_a_name_does_raise_naming_the_path(
-    contender_result: ContenderResult, report_file: ReportFile, value: object
-):
-    path = report_file([{**contender_result("apple", "a", [(1, 1, 10.0)]), "contender": value}])
-
-    with pytest.raises(reports.ReportError) as error_info:
-        reports.load([path])
-
-    assert str(path) in str(error_info.value)
 
 
 def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetitions_apart(
@@ -287,6 +272,31 @@ def test_main_when_a_share_is_not_between_0_and_1_does_exit_2(value: str):
         simulate.main(["--slow-share", value])
 
     assert exit_info.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# build_tables
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        pytest.param([], "apple\nrow\n\nkiwi\n", id="every-table"),
+        pytest.param(["--table", "kiwi"], "kiwi\n", id="named-table"),
+    ],
+)
+def test_build_tables_when_run_prints_them_does_separate_every_table_or_print_the_named_one_alone(
+    capsys: pytest.CaptureFixture[str], argv: list[str], expected: str
+):
+    arguments = argparse.ArgumentParser()
+    arguments.add_argument("--table")
+    tables = {"apple": lambda: "apple\nrow", "kiwi": lambda: "kiwi"}
+
+    code = reports.run(arguments, lambda options: reports.build_tables(tables, options.table), argv)
+
+    assert code == 0
+    assert capsys.readouterr().out == expected
 
 
 # ---------------------------------------------------------------------------

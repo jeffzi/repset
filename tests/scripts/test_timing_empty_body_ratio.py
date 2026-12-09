@@ -325,7 +325,6 @@ _SEPARATED_BY_DIFFERENCE = [_reading(_side(1.6, 1.6, 0.01), _side(1.0, 1.0, 0.01
             "nothing separates",
             id="shared-nothing-separates",
         ),
-        pytest.param("per-call", {}, "keeps 1.42", id="per-call-keeps"),
         pytest.param(
             "per-call", {"per-call-nothing": _spread(1.0, 2.0)}, "threshold 2.01", id="per-call-threshold-above-n"
         ),

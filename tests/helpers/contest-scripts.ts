@@ -2,6 +2,7 @@ import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join } from "node:path";
 
 import type { ReadReport } from "../../scripts/design/contests/report.js";
+import { signedPercent } from "../../scripts/design/contests/report.js";
 import type { ContestPair, Report } from "../../src/report.js";
 import { ROOT } from "./fixture-path.js";
 import { temporaryProject } from "./temporary-dir.js";
@@ -92,9 +93,27 @@ export function cellAt(
   column: string,
   ...keys: string[]
 ): string | undefined {
-  const [header = [], ...rows] = tableRows(lines);
-  const row = rows.find((cells) => keys.every((key, index) => cells[index] === key));
-  return row?.[header.indexOf(column)];
+  const [header = []] = tableRows(lines);
+  const body = lines.filter((line) => line.trim() !== "" && !line.startsWith("#")).slice(1);
+  return rowAt(body, ...keys)?.[header.indexOf(column)];
+}
+
+/** The cells, separated by two or more spaces, of the first line of `lines` whose first cells are `keys`. */
+export function rowAt(lines: readonly string[], ...keys: string[]): string[] | undefined {
+  return lines
+    .map((line) => line.trim().split(/\s{2,}/u))
+    .find((cells) => keys.every((key, index) => cells[index] === key));
+}
+
+/** The heading word of the comparison table of ratios and their intervals. */
+export const ESTIMATES = "estimates";
+
+/** The heading words of the comparison table of slow counts. */
+export const SLOW_COUNTS = "slow counts";
+
+/** A log ratio's printed percentage of b over a, as the estimates tables print it. */
+export function ratioPercent(logRatio: number): string {
+  return signedPercent(Math.exp(logRatio) - 1);
 }
 
 /** The lines of the table under the `#` heading that names `title`. */

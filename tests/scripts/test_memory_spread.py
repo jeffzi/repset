@@ -90,10 +90,7 @@ def test_main_when_reports_measured_with_and_without_time_does_keep_each_mode_in
     ],
 )
 def test_main_when_a_contender_read_no_memory_does_print_its_row_as_na(
-    memory_report: MemoryReport,
-    capsys: pytest.CaptureFixture[str],
-    result: dict[str, object],
-    keys: tuple[str, ...],
+    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str], result: dict[str, object], keys: tuple[str, ...]
 ):
     path = memory_report(["time", "memory"], [result])
 

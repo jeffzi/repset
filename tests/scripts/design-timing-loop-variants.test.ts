@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -16,20 +16,28 @@ import {
   type VariantProcess,
 } from "../../scripts/design/timing/timing-loop-variants.js";
 import { property } from "../../src/utils.js";
-import { cellAt, tableOf } from "../helpers/contest-scripts.js";
-import { builtProject, fakeClock } from "../helpers/design-series.js";
-import { fakeMachine, filesUnder, type Machine, QUIET } from "../helpers/round-series.js";
+import { cellAt, ESTIMATES, SLOW_COUNTS, tableOf } from "../helpers/contest-scripts.js";
+import { builtProject } from "../helpers/design-series.js";
+import {
+  capturedRun,
+  type Ending,
+  fakeRunner,
+  filesUnder,
+  keptLineOf,
+  keptLinesIn,
+  loadedRun,
+  type Machine,
+  processAt,
+  processesOf,
+  QUIET,
+  writingEnd,
+} from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
+import { loggingCollector } from "../measure/fixtures.js";
 
 const REPSET = "repset";
-
-/** The heading word of the comparison table of ratios and their intervals. */
-const ESTIMATES = "estimates";
-
-/** The heading words of the comparison table of slow counts. */
-const SLOW_COUNTS = "slow counts";
 
 const DIR_PREFIX = "design-timing-loop-variants-";
 
@@ -43,84 +51,47 @@ function readingOf(process: VariantProcess) {
   return { reading: (process.variant === REPSET ? 100 : 120) + process.round };
 }
 
-/** How a fake process ends: its exit status and what it wrote to its reading path, if anything. */
-interface Ending {
-  status: number;
-  reading?: object;
-}
-
 /** What the process numbered `call` from 1 over the run does. */
 type Behavior = (process: VariantProcess, call: number) => Ending;
 
-const MEASURED: Behavior = (process) => ({ status: 0, reading: readingOf(process) });
+const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process) });
 
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
 const THIRD_THROWS: Behavior = (process, call) =>
-  call === 3 ? { status: 1, reading: { error: "RangeError: banana" } } : MEASURED(process, call);
+  call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : MEASURED(process, call);
 
 /** Runs the script with `args` on a fake runner and `machine`, returning its status, its printed lines and errors, and the processes it ran. */
 async function variantsRun(
   args: readonly string[],
   { behavior = MEASURED, machine = {} }: { behavior?: Behavior; machine?: Machine } = {},
 ) {
-  const processes: VariantProcess[] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runTimingLoopVariants(args, {
-    runProcess: (process: VariantProcess) => {
-      processes.push(process);
-      machine.afterProcess?.();
-      const ending = behavior(process, processes.length);
-      if (ending.reading !== undefined) {
-        writeFileSync(process.readingPath, JSON.stringify(ending.reading));
-      }
-      return { status: ending.status, signal: null };
-    },
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes };
+  const runner = fakeRunner(writingEnd(behavior), machine);
+  const run = await capturedRun(machine, (input) =>
+    runTimingLoopVariants(args, { runProcess: runner.runProcess, ...input }),
+  );
+  return { ...run, processes: runner.processes };
 }
 
 /** Runs two collection rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
-async function loadedRun(
+function collectionRun(
   endLoads: readonly number[],
   extra: readonly string[],
   { behavior = MEASURED, root }: { behavior?: Behavior; root?: string } = {},
 ) {
-  const machine = fakeMachine(endLoads, COLLECTION_PROCESSES);
-  const out = temporaryDir(DIR_PREFIX);
-  const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out, ...extra], {
-    behavior,
-    machine: {
-      clock: machine.clock,
-      afterProcess: machine.afterProcess,
+  return loadedRun(
+    {
+      endLoads,
+      perRound: COLLECTION_PROCESSES,
+      prefix: DIR_PREFIX,
       ...(root === undefined ? {} : { root }),
     },
-  });
-  return { ...run, out };
-}
-
-/** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */
-function keptLinesIn(dir: string): unknown[] {
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".jsonl"))
-    .flatMap((name) => readFileSync(join(dir, name), "utf8").trimEnd().split("\n"))
-    .map((line): unknown => JSON.parse(line));
-}
-
-/** The line kept in `dir` for `process`'s round, runtime, body and variant. */
-function keptLineOf(dir: string, process: VariantProcess): unknown {
-  return keptLinesIn(dir).find((line) =>
-    (["round", "runtime", "body", "variant"] as const).every(
-      (key) => property(line, key) === process[key],
-    ),
+    (out, machine) =>
+      variantsRun([...COLLECTION_ROUNDS, "--out", out, ...extra], { behavior, machine }),
   );
 }
+
+/** The keys a kept line shares with the process that wrote it. */
+const PROCESS_KEYS = ["round", "runtime", "body", "variant"] as const;
 
 const GROWTH = ["--measure", "growth"];
 
@@ -136,7 +107,7 @@ const STEP_NS = 40;
 
 const GROWN: Behavior = (process) => ({
   status: 0,
-  reading: { ...GROWTH_ROUNDS[process.round - 1], stepNs: STEP_NS },
+  written: { ...GROWTH_ROUNDS[process.round - 1], stepNs: STEP_NS },
 });
 
 /** The growth table's columns of a group's process count and its medians. */
@@ -145,18 +116,6 @@ const GROWTH_COLUMNS = ["processes", "samples", "calls", "warmup", "reading"];
 /** The cell under `column` of the growth table, in factor 100's `group` row for part-step on Node. */
 function growthCell(lines: readonly string[], column: string, group: string): string | undefined {
   return cellAt(tableOf(lines, "# growth"), column, "part-step", "node", "100", group);
-}
-
-/** The process numbered `call` from 1 over the run. */
-function processAt(processes: readonly VariantProcess[], call: number): VariantProcess {
-  const process = processes[call - 1];
-  if (process === undefined) throw new Error(`expected a process numbered ${call}`);
-  return process;
-}
-
-/** The processes of `round`. */
-function processesOf(processes: readonly VariantProcess[], round: number): VariantProcess[] {
-  return processes.filter((process) => process.round === round);
 }
 
 describe("runTimingLoopVariants", () => {
@@ -231,7 +190,7 @@ describe("runTimingLoopVariants", () => {
 
     it("prints no process and n/a medians for a group no process fell in", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "1"], {
-        behavior: () => ({ status: 0, reading: { ...GROWTH_ROUNDS[1], stepNs: STEP_NS } }),
+        behavior: () => ({ status: 0, written: { ...GROWTH_ROUNDS[1], stepNs: STEP_NS } }),
       });
 
       const cells = GROWTH_COLUMNS.map((column) => growthCell(run.lines, column, "applied"));
@@ -262,7 +221,7 @@ describe("runTimingLoopVariants", () => {
         return variantsRun([...GROWTH, "--rounds", "1"], {
           behavior: (process, call) =>
             call === 3
-              ? { status: 1, reading: { error: "RangeError: banana" } }
+              ? { status: 1, written: { error: "RangeError: banana" } }
               : GROWN(process, call),
         });
       }
@@ -290,7 +249,7 @@ describe("runTimingLoopVariants", () => {
       const run = await variantsRun([...GROWTH, "--rounds", "100"], {
         behavior: (process) => ({
           status: 0,
-          reading: {
+          written: {
             applied: process.round % 2 === 0,
             warmupSamples: 123_456,
             callsPerSample: 12_345_678,
@@ -364,7 +323,7 @@ describe("runTimingLoopVariants", () => {
       const process = processAt(run.processes, 2);
       expect({
         lines: keptLinesIn(out).length,
-        line: keptLineOf(out, process),
+        line: keptLineOf(out, process, PROCESS_KEYS),
       }).toStrictEqual({
         lines: run.processes.length,
         line: {
@@ -408,7 +367,7 @@ describe("runTimingLoopVariants", () => {
       });
 
       const failed = processAt(run.processes, 3);
-      expect(keptLineOf(out, failed)).toStrictEqual({
+      expect(keptLineOf(out, failed, PROCESS_KEYS)).toStrictEqual({
         round: 1,
         runtime: failed.runtime,
         body: failed.body,
@@ -425,10 +384,10 @@ describe("runTimingLoopVariants", () => {
 
       const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out], {
         behavior: (process, call) =>
-          call === 3 ? { status: 3, reading: readingOf(process) } : MEASURED(process, call),
+          call === 3 ? { status: 3, written: readingOf(process) } : MEASURED(process, call),
       });
 
-      const failed = keptLineOf(out, processAt(run.processes, 3));
+      const failed = keptLineOf(out, processAt(run.processes, 3), PROCESS_KEYS);
       expect({
         reading: property(failed, "reading"),
         error: property(failed, "error"),
@@ -458,12 +417,12 @@ describe("runTimingLoopVariants", () => {
 
   describe("with --wait-quiet", () => {
     it("keeps the lines of a round set aside under rejected/, and none of them in --out", async () => {
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
+      const run = await collectionRun([3, QUIET], ["--wait-quiet"]);
 
       const first = processAt(run.processes, 1);
       expect({
         status: run.status,
-        rejected: keptLineOf(join(run.out, "rejected"), first),
+        rejected: keptLineOf(join(run.out, "rejected"), first, PROCESS_KEYS),
         rounds: [...new Set(keptLinesIn(run.out).map((line) => property(line, "round")))],
         lines: keptLinesIn(run.out).length,
       }).toStrictEqual({
@@ -485,11 +444,11 @@ describe("runTimingLoopVariants", () => {
       const root = builtProject();
       const bench = join(root, "scripts", "design", "timing", "timing-loop-variants.bench.ts");
 
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"], {
+      const run = await collectionRun([3, QUIET], ["--wait-quiet"], {
         root,
         behavior: (process, call) =>
           call === 3
-            ? { status: 1, reading: { error: `RangeError: banana at ${bench}:3:9` } }
+            ? { status: 1, written: { error: `RangeError: banana at ${bench}:3:9` } }
             : MEASURED(process, call),
       });
 
@@ -627,14 +586,6 @@ function runsOf(events: string[], collect: () => void = () => events.push("colle
     minSamples: MIN_SAMPLES,
   };
   return { benchmark, sampling, collect };
-}
-
-/** A collector that logs into `collections` each call as `minor` or `full`. */
-function loggingCollector(collections: string[]): NodeJS.GCFunction {
-  return (options?: NodeJS.GCOptions | boolean) => {
-    collections.push(property(options, "type") === "minor" ? "minor" : "full");
-    return Promise.resolve();
-  };
 }
 
 describe("firstSampleReadNoChange", () => {

@@ -1,10 +1,13 @@
-/** Fakes and fixtures for tests that run a contest series through `runSeries`. */
+/**
+ * Fakes and fixtures for tests that run a contest series through `runSeries`, and the
+ * committed-project and clock fixtures the round-script tests share.
+ */
 import { spawnSync } from "node:child_process";
 import { readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
-import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
+import type { Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { RepsetRun } from "../../scripts/design/contests/run.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
@@ -18,13 +21,18 @@ export const DISCARD_OUTPUT: Pick<SeriesInput, "print" | "printError"> = {
   printError: () => undefined,
 };
 
+/** The report path after `-o` in a repset run's `args`; throws when `-o` is absent or last. */
+function reportPathIn(args: readonly string[]): string {
+  const flag = args.indexOf("-o");
+  const report = flag === -1 ? undefined : args[flag + 1];
+  if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
+  return report;
+}
+
 /** A repset run that writes `{}` to the report path after `-o` and exits with `status`. */
 export function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
   return (args) => {
-    const flag = args.indexOf("-o");
-    const report = flag === -1 ? undefined : args[flag + 1];
-    if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
-    writeFileSync(report, "{}");
+    writeFileSync(reportPathIn(args), "{}");
     return { status, stdout: "", stderr: "" };
   };
 }
@@ -42,8 +50,7 @@ export function repsetReportingOne(
 ): (args: readonly string[]) => RepsetRun {
   return (args) => {
     if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
-    const report = args[args.indexOf("-o") + 1];
-    if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
+    const report = reportPathIn(args);
     const written = results.map((result) => {
       const [, id, runtime, status] = /^(.+)@(.+):(.+)$/u.exec(result) ?? [];
       return { id, runtime: { name: runtime, version: "1" }, status };
@@ -83,7 +90,7 @@ export function seriesArgs(...extra: string[]): string[] {
   return ["banana.bench.ts", "--out", temporaryDir(RUN_DIR_PREFIX), ...extra];
 }
 
-/** Runs a series of `args` with `runRepset`, then `input`, returning its status and the texts it printed to each stream. */
+/** Runs a series of `args` with `runRepset` on idle workers and a quiet clock, then `input`, returning its status and the texts it printed to each stream. */
 export async function seriesStreams(
   args: readonly string[],
   runRepset: (args: readonly string[]) => RepsetRun,
@@ -93,7 +100,8 @@ export async function seriesStreams(
   const stderr: string[] = [];
   const status = await runSeries(args, {
     runRepset,
-    startWorkers,
+    startWorkers: idleWorkers,
+    clock: fakeClock([0]).clock,
     print: (text) => {
       stdout.push(text);
     },
@@ -163,18 +171,13 @@ export const DIST_TIME = SRC_TIME + 60;
 export function builtProject(): string {
   const root = temporaryProject(RUN_DIR_PREFIX, {
     "README.md": "banana\n",
-    "src/index.ts": "",
     "src/cli/args.ts": "",
     "dist/cli.js": "",
   });
   git(root, "init", "-q");
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "banana");
-  for (const path of ["src", "src/index.ts", "src/cli", "src/cli/args.ts"]) {
-    utimesSync(join(root, path), SRC_TIME, SRC_TIME);
-  }
-  for (const path of ["dist", "dist/cli.js"]) {
-    utimesSync(join(root, path), DIST_TIME, DIST_TIME);
-  }
+  utimesSync(join(root, "src/cli/args.ts"), SRC_TIME, SRC_TIME);
+  utimesSync(join(root, "dist/cli.js"), DIST_TIME, DIST_TIME);
   return root;
 }

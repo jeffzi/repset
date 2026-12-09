@@ -9,9 +9,8 @@ import {
   readingSettingsOf,
   settingsOf,
 } from "../../scripts/design/memory/memory-pass-variants-child.js";
-import { property } from "../../src/utils.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { enabledGc } from "../measure/fixtures.js";
+import { loggingCollector, enabledGc } from "../measure/fixtures.js";
 
 const REPSET = "repset";
 
@@ -50,14 +49,6 @@ describe("countingFlaggedPairs", () => {
     });
   });
 });
-
-/** A collector that logs into `collections` each call as `minor` or `full`. */
-function loggingCollector(collections: string[]): NodeJS.GCFunction {
-  return (options?: NodeJS.GCOptions | boolean) => {
-    collections.push(property(options, "type") === "minor" ? "minor" : "full");
-    return Promise.resolve();
-  };
-}
 
 describe("settingsOf", () => {
   it.each([

@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from conftest import NamedReportFile, failed_result, find_row
+from conftest import OK, NamedReportFile, failed_result, find_row, result_of
 
 import calibration
 
@@ -21,20 +21,17 @@ def _timed(
         "timingAttemptCount": 1,
         "timingMs": timing_ms,
     }
-    return {"repetition": None, "orderInRepetition": None, "time": {"stats": {"median": median_ns}, "sampling": sampling}, "memory": None}
+    return {
+        "repetition": None,
+        "orderInRepetition": None,
+        "time": {"stats": {"median": median_ns}, "sampling": sampling},
+        "memory": None,
+    }
 
 
 def _ok(body: str, measurement: Measurement, runtime: str = "node") -> Result:
     """A result of `body` on `runtime` that passed with one measurement."""
-    return {
-        "name": body,
-        "contender": None,
-        "params": {},
-        "runtime": {"name": runtime, "version": "24.1.0"},
-        "status": "ok",
-        "error": None,
-        "measurements": [measurement],
-    }
+    return result_of(body, [measurement], runtime=runtime, outcome=OK)
 
 
 def _values(columns: list[str] | None) -> list[float | str]:
@@ -72,10 +69,7 @@ def test_main_when_reports_hold_a_bodys_processes_does_print_its_figures_per_run
 
 @pytest.mark.parametrize(
     ("fixed", "mark"),
-    [
-        pytest.param([True, True], ["fixed"], id="all-fixed"),
-        pytest.param([True, False], [], id="some-fixed"),
-    ],
+    [pytest.param([True, True], ["fixed"], id="all-fixed"), pytest.param([True, False], [], id="some-fixed")],
 )
 def test_main_when_processes_ran_at_a_fixed_count_does_mark_the_body_only_when_all_did(
     named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str], fixed: list[bool], mark: list[str]

@@ -19,6 +19,7 @@ from simulate import Claim, Floats, Noise
 # noise model
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def contaminated() -> Noise:
     """The contaminated model at a 3 % normal spread, 5 % of processes 5 SDs slow."""
@@ -317,11 +318,7 @@ def table_rows(out: str, record: int) -> list[dict[str, str]]:
 
 def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(default_run: str):
     shared = [
-        [
-            row
-            for row in table_rows(default_run, record)
-            if (row["repetitions"], row["gap"]) == ("7", "5 %")
-        ]
+        [row for row in table_rows(default_run, record) if (row["repetitions"], row["gap"]) == ("7", "5 %")]
         for record in (4, 8)
     ]
     assert shared[0] == shared[1]
@@ -398,9 +395,7 @@ def percent(cell: str) -> float:
 def test_main_when_points_are_given_does_print_each_rule_under_both_models_per_point(
     capsys: pytest.CaptureFixture[str],
 ):
-    simulate.main(
-        ["--simulations", "40", "--table", "5", "--point", "0.03,0.05,5", "--point", "0.06,0.1,3"]
-    )
+    simulate.main(["--simulations", "40", "--table", "5", "--point", "0.03,0.05,5", "--point", "0.06,0.1,3"])
 
     points = correction_points(capsys.readouterr().out)
     assert sorted(len(rows) for rows in points.values()) == [6, 6]
@@ -528,7 +523,9 @@ def aa_results(contender_result: ContenderResult, body: str, log_ratios: list[fl
     repetitions = range(1, len(log_ratios) + 1)
     return [
         contender_result(body, "a", [(repetition, 1, 1.0) for repetition in repetitions]),
-        contender_result(body, "b", [(repetition, 2, math.exp(ratio)) for repetition, ratio in zip(repetitions, log_ratios)]),
+        contender_result(
+            body, "b", [(repetition, 2, math.exp(ratio)) for repetition, ratio in zip(repetitions, log_ratios)]
+        ),
     ]
 
 
@@ -630,17 +627,16 @@ def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_sca
     ],
 )
 def test_main_when_ratios_split_evenly_does_find_slowdowns_at_the_rate_the_tests_allow(
-    contender_result: ContenderResult,
-    report_file: ReportFile,
-    column: str,
-    expected: float,
+    contender_result: ContenderResult, report_file: ReportFile, column: str, expected: float
 ):
     path = report_file(aa_results(contender_result, "apple", SPLIT))
 
     out = resample([path])
 
     tolerance = 4 * 100 * math.sqrt(abs(expected) * (1 - abs(expected)) / CONTESTS)
-    assert [estimate(row[column])[0] for row in resampled_rows(out)] == pytest.approx([100 * expected] * 2, abs=tolerance)
+    assert [estimate(row[column])[0] for row in resampled_rows(out)] == pytest.approx(
+        [100 * expected] * 2, abs=tolerance
+    )
 
 
 def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carlo_standard_error(
@@ -656,9 +652,7 @@ def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carl
     assert [se for _, se in printed] == pytest.approx(expected, abs=0.006)
 
 
-def test_main_when_reports_are_passed_does_summarize_each_gap_by_the_mean_over_cells_of_6_less_7(
-    three_cells: Path
-):
+def test_main_when_reports_are_passed_does_summarize_each_gap_by_the_mean_over_cells_of_6_less_7(three_cells: Path):
     out = resample([three_cells])
 
     differences = {
@@ -670,9 +664,7 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_by_the_mean_over_c
     }
 
 
-def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_error_over_cells(
-    three_cells: Path
-):
+def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_error_over_cells(three_cells: Path):
     out = resample([three_cells])
 
     differences = {
@@ -685,18 +677,14 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_
     }
 
 
-def test_main_when_reports_are_passed_does_print_a_level_corrected_for_every_summary_line(
-    three_cells: Path
-):
+def test_main_when_reports_are_passed_does_print_a_level_corrected_for_every_summary_line(three_cells: Path):
     out = resample([three_cells])
 
     # Two summary lines share 5 %.
     assert {float(match["level"]) for match in summaries(out).values()} == {97.5}
 
 
-def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_interval(
-    three_cells: Path
-):
+def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_interval(three_cells: Path):
     out = resample([three_cells])
 
     # Three cells leave 2 degrees of freedom; a 97.5 % interval leaves 1.25 % in each tail.
@@ -704,7 +692,10 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
     lines = summaries(out).values()
     assert [(float(match["low"]), float(match["high"])) for match in lines] == [
         pytest.approx(
-            (float(match["mean"]) - quantile * float(match["se"]), float(match["mean"]) + quantile * float(match["se"])),
+            (
+                float(match["mean"]) - quantile * float(match["se"]),
+                float(match["mean"]) + quantile * float(match["se"]),
+            ),
             abs=0.04,
         )
         for match in lines

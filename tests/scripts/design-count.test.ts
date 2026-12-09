@@ -6,14 +6,17 @@ import { describe, expect, it } from "vitest";
 import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
-import { builtProject, fakeClock, git } from "../helpers/design-series.js";
+import { rowAt } from "../helpers/contest-scripts.js";
+import { builtProject, git } from "../helpers/design-series.js";
 import { flatStats, measured, reportOf } from "../helpers/report-results.js";
 import {
   afterHeader,
+  capturedRun,
   compressMatching,
-  fakeMachine,
+  fakeRunner,
   filesUnder,
   headerLines,
+  loadedRun,
   type Machine,
   QUIET,
   tablesIn,
@@ -52,47 +55,21 @@ function reportText(process: CountProcess, median: number): string {
   return JSON.stringify(reportOf([result], { runtimes: [process.runtime] }));
 }
 
-/** A process runner that writes each process's report from `reading`, as repset does even when a case fails, exiting 0 unless `fails` says so. */
-function fakeRunner(
-  reading: Reading,
-  fails: (process: CountProcess) => boolean = () => false,
-  afterProcess: () => void = () => undefined,
-) {
-  const processes: CountProcess[] = [];
-  const runProcess = (process: CountProcess) => {
-    processes.push(process);
-    afterProcess();
-    writeFileSync(process.reportPath, reportText(process, reading(process.round, process.count)));
-    return { status: fails(process) ? 1 : 0, signal: null };
-  };
-  return { processes, runProcess };
-}
-
-/** Runs count.ts with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
+/** Runs count.ts with `args` on a fake runner and `machine`, quiet by default, each process writing its report from `reading`, as repset does even when a case fails, and exiting 0 unless `fails` says so; returns its status, its printed lines and errors, and the processes it ran. */
 async function counted(
   args: readonly string[],
   reading: Reading = VARIED,
-  fails?: (process: CountProcess) => boolean,
+  fails: (process: CountProcess) => boolean = () => false,
   machine: Machine = {},
 ) {
-  const runner = fakeRunner(reading, fails, machine.afterProcess);
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runCount(args, {
-    runProcess: runner.runProcess,
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text) => lines.push(...text.split("\n")),
-      error: (text) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes: runner.processes };
-}
-
-/** The cells, separated by two or more spaces, of the first line whose first cell is `first`. */
-function rowOf(lines: readonly string[], first: number): string[] | undefined {
-  return lines.map((line) => line.trim().split(/\s{2,}/u)).find(([cell]) => cell === String(first));
+  const runner = fakeRunner((process: CountProcess) => {
+    writeFileSync(process.reportPath, reportText(process, reading(process.round, process.count)));
+    return fails(process) ? 1 : 0;
+  }, machine);
+  const run = await capturedRun(machine, (input) =>
+    runCount(args, { runProcess: runner.runProcess, ...input }),
+  );
+  return { ...run, processes: runner.processes };
 }
 
 /** The names of the round reports directly in `out`, sorted. */
@@ -103,24 +80,26 @@ function reportsIn(out: string): string[] {
 }
 
 /** Runs seven rounds of `counts` into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
-async function loadedCount(
+function loadedCount(
   endLoads: readonly number[],
   extra: readonly string[],
   { counts = [2, 4], root }: { counts?: readonly number[]; root?: string } = {},
 ) {
-  const machine = fakeMachine(endLoads, counts.length);
-  const out = temporaryDir(DIR_PREFIX);
-  const run = await counted(
-    ["--counts", counts.join(","), ...SEVEN_ROUNDS, "--out", out, ...extra],
-    VARIED,
-    undefined,
+  return loadedRun(
     {
-      clock: machine.clock,
-      afterProcess: machine.afterProcess,
+      endLoads,
+      perRound: counts.length,
+      prefix: DIR_PREFIX,
       ...(root === undefined ? {} : { root }),
     },
+    (out, machine) =>
+      counted(
+        ["--counts", counts.join(","), ...SEVEN_ROUNDS, "--out", out, ...extra],
+        VARIED,
+        undefined,
+        machine,
+      ),
   );
-  return { ...run, out, sleeps: machine.sleeps };
 }
 
 /** Count 2 reads its round's count-8 reading times 1.01 to the power of its round's `k`, `k` 0 to 6. */
@@ -220,7 +199,7 @@ describe("runCount", () => {
           SPREAD_READING,
         );
 
-        expect(rowOf(run.lines, count)).toStrictEqual(cells);
+        expect(rowAt(run.lines, String(count))).toStrictEqual(cells);
       },
     );
 
@@ -230,7 +209,7 @@ describe("runCount", () => {
         SKEWED_READING,
       );
 
-      expect(rowOf(run.lines, 2)?.[5]).toBe("5.0");
+      expect(rowAt(run.lines, "2")?.[5]).toBe("5.0");
     });
   });
 
@@ -241,7 +220,7 @@ describe("runCount", () => {
         RATIO_READING,
       );
 
-      expect(rowOf(run.lines, 2)).toStrictEqual([
+      expect(rowAt(run.lines, "2")).toStrictEqual([
         "2",
         "+3.03 %",
         "+1.00 %",
@@ -257,7 +236,7 @@ describe("runCount", () => {
         SKEWED_RATIO_READING,
       );
 
-      expect(rowOf(run.lines, 2)?.[1]).toBe("+1.76 %");
+      expect(rowAt(run.lines, "2")?.[1]).toBe("+1.76 %");
     });
 
     it("prints no ratio for the largest count", async () => {
@@ -266,13 +245,13 @@ describe("runCount", () => {
         RATIO_READING,
       );
 
-      expect(rowOf(run.lines, 8)).toBeUndefined();
+      expect(rowAt(run.lines, "8")).toBeUndefined();
     });
 
     it("sets each interval's level at 1 less 0.05 over the number of comparisons", async () => {
       const run = await counted(["--counts", "2,4,8", ...SEVEN_ROUNDS, "--table", "ratios"]);
 
-      expect([rowOf(run.lines, 2)?.[4], rowOf(run.lines, 4)?.[4]]).toStrictEqual([
+      expect([rowAt(run.lines, "2")?.[4], rowAt(run.lines, "4")?.[4]]).toStrictEqual([
         "97.5 %",
         "97.5 %",
       ]);
@@ -286,7 +265,7 @@ describe("runCount", () => {
         RATIO_READING,
       );
 
-      expect(rowOf(run.lines, 2)).toStrictEqual(["2", "7", "1.00 %", "2.05 %", "30"]);
+      expect(rowAt(run.lines, "2")).toStrictEqual(["2", "7", "1.00 %", "2.05 %", "30"]);
     });
 
     it("needs at least one round when the half-width reached is zero", async () => {
@@ -295,7 +274,7 @@ describe("runCount", () => {
         FIXED_RATIO_READING,
       );
 
-      expect(rowOf(run.lines, 2)?.[4]).toBe("1");
+      expect(rowAt(run.lines, "2")?.[4]).toBe("1");
     });
   });
 

@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
+import { property } from "../../src/utils.js";
+import { fakeClock } from "./design-series.js";
+import { temporaryDir } from "./temporary-dir.js";
 
 /** A one-minute load under the quiet threshold. */
 export const QUIET = 0.5;
@@ -91,4 +94,114 @@ export function compressMatching(dir: string, pattern: RegExp): void {
     writeFileSync(join(dir, `${name}.gz`), gzipSync(readFileSync(join(dir, name))));
     rmSync(join(dir, name));
   }
+}
+
+/** What a round script's run takes from the test: its clock, its project root, and its printers. */
+export interface RunInput {
+  clock: QuietClock;
+  root?: string;
+  output: { line: (text: string) => void; error: (text: string) => void };
+}
+
+/** Runs a round script through `run` on `machine`, quiet by default, returning its status and the lines it printed and the errors. */
+export async function capturedRun(
+  machine: Machine,
+  run: (input: RunInput) => Promise<number>,
+): Promise<{ status: number; lines: string[]; errors: string[] }> {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const status = await run({
+    clock: machine.clock ?? fakeClock([QUIET]).clock,
+    ...(machine.root === undefined ? {} : { root: machine.root }),
+    output: {
+      line: (text: string) => lines.push(...text.split("\n")),
+      error: (text: string) => errors.push(text),
+    },
+  });
+  return { status, lines, errors };
+}
+
+/** A fake process runner that records each process, calls `machine`'s hook, then lets `end` write what the process leaves and give its exit status. */
+export function fakeRunner<Process>(
+  end: (process: Process, call: number) => number,
+  machine: Machine = {},
+): { processes: Process[]; runProcess: (process: Process) => { status: number; signal: null } } {
+  const processes: Process[] = [];
+  const runProcess = (process: Process) => {
+    processes.push(process);
+    machine.afterProcess?.();
+    return { status: end(process, processes.length), signal: null };
+  };
+  return { processes, runProcess };
+}
+
+/** How a fake process ends: its exit status and what it wrote to its reading path, if anything. */
+export interface Ending {
+  status: number;
+  written?: object;
+}
+
+/** An `end` for {@link fakeRunner} that writes what `behavior` says to the process's reading path. */
+export function writingEnd<Process extends { readingPath: string }>(
+  behavior: (process: Process, call: number) => Ending,
+): (process: Process, call: number) => number {
+  return (process, call) => {
+    const ending = behavior(process, call);
+    if (ending.written !== undefined) {
+      writeFileSync(process.readingPath, JSON.stringify(ending.written));
+    }
+    return ending.status;
+  };
+}
+
+/** The process numbered `call` from 1 over the run. */
+export function processAt<Process>(processes: readonly Process[], call: number): Process {
+  const process = processes[call - 1];
+  if (process === undefined) throw new Error(`expected a process numbered ${call}`);
+  return process;
+}
+
+/** The processes of `round`. */
+export function processesOf<Process extends { round: number }>(
+  processes: readonly Process[],
+  round: number,
+): Process[] {
+  return processes.filter((process) => process.round === round);
+}
+
+/** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */
+export function keptLinesIn(dir: string): unknown[] {
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".jsonl"))
+    .flatMap((name) => readFileSync(join(dir, name), "utf8").trimEnd().split("\n"))
+    .map((line): unknown => JSON.parse(line));
+}
+
+/** The line kept in `dir` whose `keys` match `process`'s. */
+export function keptLineOf<Process>(
+  dir: string,
+  process: Process,
+  keys: readonly (keyof Process & string)[],
+): unknown {
+  return keptLinesIn(dir).find((line) => keys.every((key) => property(line, key) === process[key]));
+}
+
+/** Runs `run` into a fresh `--out` on a machine whose rounds of `perRound` processes end at `endLoads`, on `root` when given; returns its result, the `--out` and the sleeps. */
+export async function loadedRun<Run>(
+  {
+    endLoads,
+    perRound,
+    prefix,
+    root,
+  }: { endLoads: readonly number[]; perRound: number; prefix: string; root?: string },
+  run: (out: string, machine: Machine) => Promise<Run>,
+): Promise<Run & { out: string; sleeps: number[] }> {
+  const machine = fakeMachine(endLoads, perRound);
+  const out = temporaryDir(prefix);
+  const result = await run(out, {
+    clock: machine.clock,
+    afterProcess: machine.afterProcess,
+    ...(root === undefined ? {} : { root }),
+  });
+  return { ...result, out, sleeps: machine.sleeps };
 }

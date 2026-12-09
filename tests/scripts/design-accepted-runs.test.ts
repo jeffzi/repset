@@ -23,6 +23,7 @@ import {
   seriesArgs,
   seriesStreams,
 } from "../helpers/design-series.js";
+import { fakeMachine, QUIET } from "../helpers/round-series.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
@@ -42,37 +43,24 @@ function reportNames(runs: readonly (readonly string[])[]): string[] {
   return runs.map((args) => basename(args[args.indexOf("-o") + 1] ?? ""));
 }
 
-const QUIET = 0.5;
-
 /**
  * A machine whose load reads 0.5 at first and after any sleep, and each run's end load in turn, the
  * last one forever, once that run returns; `repset` runs each command, a listing included.
  */
-function fakeMachine(
+function fakeRepsetMachine(
   endLoads: readonly number[],
   repset: (args: readonly string[]) => RepsetRun = repsetExiting(0),
 ) {
-  let load = QUIET;
-  let now = 0;
+  const machine = fakeMachine(endLoads, 1);
   const runs: (readonly string[])[] = [];
-  const sleeps: number[] = [];
   return {
     runs,
-    sleeps,
-    clock: {
-      load: () => load,
-      now: () => now,
-      sleep: async (ms: number) => {
-        sleeps.push(ms);
-        now += ms;
-        load = QUIET;
-        await Promise.resolve();
-      },
-    },
+    sleeps: machine.sleeps,
+    clock: machine.clock,
     runRepset: (args: readonly string[]): RepsetRun => {
       if (args.includes("--list")) return repset(args);
       const ended = repset(args);
-      load = endLoads[Math.min(runs.length, endLoads.length - 1)] ?? QUIET;
+      machine.afterProcess();
       runs.push(args);
       return ended;
     },
@@ -85,15 +73,12 @@ async function machineSeries(
   args: readonly string[],
   repset?: (args: readonly string[]) => RepsetRun,
 ) {
-  const machine = fakeMachine(endLoads, repset);
+  const machine = fakeRepsetMachine(endLoads, repset);
   const out = temporaryDir(RUN_DIR_PREFIX);
   const series = await seriesStreams(
     ["banana.bench.ts", "--out", out, ...args],
     machine.runRepset,
-    {
-      startWorkers: idleWorkers,
-      clock: machine.clock,
-    },
+    { clock: machine.clock },
   );
   return { ...series, out, runs: machine.runs, sleeps: machine.sleeps };
 }
@@ -113,7 +98,6 @@ describe("runSeries", () => {
         const runs: (readonly string[])[] = [];
 
         const series = await seriesStreams(seriesArgs("--wait-quiet"), recordingRepset(runs), {
-          startWorkers: idleWorkers,
           clock: fakeClock([5]).clock,
         });
 
@@ -274,11 +258,7 @@ describe("runSeries", () => {
         runs.push(runArgs);
         return runRepset(runArgs);
       };
-      const series = await seriesStreams([...args, "--resume"], recording, {
-        startWorkers: idleWorkers,
-        clock: fakeClock([QUIET]).clock,
-        root,
-      });
+      const series = await seriesStreams([...args, "--resume"], recording, { root });
       return { ...series, runs };
     }
 

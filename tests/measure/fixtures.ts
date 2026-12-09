@@ -1,6 +1,8 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 
+import { property } from "../../src/utils.js";
+
 /** A timer resolution fine enough that 100 ms samples span far more than 200 times the resolution. */
 export const FINE_RESOLUTION = 2 ** -10;
 
@@ -117,5 +119,13 @@ export function enabledGc(): () => void {
   if (typeof gc !== "function") throw new Error("V8 exposed no gc function");
   return () => {
     Reflect.apply(gc, undefined, []);
+  };
+}
+
+/** A collector that logs into `collections` each call as `minor` or `full`. */
+export function loggingCollector(collections: string[]): NodeJS.GCFunction {
+  return (options?: NodeJS.GCOptions | boolean) => {
+    collections.push(property(options, "type") === "minor" ? "minor" : "full");
+    return Promise.resolve();
   };
 }

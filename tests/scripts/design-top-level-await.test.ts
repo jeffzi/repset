@@ -10,9 +10,14 @@ import {
 } from "../../scripts/design/timing/top-level-await.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
-import { builtProject, fakeClock } from "../helpers/design-series.js";
+import { builtProject } from "../helpers/design-series.js";
 import { flatStats, measured, reportOf } from "../helpers/report-results.js";
-import { compressMatching, type Machine, QUIET } from "../helpers/round-series.js";
+import {
+  capturedRun,
+  compressMatching,
+  fakeRunner,
+  type Machine,
+} from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -75,24 +80,14 @@ async function compared(
     machine = {},
   }: { reading?: Reading; fails?: (process: AwaitProcess) => boolean; machine?: Machine } = {},
 ) {
-  const processes: AwaitProcess[] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runTopLevelAwait(args, {
-    runProcess: (process: AwaitProcess) => {
-      processes.push(process);
-      machine.afterProcess?.();
-      writeFileSync(process.reportPath, reportText(process, reading));
-      return { status: fails(process) ? 1 : 0, signal: null };
-    },
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes };
+  const runner = fakeRunner((process: AwaitProcess) => {
+    writeFileSync(process.reportPath, reportText(process, reading));
+    return fails(process) ? 1 : 0;
+  }, machine);
+  const run = await capturedRun(machine, (input) =>
+    runTopLevelAwait(args, { runProcess: runner.runProcess, ...input }),
+  );
+  return { ...run, processes: runner.processes };
 }
 
 /** The cell under `column` of the table headed `title`, in the row whose first cells are `keys`. */

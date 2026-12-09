@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -12,8 +12,16 @@ import {
 } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import type { RatioProcess } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import { property } from "../../src/utils.js";
-import { fakeClock, idleWorkers } from "../helpers/design-series.js";
-import { type Machine, QUIET } from "../helpers/round-series.js";
+import { rowAt } from "../helpers/contest-scripts.js";
+import { idleWorkers } from "../helpers/design-series.js";
+import {
+  capturedRun,
+  type Ending,
+  fakeRunner,
+  type Machine,
+  processAt,
+  writingEnd,
+} from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -47,20 +55,14 @@ function readingOf(process: RatioProcess) {
   };
 }
 
-/** How a fake process ends: its exit status and the reading it wrote, if any. */
-interface Ending {
-  status: number;
-  reading?: object;
-}
-
 /** What the process numbered `call` from 1 over the run does: writes its reading and exits 0 by default. */
 type Behavior = (process: RatioProcess, call: number) => Ending;
 
-const MEASURED: Behavior = (process) => ({ status: 0, reading: readingOf(process) });
+const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process) });
 
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
 const THIRD_THROWS: Behavior = (process, call) =>
-  call === 3 ? { status: 1, reading: { error: "RangeError: banana" } } : MEASURED(process, call);
+  call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : MEASURED(process, call);
 
 /** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
 async function ratioRun(
@@ -75,28 +77,11 @@ async function ratioRun(
     startWorkers?: (count: number) => Promise<Workers>;
   } = {},
 ) {
-  const processes: RatioProcess[] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runEmptyBodyRatio(args, {
-    runProcess: (process: RatioProcess) => {
-      processes.push(process);
-      machine.afterProcess?.();
-      const ending = behavior(process, processes.length);
-      if (ending.reading !== undefined) {
-        writeFileSync(process.readingPath, JSON.stringify(ending.reading));
-      }
-      return { status: ending.status, signal: null };
-    },
-    startWorkers,
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes };
+  const runner = fakeRunner(writingEnd(behavior), machine);
+  const run = await capturedRun(machine, (input) =>
+    runEmptyBodyRatio(args, { runProcess: runner.runProcess, startWorkers, ...input }),
+  );
+  return { ...run, processes: runner.processes };
 }
 
 /** The lines kept in `out` for `runtime` and `body`, each parsed. */
@@ -113,20 +98,6 @@ function keptLines(
 /** The kept files of every runtime and body that `processes` ran. */
 function keptFilesOf(processes: readonly RatioProcess[]): string[] {
   return [...new Set(processes.map(({ runtime, body }) => `${runtime}-${body}.jsonl`))].toSorted();
-}
-
-/** The process numbered `call` from 1 over the run. */
-function processAt(processes: readonly RatioProcess[], call: number): RatioProcess {
-  const process = processes[call - 1];
-  if (process === undefined) throw new Error(`expected a process numbered ${call}`);
-  return process;
-}
-
-/** The cells, separated by two or more spaces, of the first line whose first cells are `keys`. */
-function rowOf(lines: readonly string[], ...keys: string[]): string[] | undefined {
-  return lines
-    .map((line) => line.trim().split(/\s{2,}/u))
-    .find((cells) => keys.every((key, index) => cells[index] === key));
 }
 
 describe("runEmptyBodyRatio", () => {
@@ -254,7 +225,7 @@ describe("runEmptyBodyRatio", () => {
 
       const failed = processAt(run.processes, 3).body;
       const measured = processAt(run.processes, 4).body;
-      expect([rowOf(run.lines, "node", failed), rowOf(run.lines, "node", measured)]).toStrictEqual([
+      expect([rowAt(run.lines, "node", failed), rowAt(run.lines, "node", measured)]).toStrictEqual([
         ["node", failed, "2", "1"],
         ["node", measured, "2", "0"],
       ]);
@@ -267,7 +238,7 @@ describe("runEmptyBodyRatio", () => {
 
       const run = await ratioRun([...NODE_ROUNDS, "--out", out], {
         behavior: (process, call) =>
-          call === 3 ? { status: 3, reading: readingOf(process) } : MEASURED(process, call),
+          call === 3 ? { status: 3, written: readingOf(process) } : MEASURED(process, call),
       });
 
       const { runtime, body } = processAt(run.processes, 3);

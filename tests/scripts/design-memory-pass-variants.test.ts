@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -13,8 +13,17 @@ import {
 import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../helpers/contest-scripts.js";
-import { fakeClock } from "../helpers/design-series.js";
-import { type Machine, QUIET } from "../helpers/round-series.js";
+import {
+  capturedRun,
+  type Ending,
+  fakeRunner,
+  keptLineOf,
+  keptLinesIn,
+  type Machine,
+  processAt,
+  processesOf,
+  writingEnd,
+} from "../helpers/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
@@ -76,12 +85,6 @@ const READ_STEADY: ReadingWritten = {
 
 const READ_MEASURED: Behavior = () => ({ status: 0, written: READ_STEADY });
 
-/** How a fake process ends: its exit status and what it wrote to its reading path, if anything. */
-interface Ending {
-  status: number;
-  written?: object;
-}
-
 /** What the process numbered `call` from 1 over the run does. */
 type Behavior = (process: PassProcess, call: number) => Ending;
 
@@ -118,57 +121,15 @@ async function variantsRun(
   behavior: Behavior = MEASURED,
   machine: Machine = {},
 ) {
-  const processes: PassProcess[] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runMemoryPassVariants(args, {
-    runProcess: (process: PassProcess) => {
-      processes.push(process);
-      machine.afterProcess?.();
-      const ending = behavior(process, processes.length);
-      if (ending.written !== undefined) {
-        writeFileSync(process.readingPath, JSON.stringify(ending.written));
-      }
-      return { status: ending.status, signal: null };
-    },
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes };
-}
-
-/** The process numbered `call` from 1 over the run. */
-function processAt(processes: readonly PassProcess[], call: number): PassProcess {
-  const process = processes[call - 1];
-  if (process === undefined) throw new Error(`expected a process numbered ${call}`);
-  return process;
-}
-
-/** The processes of `round`. */
-function processesOf(processes: readonly PassProcess[], round: number): PassProcess[] {
-  return processes.filter((process) => process.round === round);
-}
-
-/** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */
-function keptLinesIn(dir: string): unknown[] {
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".jsonl"))
-    .flatMap((name) => readFileSync(join(dir, name), "utf8").trimEnd().split("\n"))
-    .map((line): unknown => JSON.parse(line));
-}
-
-/** The line kept in `dir` for `process`'s round, body, timing and variant. */
-function keptLineOf(dir: string, process: PassProcess): unknown {
-  return keptLinesIn(dir).find((line) =>
-    (["round", "body", "timing", "variant"] as const).every(
-      (key) => property(line, key) === process[key],
-    ),
+  const runner = fakeRunner(writingEnd(behavior), machine);
+  const run = await capturedRun(machine, (input) =>
+    runMemoryPassVariants(args, { runProcess: runner.runProcess, ...input }),
   );
+  return { ...run, processes: runner.processes };
 }
+
+/** The keys a kept line shares with the process that wrote it. */
+const PROCESS_KEYS = ["round", "body", "timing", "variant"] as const;
 
 /** The distinct values `key` takes over `processes`, sorted. */
 function distinct(processes: readonly PassProcess[], key: "body" | "timing" | "variant"): string[] {
@@ -496,7 +457,9 @@ describe("runMemoryPassVariants", () => {
           process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
       );
 
-      expect(failed === undefined ? undefined : keptLineOf(out, failed)).toStrictEqual(
+      expect(
+        failed === undefined ? undefined : keptLineOf(out, failed, PROCESS_KEYS),
+      ).toStrictEqual(
         expect.objectContaining({
           reading: null,
           error: "the process exited 0 without a reading",
@@ -567,7 +530,7 @@ describe("runMemoryPassVariants", () => {
       const process = processAt(run.processes, 2);
       expect({
         lines: keptLinesIn(out).length,
-        line: keptLineOf(out, process),
+        line: keptLineOf(out, process, PROCESS_KEYS),
       }).toStrictEqual({
         lines: run.processes.length,
         line: {

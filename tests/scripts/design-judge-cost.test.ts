@@ -4,8 +4,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runJudgeCost } from "../../scripts/design/contests/judge-cost.js";
-import { builtProject, fakeClock } from "../helpers/design-series.js";
-import { fakeMachine, headerLines, type Machine, QUIET } from "../helpers/round-series.js";
+import { builtProject } from "../helpers/design-series.js";
+import {
+  capturedRun,
+  fakeMachine,
+  headerLines,
+  type Machine,
+  QUIET,
+} from "../helpers/round-series.js";
 import { temporaryDir } from "../helpers/temporary-dir.js";
 import { wordsInOrder } from "../helpers/words-in-order.js";
 
@@ -29,23 +35,18 @@ async function judged(
   }: { machine?: Machine; fails?: JudgingFails; seconds?: JudgingSeconds } = {},
 ) {
   const ratios: number[][] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runJudgeCost(args, {
-    timeJudging: (drawn: readonly number[]) => {
-      ratios.push([...drawn]);
-      machine.afterProcess?.();
-      if (fails(ratios.length, drawn.length)) throw new RangeError("banana");
-      return seconds(ratios.length, drawn.length);
-    },
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, ratios };
+  const run = await capturedRun(machine, (input) =>
+    runJudgeCost(args, {
+      timeJudging: (drawn: readonly number[]) => {
+        ratios.push([...drawn]);
+        machine.afterProcess?.();
+        if (fails(ratios.length, drawn.length)) throw new RangeError("banana");
+        return seconds(ratios.length, drawn.length);
+      },
+      ...input,
+    }),
+  );
+  return { ...run, ratios };
 }
 
 describe("runJudgeCost", () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { signedPercent } from "../../scripts/design/contests/report.js";
 import {
   analysisLines,
   fisherExactP,
@@ -10,7 +9,13 @@ import {
   type VariantReading,
 } from "../../scripts/design/timing/variant-analysis.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
-import { cellAt, tableOf } from "../helpers/contest-scripts.js";
+import {
+  cellAt,
+  ESTIMATES,
+  ratioPercent,
+  SLOW_COUNTS,
+  tableOf,
+} from "../helpers/contest-scripts.js";
 
 const REPSET = "repset";
 const VARIANT = "unrolled";
@@ -46,12 +51,6 @@ function processCell(
   );
 }
 
-/** The heading word of the comparison table of ratios and their intervals. */
-const ESTIMATES = "estimates";
-
-/** The heading words of the comparison table of slow counts. */
-const SLOW_COUNTS = "slow counts";
-
 /** The cell under `column` of the comparison table headed `table`, in `variant`'s row for `body` on Node. */
 function comparisonCell(
   readings: readonly VariantReading[],
@@ -61,11 +60,6 @@ function comparisonCell(
 ): string | undefined {
   const lines = tableOf(analysisLines(readings, REPSET), table);
   return cellAt(lines, column, body, "node", variant);
-}
-
-/** A printed ratio of `logRatio`, as the estimates table prints it. */
-function ratioPercent(logRatio: number): string {
-  return signedPercent(Math.exp(logRatio) - 1);
 }
 
 /** Repset's readings for ten rounds: three of them more than 10 % above the fastest, 100 ns. */

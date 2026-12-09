@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { analyzeAa, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
-import { signedPercent } from "../../scripts/design/contests/report.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
 import type { Contest, ContestPair, MeasuredResult, Report } from "../../src/report.js";
 import {
@@ -13,6 +12,7 @@ import {
   firstLine,
   nonEmpty,
   pairCalling,
+  ratioPercent,
   readReports,
   reportFile,
   runScript,
@@ -140,11 +140,6 @@ function withAttempts(result: MeasuredResult, counts: readonly number[]): Measur
     return { ...measurement, time: { ...measurement.time, sampling } };
   });
   return { ...result, measurements: nonEmpty(measurements) };
-}
-
-/** A log ratio's printed percentage of b over a. */
-function ratioPercent(logRatio: number): string {
-  return signedPercent(Math.exp(logRatio) - 1);
 }
 
 describe("timerFloor", () => {

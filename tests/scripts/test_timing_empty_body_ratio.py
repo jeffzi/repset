@@ -1,10 +1,9 @@
 import json
-import re
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import NamedReportFile, failed_result, find_row
+from conftest import OK, NamedReportFile, failed_result, find_row, find_rows, result_of
 
 import empty_body_ratio
 
@@ -39,12 +38,6 @@ def _failure() -> Line:
 def _ratio(ratio: float) -> Line:
     """A kept line whose ratio of medians and of means is `ratio`, over an empty side of 1 ns."""
     return _reading(_side(ratio, ratio, 1.0), _side(1.0, 1.0, 1.0))
-
-
-def _rows(out: str, *keys: str) -> list[list[str]]:
-    """The columns after `keys`, which two or more spaces separate, of every row of `out` whose first columns are `keys`."""
-    rows = [re.split(r"\s{2,}", line.strip()) for line in out.splitlines()]
-    return [row[len(keys) :] for row in rows if row[: len(keys)] == list(keys)]
 
 
 def _values(columns: list[str]) -> list[float | str]:
@@ -101,7 +94,7 @@ def kept_dir(tmp_path: Path) -> KeptDir:
 
 def _checked(body: str, ratios: list[float]) -> dict[str, object]:
     """A result of `body` on Node that passed, one process per ratio to the empty body."""
-    measurements = [
+    measurements: list[dict[str, object]] = [
         {
             "repetition": None,
             "orderInRepetition": None,
@@ -110,15 +103,7 @@ def _checked(body: str, ratios: list[float]) -> dict[str, object]:
         }
         for ratio in ratios
     ]
-    return {
-        "name": body,
-        "contender": None,
-        "params": {},
-        "runtime": {"name": "node", "version": "24.1.0"},
-        "status": "ok",
-        "error": None,
-        "measurements": measurements,
-    }
+    return result_of(body, measurements, outcome=OK)
 
 
 # ---------------------------------------------------------------------------
@@ -141,15 +126,14 @@ def test_main_when_cells_are_read_from_two_directories_does_print_each_directory
         },
     )
     second = kept_dir(
-        "second",
-        {("node", "object-1"): [_failure(), _reading(_side(40.0, 44.0, 5.0), _side(8.0, 10.0, 10.0))]},
+        "second", {("node", "object-1"): [_failure(), _reading(_side(40.0, 44.0, 5.0), _side(8.0, 10.0, 10.0))]}
     )
 
     code = empty_body_ratio.main([str(first), str(second), "--table", "cells"])
 
     out = capsys.readouterr().out
-    first_rows = [_values(row) for row in _rows(out, "first", "node", "object-1")]
-    second_rows = [_values(row) for row in _rows(out, "second", "node", "object-1")]
+    first_rows = [_values(row) for row in [cells[3:] for cells in find_rows(out, "first", "node", "object-1")]]
+    second_rows = [_values(row) for row in [cells[3:] for cells in find_rows(out, "second", "node", "object-1")]]
     assert code == 0
     assert first_rows == [
         pytest.approx([2, 0, 2.0, "n/a", 2.25, "n/a", 2.5]),
@@ -178,7 +162,9 @@ def test_main_when_a_cell_has_count_processes_does_bound_its_extreme_percentiles
 
     empty_body_ratio.main([str(directory), "--table", "cells"])
 
-    medians, means, _ = (_values(row) for row in _rows(capsys.readouterr().out, "cell", "node", "roots-1"))
+    medians, means, _ = (
+        _values(row) for row in [cells[3:] for cells in find_rows(capsys.readouterr().out, "cell", "node", "roots-1")]
+    )
     assert [medians[3], medians[5]] == pytest.approx(bounds)
     assert [means[1], means[3]] == pytest.approx(bounds)
 
@@ -190,7 +176,9 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
 
     code = empty_body_ratio.main([str(directory), "--table", "cells"])
 
-    medians, means, readings = (_values(row) for row in _rows(capsys.readouterr().out, "cell", "bun", "counter"))
+    medians, means, readings = (
+        _values(row) for row in [cells[3:] for cells in find_rows(capsys.readouterr().out, "cell", "bun", "counter")]
+    )
     assert code == 0
     assert medians == pytest.approx([2, 2, *["n/a"] * 5])
     assert means == ["n/a"] * 5
@@ -205,7 +193,9 @@ def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
 
     empty_body_ratio.main([str(directory), "--table", "cells"])
 
-    medians, _, _ = (_values(row) for row in _rows(capsys.readouterr().out, "cell", "node", "object-1"))
+    medians, _, _ = (
+        _values(row) for row in [cells[3:] for cells in find_rows(capsys.readouterr().out, "cell", "node", "object-1")]
+    )
     assert [medians[0], medians[6]] == pytest.approx([2, 3.0])
 
 
@@ -266,7 +256,7 @@ def test_main_when_reports_are_passed_does_print_each_body_checked_ratios_and_op
 
     code = empty_body_ratio.main([str(directory), "--table", "checks", "--reports", *map(str, reports)])
 
-    [row] = (_values(row) for row in _rows(capsys.readouterr().out, "node", "object-2"))
+    [row] = (_values(row) for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "object-2")])
     assert code == 0
     assert row == pytest.approx([2.0, 3.5, "1 of 5", "65.7 %"])
 
@@ -279,7 +269,7 @@ def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_
 
     code = empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
 
-    [row] = (_values(row) for row in _rows(capsys.readouterr().out, "node", "nothing"))
+    [row] = (_values(row) for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "nothing")])
     assert code == 0
     assert row == ["n/a", "n/a", "1 of 1", "100.0 %"]
 
@@ -292,7 +282,7 @@ def test_main_when_a_checked_process_failed_in_another_phase_does_not_count_it_a
 
     empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
 
-    [row] = _rows(capsys.readouterr().out, "node", "object-2")
+    [row] = [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "object-2")]
     assert row[2].split(" of ")[0] == "0"
 
 
@@ -337,11 +327,7 @@ _SEPARATED_BY_DIFFERENCE = [_reading(_side(1.6, 1.6, 0.01), _side(1.0, 1.0, 0.01
     ],
 )
 def test_main_when_placement_table_is_named_does_print_each_kinds_outcome(
-    kept_dir: KeptDir,
-    capsys: pytest.CaptureFixture[str],
-    kind: str,
-    changed: dict[str, list[Line]],
-    outcome: str,
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], kind: str, changed: dict[str, list[Line]], outcome: str
 ):
     directory = kept_dir("decision", _cells(changed))
 
@@ -362,7 +348,7 @@ def test_main_when_placement_table_places_a_threshold_does_print_n_and_l_on_both
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
     out = capsys.readouterr().out
-    ratio_n, ratio_l = find_row(out, "shared-state", "ratio", "N"), find_row(out, "shared-state", "ratio", "L")
+    ratio_n, ratio_l = (find_row(out, "shared-state", "ratio", "N"), find_row(out, "shared-state", "ratio", "L"))
     difference_n = find_row(out, "shared-state", "difference", "N")
     difference_l = find_row(out, "shared-state", "difference", "L")
     assert ratio_n is not None and ratio_l is not None and difference_n is not None and difference_l is not None
@@ -382,7 +368,7 @@ def test_main_when_placement_table_reads_two_directories_does_bound_each_directo
     empty_body_ratio.main([str(first), str(second), "--table", "placement"])
 
     out = capsys.readouterr().out
-    ratio_n, ratio_l = find_row(out, "shared-state", "ratio", "N"), find_row(out, "shared-state", "ratio", "L")
+    ratio_n, ratio_l = (find_row(out, "shared-state", "ratio", "N"), find_row(out, "shared-state", "ratio", "L"))
     assert ratio_n is not None and ratio_l is not None
     assert float(ratio_n[0]) == pytest.approx(1.45)
     assert [ratio_l[0], float(ratio_l[1])] == ["object-2", pytest.approx(1.50)]
@@ -650,11 +636,13 @@ def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
 ):
     wide = _reading(_side(123456.789, 123456.789, 98765.4), _side(3.21, 3.21, 0.5))
     directory = kept_dir("cell", {("node", "per-call-nothing"): [wide] * 300 + [_failure()]})
-    report = named_report_file("report.json", [_checked("per-call-nothing", [38459.2] * 300), failed_result("per-call-nothing")])
+    report = named_report_file(
+        "report.json", [_checked("per-call-nothing", [38459.2] * 300), failed_result("per-call-nothing")]
+    )
 
     code = empty_body_ratio.main([str(directory), "--table", name, "--reports", str(report)])
 
     out = capsys.readouterr().out
     assert code == 0
-    assert len(_rows(out, *keys)) == rows
+    assert len(find_rows(out, *keys)) == rows
     assert max(len(line) for line in out.splitlines()) <= 100

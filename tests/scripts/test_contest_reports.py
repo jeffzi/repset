@@ -93,10 +93,7 @@ def _corrupted(content: bytes) -> bytes:
     ],
 )
 def test_load_when_a_gz_file_is_not_gzip_does_raise_naming_the_path(
-    contender_result: ContenderResult,
-    report_file: ReportFile,
-    tmp_path: Path,
-    broken: Callable[[bytes], bytes],
+    contender_result: ContenderResult, report_file: ReportFile, tmp_path: Path, broken: Callable[[bytes], bytes]
 ):
     plain = report_file([contender_result("apple", "a", [(1, 1, 10.0)])])
     path = tmp_path / "banana.json.gz"
@@ -156,9 +153,7 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
     }
 
 
-def test_load_when_report_was_interrupted_does_raise_naming_the_path(
-    contender_result: ContenderResult, tmp_path: Path
-):
+def test_load_when_report_was_interrupted_does_raise_naming_the_path(contender_result: ContenderResult, tmp_path: Path):
     path = tmp_path / "report.json"
     report = {
         "schema": 1,
@@ -181,7 +176,9 @@ def test_load_when_report_was_interrupted_does_raise_naming_the_path(
         pytest.param({"repetition": 1, "orderInRepetition": 1, "median": math.inf}, "median", id="median-infinite"),
         pytest.param({"repetition": 1, "orderInRepetition": 1, "median": None}, "median", id="median-null"),
         pytest.param({"repetition": True, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-true"),
-        pytest.param({"repetition": 1.5, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-fraction"),
+        pytest.param(
+            {"repetition": 1.5, "orderInRepetition": 1, "median": 10.0}, "repetition", id="repetition-fraction"
+        ),
         pytest.param(
             {"repetition": 1, "orderInRepetition": 1.5, "median": 10.0}, "orderInRepetition", id="position-fraction"
         ),
@@ -213,16 +210,10 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
     contender_result: ContenderResult, report_file: ReportFile, tmp_path: Path
 ):
     first = report_file(
-        [
-            contender_result("apple", "a", [(1, 1, 10.0)]),
-            contender_result("apple", "b", [(1, 2, 11.0)]),
-        ]
+        [contender_result("apple", "a", [(1, 1, 10.0)]), contender_result("apple", "b", [(1, 2, 11.0)])]
     ).rename(tmp_path / "first.json")
     second = report_file(
-        [
-            contender_result("apple", "a", [(1, 1, 20.0)]),
-            contender_result("apple", "b", [(1, 2, 22.0)]),
-        ]
+        [contender_result("apple", "a", [(1, 1, 20.0)]), contender_result("apple", "b", [(1, 2, 22.0)])]
     )
 
     cells = reports.load([first, second])

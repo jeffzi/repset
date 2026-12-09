@@ -120,13 +120,16 @@ describe("runEmptyBodyRatio", () => {
     });
   });
 
-  it("returns 2 naming an unknown runtime before any process", async () => {
-    const run = await ratioRun(["--runtime", "banana"]);
+  it.each([
+    { problem: "an unknown runtime", runtimes: "banana" },
+    { problem: "a runtime named twice", runtimes: "node,node" },
+  ])("returns 2 naming $problem before any process", async ({ runtimes }) => {
+    const run = await ratioRun(["--runtime", runtimes]);
 
     expect({
       status: run.status,
       processes: run.processes.length,
-      named: run.errors.some((text) => text.includes("banana")),
+      named: run.errors.some((text) => text.includes(runtimes)),
     }).toStrictEqual({ status: 2, processes: 0, named: true });
   });
 

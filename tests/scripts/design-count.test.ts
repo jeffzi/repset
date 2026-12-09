@@ -161,6 +161,12 @@ describe("runCount", () => {
     { problem: "one count is given", given: ["--counts", "2"], named: "--counts" },
     { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
     { problem: "the case is unknown", given: ["--case", "banana"], named: "banana" },
+    { problem: "--resume comes without --out", given: ["--resume"], named: "--out" },
+    {
+      problem: "--from comes with a measuring option",
+      given: ["--from", "banana", "--rounds", "7"],
+      named: "--rounds",
+    },
   ])("when $problem", ({ given, named }) => {
     it(`returns 2 naming ${named} before any process`, async () => {
       const run = await counted(given);
@@ -168,7 +174,8 @@ describe("runCount", () => {
       expect({
         status: run.status,
         processes: run.processes.length,
-        named: run.errors.some((text) => text.includes(named)),
+        // The usage follows the message and names every option, so only the first line counts.
+        named: run.errors.some((text) => (text.split("\n")[0] ?? "").includes(named)),
       }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });

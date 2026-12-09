@@ -174,7 +174,9 @@ interface Runs {
  * @param variant - `repset`, repset's own empty run, or `after-body`, the empty function through the
  *   shared-state sampler's loop.
  * @returns The empty run's reading.
- * @throws MeasureError from the runs, as `measure` throws it.
+ * @throws MeasureError from the runs, as `measure` throws it, and CalibrationError from the empty
+ *   run when its count would pass the sampler's cap, or, for `after-body`, when its third timing
+ *   attempt is discarded too.
  */
 export async function emptyReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
@@ -193,7 +195,8 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
  * @param variant - `repset`, nothing first, `empty-first`, repset's own empty run, or
  *   `collection-first`, repset's collection.
  * @returns The body run's reading.
- * @throws MeasureError from the runs or the collection, as `measure` throws it.
+ * @throws MeasureError from the runs or the collection, as `measure` throws it, and
+ *   CalibrationError from `empty-first`'s empty run when its count would pass the sampler's cap.
  */
 export async function orderReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;

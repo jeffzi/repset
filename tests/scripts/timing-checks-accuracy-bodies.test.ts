@@ -8,7 +8,7 @@ import {
 } from "../../scripts/timing-checks/accuracy-bodies.js";
 
 describe("buildState", () => {
-  it("places every point at 0 with velocities cycling through seven steps of 0.001 from 0", () => {
+  it("cycles the points' velocities through seven steps of 0.001 from 0", () => {
     const { points } = buildState();
 
     expect(points.slice(0, 8)).toStrictEqual(

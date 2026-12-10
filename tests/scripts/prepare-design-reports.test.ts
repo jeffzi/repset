@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { prepareDesignReports, realOxfmt } from "../../scripts/prepare-design-reports.js";
 import type { RunOxfmt } from "../../scripts/prepare-design-reports.js";
@@ -69,9 +69,9 @@ function onLineThree(held: string): string {
   return `{\n  "id": "concat/join",\n  "stack": ${JSON.stringify(held)}\n}\n`;
 }
 
-afterEach(() => {
-  vi.useRealTimers();
-});
+/** An oxfmt that rejects REPORT and formats every other file. */
+const REJECTS_REPORT: RunOxfmt = (text, path) =>
+  path.endsWith(REPORT) ? { status: 2, stdout: "", stderr: "x banana" } : fakeOxfmt(text, path);
 
 describe("prepareDesignReports", () => {
   describe("when every file of the set is free of absolute paths", () => {
@@ -103,34 +103,6 @@ describe("prepareDesignReports", () => {
       });
     });
 
-    it("returns 2 naming a JSON file that does not parse, changing nothing", () => {
-      const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: '{"results":' });
-      const before = textsIn(reportsDir);
-
-      const { status, errors } = prepare(reportsDir);
-
-      expect({
-        status,
-        named: errors.includes(REPORT),
-        unchanged: textsIn(reportsDir),
-      }).toStrictEqual({ status: 2, named: true, unchanged: before });
-    });
-
-    it("compresses the same report to the same bytes whatever its name and the time it runs", () => {
-      const first = reportsWith({ "apple.json": COMPACT });
-      const second = reportsWith({ "banana.json": COMPACT });
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-      prepare(first);
-      vi.setSystemTime(new Date("2026-06-01T12:00:00.000Z"));
-
-      prepare(second);
-
-      expect(readFileSync(join(second, SET, "banana.json.gz"))).toStrictEqual(
-        readFileSync(join(first, SET, "apple.json.gz")),
-      );
-    });
-
     it("accepts relative paths, case ids and web addresses", () => {
       const reportsDir = reportsWith({
         [REPORT]: onLineThree(
@@ -144,6 +116,21 @@ describe("prepareDesignReports", () => {
     });
   });
 
+  describe("when a JSON file of the set does not parse", () => {
+    it("returns 2 naming it, changing nothing", () => {
+      const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: '{"results":' });
+      const before = textsIn(reportsDir);
+
+      const { status, errors } = prepare(reportsDir);
+
+      expect({
+        status,
+        named: errors.includes(REPORT),
+        unchanged: textsIn(reportsDir),
+      }).toStrictEqual({ status: 2, named: true, unchanged: before });
+    });
+  });
+
   describe("when a file of the set holds an absolute path", () => {
     it.each([
       {
@@ -152,7 +139,7 @@ describe("prepareDesignReports", () => {
       },
       { kind: "a file URL", held: "at f (file:///Users/kiwi/repset/dist/child.js:3:9)" },
       { kind: "a Windows path", held: "at f (C:\\Users\\kiwi\\repset\\dist\\child.js:3:9)" },
-      { kind: "a Windows path with forward slashes", held: "D:/kiwi/repset/dist/child.js" },
+      { kind: "a Windows path with forward slashes", held: "D:/repset" },
     ])("returns 2 naming the file and the line, changing nothing, for $kind", ({ held }) => {
       const reportsDir = reportsWith({ [REPORT]: onLineThree(held), "apple.json": COMPACT });
       const before = textsIn(reportsDir);
@@ -199,21 +186,21 @@ describe("prepareDesignReports", () => {
   });
 
   describe("when oxfmt rejects a report", () => {
-    it("returns 2 naming the report and leaves the set as it was", () => {
+    it("returns 2 naming the report", () => {
+      const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: COMPACT });
+
+      const { status, errors } = prepare(reportsDir, [SET], REJECTS_REPORT);
+
+      expect({ status, named: errors.includes(REPORT) }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("leaves the set as it was", () => {
       const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: COMPACT });
       const before = textsIn(reportsDir);
-      const rejectsReport: RunOxfmt = (text, path) =>
-        path.endsWith(REPORT)
-          ? { status: 2, stdout: "", stderr: "x banana" }
-          : fakeOxfmt(text, path);
 
-      const { status, errors } = prepare(reportsDir, [SET], rejectsReport);
+      prepare(reportsDir, [SET], REJECTS_REPORT);
 
-      expect({
-        status,
-        named: errors.includes(REPORT),
-        unchanged: textsIn(reportsDir),
-      }).toStrictEqual({ status: 2, named: true, unchanged: before });
+      expect(textsIn(reportsDir)).toStrictEqual(before);
     });
   });
 

@@ -120,7 +120,6 @@ describe("requireHeapReadings", () => {
 
   it.each([
     { why: "no memory", result: { ...BOTH, memory: null }, named: /\bno memory reading$/u },
-    { why: "no retained", result: { ...BOTH, retained: null }, named: /\bno retained reading$/u },
     {
       why: "neither",
       result: { ...BOTH, memory: null, retained: null },

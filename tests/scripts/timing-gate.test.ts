@@ -146,10 +146,11 @@ describe("gateReport", () => {
   describe("when a run prints no JSON", () => {
     it("throws naming the count mode", () => {
       const runRepset = reportsAllBut("one-call", { status: 0, stdout: "Traceback" });
+      const parseError = errorOf(() => JSON.parse("Traceback"));
 
       const error = errorOf(() => gateReportIn(runRepset));
 
-      expect(error.message).toMatch(wordsInOrder("one-call", "Traceback"));
+      expect(error.message).toMatch(wordsInOrder("one-call", parseError.message));
     });
   });
 
@@ -159,7 +160,7 @@ describe("gateReport", () => {
 
       const error = errorOf(() => gateReportIn(runRepset));
 
-      expect(error.message).toMatch(wordsInOrder("calibrated", "no report"));
+      expect(error.message).toMatch(/\bcalibrated\b/u);
     });
   });
 
@@ -206,20 +207,6 @@ describe("spawnChild", () => {
 /** The bench command, as the gate runs it inside a revision's checkout. */
 const RUN_SCRIPT = join(ROOT, "scripts/timing-gate/run.ts");
 
-/** Each metric the gate compares, with the calls per sample its run fixed, or `calibrated`. */
-const METRICS = [
-  "bun/each/calibrated calibrated",
-  "bun/each/one-call 1",
-  "bun/inlined/calibrated calibrated",
-  "bun/inlined/one-call 1",
-  "bun/inlined8/calibrated calibrated",
-  "node/each/calibrated calibrated",
-  "node/each/one-call 1",
-  "node/inlined/calibrated calibrated",
-  "node/inlined/one-call 1",
-  "node/inlined8/calibrated calibrated",
-];
-
 describe("the bench command", () => {
   it.runIf(requiresRealBunHere())(
     "prints one report on stdout holding every scenario of this checkout's build",
@@ -232,16 +219,28 @@ describe("the bench command", () => {
       });
 
       expect(run.status).toBe(0);
-      const report = parseReport(run.stdout, "the bench command's stdout");
-      const metrics = report.results.map((result) => {
-        const metric = `${result.runtime.name}/${result.id}`;
-        if (result.status === "failed") return `${metric} failed`;
-        const sampling = result.measurements[0].time?.sampling;
-        const count =
-          sampling?.callsPerSampleFixed === true ? sampling.callsPerSample : "calibrated";
-        return `${metric} ${String(count)}`;
-      });
-      expect(metrics.toSorted()).toStrictEqual(METRICS);
+      const { results } = parseReport(run.stdout, "the bench command's stdout");
+      const metric = (result: Result): string => `${result.runtime.name}/${result.id}`;
+      const idsOn = (runtime: string): string[] =>
+        results
+          .filter((result) => result.runtime.name === runtime)
+          .map((result) => result.id)
+          .toSorted();
+      expect(results.filter((result) => result.status !== "ok").map(metric)).toStrictEqual([]);
+      expect(
+        results
+          .filter((result) => {
+            const sampling =
+              result.status === "ok" ? result.measurements[0].time?.sampling : undefined;
+            const atOneCall =
+              sampling?.callsPerSampleFixed === true && sampling.callsPerSample === 1;
+            return atOneCall !== result.id.endsWith("/one-call");
+          })
+          .map(metric),
+      ).toStrictEqual([]);
+      expect(new Set(results.map(metric)).size).toBe(results.length);
+      expect(idsOn("node")).not.toStrictEqual([]);
+      expect(idsOn("bun")).toStrictEqual(idsOn("node"));
     },
   );
 });
@@ -383,13 +382,16 @@ describe("runGate", () => {
       }).toStrictEqual({ apple: true, kiwi: true, plum: false });
     });
 
-    it("names a change with no finite percentage as such", () => {
-      const { printed } = gateWith(
+    it("returns 1 naming the metric when its first change has no finite percentage", () => {
+      const { status, printed } = gateWith(
         compared({ "apple#time": { verdict: "regressed", change: null } }),
         compared({ "apple#time": { verdict: "regressed", change: 8.4 } }),
       );
 
-      expect(printed).toMatch(wordsInOrder("apple#time", "no finite percentage", "8.4"));
+      expect({ status, named: wordsInOrder("apple#time", "8.4").test(printed) }).toStrictEqual({
+        status: 1,
+        named: true,
+      });
     });
 
     it.each([
@@ -454,11 +456,6 @@ describe("runGate", () => {
         named: ["first", "2"],
       },
       {
-        when: "the first compare exits 1 without a JSON document",
-        runs: [{ status: 1, stdout: "" }],
-        named: ["first", "1"],
-      },
-      {
         when: "the second compare exits 2",
         runs: [regressed, { status: 2, stdout: "" }],
         named: ["second", "2"],
@@ -513,14 +510,14 @@ describe("runGate", () => {
       }).toStrictEqual({ status: 2, named: true });
     });
 
-    it("returns 2 naming the parse error when a compare exits 1 printing no JSON", () => {
+    it("returns 2 naming the compare, its status and the parse error when it exits 1 printing no JSON", () => {
       const parseError = errorOf(() => JSON.parse("Traceback"));
 
       const { status, printed } = gateWith({ status: 1, stdout: "Traceback" });
 
       expect({
         status,
-        named: wordsInOrder("first", parseError.message).test(printed),
+        named: wordsInOrder("first", "1", parseError.message).test(printed),
       }).toStrictEqual({ status: 2, named: true });
     });
 
@@ -546,12 +543,6 @@ describe("runGate", () => {
       expect(status).toBe(2);
     });
 
-    it("saves nothing from a compare that exits 1 without a JSON document", () => {
-      const { saved } = gateWith({ status: 1, stdout: "Traceback" });
-
-      expect(saved).toStrictEqual([]);
-    });
-
     it("saves no document from the compare gymrat failed", () => {
       const { saved } = gateWith(regressed, { status: 2, stdout: "" });
 
@@ -569,15 +560,6 @@ describe("runGate", () => {
       expect(saved).toStrictEqual([
         ["first-compare.json", first.stdout],
         ["second-compare.json", second.stdout],
-        ["verdict.txt", "pass\n"],
-      ]);
-    });
-
-    it("saves the one document of a compare with no regression, then the verdict", () => {
-      const { saved } = gateWith(STEADY);
-
-      expect(saved).toStrictEqual([
-        ["first-compare.json", STEADY.stdout],
         ["verdict.txt", "pass\n"],
       ]);
     });

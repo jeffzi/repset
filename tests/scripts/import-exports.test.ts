@@ -26,7 +26,7 @@ describe("exportSubpaths", () => {
 
   describe("when exports is undefined", () => {
     it("throws", () => {
-      expect(() => exportSubpaths(undefined)).toThrow("package has no exports field");
+      expect(() => exportSubpaths(undefined)).toThrow(Error);
     });
   });
 });

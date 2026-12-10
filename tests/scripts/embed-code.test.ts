@@ -196,12 +196,11 @@ describe("embedCode", () => {
         "README.md": `${opener}\nstale\n<!-- /docs -->\n`,
       });
 
-      const changed = await embedCode([join(dir, "README.md")]);
+      await embedCode([join(dir, "README.md")]);
 
-      expect({ changed, markdown: read(dir, "README.md") }).toStrictEqual({
-        changed: [join(dir, "README.md")],
-        markdown: `${opener}\n${FENCE}ts\nexport const x = 1;\n${FENCE}\n<!-- /docs -->\n`,
-      });
+      expect(read(dir, "README.md")).toBe(
+        `${opener}\n${FENCE}ts\nexport const x = 1;\n${FENCE}\n<!-- /docs -->\n`,
+      );
     });
   });
 

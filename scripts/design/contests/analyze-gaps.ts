@@ -24,7 +24,7 @@ import { hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned, wrapped } from "../../../src/utils.js";
+import { aligned, pText, wrapped } from "../../../src/utils.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 import {
   analysisOptions,
@@ -130,7 +130,7 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
   if (call === "tie") {
     cell.ties.push(
       ...wrapped(
-        `  tie in run ${run}: p ${pair.p.toPrecision(3)}, repetitions`,
+        `  tie in run ${run}: p ${pText(pair.p)}, repetitions`,
         ratios.map(percent),
         MARKDOWN_WIDTH,
       ),

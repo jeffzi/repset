@@ -37,7 +37,7 @@ import {
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned } from "../../../src/utils.js";
+import { aligned, pText } from "../../../src/utils.js";
 import { countOption } from "./command.js";
 import {
   analysisOptions,
@@ -232,7 +232,7 @@ function cellsTable(cells: readonly Cell[]): string[] {
       percent(hodgesLehmann(cell.ratios)),
       percent(low),
       percent(high),
-      signedRankP(cell.ratios).toPrecision(3),
+      pText(signedRankP(cell.ratios)),
       low <= 0 && high >= 0 ? "in" : "out",
       verdictOf(cell),
     ];
@@ -306,7 +306,7 @@ function positionCells(ratios: readonly number[], level: number): string[] {
     percent(low),
     percent(high),
     percentOf(level, 2),
-    signedRankP(ratios).toPrecision(3),
+    pText(signedRankP(ratios)),
     `${ratios.filter((ratio) => ratio > 0).length}/${ratios.length}`,
   ];
 }

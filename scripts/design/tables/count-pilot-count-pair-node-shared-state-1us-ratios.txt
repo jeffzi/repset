@@ -1,3 +1,3 @@
 # each count over 4: Hodges–Lehmann ratio, exact interval, signed-rank p
-count  ratio to 4      low     high   level         p
-    2     +0.01 %  +0.00 %  +1.06 %  95.0 %  0.000488
+count  ratio to 4      low     high   level        p
+    2     +0.01 %  +0.00 %  +1.06 %  95.0 %  4.88e-4

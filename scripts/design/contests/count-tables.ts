@@ -5,7 +5,7 @@
  */
 import { hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { valueAt } from "../../../src/utils.js";
+import { pText, valueAt } from "../../../src/utils.js";
 import { TRIES_PER_RUN } from "./accepted-runs.js";
 import { percent, percentOf, standardDeviation } from "./report.js";
 
@@ -145,7 +145,7 @@ function ratiosTable(largest: number, comparisons: readonly Comparison[]): strin
       percent(interval[0]),
       percent(interval[1]),
       percentOf(level, 1),
-      signedRankP(logRatios).toPrecision(3),
+      pText(signedRankP(logRatios)),
     ]),
   );
 }

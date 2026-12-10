@@ -16,6 +16,7 @@ import {
 import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
+import { pText } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 
@@ -294,7 +295,7 @@ export function estimateLine(ratios: readonly number[], level: number): string {
   const [low, high] = signedRankInterval(ratios, level);
   return (
     `${percent(hodgesLehmann(ratios))}, interval ${percent(low)} to ${percent(high)}` +
-    ` (${percentOf(level, 2)}), p ${signedRankP(ratios).toPrecision(3)}, n ${ratios.length}`
+    ` (${percentOf(level, 2)}), p ${pText(signedRankP(ratios))}, n ${ratios.length}`
   );
 }
 

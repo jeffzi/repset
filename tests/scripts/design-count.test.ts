@@ -124,6 +124,9 @@ const SKEWED_POWERS = [0, 0, 0, 1, 2, 5, 9] as const;
 const SKEWED_RATIO_READING: Reading = (round, count) =>
   count === 8 ? 100 : 100 * 1.01 ** (SKEWED_POWERS[round - 1] ?? 0);
 
+/** Count 8 reads 100 every round; count 2 reads 100 times 1.01 to the power of its round, so every log ratio is positive and distinct. */
+const RISING_RATIO_READING: Reading = (round, count) => (count === 8 ? 100 : 100 * 1.01 ** round);
+
 /** Count 2 reads 101 and count 4 reads 100 every round, so every round's log ratio is the same number. */
 const FIXED_RATIO_READING: Reading = (_round, count) => (count === 2 ? 101 : 100);
 
@@ -233,6 +236,15 @@ describe("runCount", () => {
       );
 
       expect(rowAt(run.lines, "2")?.[1]).toBe("+1.76 %");
+    });
+
+    it("prints a p below 0.001 in exponent form", async () => {
+      const run = await counted(
+        ["--counts", "2,8", "--rounds", "12", "--table", "ratios"],
+        RISING_RATIO_READING,
+      );
+
+      expect(rowAt(run.lines, "2")?.[5]).toBe("4.88e-4");
     });
 
     it("prints no ratio for the largest count", async () => {

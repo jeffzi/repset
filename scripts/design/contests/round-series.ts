@@ -87,7 +87,7 @@ export interface RoundScript<Measurement, Table extends string> {
   readonly filesOf: (measurement: Measurement, round: number) => readonly string[];
   /**
    * The names of the files a round keeps: the round in the first capture group. A script whose
-   * rounds measure at a value (see {@link roundFile}) captures that value in the second, which
+   * rounds measure at a value (see {@link valueReportFile}) captures that value in the second, which
    * only {@link valuesIn} reads. A file whose name does not match is not a round's.
    */
   readonly filePattern: RegExp;
@@ -248,8 +248,13 @@ function parsed<Measurement, Table extends string>(
  * @param value - The value the round measured at.
  * @returns The file name, which a script's `filePattern` reads back.
  */
-export function roundFile(round: number, kind: string, value: number): string {
-  return `round-${String(round).padStart(2, "0")}-${kind}-${String(value)}.json`;
+export function valueReportFile(round: number, kind: string, value: number): string {
+  return `${roundName(round)}-${kind}-${String(value)}.json`;
+}
+
+/** The name every file of round `round` starts with: `round-NN`. */
+export function roundName(round: number): string {
+  return `round-${String(round).padStart(2, "0")}`;
 }
 
 /** The matches of `pattern` among the names in `dir`. */

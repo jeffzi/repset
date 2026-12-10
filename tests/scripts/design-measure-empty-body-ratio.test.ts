@@ -176,6 +176,11 @@ describe("runEmptyBodyRatio", () => {
     it.each([
       { problem: "is not JSON", line: () => "banana" },
       {
+        problem: "holds round 0",
+        line: (body: string) =>
+          keptLineText({ runtime: "node", body }).replace('"round":1', '"round":0'),
+      },
+      {
         problem: "names another runtime",
         line: (body: string) => keptLineText({ runtime: "bun", body }),
       },

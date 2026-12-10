@@ -80,7 +80,7 @@ import {
 } from "./count-tables.js";
 import {
   type RoundScript,
-  roundFile,
+  valueReportFile,
   roundsIn,
   runRounds,
   type RoundsInput,
@@ -103,7 +103,7 @@ const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as con
 const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
 /**
- * A kept report's file name (see `roundFile`): its round, then its count; `.json.gz` once the set
+ * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the set
  * is prepared for publishing.
  */
 const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
@@ -139,7 +139,7 @@ interface Measurement {
 }
 
 function reportFile(round: number, count: number): string {
-  return roundFile(round, "count", count);
+  return valueReportFile(round, "count", count);
 }
 
 function processName(round: number, count: number): string {

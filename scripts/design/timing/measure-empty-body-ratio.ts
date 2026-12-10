@@ -63,11 +63,11 @@ import {
   keepProcess,
   keptLinesIn,
   markRound,
-  parsedLine,
+  parsedKeptLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
-  roundFile,
+  roundMarkerFile,
   runChild,
   runtimesOf,
   setAsideUnaccepted,
@@ -264,23 +264,36 @@ function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
 }
 
 /**
- * Reads one kept line.
+ * Reads what a kept line names: its round, runtime and body.
  *
- * @param text - The line.
- * @param runtime - The runtime its file names.
- * @param body - The body its file names.
- * @returns The line, or `undefined` when it is not JSON, its round is not a whole number of 1 or
- *   more, it names another runtime or body, or it holds neither a reading nor an error alone (see
- *   {@link keptOutcomeOf}).
+ * @param value - The parsed line.
+ * @param name - The name of the file it is in.
+ * @returns The three, or `undefined` when the round is not a whole number of 1 or more, or the
+ *   runtime and body do not name the file.
  */
-function keptLineFrom(text: string, runtime: string, body: string): KeptLine | undefined {
-  const value = parsedLine(text);
+function keptIdentityOf(
+  value: unknown,
+  name: string,
+): { round: number; runtime: Runtime; body: string } | undefined {
+  const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
   const round = property(value, "round");
   if (!isCount(round, 1)) return undefined;
   if (!isRuntime(runtime) || property(value, "runtime") !== runtime) return undefined;
   if (property(value, "body") !== body) return undefined;
-  const outcome = keptOutcomeOf(value);
-  return outcome === undefined ? undefined : { round, runtime, body, ...outcome };
+  return { round, runtime, body };
+}
+
+/**
+ * Reads one kept line.
+ *
+ * @param text - The line.
+ * @param name - The name of the file it is in.
+ * @returns The line, or `undefined` when it is not JSON, it does not name its file (see
+ *   {@link keptIdentityOf}), or it holds neither a reading nor an error alone (see
+ *   {@link keptOutcomeOf}).
+ */
+function keptLineFrom(text: string, name: string): KeptLine | undefined {
+  return parsedKeptLine(text, (value) => keptIdentityOf(value, name), keptOutcomeOf);
 }
 
 /**
@@ -293,11 +306,7 @@ function keptLineFrom(text: string, runtime: string, body: string): KeptLine | u
  * @throws The filesystem error from reading `dir` or a kept file.
  */
 function keptLines(dir: string): KeptLine[] {
-  const lineFrom = (text: string, name: string): KeptLine | undefined => {
-    const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
-    return keptLineFrom(text, runtime, body);
-  };
-  return keptLinesIn(dir, KEPT_FILE, lineFrom, keptFile("node", "<body>"));
+  return keptLinesIn(dir, KEPT_FILE, keptLineFrom, keptFile("node", "<body>"));
 }
 
 /** Where `runtime` and `body` sort: by runtime, then in the bench file's order. */
@@ -393,7 +402,7 @@ function ratioScript(input: RatioInput): RoundScript<Measurement, TableName> {
     options: ["runtime"],
     measurementOf,
     tables: TABLES,
-    filesOf: (_measurement, round) => [roundFile(round)],
+    filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
     headerLines: ({ runtimes }) => [
       `# runtimes ${runtimes.join(",")}: ${String(BODIES.length)} bodies of ${BENCH_FILE}`,

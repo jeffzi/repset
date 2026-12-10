@@ -25,7 +25,7 @@ import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
 import { countOption } from "../contests/command.js";
-import { roundsIn } from "../contests/round-series.js";
+import { roundName, roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
 export const ROUND_FILE = /^round-(\d+)\.json$/u;
@@ -49,8 +49,8 @@ export interface Places {
 }
 
 /** The marker file of an accepted round. */
-export function roundFile(round: number): string {
-  return `round-${String(round).padStart(2, "0")}.json`;
+export function roundMarkerFile(round: number): string {
+  return `${roundName(round)}.json`;
 }
 
 /** The items in round `round`'s order: as given in an odd round, reversed in an even one. */
@@ -164,7 +164,7 @@ export function errorOf(written: unknown, end: RunEnd, places: Places): string {
  * @param text - The line.
  * @returns The parsed value, or `undefined` when `text` is not JSON.
  */
-export function parsedLine(text: string): unknown {
+function parsedLine(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -299,7 +299,7 @@ export function acceptedRounds(dir: string): Set<number> {
  * @throws The filesystem error from writing the marker.
  */
 export function markRound(dir: string, round: number, processes: number): void {
-  writeFileSync(join(dir, roundFile(round)), `${JSON.stringify({ round, processes })}\n`);
+  writeFileSync(join(dir, roundMarkerFile(round)), `${JSON.stringify({ round, processes })}\n`);
 }
 
 /**
@@ -342,9 +342,28 @@ export function setAsideUnaccepted(dir: string): void {
  */
 export function runChild(runtime: Runtime, args: readonly string[], name: string): Promise<RunEnd> {
   const executable = runtime === "node" ? process.execPath : runtime;
-  const child = spawn(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], {
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  return spawnedChild(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], name);
+}
+
+/**
+ * Runs `executable` as a child that ignores its input and output and writes its errors to this
+ * process's, without blocking the event loop, so a signal that stops the series is heard while it
+ * runs.
+ *
+ * @param executable - The program the child runs.
+ * @param args - The program's arguments.
+ * @param name - The process's name, which an error that it cannot start carries.
+ * @param env - The child's environment.
+ * @returns How the child ended, once it ends.
+ * @throws Error naming the process when it cannot start.
+ */
+export function spawnedChild(
+  executable: string,
+  args: readonly string[],
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<RunEnd> {
+  const child = spawn(executable, args, { env, stdio: ["ignore", "ignore", "inherit"] });
   return new Promise((resolveEnd, reject) => {
     child.once("error", (error) => {
       reject(new Error(`${name} cannot start: ${error.message}`, { cause: error }));

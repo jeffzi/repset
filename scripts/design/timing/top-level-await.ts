@@ -41,8 +41,6 @@
  * rounds asked, or at the first process that fails, naming its round, runtime and file, and the
  * phase and message of a body that failed.
  */
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -50,7 +48,7 @@ import { hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned, thrownMessage, valueAt } from "../../../src/utils.js";
+import { aligned, valueAt } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
   caseFailure,
@@ -70,6 +68,7 @@ import {
 } from "../contests/count-tables.js";
 import { NOT_AVAILABLE, percent, percentOf } from "../contests/report.js";
 import {
+  roundName,
   type RoundScript,
   roundsIn,
   runRounds,
@@ -81,6 +80,7 @@ import {
   exitedCleanly,
   inRoundOrder,
   runtimesOf,
+  spawnedChild,
 } from "./process-rounds.js";
 import {
   type Cell,
@@ -167,7 +167,7 @@ function isFile(name: string | undefined): name is FileName {
 }
 
 function reportFile(round: number, runtime: Runtime, file: FileName): string {
-  return `round-${String(round).padStart(2, "0")}-${runtime}-${file}.json`;
+  return `${roundName(round)}-${runtime}-${file}.json`;
 }
 
 function processName(round: number, runtime: Runtime, file: FileName): string {
@@ -356,30 +356,15 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
  * @returns How the process ended, once it ends.
  * @throws Error naming the round, runtime and file when the command cannot start.
  */
-export async function runBuiltRepset(awaitProcess: AwaitProcess): Promise<RunEnd> {
+export function runBuiltRepset(awaitProcess: AwaitProcess): Promise<RunEnd> {
   const { round, runtime, file, reportPath } = awaitProcess;
-  const child = spawn(
+  const args = [CLI, BENCH_FILES[file], "--runtime", runtime, "--node-import", TS_LOADER];
+  return spawnedChild(
     process.execPath,
-    [
-      CLI,
-      BENCH_FILES[file],
-      "--runtime",
-      runtime,
-      "--node-import",
-      TS_LOADER,
-      "--output",
-      reportPath,
-    ],
-    { env: repsetEnv(), stdio: ["ignore", "ignore", "inherit"] },
+    [...args, "--output", reportPath],
+    processName(round, runtime, file),
+    repsetEnv(),
   );
-  try {
-    await once(child, "close");
-  } catch (error) {
-    throw new Error(`${processName(round, runtime, file)} cannot start: ${thrownMessage(error)}`, {
-      cause: error,
-    });
-  }
-  return { status: child.exitCode, signal: child.signalCode };
 }
 
 /**

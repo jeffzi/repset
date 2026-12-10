@@ -46,7 +46,7 @@ import { CONSOLE_OUTPUT, countOption } from "./command.js";
 import { rejectedTable, rightAligned, triesOf } from "./count-tables.js";
 import {
   type RoundScript,
-  roundFile,
+  valueReportFile,
   roundsIn,
   runRounds,
   type RoundsInput,
@@ -68,7 +68,7 @@ const TABLES = ["timings", "rejected"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-/** A kept timing's file name (see `roundFile`): its round, then its repetition count. */
+/** A kept timing's file name (see `valueReportFile`): its round, then its repetition count. */
 const TIMING_FILE = /^round-(\d+)-repetitions-(\d+)\.json$/u;
 
 /**
@@ -95,7 +95,7 @@ interface Measurement {
 }
 
 function timingFile(round: number, repetitions: number): string {
-  return roundFile(round, "repetitions", repetitions);
+  return valueReportFile(round, "repetitions", repetitions);
 }
 
 /** The values a 32-bit digest prefix takes, which scale it to a uniform draw in [0, 1). */

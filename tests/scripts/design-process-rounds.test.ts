@@ -9,6 +9,7 @@ import {
   keptLinesIn,
   parsedKeptLine,
   runChild,
+  spawnedChild,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
@@ -108,5 +109,13 @@ describe("runChild", () => {
     const end = await runChild("bun", [script], "banana");
 
     expect(end).toStrictEqual({ status: 0, signal: null });
+  });
+});
+
+describe("spawnedChild", () => {
+  it("rejects naming the process and the spawn error when the program cannot start", async () => {
+    const run = spawnedChild(join(temporaryDir(DIR_PREFIX), "kiwi"), [], "banana");
+
+    await expect(run).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
   });
 });

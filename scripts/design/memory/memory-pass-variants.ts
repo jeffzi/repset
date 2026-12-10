@@ -101,7 +101,7 @@ import {
   type Places,
   READING_FILE,
   ROUND_FILE,
-  roundFile,
+  roundMarkerFile,
   runChild,
   setAsideUnaccepted,
   writtenAt,
@@ -637,7 +637,7 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     options: ["measure", "starts"],
     measurementOf,
     tables: TABLES,
-    filesOf: (_measurement, round) => [roundFile(round)],
+    filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
     headerLines: ({ measure, variants }) => [
       `# measure ${measure}: variants ${variants.join(", ")}`,

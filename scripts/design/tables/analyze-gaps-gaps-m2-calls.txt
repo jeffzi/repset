@@ -24,12 +24,12 @@
 node gap-2: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
   slow/base: +1.94 %, interval +1.94 % to +1.94 % (95.00 %), p 1.43e-42, n 140
   per-repetition sd 0.23 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 node gap-5: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
   slow/base: +5.07 %, interval +5.07 % to +5.07 % (95.00 %), p 1.43e-42, n 140
   per-repetition sd 0.27 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 node gap-15: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
   slow/base: +15.21 %, interval +14.95 % to +15.21 % (95.00 %), p 1.43e-42, n 140
   per-repetition sd 0.31 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none

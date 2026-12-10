@@ -47,7 +47,11 @@ import {
 } from "./report.js";
 import { shareBound } from "./share-bound.js";
 
-/** How far a repetition may sit from its cell's pooled estimate, as a ratio's percentage. */
+/**
+ * How far a repetition may sit from its cell's pooled estimate, as a percentage of the factor
+ * between the two, on either side: a repetition counts as an outlier past a factor of 1.05, so
+ * 4.9 % below the estimate already counts.
+ */
 const OUTLIER_PERCENT = 5;
 
 /** A repetition this far from its cell's pooled estimate, in log ratio, counts as an outlier. */
@@ -187,7 +191,7 @@ function cellLines(key: string, cell: Cell): string[] {
     `  per-repetition sd ${percentOf(standardDeviation(cell.ratios), 2)},` +
       ` scaled MAD ${percentOf(scaledMad(cell.ratios), 2)}`,
     ...wrapped(
-      `  ${outliers.length} repetitions more than ${OUTLIER_PERCENT} % from the estimate:`,
+      `  ${outliers.length} repetitions more than a factor of ${String(1 + OUTLIER_PERCENT / 100)} from the estimate:`,
       outliers,
       MARKDOWN_WIDTH,
     ),

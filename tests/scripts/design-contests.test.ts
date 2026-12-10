@@ -302,7 +302,17 @@ describe("analyzeGaps's calls", () => {
     expect(lines.some((line) => line.includes(calls))).toBe(true);
   });
 
-  it("counts as outliers the repetitions further than 5 % from the estimate, on either side", () => {
+  it("counts a repetition 4.9 % below the estimate as an outlier, a factor of over 1.05 from it", () => {
+    const center = Array.from({ length: 11 }, () => Math.log(1.1));
+    const below = Math.log(1.1 * (1 - 0.049));
+    const report = gapReport([...center, below]);
+
+    const lines = analyzedGaps([report], "calls");
+
+    expect(lines.some((line) => wordsInOrder("1 repetitions", "4.61").test(line))).toBe(true);
+  });
+
+  it("counts as outliers the repetitions more than a factor of 1.05 from the estimate, on either side", () => {
     const center = Array.from({ length: 11 }, () => Math.log(1.1));
     const near = [Math.log(1.06), Math.log(1.14)];
     const far = [Math.log(1.04), Math.log(1.16)];

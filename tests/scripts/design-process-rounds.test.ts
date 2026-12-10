@@ -8,6 +8,7 @@ import {
   childRunner,
   distinctListOf,
   keptLinesIn,
+  markRound,
   parsedKeptLine,
   spawnedChild,
   runtimesOf,
@@ -70,6 +71,21 @@ describe("keptLinesIn", () => {
       const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({}), "kept"));
 
       expect(error.message).toContain(dir);
+    });
+  });
+
+  describe("when a round has no marker", () => {
+    it("reads only the lines of marked rounds", () => {
+      const dir = temporaryDir(DIR_PREFIX);
+      writeFileSync(
+        join(dir, "banana.jsonl"),
+        '{"round":1,"name":"apple"}\n{"round":2,"name":"kiwi"}\n',
+      );
+      markRound(dir, 1, 1);
+
+      const lines = keptLinesIn(dir, /\.jsonl$/u, (text) => nameOf(JSON.parse(text)), "kept");
+
+      expect(lines).toStrictEqual([{ name: "apple" }]);
     });
   });
 });

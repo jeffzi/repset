@@ -214,7 +214,8 @@ export function nonEmptyLines(path: string): string[] {
 }
 
 /**
- * Reads every kept line in `dir`.
+ * Reads the kept lines of the rounds `dir` keeps as accepted, by their marker files; a line whose
+ * round keeps no marker is left out.
  *
  * @param dir - The directory `--out` kept them in.
  * @param pattern - The names of the kept files.
@@ -234,11 +235,12 @@ export function keptLinesIn<Line>(
 ): Line[] {
   const names = readdirSync(dir).filter((name) => pattern.test(name));
   if (names.length === 0) throw new Error(`${dir} keeps no ${fileName} file`);
+  const accepted = acceptedRounds(dir);
   return names.flatMap((name) =>
-    nonEmptyLines(join(dir, name)).map((text, at) => {
+    nonEmptyLines(join(dir, name)).flatMap((text, at) => {
       const line = lineFrom(text, name);
       if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
-      return line;
+      return accepted.has(Number(property(parsedLine(text), "round"))) ? [line] : [];
     }),
   );
 }

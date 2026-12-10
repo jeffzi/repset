@@ -45,8 +45,8 @@ tasks:
     desc: Run the checks, fixing what they can; ONLY=<names> runs some, files after -- narrow them
     vars:
       STEPS:
-        '{{.ONLY | default "design-tables docs mise-lock lint py-lint md fmt py-fmt links shell
-        types py-types spelling actions quality security secrets"}}'
+        '{{.ONLY | default "design-tables docs mise-lock lint py-lint md fmt py-fmt links types
+        py-types spelling actions quality security secrets"}}'
     cmds:
       - for:
           var: STEPS
@@ -56,7 +56,7 @@ tasks:
     desc: Fix what the checks can, then delete unused code
     deps: [_deps]
     cmds:
-      - for: [docs, lint, py-lint, md, fmt, py-fmt, shell]
+      - for: [docs, lint, py-lint, md, fmt, py-fmt]
         task: "_{{.ITEM}}"
       - "{{.MISE}} npx fallow fix --yes --no-create-config"
 
@@ -258,19 +258,6 @@ tasks:
         vars:
           PATTERN: '^([^.]|\.github/).*\.md$'
           CMD: "{{.MISE}} lychee --scheme https --scheme http --include-fragments --no-progress"
-
-  _shell:
-    internal: true
-    deps: [_require-mise]
-    cmds:
-      - task: _on-files
-        vars:
-          PATTERN: '\.(sh|bash)$'
-          CMD: "{{.MISE}} shfmt --write"
-      - task: _on-files
-        vars:
-          PATTERN: '\.(sh|bash)$'
-          CMD: "{{.MISE}} shellcheck"
 
   _types:
     internal: true

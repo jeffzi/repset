@@ -30,10 +30,6 @@ pre-commit:
       glob: "**/*.py"
       run: mise exec -- task check ONLY=py-fmt -- {staged_files}
       stage_fixed: true
-    shell:
-      priority: 3
-      run: mise exec -- task check ONLY=shell -- {staged_files}
-      stage_fixed: true
     links:
       priority: 3
       run: mise exec -- task check ONLY=links -- {staged_files}

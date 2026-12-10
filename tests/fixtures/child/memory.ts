@@ -110,26 +110,24 @@ bench("object-per-call", {
 /** Where an array body keeps the array it built, so the engine cannot drop the allocation. */
 export let slotsSink: readonly unknown[] = [];
 
-/** The lengths of the array bodies' arrays, kept outside the bodies so a call allocates nothing else. */
-const SLOTS_1024 = { length: 1024 };
-const SLOTS_4096 = { length: 4096 };
-
 // A 1024-slot array is 8240 bytes on Node's 64-bit heap, and a 4096-slot one 32 816: a 32-byte
-// header and a 16-byte store header beside 8 bytes per slot.
+// header and a 16-byte store header beside 8 bytes per slot. Each body fills its array with `null`:
+// `Array.from` on an array-like stores `undefined`, which on Node 26.14 and later moves a new array
+// to a double store, a second allocation.
 bench("array-1024", () => {
-  slotsSink = Array.from(SLOTS_1024);
+  slotsSink = Array<null>(1024).fill(null);
   return slotsSink;
 });
 
 bench("array-4096", () => {
-  slotsSink = Array.from(SLOTS_4096);
+  slotsSink = Array<null>(4096).fill(null);
   return slotsSink;
 });
 
 bench("array-1024-per-call", {
   setup: () => undefined,
   fn: () => {
-    slotsSink = Array.from(SLOTS_1024);
+    slotsSink = Array<null>(1024).fill(null);
   },
   setupPerCall: true,
 });
@@ -137,7 +135,7 @@ bench("array-1024-per-call", {
 bench("array-4096-per-call", {
   setup: () => undefined,
   fn: () => {
-    slotsSink = Array.from(SLOTS_4096);
+    slotsSink = Array<null>(4096).fill(null);
   },
   setupPerCall: true,
 });

@@ -158,7 +158,9 @@ const ARRAY_HEADERS = 48;
 
 /**
  * Allocates about `bytes` of young arrays, each under the 128 KiB past which an array goes to the
- * large-object space and moves nothing in the young generation.
+ * large-object space and moves nothing in the young generation. Each piece is filled with `null`:
+ * `Array.from` on an array-like stores `undefined`, which on Node 26.14 and later moves a new array
+ * to a double store, a second allocation.
  *
  * @param bytes - The bytes to allocate, 0 or more.
  * @returns The arrays, which the caller keeps alive.
@@ -168,7 +170,7 @@ function youngFiller(bytes: number): unknown[][] {
   let left = bytes;
   while (left > ARRAY_HEADERS) {
     const slots = Math.min(FILLER_PIECE_SLOTS, Math.floor((left - ARRAY_HEADERS) / 8));
-    pieces.push(Array.from({ length: slots }));
+    pieces.push(Array<null>(slots).fill(null));
     left -= ARRAY_HEADERS + 8 * slots;
   }
   return pieces;

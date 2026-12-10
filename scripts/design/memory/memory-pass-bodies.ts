@@ -170,7 +170,15 @@ function arrayBytes(slots: number): number {
   return 48 + 8 * slots;
 }
 
-/** A shared-state body that builds an array of `slots.length` slots per call. */
+/**
+ * A shared-state body that builds an array of `slots.length` slots of `null` per call. It fills
+ * with `null`: `Array.from` on `slots` stores `undefined`, which on Node 26.14 and later moves a new
+ * array to a double store, a second allocation that {@link arrayBytes} does not count.
+ *
+ * @param name - The body's name.
+ * @param slots - Holds the array's length.
+ * @returns The body.
+ */
 function arrayBody(name: string, slots: { readonly length: number }): PassBody {
   return {
     name,
@@ -179,7 +187,7 @@ function arrayBody(name: string, slots: { readonly length: number }): PassBody {
       kind: "sharedState",
       setup: () => undefined,
       fn: () => {
-        sink.value = Array.from(slots);
+        sink.value = Array<null>(slots.length).fill(null);
       },
     },
   };
@@ -252,7 +260,7 @@ export const READING_BODIES: readonly PassBody[] = [
       kind: "perCall",
       setup: () => undefined,
       fn: () => {
-        sink.value = Array.from(SLOTS_1024);
+        sink.value = Array<null>(ARRAY_LENGTH).fill(null);
       },
     },
   },

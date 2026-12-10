@@ -15,7 +15,12 @@ import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
 
 useCallList();
 
-/** The bytes of one `new Array(1024)` on Node's 64-bit heap: its header and its 1024-slot store. */
+/**
+ * The bytes of one 1024-slot array of `null` on Node's 64-bit heap: its header and its store. The
+ * body and the filler fill their arrays with `null`: `Array.from` on an array-like stores
+ * `undefined`, which on Node 26.14 and later moves a new array to a double store, a second
+ * allocation.
+ */
 const ARRAY_BYTES = 8240;
 
 /** Memory record 12's band for a body of `bytes` per call: 8 bytes, or 0.2 % of the size if larger. */
@@ -26,14 +31,12 @@ function band(bytes: number): number {
 /** Where the array body and the filler keep what they built, so the engine cannot drop it. */
 const held: { value: unknown } = { value: undefined };
 
-const ARRAY_LENGTH = { length: 1024 };
-
 /** A shared-state body allocating one 1024-slot array per call. */
 const ARRAY_BODY: Case<undefined> = {
   kind: "sharedState",
   setup: () => undefined,
   fn: () => {
-    held.value = Array.from(ARRAY_LENGTH);
+    held.value = Array<null>(1024).fill(null);
   },
 };
 
@@ -63,7 +66,7 @@ describe("measureMemory", () => {
         async ({ kib }) => {
           const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
             collectGarbage(gc);
-            held.value = Array.from({ length: kib * 128 });
+            held.value = Array<null>(kib * 128).fill(null);
           };
 
           const memory = await measureMemory(ARRAY_BODY, {}, collect, START_CALLS);

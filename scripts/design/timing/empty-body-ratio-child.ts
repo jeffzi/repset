@@ -45,7 +45,7 @@ function now(): number {
 }
 
 /** One run's per-call readings in nanoseconds, and the calls each sample ran. */
-interface Side {
+export interface Side {
   readonly min: number;
   readonly p25: number;
   readonly median: number;

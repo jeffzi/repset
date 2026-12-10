@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import estimate
 import noise
+import numpy as np
 import pytest
 import reports
 import simulate
@@ -379,3 +380,43 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
     assert paired == {("apple", "node"): [Pair(Process(10.0, 2), Process(11.0, 1))]}
+
+
+# ---------------------------------------------------------------------------
+# signed_rank_p
+# ---------------------------------------------------------------------------
+
+
+def test_signed_rank_p_when_rank_10_of_100_dissents_does_count_partitions_into_distinct_ranks():
+    log_ratios = 0.01 * np.arange(1, 101, dtype=np.float64)
+    log_ratios[9] *= -1
+
+    p = reports.signed_rank_p(log_ratios)
+
+    # The negative ranks sum to at most 10 in 43 patterns, the partitions of 0 to 10 into distinct parts.
+    assert p == 2 * 43 / 2**100
+
+
+SIGNED_RANK_CASES = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "signed-rank.json").read_text(encoding="utf8")
+)["cases"]
+
+
+@pytest.mark.parametrize(
+    "case", [pytest.param(case, id=case["name"]) for case in SIGNED_RANK_CASES]
+)
+def test_signed_rank_p_when_given_a_fixture_case_does_return_the_judge_p(case: dict[str, object]):
+    log_ratios = np.array(case["differences"])
+
+    p = reports.signed_rank_p(log_ratios)
+
+    assert p == case["p"]
+
+
+def test_signed_rank_p_when_the_signed_ranks_balance_does_cap_p_at_1():
+    log_ratios = np.array([0.01, 0.02, -0.03])
+
+    p = reports.signed_rank_p(log_ratios)
+
+    # Each tail holds 5 of the 8 sign patterns, so doubling the smaller one gives 1.25.
+    assert p == 1

@@ -54,6 +54,7 @@ import type { RunEnd } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
+import type { Side } from "./empty-body-ratio-child.js";
 import {
   acceptedRounds,
   errorOf,
@@ -109,7 +110,16 @@ type TableName = (typeof TABLES)[number];
 /** A kept file's name: the runtime in the first capture group, the body in the second. */
 const KEPT_FILE = new RegExp(`^(${RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
 
-const SIDE_FIELDS = ["min", "p25", "median", "p75", "mean", "sd", "callsPerSample"] as const;
+/** Each field of a side, as the child writes it: the type check fails when the two differ. */
+const SIDE_FIELDS: Readonly<Record<keyof Side, true>> = {
+  min: true,
+  p25: true,
+  median: true,
+  p75: true,
+  mean: true,
+  sd: true,
+  callsPerSample: true,
+};
 
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface RatioProcess {
@@ -137,9 +147,6 @@ interface Measurement {
   /** In the order given, each different. */
   readonly runtimes: readonly Runtime[];
 }
-
-/** One run's per-call readings in nanoseconds, as a process writes them. */
-type Side = Readonly<Record<(typeof SIDE_FIELDS)[number], number>>;
 
 /** One kept line: a process of an accepted round, read or failed. */
 interface KeptLine {
@@ -173,7 +180,7 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
 
 /** Whether `value` is a side: a finite number for every field. */
 function isSide(value: unknown): value is Side {
-  return SIDE_FIELDS.every((field) => {
+  return Object.keys(SIDE_FIELDS).every((field) => {
     const number = property(value, field);
     return typeof number === "number" && Number.isFinite(number);
   });

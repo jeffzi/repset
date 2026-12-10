@@ -96,8 +96,6 @@ REPETITIONS = reports.DEFAULT_REPETITIONS
 FEWER_REPETITIONS = 6
 SIGN_SPREAD = 0.06
 SIGN_REPETITIONS = 8
-# The signed-rank test needs two nonzero log ratios to rank.
-MIN_NONZERO = 2
 # A contaminated model's parts: the normal spread, the slow share and the slow shift.
 MODEL_PARTS = 3
 LOW_FLOOR = 0.019
@@ -183,41 +181,6 @@ def draw_log_ratios(
     a = noise.draw(rng, size)
     b = noise.draw(rng, size) + math.log1p(gap)
     return b - a
-
-
-def _null_distribution(weights: NDArray[np.int64]) -> Floats:
-    mass = np.ones(1)
-    for weight in weights:
-        share = mass / 2
-        mass = np.zeros(len(share) + weight)
-        mass[: len(share)] = share
-        mass[weight:] += share
-    return mass
-
-
-def signed_rank_p(log_ratios: Floats) -> float:
-    """The exact two-sided signed-rank p, as repset's judge computes it.
-
-    Equal magnitudes share their average rank. Every rank is doubled so those averages stay
-    integers, and the null distribution of the positive ranks' sum is built over the doubled ranks
-    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Each tail is
-    summed in ascending order, as the judge sums it, so the two return the same float.
-
-    Args:
-        log_ratios: The log ratios; zeros are dropped.
-
-    Returns:
-        The p value, 1 when fewer than two log ratios are nonzero.
-    """
-    nonzero = log_ratios[log_ratios != 0]
-    if len(nonzero) < MIN_NONZERO:
-        return 1.0
-    ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
-    observed = int(ranks[nonzero > 0].sum())
-    mass = _null_distribution(ranks)
-    lower = np.cumsum(mass[: observed + 1])[-1]
-    upper = np.cumsum(mass[observed:])[-1]
-    return float(min(1.0, 2 * min(lower, upper)))
 
 
 def sign_p(log_ratios: Floats) -> float:
@@ -338,9 +301,9 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
     """
     tested = tested_pairs(readings)
     every = tested[HOLM_EVERY_PAIR]
-    p_every = [signed_rank_p(_ratios(readings, a, b)) for a, b in every]
+    p_every = [reports.signed_rank_p(_ratios(readings, a, b)) for a, b in every]
     neighbors = tested[HOLM_NEIGHBORS]
-    p_neighbors = [signed_rank_p(_ratios(readings, a, b)) for a, b in neighbors]
+    p_neighbors = [reports.signed_rank_p(_ratios(readings, a, b)) for a, b in neighbors]
     return {
         NO_CORRECTION: _claims(readings, every, [p < reports.ALPHA for p in p_every]),
         HOLM_EVERY_PAIR: _claims(readings, every, holm_rejects(p_every)),
@@ -476,7 +439,7 @@ def _rejection_rows(
     rows = []
     for model, noise in _models(options, normal_spread).items():
         draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
-        rank = np.mean([signed_rank_p(d) < reports.ALPHA for d in draws])
+        rank = np.mean([reports.signed_rank_p(d) < reports.ALPHA for d in draws])
         sign = np.mean([sign_p(d) < reports.ALPHA for d in draws])
         rows.append(
             [
@@ -566,8 +529,8 @@ def _resampled_contests(
     return np.array(
         [
             [
-                _found(contest[:FEWER_REPETITIONS], signed_rank_p),
-                _found(contest[: options.repetitions], signed_rank_p),
+                _found(contest[:FEWER_REPETITIONS], reports.signed_rank_p),
+                _found(contest[: options.repetitions], reports.signed_rank_p),
                 _found(contest[: options.repetitions], sign_p),
             ]
             for contest in drawn

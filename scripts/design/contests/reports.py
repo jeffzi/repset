@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+from scipy import stats
+
 if TYPE_CHECKING:
     from collections.abc import (
         Callable,
@@ -34,6 +37,8 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from numpy.typing import NDArray
+
 REPORT_SCHEMA = 1
 DEFAULT_REPETITIONS = 7
 # The two-sided level every contest test runs at.
@@ -44,6 +49,43 @@ MIN_REPETITIONS = 2
 PAIR = 2
 # What a table prints where a statistic has no value.
 NOT_AVAILABLE = "n/a"
+# The signed-rank test needs two nonzero log ratios to rank.
+MIN_NONZERO = 2
+
+
+def _null_distribution(weights: NDArray[np.int64]) -> NDArray[np.float64]:
+    mass = np.ones(1)
+    for weight in weights:
+        share = mass / 2
+        mass = np.zeros(len(share) + weight)
+        mass[: len(share)] = share
+        mass[weight:] += share
+    return mass
+
+
+def signed_rank_p(log_ratios: NDArray[np.float64]) -> float:
+    """The exact two-sided signed-rank p, as repset's judge computes it.
+
+    Equal magnitudes share their average rank. Every rank is doubled so those averages stay
+    integers, and the null distribution of the positive ranks' sum is built over the doubled ranks
+    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Each tail is
+    summed in ascending order, as the judge sums it, so the two return the same float.
+
+    Args:
+        log_ratios: The log ratios; zeros are dropped.
+
+    Returns:
+        The p value, 1 when fewer than two log ratios are nonzero.
+    """
+    nonzero = log_ratios[log_ratios != 0]
+    if len(nonzero) < MIN_NONZERO:
+        return 1.0
+    ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
+    observed = int(ranks[nonzero > 0].sum())
+    mass = _null_distribution(ranks)
+    lower = np.cumsum(mass[: observed + 1])[-1]
+    upper = np.cumsum(mass[observed:])[-1]
+    return float(min(1.0, 2 * min(lower, upper)))
 
 
 class ReportError(Exception):

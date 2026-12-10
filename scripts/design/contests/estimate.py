@@ -61,8 +61,7 @@ def signed_rank_statistic(log_ratios: Sequence[float] | NDArray[np.float64]) -> 
 
 
 def _passes(log_ratios: Sequence[float]) -> bool:
-    nonzero = [ratio for ratio in log_ratios if ratio != 0]
-    return bool(nonzero) and float(stats.wilcoxon(nonzero).pvalue) < reports.ALPHA
+    return reports.signed_rank_p(np.array(log_ratios, dtype=np.float64)) < reports.ALPHA
 
 
 def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Count:

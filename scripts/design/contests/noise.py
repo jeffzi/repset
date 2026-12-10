@@ -60,7 +60,6 @@ SLOW_THRESHOLD = 3.0
 NO_SPREAD = 1e-9
 # A rank correlation over fewer bodies orders nothing.
 MIN_BODIES_TO_ORDER = 3
-ALPHA = 0.05
 # Two rank correlations that agree to this many decimals are one value, float error aside.
 RHO_DECIMALS = 12
 # Counting every ordering of more bodies than this exactly takes too long and too much memory.
@@ -168,19 +167,18 @@ def _rank_product_counts(bodies: int) -> NDArray[np.int64]:
     return ways[-1]
 
 
-def critical_correlation(bodies: int, alpha: float = ALPHA) -> float:
-    """The smallest rank correlation that differs from zero at `alpha`, two-sided.
+def critical_correlation(bodies: int) -> float:
+    """The smallest rank correlation that differs from zero at `reports.ALPHA`, two-sided.
 
     The value is exact: it counts every ordering of the ranks.
 
     Args:
         bodies: The number of bodies the correlation ranks.
-        alpha: The two-sided significance level.
 
     Returns:
-        The smallest |rho| whose chance under no correlation is `alpha` or less; NaN with fewer than
-        `MIN_BODIES_TO_ORDER` bodies, with more than `MAX_EXACT_BODIES`, or when no |rho| is that
-        unlikely.
+        The smallest |rho| whose chance under no correlation is `reports.ALPHA` or less; NaN with
+        fewer than `MIN_BODIES_TO_ORDER` bodies, with more than `MAX_EXACT_BODIES`, or when no |rho|
+        is that unlikely.
     """
     if not MIN_BODIES_TO_ORDER <= bodies <= MAX_EXACT_BODIES:
         return math.nan
@@ -195,7 +193,7 @@ def critical_correlation(bodies: int, alpha: float = ALPHA) -> float:
     critical = math.nan
     for magnitude in sorted(tails, reverse=True):
         beyond += tails[magnitude]
-        if beyond / orderings > alpha:
+        if beyond / orderings > reports.ALPHA:
             break
         critical = magnitude
     return critical
@@ -264,12 +262,11 @@ def one_process(shape: SlowShape) -> tuple[float, float] | None:
     return (1 - math.sqrt(1 - 2 * shape.share)) / 2, shape.distance * math.sqrt(2)
 
 
-def one_run_floor(cells: Iterable[Sequence[Pair]], quantile: float = FLOOR_QUANTILE) -> float:
-    """The `quantile` of one pair's absolute gap from its cell's median ratio, over all `cells`.
+def one_run_floor(cells: Iterable[Sequence[Pair]]) -> float:
+    """The `FLOOR_QUANTILE` of one pair's absolute gap from its cell's median ratio, over `cells`.
 
     Args:
         cells: Each cell's pairs.
-        quantile: The quantile of the gaps to return.
 
     Returns:
         The quantile of |exp(ln(b / a) - median) - 1| over every pair of every cell.
@@ -283,26 +280,23 @@ def one_run_floor(cells: Iterable[Sequence[Pair]], quantile: float = FLOOR_QUANT
         ratios = [pair.log_ratio for pair in pairs]
         center = statistics.median(ratios)
         gaps += [abs(math.expm1(ratio - center)) for ratio in ratios]
-    return float(np.quantile(gaps, quantile))
+    return float(np.quantile(gaps, FLOOR_QUANTILE))
 
 
-def _settled_counts(
-    processes: Iterable[SampledProcess], min_processes: int = MIN_PROCESSES
-) -> dict[int, list[SampledProcess]]:
+def _settled_counts(processes: Iterable[SampledProcess]) -> dict[int, list[SampledProcess]]:
     """Groups a cell's processes by the calls per sample they settled.
 
     Args:
         processes: One cell's processes.
-        min_processes: The fewest processes a count needs to be kept.
 
     Returns:
-        Each count `min_processes` or more processes settled, in increasing order, with its
+        Each count `MIN_PROCESSES` or more processes settled, in increasing order, with its
         processes.
     """
     counts: defaultdict[int, list[SampledProcess]] = defaultdict(list)
     for process in processes:
         counts[process.calls].append(process)
-    return {calls: kept for calls, kept in sorted(counts.items()) if len(kept) >= min_processes}
+    return {calls: kept for calls, kept in sorted(counts.items()) if len(kept) >= MIN_PROCESSES}
 
 
 def _span(calls: int, processes: Sequence[SampledProcess]) -> float:
@@ -394,7 +388,7 @@ def _size_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
                 reports.figure(critical_correlation(ranked), ".3f"),
             ]
         )
-    header = ["runtime", "bodies", "size rank corr", f"smallest corr off zero at {ALPHA:g}"]
+    header = ["runtime", "bodies", "size rank corr", f"smallest corr off zero at {reports.ALPHA:g}"]
     return reports.table("Record 1: body size against spread", header, rows)
 
 
@@ -463,7 +457,7 @@ def _settled_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     rows: list[list[str]] = []
     sampled = reports.load_sampling(loaded.paths, loaded.cells)
     for cell in sorted(sampled, key=lambda cell: (cell.runtime, cell.body, cell.contender)):
-        counts = _settled_counts(sampled[cell], MIN_PROCESSES)
+        counts = _settled_counts(sampled[cell])
         gap = _largest_count_gap(counts)
         rows += [
             [
@@ -498,7 +492,7 @@ def _settled_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
 
 def _floor_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     rows = [
-        [runtime, reports.percent(one_run_floor(bodies.values(), FLOOR_QUANTILE), 1)]
+        [runtime, reports.percent(one_run_floor(bodies.values()), 1)]
         for runtime, bodies in sorted(loaded.paired.items())
     ]
     header = ["runtime", f"p{100 * FLOOR_QUANTILE:g} of one pair's gap"]

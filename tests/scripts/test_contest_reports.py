@@ -10,7 +10,6 @@ import noise
 import numpy as np
 import pytest
 import reports
-import simulate
 from reports import Cell, Pair, Process, Repetition
 
 if TYPE_CHECKING:
@@ -319,14 +318,6 @@ def test_main_when_a_flag_is_out_of_range_does_exit_2(
     assert exit_info.value.code == 2
 
 
-@pytest.mark.parametrize("value", ["1", "0"])
-def test_main_when_a_share_is_not_between_0_and_1_does_exit_2(value: str):
-    with pytest.raises(SystemExit) as exit_info:
-        simulate.main(["--slow-share", value])
-
-    assert exit_info.value.code == 2
-
-
 # ---------------------------------------------------------------------------
 # build_tables
 # ---------------------------------------------------------------------------
@@ -380,6 +371,17 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
     assert paired == {("apple", "node"): [Pair(Process(10.0, 2), Process(11.0, 1))]}
+
+
+# ---------------------------------------------------------------------------
+# fraction
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["1", "0"])
+def test_fraction_when_not_between_0_and_1_does_raise_naming_the_value(value: str):
+    with pytest.raises(argparse.ArgumentTypeError, match=rf"^{value}\b"):
+        reports.fraction(value)
 
 
 # ---------------------------------------------------------------------------

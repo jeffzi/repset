@@ -8,7 +8,7 @@ ln(b / a), so the model leaves it out. A process's log median is
 
     sd x (z + k x slow),
 
-with z standard normal and `slow` 1 for a share p of processes (`--slow-share`) and 0 otherwise, so
+with z standard normal and `slow` 1 for a share p of processes (`SLOW_SHARE`) and 0 otherwise, so
 a slow process reads k of the normal part's standard deviation sd slower. Without
 contamination, p = 0. The normal parts of a log ratio's two processes add their variances, so
 sd = s / sqrt(2) gives the normal part of a repetition's log ratio the standard deviation s, its
@@ -207,20 +207,21 @@ def floor_calls(log_ratios: Floats, floor: float) -> FloorCalls:
     )
 
 
-def holm_rejects(p_values: Sequence[float], alpha: float = reports.ALPHA) -> list[bool]:
+def holm_rejects(p_values: Sequence[float]) -> list[bool]:
     """Holm's step-down: rejects the smallest p values in turn until one misses its threshold.
+
+    The familywise level is `reports.ALPHA`: the smallest p is held to ALPHA / n, the next to
+    ALPHA / (n - 1), and so on.
 
     Args:
         p_values: One p value per hypothesis.
-        alpha: The familywise significance level; the smallest p is held to alpha / n, the next to
-            alpha / (n - 1), and so on.
 
     Returns:
         One flag per entry of `p_values`, in the same order: True where that hypothesis is rejected.
     """
     rejects = [False] * len(p_values)
     for step, index in enumerate(sorted(range(len(p_values)), key=p_values.__getitem__)):
-        if p_values[index] > alpha / (len(p_values) - step):
+        if p_values[index] > reports.ALPHA / (len(p_values) - step):
             break
         rejects[index] = True
     return rejects
@@ -311,10 +312,10 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
     }
 
 
-def _models(options: argparse.Namespace, normal_spread: float) -> dict[str, Noise]:
+def _models(normal_spread: float) -> dict[str, Noise]:
     return {
         "normal": Noise(normal_spread),
-        "contaminated": Noise(normal_spread, options.slow_share, SLOW_SHIFT),
+        "contaminated": Noise(normal_spread, SLOW_SHARE, SLOW_SHIFT),
     }
 
 
@@ -331,7 +332,7 @@ def _floor_table(options: argparse.Namespace) -> str:
         (NORMAL_SPREAD, NOISY_SPREAD),
         (0.0, FLOOR_GAP),
     ):
-        for model, noise in _models(options, normal_spread).items():
+        for model, noise in _models(normal_spread).items():
             calls = floor_calls(draw_log_ratios(rng, noise, gap, options.simulations), floor)
             wrong_way = calls.wrong_way / options.simulations if gap > 0 else math.nan
             rows.append(
@@ -437,7 +438,7 @@ def _rejection_rows(
     options: argparse.Namespace, rng: np.random.Generator, normal_spread: float, n: int, gap: float
 ) -> list[list[str]]:
     rows = []
-    for model, noise in _models(options, normal_spread).items():
+    for model, noise in _models(normal_spread).items():
         draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
         rank = np.mean([reports.signed_rank_p(d) < reports.ALPHA for d in draws])
         sign = np.mean([sign_p(d) < reports.ALPHA for d in draws])
@@ -665,12 +666,6 @@ def _parser() -> argparse.ArgumentParser:
     flags: list[tuple[str, Callable[[str], object], object, str]] = [
         ("--seed", reports.count, SEED, "seed of the random generator"),
         ("--simulations", whole, SIMULATIONS, "simulated contests per table cell"),
-        (
-            "--slow-share",
-            reports.fraction,
-            SLOW_SHARE,
-            "share of slow processes; provisional, never measured",
-        ),
         ("--repetitions", whole, REPETITIONS, "repetitions of records 4 and 8"),
         ("--contenders", whole, CONTENDERS, "contenders of record 5"),
         ("--group-repetitions", whole, GROUP_REPETITIONS, "repetitions of record 5"),

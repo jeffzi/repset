@@ -132,7 +132,7 @@ def test_holm_rejects_when_a_p_sits_at_its_threshold_does_reject_it():
 def test_holm_rejects_when_a_step_fails_does_stop_there():
     p_values = [0.04, 0.01, 0.03]
 
-    rejects = simulate.holm_rejects(p_values, alpha=0.05)
+    rejects = simulate.holm_rejects(p_values)
 
     assert rejects == [False, True, False]
 
@@ -141,7 +141,7 @@ def test_holm_rejects_when_a_later_step_holds_does_hold_it_to_alpha_over_the_hyp
     # 0.01 < 0.05 / 3, then 0.02 < 0.05 / 2 though not 0.05 / 3, then 0.5 > 0.05.
     p_values = [0.02, 0.5, 0.01]
 
-    rejects = simulate.holm_rejects(p_values, alpha=0.05)
+    rejects = simulate.holm_rejects(p_values)
 
     assert rejects == [True, False, True]
 

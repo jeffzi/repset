@@ -207,13 +207,13 @@ function aaTables(set: string): DesignTable[] {
   return [
     ...tablesOf(
       `${CONTESTS}/analyze-aa.ts`,
-      ["cells", "timer", "spread", "windows", "floors", "position"],
+      ["cells", "timer", "windows", "floors", "position"],
       set,
       reports,
     ),
     ...tablesOf(
       `${CONTESTS}/noise.py`,
-      ["gaps", "spread", "size", "slowest", "slow-shape", "settled", "floor"],
+      ["gaps", "size", "slowest", "slow-shape", "settled", "floor"],
       set,
       reports,
     ),

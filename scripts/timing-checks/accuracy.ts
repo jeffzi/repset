@@ -147,11 +147,8 @@ function scenarioName(scenario: Scenario): string {
 }
 
 // ---------------------------------------------------------------------------
-// The rule
+// The command line
 // ---------------------------------------------------------------------------
-
-/** The rule the check judges by, which it names on its first line. */
-const RULE = "strict";
 
 /**
  * Refuses any command-line argument: the check takes none.
@@ -666,7 +663,7 @@ export function cpuName(cpus: CpuLister): string {
  *
  * @param readers - The two sides' readers; the real ones run `dist/cli.js` and the baseline case in
  *   `dist/child.js`.
- * @param print - Where the rule's line, then each scenario's lines go.
+ * @param print - Where each scenario's lines go.
  * @param cpus - Lists the host's logical CPUs; each outcome line names the first one's model.
  * @returns 1 when any scenario failed or any calibrated reading's timing lasted under `minTime`, 0
  *   otherwise.
@@ -683,7 +680,6 @@ export function runCheck(
   print: (text: string) => void,
   cpus: CpuLister = realCpus,
 ): 0 | 1 {
-  print(`rule: ${RULE}`);
   const cpu = cpuName(cpus);
   let failed = false;
   for (const scenario of SCENARIOS) {

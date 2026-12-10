@@ -20,8 +20,7 @@ import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 
 /**
- * The fewest repetitions a window can hold for an interval at level `1 − ALPHA` to exist, and the
- * fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
+ * The fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
  */
 export const MIN_WINDOW = fewestRepetitions(1);
 
@@ -42,8 +41,6 @@ export const DEFAULT_FLOOR_FACTORS = "1,1.25,1.5,2";
 /** One window of a contest's log ratios, read as a contest of its own would be. */
 export interface Window {
   readonly estimate: number;
-  /** Half the width of its 95 % interval, in log ratio. */
-  readonly halfWidth: number;
   /** Whether it holds enough nonzero log ratios to reach `p ≤ ALPHA` at all. */
   readonly passable: boolean;
   readonly passing: boolean;
@@ -159,19 +156,14 @@ function windowsOf(ratios: readonly number[], window: number): number[][] {
  * @param ratios - The per-repetition log ratios, in repetition order.
  * @param window - The repetitions in one window; the ratios left over after the last full window
  *   are dropped.
- * @returns Each window's estimate, 95 % half-width, and whether it can pass and passes `p ≤ ALPHA`.
- * @throws RangeError When `window` is too few for an interval at 95 %.
+ * @returns Each window's estimate, and whether it can pass and passes `p ≤ ALPHA`.
  */
 export function readWindows(ratios: readonly number[], window: number): Window[] {
-  return windowsOf(ratios, window).map((slice) => {
-    const [low, high] = signedRankInterval(slice, 1 - ALPHA);
-    return {
-      estimate: hodgesLehmann(slice),
-      halfWidth: (high - low) / 2,
-      passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
-      passing: signedRankP(slice) <= ALPHA,
-    };
-  });
+  return windowsOf(ratios, window).map((slice) => ({
+    estimate: hodgesLehmann(slice),
+    passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
+    passing: signedRankP(slice) <= ALPHA,
+  }));
 }
 
 /** Whether a window passes and its gap exceeds `factor` timer resolutions per call. */

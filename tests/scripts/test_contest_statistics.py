@@ -112,24 +112,6 @@ def test_body_spreads_when_body_has_repetitions_does_return_sd_of_log_ratios():
     assert spreads == {"apple": pytest.approx(0.1)}
 
 
-def test_main_when_bodies_differ_does_print_each_body_spread(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
-):
-    ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": [0.0, 0.1]}
-    path = bodies_report(_bodies_of_ratios(ratios))
-
-    noise.main([str(path), "--table", "spread"])
-
-    rows = [
-        line.split() for line in capsys.readouterr().out.splitlines() if line.startswith("node ")
-    ]
-    assert [row[:4] for row in rows] == [
-        ["node", "apple", "2", "14.1"],
-        ["node", "kiwi", "2", "28.3"],
-        ["node", "pear", "2", "7.1"],
-    ]
-
-
 def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):

@@ -428,7 +428,7 @@ function outcomesOn(
     },
     cpus,
   );
-  return { names, lastLines: printed.slice(1).map((text) => text.split("\n").at(-1)) };
+  return { names, lastLines: printed.map((text) => text.split("\n").at(-1)) };
 }
 
 describe("runCheck", () => {
@@ -498,7 +498,7 @@ describe("runCheck", () => {
 
       const { printed } = checkWith(readers);
 
-      expect(printed.slice(1).map((text) => text.split("\n").slice(0, 26))).toStrictEqual(
+      expect(printed.map((text) => text.split("\n").slice(0, 26))).toStrictEqual(
         names.map((name) =>
           [expect.any(String)].concat(
             pairLines(name, "first", firstRepset),

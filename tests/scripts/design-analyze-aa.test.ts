@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { analyzeAa } from "../../scripts/design/contests/analyze-aa.js";
+import { MIN_WINDOW } from "../../scripts/design/contests/report.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
 import type { Contest, ContestPair, MeasuredResult, Report } from "../../src/report.js";
 import {
@@ -36,7 +37,7 @@ import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
 const FACTORS = [1, 1.25, 1.5, 2];
-const TABLES = ["cells", "timer", "spread", "windows", "floors", "position"];
+const TABLES = ["cells", "timer", "windows", "floors", "position"];
 
 /** Seven log ratios that agree in sign, each of its own size. */
 const AGREEING = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07];
@@ -208,23 +209,23 @@ describe("analyze-aa", () => {
   });
 
   describe("when an argument is not valid", () => {
-    it.each<{ problem: string; args: readonly string[]; named: string }>([
+    it.each<{ problem: string; args: readonly string[]; named: readonly string[] }>([
       {
         problem: "a window that is not a number",
         args: ["--window", "apple", "kiwi.json"],
-        named: "apple",
+        named: ["apple"],
       },
       {
-        problem: "a window too short for an interval",
+        problem: "a window too short to pass, and the fewest repetitions that can",
         args: ["--window", "3", "kiwi.json"],
-        named: "3",
+        named: [String(MIN_WINDOW), "3"],
       },
     ])("exits 2 naming $problem", ({ args, named }) => {
       const run = runScript("analyze-aa.ts", args);
 
       expect(run.status).toBe(2);
       expect(firstLine(run.stderr)).toMatch(/^analyze-aa\.ts: /u);
-      expect(firstLine(run.stderr)).toMatch(wordsInOrder(named));
+      expect(firstLine(run.stderr)).toMatch(wordsInOrder(...named));
     });
   });
 });
@@ -342,52 +343,6 @@ describe("analyze-aa's timer table", () => {
   });
 });
 
-describe("analyze-aa's spread table", () => {
-  it.each([
-    { repetitions: 14, windows: "2" },
-    { repetitions: 13, windows: "1" },
-  ])(
-    "counts $windows full windows of 7 in $repetitions repetitions",
-    ({ repetitions, windows }) => {
-      const ratios = [...AGREEING, ...AGREEING].slice(0, repetitions);
-      const report = reportOfCells([cellOf(ratios)]);
-
-      const counted = cellOfTable(report, "spread", "windows");
-
-      expect(counted).toBe(windows);
-    },
-  );
-
-  it.each([
-    { window: "at p 6/128", ratios: [0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07], passing: "1" },
-    { window: "at p 10/128", ratios: [0.01, 0.02, -0.03, 0.04, 0.05, 0.06, 0.07], passing: "0" },
-  ])("counts a window $window as passing $passing times", ({ ratios, passing }) => {
-    const report = reportOfCells([cellOf(ratios)]);
-
-    const passed = cellOfTable(report, "spread", "pass");
-
-    expect(passed).toBe(passing);
-  });
-
-  describe("when the cell fills no window", () => {
-    it.each(["low", "high", "window sd", "half-width"])("prints - for %s", (column) => {
-      const report = reportOfCells([cellOf(AGREEING.slice(0, 3))]);
-
-      const printed = cellOfTable(report, "spread", column);
-
-      expect(printed).toBe("-");
-    });
-  });
-
-  it("reads each window's interval at 95 %, whatever the joint level", () => {
-    const report = reportOfCells([cellOf(AGREEING)]);
-
-    const halfWidth = cellOfTable(report, "spread", "half-width", 3);
-
-    expect(halfWidth).toBe("2.00 %");
-  });
-});
-
 describe("analyze-aa's windows table", () => {
   // Report 1: a window agreeing in sign, one with a zero and six agreeing (still able to pass), one
   // with two zeros (unable to pass), one alternating in sign (able to pass, failing). Report 2: one
@@ -426,6 +381,31 @@ describe("analyze-aa's windows table", () => {
       expect(printed).toStrictEqual(counts);
     },
   );
+
+  it.each([
+    { repetitions: 14, windows: "2" },
+    { repetitions: 13, windows: "1" },
+  ])(
+    "counts $windows full windows of 7 in $repetitions repetitions",
+    ({ repetitions, windows }) => {
+      const report = reportOfCells([cellOf([...AGREEING, ...AGREEING].slice(0, repetitions))]);
+
+      const lines = analyzed([report], { table: "windows" });
+
+      expect(cellAt(lines, "windows", "total")).toBe(windows);
+    },
+  );
+
+  it.each([
+    { window: "at p 6/128", ratios: [0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07], passing: "1" },
+    { window: "at p 10/128", ratios: [0.01, 0.02, -0.03, 0.04, 0.05, 0.06, 0.07], passing: "0" },
+  ])("counts a window $window as passing $passing times", ({ ratios, passing }) => {
+    const report = reportOfCells([cellOf(ratios)]);
+
+    const lines = analyzed([report], { table: "windows" });
+
+    expect(cellAt(lines, "pass", "total")).toBe(passing);
+  });
 
   it("prints - for the rate when no window can pass", () => {
     const report = reportOfCells([cellOf([0, 0, ...AGREEING.slice(2)])]);

@@ -8,7 +8,6 @@ is process-to-process noise. `--table <name>` prints one table alone:
 - **gaps** (record 1): the largest gap between the two processes of a repetition,
   exp(|ln(b / a)|) - 1, and the quietest and noisiest body by the spread of their paired log ratio
   (its standard deviation, in percent of the log), with their ratio.
-- **spread** (record 1): each body's spread.
 - **size** (record 1): the rank correlation between a body's size (the median of its processes'
   medians per call) and its spread, near zero when size does not order the spreads; beside it the
   number of bodies and the smallest correlation that differs from zero at 0.05, two-sided, counted
@@ -366,16 +365,6 @@ def _gaps_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     return reports.table("Record 1: two processes of identical code", header, rows)
 
 
-def _spread_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
-    rows = [
-        [runtime, body, str(len(bodies[body])), reports.percent(spread, 1)]
-        for runtime, bodies in sorted(loaded.paired.items())
-        for body, spread in sorted(body_spreads(bodies).items())
-    ]
-    header = ["runtime", "body", "repetitions", "spread of ln(b / a)"]
-    return reports.table("Record 1: spread of the paired log ratio per body", header, rows)
-
-
 def _size_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     rows = []
     for runtime, bodies in sorted(loaded.paired.items()):
@@ -501,7 +490,6 @@ def _floor_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
 
 TABLES: dict[str, Callable[[_Loaded, argparse.Namespace], str]] = {
     "gaps": _gaps_table,
-    "spread": _spread_table,
     "size": _size_table,
     "slowest": _slowest_table,
     "slow-shape": _slow_shape_table,

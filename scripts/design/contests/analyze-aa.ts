@@ -1,15 +1,12 @@
 /**
  * Reads A/A contest reports, whose contests pit two copies `a` and `b` of one function against each
- * other, and prints six tables, one row per cell (a contest on one runtime) unless said otherwise:
+ * other, and prints five tables, one row per cell (a contest on one runtime) unless said otherwise:
  *
  * - `cells`: the exact interval of the per-repetition log ratio at the joint level over every cell,
  *   whether it includes 1×, and the contest's verdict.
  * - `timer`: the median of `a`, the repetitions of equal medians, how many process medians are
  *   distinct, the timer's resolution per call and floor, the gap the command's ratio stands for, and
  *   the processes that discarded their first timing attempt.
- * - `spread`: the per-repetition spread, then the null spread across windows of the default
- *   repetition count: the windows, those passing, the lowest and highest estimate, their spread
- *   and the median window's 95 % half-width.
  * - `windows`: per report and in total, the windows, those holding enough nonzero log ratios to pass
  *   at all, those passing, and the rate among the former.
  * - `floors`: per report and in total, the passing windows whose gap clears each factor's floor.
@@ -20,7 +17,7 @@
  *     [--floor-factors <list>] [--table <name>] <report.json>...
  *
  * `--cells` is the joint family's size (default: the report's own contests, one per body and
- * runtime); `--window` is the repetitions in one window of the null spread (default: the count
+ * runtime); `--window` is the repetitions in one window of the windows and floors tables (default: the count
  * repset runs for a two-contender contest that measures time and sets no count);
  * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to count (default
  * `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table alone.
@@ -39,7 +36,6 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
-import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned } from "../../../src/utils.js";
 import { countOption } from "./command.js";
@@ -57,7 +53,6 @@ import {
   type ReadReport,
   readWindows,
   runAnalysis,
-  standardDeviation,
   tableNames,
   tableSections,
   timedContender,
@@ -65,7 +60,7 @@ import {
   type Window,
 } from "./report.js";
 
-const TABLES = ["cells", "timer", "spread", "windows", "floors", "position"] as const;
+const TABLES = ["cells", "timer", "windows", "floors", "position"] as const;
 
 type TableName = (typeof TABLES)[number];
 
@@ -79,7 +74,7 @@ interface AaOptions extends AnalysisOptions {
    * each report's number of contests.
    */
   readonly cells?: number | undefined;
-  /** The repetitions in one window of the null spread. */
+  /** The repetitions in one window of the windows and floors tables. */
   readonly window: number;
 }
 
@@ -140,7 +135,7 @@ function pairIds(contest: Contest): { readonly a: string; readonly b: string } {
  * @param contest - The contest, on one runtime.
  * @param place - The report's place among the reports, from 1.
  * @param level - The intervals' level.
- * @param window - The repetitions in one window of the null spread.
+ * @param window - The repetitions in one window of the windows and floors tables.
  * @returns The cell, or `undefined` when a contender failed.
  * @throws RangeError When the contest does not have exactly two contenders, or its two contenders
  *   ran different repetitions.
@@ -183,7 +178,7 @@ function cellOf(
  *
  * @param read - The report, with the path it was read from.
  * @param place - The report's place among the reports, from 1.
- * @param options - The joint family's size and the null spread's window.
+ * @param options - The joint family's size and the windows' repetitions.
  * @returns The header lines, naming each cell a contender failed in, and the other cells.
  * @throws RangeError When a contest does not have exactly two contenders, or its two contenders ran
  *   different repetitions.
@@ -265,28 +260,6 @@ function timerTable(cells: readonly Cell[]): string[] {
   return aligned([...header, "gap", "retried"], rows);
 }
 
-/** The spread table: each cell's per-repetition spread and its windows' spread. */
-function spreadTable(cells: readonly Cell[]): string[] {
-  const rows = cells.map((cell) => {
-    const estimates = cell.windows.map(({ estimate }) => estimate).toSorted((x, y) => x - y);
-    const [lowest, highest] = [estimates[0], estimates.at(-1)];
-    const halfWidths = cell.windows.map(({ halfWidth }) => halfWidth);
-    return [
-      String(cell.report),
-      cell.name,
-      percentOf(standardDeviation(cell.ratios), 2),
-      String(cell.windows.length),
-      String(cell.windows.filter(({ passing }) => passing).length),
-      lowest === undefined ? "-" : percent(lowest),
-      highest === undefined ? "-" : percent(highest),
-      estimates.length < 2 ? "-" : percentOf(standardDeviation(estimates), 2),
-      halfWidths.length === 0 ? "-" : percentOf(medianOf(halfWidths), 2),
-    ];
-  });
-  const header = ["report", "cell", "sd", "windows", "pass", "low", "high", "window sd"];
-  return aligned([...header, "half-width"], rows);
-}
-
 /** The rows of a per-report table, then its total row, from each report's windows. */
 function perReport(
   reports: readonly ReportCells[],
@@ -365,7 +338,7 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * Analyzes A/A contest reports.
  *
  * @param reports - The reports, each with the path it was read from.
- * @param options - The joint family's size, the null spread's window, the floor factors, and the
+ * @param options - The joint family's size, the windows' repetitions, the floor factors, and the
  *   one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
  * @throws Error listing the tables' names when the table asked for is none of them.
@@ -379,7 +352,6 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
   const tables: Record<TableName, () => string[]> = {
     cells: () => cellsTable(cells),
     timer: () => timerTable(cells),
-    spread: () => spreadTable(cells),
     windows: () => windowsTable(read),
     floors: () => floorsTable(read, options.floorFactors),
     position: () => positionTable(read),
@@ -394,8 +366,8 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
  * @returns The options.
  * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
  * @throws Error saying what is wrong when `--cells` or `--window` is not a whole number of 1 or
- *   more, the window is too short for an interval at level `1 − ALPHA`, a floor factor is not a
- *   number above 0, or no report is named.
+ *   more, the window is under `MIN_WINDOW`, the fewest repetitions that can pass, a floor factor
+ *   is not a number above 0, or no report is named.
  * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseAaArgs(args: readonly string[]): AaOptions {
@@ -414,8 +386,7 @@ function parseAaArgs(args: readonly string[]): AaOptions {
   const window = countOption("--window", parsed.values.window);
   if (window < MIN_WINDOW) {
     throw new Error(
-      `--window needs ${MIN_WINDOW} or more for an interval at ${percentOf(1 - ALPHA, 0)}, ` +
-        `got ${window}`,
+      `--window needs ${MIN_WINDOW} or more, the fewest repetitions that can pass, got ${window}`,
     );
   }
   const shared = analysisOptions(TABLES, {

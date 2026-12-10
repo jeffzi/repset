@@ -1,6 +1,6 @@
 import { afterEach, beforeEach } from "vitest";
 
-import type { CollectionDetector, MemoryProbe, SampleReading } from "../../src/child.js";
+import type { CollectionDetector, MemoryProbe, SampleReading } from "../src/child.js";
 
 /** The slot where the `lifecycle.ts` and `contest.ts` child fixtures record each callback they run. */
 export const CALLS = Symbol.for("repset.child-calls");

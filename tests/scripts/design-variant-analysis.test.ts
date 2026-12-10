@@ -9,13 +9,7 @@ import {
   type VariantReading,
 } from "../../scripts/design/timing/variant-analysis.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
-import {
-  cellAt,
-  ESTIMATES,
-  ratioPercent,
-  SLOW_COUNTS,
-  tableOf,
-} from "../helpers/contest-scripts.js";
+import { cellAt, ESTIMATES, ratioPercent, SLOW_COUNTS, tableOf } from "../contest-scripts.js";
 
 const REPSET = "repset";
 const VARIANT = "unrolled";

@@ -1,17 +1,3 @@
-import { setFlagsFromString } from "node:v8";
-import { runInNewContext } from "node:vm";
-
-import { property } from "../../src/utils.js";
-
-/** A timer resolution fine enough that 100 ms samples span far more than 200 times the resolution. */
-export const FINE_RESOLUTION = 2 ** -10;
-
-/** A timer resolution coarse enough that short samples span few multiples of the resolution or none. */
-export const COARSE_RESOLUTION = 2 ** -4;
-
-/** The resolution of the scripted clock, in milliseconds. */
-export const STEP_MS = 0.125;
-
 /** A state a recorded lifecycle builds, named by how many states were built before it. */
 export interface RecordedWorld {
   readonly id: number;
@@ -107,28 +93,5 @@ export function recordedLifecycle(options: LifecycleOptions): RecordedLifecycle 
     log,
     live,
     built,
-  };
-}
-
-/**
- * Exposes V8's garbage collector by enabling the `--expose-gc` flag for the whole process.
- *
- * @returns A function that runs a major garbage collection when called.
- * @throws {Error} When V8 exposes no `gc` function after the flag is set.
- */
-export function enabledGc(): () => void {
-  setFlagsFromString("--expose-gc");
-  const gc: unknown = runInNewContext("gc");
-  if (typeof gc !== "function") throw new Error("V8 exposed no gc function");
-  return () => {
-    Reflect.apply(gc, undefined, []);
-  };
-}
-
-/** A collector that logs into `collections` each call as `minor` or `full`. */
-export function loggingCollector(collections: string[]): NodeJS.GCFunction {
-  return (options?: NodeJS.GCOptions | boolean) => {
-    collections.push(property(options, "type") === "minor" ? "minor" : "full");
-    return Promise.resolve();
   };
 }

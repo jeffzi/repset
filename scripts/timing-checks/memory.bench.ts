@@ -5,15 +5,15 @@
 // array that `setup` builds before each call, so its timing depends on per-call state as
 // `setupPerCall` cases do. `bench` comes from the built entry, so the measuring child loads one
 // copy of repset, the built one, as a user's child does.
-import { bench } from "../dist/index.js";
+import { bench } from "../../dist/index.js";
+import { BODIES, BODY_NAMES, buildState } from "./accuracy-bodies.js";
 import {
   allocate,
   memoryBenchName,
   newHolder,
   scatteredValues,
   sortValues,
-} from "./check-memory-timing-bodies.js";
-import { BODIES, BODY_NAMES, buildState } from "./check-timing-accuracy/bodies.js";
+} from "./memory-bodies.js";
 
 for (const name of BODY_NAMES) {
   bench(memoryBenchName(name), { setup: buildState, fn: BODIES[name] });

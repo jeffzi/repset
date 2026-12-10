@@ -68,12 +68,13 @@ import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
-import { isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../check-timing-accuracy.js";
+import { medianOf } from "../../../src/run.js";
+import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
+import type { RunEnd } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
+import { medianText } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
-import { type GrownReading, type Growth, growthTable, stepsTable } from "./growth-tables.js";
 import {
   acceptedRounds,
   checkRounds,
@@ -98,6 +99,96 @@ import {
   writtenAt,
 } from "./process-rounds.js";
 import { analysisLines, type VariantReading } from "./variant-analysis.js";
+
+/** What a `growth` process's warmup did, as its child wrote it. */
+interface Growth {
+  /** The clock step, in nanoseconds. */
+  readonly stepNs: number;
+  /** Whether the warmup read a sample with no clock change, so its count grew by the factor. */
+  readonly applied: boolean;
+  readonly warmupSamples: number;
+  readonly callsPerSample: number;
+  readonly warmupMs: number;
+}
+
+/** A `growth` process that read: its reading and what its warmup did. */
+interface GrownReading extends VariantReading {
+  readonly reading: number;
+  readonly growth: Growth;
+}
+
+/**
+ * The `steps` table: per body and runtime, the median time per call in clock steps.
+ *
+ * @param grown - The `growth` processes that read.
+ * @returns The table's lines.
+ */
+function stepsTable(grown: readonly GrownReading[]): string[] {
+  const cells = Map.groupBy(grown, ({ body, runtime }) => JSON.stringify([body, runtime]));
+  const rows = [...cells.values()].map((cell) => {
+    const { body, runtime } = valueAt(cell, 0);
+    const steps = medianOf(cell.map(({ reading, growth }) => reading / growth.stepNs));
+    return [body, runtime, String(cell.length), steps.toFixed(3)];
+  });
+  return [
+    "# steps: median time per call in clock steps over every factor",
+    ...aligned(["body", "runtime", "processes", "steps"], rows),
+  ];
+}
+
+/** The `growth` table's groups of a factor's processes, by whether the warmup applied it. */
+const GROUPS = [
+  ["applied", true],
+  ["other", false],
+] as const;
+
+/**
+ * The `growth` table: per body, runtime, factor and group, the processes and their medians.
+ *
+ * @param grown - The `growth` processes that read.
+ * @returns The table's lines.
+ */
+function growthTable(grown: readonly GrownReading[]): string[] {
+  const cells = Map.groupBy(grown, ({ body, runtime, variant }) =>
+    JSON.stringify([body, runtime, variant]),
+  );
+  const rows = [...cells.values()].flatMap((cell) => {
+    const { body, runtime, variant } = valueAt(cell, 0);
+    return GROUPS.map(([group, applied]) => {
+      const members = cell.filter((line) => line.growth.applied === applied);
+      return [
+        body,
+        runtime,
+        variant,
+        group,
+        String(members.length),
+        medianText(
+          members.map(({ growth }) => growth.warmupSamples),
+          1,
+        ),
+        medianText(
+          members.map(({ growth }) => growth.callsPerSample),
+          1,
+        ),
+        medianText(
+          members.map(({ growth }) => growth.warmupMs),
+          1,
+        ),
+        medianText(
+          members.map(({ reading }) => reading),
+          2,
+        ),
+      ];
+    });
+  });
+  return [
+    "# growth: applied when warmup read no clock change; medians; warmup in ms, reading in ns/call",
+    ...aligned(
+      ["body", "runtime", "factor", "group", "processes", "samples", "calls", "warmup", "reading"],
+      rows,
+    ),
+  ];
+}
 
 const PROGRAM = "timing-loop-variants.ts";
 

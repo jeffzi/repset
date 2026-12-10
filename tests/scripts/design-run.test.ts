@@ -26,12 +26,12 @@ import {
   seriesArgs,
   type SeriesInput,
   seriesStreams,
-} from "../helpers/design-series.js";
-import { ROOT } from "../helpers/fixture-path.js";
-import { reportAt } from "../helpers/report-file.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir, temporaryProject } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../design-series.js";
+import { ROOT } from "../fixture-path.js";
+import { reportAt } from "../report-file.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const RUN_SCRIPT = "scripts/design/contests/run.ts";
 

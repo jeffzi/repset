@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
-import { measureRequest, TIME_ONLY } from "./helpers/fake-children.js";
-import { fixturePath, ROOT } from "./helpers/fixture-path.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./helpers/spawn-limits.js";
+import { measureRequest, TIME_ONLY } from "./fake-children.js";
+import { fixturePath, ROOT } from "./fixture-path.js";
+import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
 /** The absolute path of the child fixture `name`. */
 function fixture(name: string): string {

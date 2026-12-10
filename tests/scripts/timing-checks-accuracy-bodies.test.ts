@@ -5,7 +5,7 @@ import {
   BODY_NAMES,
   buildState,
   positionSum,
-} from "../../scripts/check-timing-accuracy/bodies.js";
+} from "../../scripts/timing-checks/accuracy-bodies.js";
 
 describe("buildState", () => {
   it("places every point at 0 with velocities cycling through seven steps of 0.001 from 0", () => {

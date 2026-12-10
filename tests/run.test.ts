@@ -7,7 +7,7 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
 import { runOnce } from "../src/run.js";
-import { expectConfigError } from "./helpers/config-error.js";
+import { expectConfigError } from "./config-error.js";
 import {
   answered,
   APPLE,
@@ -27,16 +27,9 @@ import {
   type StartChild,
   startsNoChild,
   stopped,
-} from "./helpers/fake-children.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import {
-  cpu,
-  DISCOVERY,
-  measuresAll,
-  type RunInput,
-  runHere,
-  starter,
-} from "./helpers/run-here.js";
+} from "./fake-children.js";
+import { fixturePath } from "./fixture-path.js";
+import { cpu, DISCOVERY, measuresAll, type RunInput, runHere, starter } from "./run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");

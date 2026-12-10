@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
-import { property } from "../../src/utils.js";
+import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
+import { property } from "../src/utils.js";
 import { fakeClock } from "./design-series.js";
 import { temporaryDir } from "./temporary-dir.js";
 

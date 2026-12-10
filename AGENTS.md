@@ -131,69 +131,22 @@ user and wait for explicit approval; never promote a suppression into config on 
 ## Module layout
 
 A line-count check caps a file's code lines and a function's: `max-lines` and
-`max-lines-per-function` in `.oxlintrc.json`, with a higher file cap for tests, and
-`[tool.pymaxlines]` in `pyproject.toml` for the Python under `scripts/`. Blank lines and comments,
-TSDoc included, are not code lines. The cap marks a file that holds more than one concern; it is not
-a budget. These rules decide where code lives. A reason that is not written here does not move code:
-apply the rules as written and report the reason in one line.
+`max-lines-per-function` in `.oxlintrc.json`, with a higher file cap for tests. Blank lines and
+comments, TSDoc included, are not code lines. The cap marks a file that holds more than one concern;
+it is not a budget.
 
-A module's **importers** are the project modules that import it in any form: a static `import`, an
-`import type`, an `export … from`, or a dynamic `import()`. Tests, files under `scripts/`, and the
-package entries (the modules `package.json` `exports` and `bin` point to) are not importers. To
-**fold** a module is to move all of it into another module and delete the file.
+Before adding, moving, splitting or folding a module, or creating, removing or renaming a directory,
+load `Skill(organize-code)`: its rules decide where code lives. This project's own layout facts (its
+entry files, what each top-level directory holds and may import) belong under `## Project layout`,
+never here.
 
-**Registration is not use.** A module that only registers another (a command, a handler, a plugin)
-and never calls it is neither its user nor its home, and does not count among its importers. A
-module that nothing but its registrar imports is a module of its own at any size; one that other
-modules also import is placed by those importers alone.
+## Project layout
 
-The **generic-helpers module**, `src/utils.ts`, holds code that passes this admission test: it names
-no project type, imports nothing, Node built-ins (`node:` modules) included, and would make sense
-pasted unchanged into an unrelated repository. The measure modules import it and load in a browser
-page, so code that needs a Node built-in goes to its home under rule 2's later tests instead.
-
-1. **New code goes in the module that uses it.** One user: that module. No new file until rule 2 or
-   rule 6 calls for one.
-2. **Shared code goes to its home.** When two or more modules use it, the first of these that
-   applies:
-   - It passes the admission test: the generic-helpers module.
-   - One of its importers is already imported by every other importer: that importer is the home,
-     because nobody loads the code without loading it. The home must use the code at runtime, and
-     the fold must not turn another module's `import type` of the home into a runtime import.
-   - It is a rule about one project type (a predicate, a constructor, a conversion) and every user
-     already imports the module that defines the type: beside the type.
-   - Otherwise: an existing module you have read that already owns that concern, or a module of its
-     own, named for what it does, whatever its size.
-3. **A module that has a home folds into it.** A module with one importer folds into that importer.
-   A shared module that passes the admission test folds into the generic-helpers module. Any other
-   shared module whose importers satisfy the second test in rule 2 folds into that home. A module
-   nothing in the project imports (a package entry, a script under `scripts/`) stands.
-4. **Only size and the name block a fold**: the target would exceed the cap, summing the code lines
-   of every file that goes into it, or the target's name would no longer say what everything in it
-   does (rule 5).
-
-   None of these block a fold: "it is a distinct concern", "it is pure logic", "it is easier to test
-   alone", "it is one of several alike", "reusable later", "keeps the importer small", "matches the
-   existing small modules". Small modules already in the tree are debt, not precedent: report one
-   that has a home and no block, and fold it when asked.
-
-5. **Never pool.** Merging two modules when neither imports the other is pooling, whatever the file
-   count gained. A module's name says what everything in it does; a name that fits only because it
-   is wide (`helpers`, `common`, `shared`, `core`, `misc`) marks a pool. The generic-helpers module
-   is the one exemption from both sentences: the admission test, not its name, decides what belongs
-   in it, and it obeys the cap like any file.
-6. **At the cap, move one whole concern**: the code least tied to the rest that changes together for
-   one reason. The code just added is never the concern that moves. It goes to a new module named
-   for what it does, or to an existing module you have read that already owns that concern. The file
-   must land under the cap; if it does not, pick a different, larger concern. Never move just enough
-   to pass, never top up the move with unrelated code, and never compress code to fit. The module
-   carved out stands for as long as folding it back would exceed the cap.
-7. **A directory is a group of modules that each stand under these rules.** It holds no `index.ts`
-   unless that file is a package entry. When folding leaves a directory with one module, the
-   directory becomes that module (`src/cli/run.ts` becomes `src/cli.ts`).
-8. **One import path per name.** Import a name from the module that defines it. Only a package entry
-   re-exports, and only its public API; no project module imports from an entry. Every other module
-   exports only names it defines, never `export … from`.
+- The generic-helpers module is `src/utils.ts`. The measure modules import it and load in a browser
+  page, so code that needs a Node built-in goes to its home under the shared-code rule instead.
+- Tests, files under `scripts/`, and the package entries (the modules `package.json` `exports` and
+  `bin` point to) are not importers.
+- `[tool.pymaxlines]` in `pyproject.toml` caps the Python under `scripts/`.
 
 ## Doc comments
 

@@ -19,10 +19,10 @@ import {
   memoryOf,
   type Readings,
   stopped,
-} from "./helpers/fake-children.js";
-import { repeated } from "./helpers/repeated.js";
-import { bytesPerCall, nsPerCall } from "./helpers/report-results.js";
-import { type Answer, JOIN, LOOP, PLUS, type RunInput, runCases } from "./helpers/run-here.js";
+} from "./fake-children.js";
+import { repeated } from "./repeated.js";
+import { bytesPerCall, nsPerCall } from "./report-results.js";
+import { type Answer, JOIN, LOOP, PLUS, type RunInput, runCases } from "./run-here.js";
 
 /** Each measurement of `result` as its repetition, its order in the repetition and its median. */
 function measurementsOf(result: Result): (number | null)[][] {

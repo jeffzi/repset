@@ -12,8 +12,8 @@ import {
   measuredOutcome,
   measuringStarter,
   TIME_ONLY,
-} from "./helpers/fake-children.js";
-import { HERE, JOIN, LOOP, PLUS, SEED } from "./helpers/run-here.js";
+} from "./fake-children.js";
+import { HERE, JOIN, LOOP, PLUS, SEED } from "./run-here.js";
 
 /** One child `startEach` started: its runtime, case id, repetition and order in it. */
 interface Started {

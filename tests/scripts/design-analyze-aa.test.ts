@@ -20,9 +20,9 @@ import {
   steadyAt,
   tableRows,
   WIDE_RATIOS,
-} from "../helpers/contest-scripts.js";
-import { errorOf } from "../helpers/error-of.js";
-import { runtimeOf } from "../helpers/fake-children.js";
+} from "../contest-scripts.js";
+import { errorOf } from "../error-of.js";
+import { runtimeOf } from "../fake-children.js";
 import {
   contender,
   contenderOver,
@@ -31,8 +31,8 @@ import {
   processesAt,
   reportOf,
   type Runtime,
-} from "../helpers/report-results.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../report-results.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
 const FACTORS = [1, 1.25, 1.5, 2];

@@ -1,12 +1,12 @@
 /**
- * The memory timing check: for each body of `check-memory-timing.bench.ts`, on Node, it pairs one
+ * The memory timing check: for each body of `memory.bench.ts`, on Node, it pairs one
  * run of the built repset command with `--measure time` with one run with
  * `--measure time,memory,retained`, back to back, and judges the pairs with
- * `check-timing-accuracy/verdict.ts`: timing alone is the verdict's baseline side, timing with memory
+ * `verdict.ts`: timing alone is the verdict's baseline side, timing with memory
  * measured its repset side. Memory measured means the whole memory pass, its pairs and its retained
  * readings, since both run after timing in the child that timed the case.
  *
- *   node --import tsx scripts/check-memory-timing.ts
+ *   node --import tsx scripts/timing-checks/memory.ts
  *
  * Run it from the repository root, as the Taskfile does: every path it hands a child is relative to
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
@@ -15,15 +15,11 @@
  */
 import { join } from "node:path";
 
-import type { MeasuredResult } from "../src/report.js";
-import {
-  MEMORY_BODY_NAMES,
-  type MemoryBodyName,
-  memoryBenchName,
-} from "./check-memory-timing-bodies.js";
-import { PAIRS, readRepsetRun, type RepsetReading } from "./check-timing-accuracy.js";
-import { roundLines, scenarioLine, type SideLabels } from "./check-timing-accuracy/round-lines.js";
-import { judgeScenario, type Pairs } from "./check-timing-accuracy/verdict.js";
+import type { MeasuredResult } from "../../src/report.js";
+import { PAIRS, readRepsetRun, type RepsetReading } from "./accuracy.js";
+import { MEMORY_BODY_NAMES, type MemoryBodyName, memoryBenchName } from "./memory-bodies.js";
+import { roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
+import { judgeScenario, type Pairs } from "./verdict.js";
 
 /** The two sides of a pair: each takes one reading of a body. */
 export interface Readers {
@@ -37,7 +33,7 @@ type Side = keyof Readers;
 
 type Pair = Readonly<Record<Side, RepsetReading>>;
 
-const BENCH_FILE = join("scripts", "check-memory-timing.bench.ts");
+const BENCH_FILE = join("scripts", "timing-checks", "memory.bench.ts");
 
 const MEASURE: Readonly<Record<Side, string>> = {
   alone: "time",

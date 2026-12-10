@@ -17,7 +17,7 @@ import {
   type MeasureKinds,
   RETAINED_ONLY,
   TIME_ONLY,
-} from "./helpers/fake-children.js";
+} from "./fake-children.js";
 import {
   apricot,
   bodyCallsSinceRead,
@@ -34,12 +34,12 @@ import {
   samples,
   START_CALLS,
   useCallList,
-} from "./helpers/fake-memory-probe.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import { resetRegistry } from "./helpers/registry.js";
-import { repeated } from "./helpers/repeated.js";
-import { MEASURE_TIMEOUT_MS } from "./helpers/spawn-limits.js";
-import { enabledGc } from "./measure/fixtures.js";
+} from "./fake-memory-probe.js";
+import { fixturePath } from "./fixture-path.js";
+import { enabledGc } from "./garbage-collector.js";
+import { resetRegistry } from "./registry.js";
+import { repeated } from "./repeated.js";
+import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
 
 /** The absolute path of the child fixture `name`. */
 function fixture(name: string): string {

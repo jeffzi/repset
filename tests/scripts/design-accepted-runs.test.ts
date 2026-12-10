@@ -22,10 +22,10 @@ import {
   runFilesIn,
   seriesArgs,
   seriesStreams,
-} from "../helpers/design-series.js";
-import { fakeMachine, QUIET } from "../helpers/round-series.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../design-series.js";
+import { fakeMachine, QUIET } from "../round-series.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 /** The names in `dir` that are neither a run's file nor the rejected directory. */
 function setFilesIn(dir: string): string[] {

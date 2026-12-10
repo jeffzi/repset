@@ -8,15 +8,15 @@ import type {
   MeasuredTime,
   MeasureRequest,
   OnceRequest,
-} from "../../src/child-protocol.js";
+} from "../src/child-protocol.js";
 import type {
   findRuntime,
   FoundRuntime,
   Outcome,
   StartOptions,
   startChild,
-} from "../../src/children.js";
-import type { Statistics } from "../../src/measure/measure.js";
+} from "../src/children.js";
+import type { Statistics } from "../src/measure/measure.js";
 
 export type StartChild = typeof startChild;
 export type FindRuntime = typeof findRuntime;

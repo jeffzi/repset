@@ -51,6 +51,7 @@ import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned, thrownMessage, valueAt } from "../../../src/utils.js";
+import { readReport } from "../../read-report.js";
 import {
   caseFailure,
   CLI,
@@ -58,8 +59,7 @@ import {
   type RunEnd,
   TS_LOADER,
   unfinishedRun,
-} from "../../check-timing-accuracy.js";
-import { readReport } from "../../read-report.js";
+} from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import {
   halfWidthOf,

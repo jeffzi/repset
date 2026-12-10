@@ -68,7 +68,7 @@ import {
   type RunEnd,
   throwSpawnError,
   TS_LOADER,
-} from "../../check-timing-accuracy.js";
+} from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT, countOption } from "./command.js";
 import {
   type KeptComparison,

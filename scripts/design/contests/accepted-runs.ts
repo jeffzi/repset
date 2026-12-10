@@ -17,7 +17,7 @@ import { loadavg } from "node:os";
 import { basename, extname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { howRunEnded, type RunEnd } from "../../check-timing-accuracy.js";
+import { howRunEnded, type RunEnd } from "../../timing-checks/accuracy.js";
 import { type Build, buildMarks, buildOf } from "./build-state.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 

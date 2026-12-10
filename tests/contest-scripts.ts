@@ -1,9 +1,9 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join } from "node:path";
 
-import type { ReadReport } from "../../scripts/design/contests/report.js";
-import { signedPercent } from "../../scripts/design/contests/report.js";
-import type { ContestPair, Report } from "../../src/report.js";
+import type { ReadReport } from "../scripts/design/contests/report.js";
+import { signedPercent } from "../scripts/design/contests/report.js";
+import type { ContestPair, Report } from "../src/report.js";
 import { ROOT } from "./fixture-path.js";
 import { temporaryProject } from "./temporary-dir.js";
 

@@ -1,8 +1,8 @@
 /**
  * The timing accuracy check: for each scenario, one per runtime, count mode and body, it pairs one
  * run of the built repset command with one run of the baseline loop, back to back, and judges the
- * pairs with `check-timing-accuracy/verdict.ts`. The baseline is the body's bare loop, registered
- * as its own case in `check-timing-accuracy/timing-accuracy.bench.ts` and run inside repset's own
+ * pairs with `verdict.ts`. The baseline is the body's bare loop, registered
+ * as its own case in `accuracy.bench.ts` and run inside repset's own
  * child entry, `dist/child.js`, started with repset's runtime flags.
  *
  * Both sides load the same file, but their processes differ in more than the code around the timed
@@ -26,7 +26,7 @@
  * `dist/`, repset's calls per sample and sample count, the runtime flags, and the child entry's
  * startup. A regression there moves both sides alike, so the check cannot see it.
  *
- *   node --import tsx scripts/check-timing-accuracy.ts
+ *   node --import tsx scripts/timing-checks/accuracy.ts
  *
  * Every significant difference that a confirmation round repeats fails a scenario, at no margin:
  * a shared runner's noise can tip that strict verdict, so do not add a margin to quiet it. The
@@ -42,21 +42,22 @@ import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import type { OnceRequest } from "../src/child-protocol.js";
-import { readResult } from "../src/child-result.js";
-import { childRuntimeFlags, findRuntime, howItEnded } from "../src/children.js";
-import { CALLS_PER_SAMPLE } from "../src/command-line.js";
-import type { SamplingReport } from "../src/measure/measure.js";
-import { RUNTIMES, type Runtime } from "../src/measure/runtime.js";
-import { DEFAULT_TIMEOUT } from "../src/options.js";
+import type { OnceRequest } from "../../src/child-protocol.js";
+import { readResult } from "../../src/child-result.js";
+import { childRuntimeFlags, findRuntime, howItEnded } from "../../src/children.js";
+import { CALLS_PER_SAMPLE } from "../../src/command-line.js";
+import type { SamplingReport } from "../../src/measure/measure.js";
+import { RUNTIMES, type Runtime } from "../../src/measure/runtime.js";
+import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import {
   type FailedResult,
   firstFailedResult,
   type MeasuredResult,
   type Report,
-} from "../src/report.js";
-import { RESULT_FD } from "../src/result-fd.js";
-import { property } from "../src/utils.js";
+} from "../../src/report.js";
+import { RESULT_FD } from "../../src/result-fd.js";
+import { property } from "../../src/utils.js";
+import { readReport } from "../read-report.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
@@ -66,19 +67,9 @@ import {
   benchName,
   COUNT_MODES,
   type CountMode,
-} from "./check-timing-accuracy/bodies.js";
-import {
-  pairPlace,
-  roundLines,
-  scenarioLine,
-  type SideLabels,
-} from "./check-timing-accuracy/round-lines.js";
-import {
-  judgeScenario,
-  type Pairs,
-  type ScenarioVerdict,
-} from "./check-timing-accuracy/verdict.js";
-import { readReport } from "./read-report.js";
+} from "./accuracy-bodies.js";
+import { pairPlace, roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
+import { judgeScenario, type Pairs, type ScenarioVerdict } from "./verdict.js";
 
 // ---------------------------------------------------------------------------
 // Scenarios, readings and constants
@@ -140,7 +131,7 @@ interface Round {
 }
 
 export const CLI = join("dist", "cli.js");
-const BENCH_FILE = join("scripts", "check-timing-accuracy", "timing-accuracy.bench.ts");
+const BENCH_FILE = join("scripts", "timing-checks", "accuracy.bench.ts");
 export const TS_LOADER = "tsx";
 const CHILD_ENTRY = join("dist", "child.js");
 

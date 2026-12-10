@@ -11,8 +11,8 @@ import {
   readingSettingsOf,
   settingsOf,
 } from "../../scripts/design/memory/memory-pass-variants-child.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { loggingCollector, enabledGc } from "../measure/fixtures.js";
+import { loggingCollector, enabledGc } from "../garbage-collector.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 
 const REPSET = "repset";
 
@@ -255,7 +255,7 @@ describe("readingPassOf", () => {
 });
 
 describe("failureOf", () => {
-  it.each([
+  it.each<{ thrown: Error; expected: string }>([
     { thrown: new MeasureError("fn", new RangeError("banana")), expected: "fn: banana" },
     { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
     { thrown: new RangeError("banana"), expected: "child: banana" },

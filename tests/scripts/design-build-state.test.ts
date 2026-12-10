@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildOf } from "../../scripts/design/contests/build-state.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
+import { temporaryProject } from "../temporary-dir.js";
 
 describe("buildOf", () => {
   describe("when dist/ is missing", () => {

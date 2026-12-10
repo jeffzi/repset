@@ -12,7 +12,7 @@ import {
   rowIndex,
   type Runtime,
   tableLines,
-} from "./helpers/report-results.js";
+} from "./report-results.js";
 
 type Measure = ReportOptions["measure"];
 

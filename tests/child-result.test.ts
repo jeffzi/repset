@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
 import { readResult } from "../src/child-result.js";
-import { errorOf } from "./helpers/error-of.js";
+import { errorOf } from "./error-of.js";
 import {
   failureLine,
   FN_KIWI,
@@ -12,7 +12,7 @@ import {
   measureRequest,
   TIME_AND_RETAINED,
   TIME_ONLY,
-} from "./helpers/fake-children.js";
+} from "./fake-children.js";
 
 /** A list request; `readResult` reads only its mode. */
 const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };

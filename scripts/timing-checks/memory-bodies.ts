@@ -3,10 +3,10 @@
 // that filters on them share this module, so the two cannot drift. The contest bench files
 // `scripts/design/contests/aa.bench.ts` and `count.bench.ts` time the same bodies.
 //
-// This module registers nothing: importing `check-memory-timing.bench.ts` would register its cases
+// This module registers nothing: importing `memory.bench.ts` would register its cases
 // with the built repset, so the driver and other bench files import the bodies from here. `each`
 // and `inlined` are the timing accuracy check's bodies.
-import { BODY_NAMES } from "./check-timing-accuracy/bodies.js";
+import { BODY_NAMES } from "./accuracy-bodies.js";
 
 export const MEMORY_BODY_NAMES = [...BODY_NAMES, "allocating", "setup-per-call"] as const;
 

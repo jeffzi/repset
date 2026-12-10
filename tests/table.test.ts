@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ChildPhase } from "../src/child-protocol.js";
 import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../src/report.js";
 import { failureLines, formatTable, paint, visibleWidth } from "../src/table.js";
-import { found, runtimeOf } from "./helpers/fake-children.js";
+import { found, runtimeOf } from "./fake-children.js";
 import {
   cellsOf,
   contender,
@@ -18,7 +18,7 @@ import {
   type Runtime,
   type Stats,
   tableLines,
-} from "./helpers/report-results.js";
+} from "./report-results.js";
 
 /** Statistics whose max and sample count print wider than the rest. */
 const WIDE_STATS: Stats = { ...flatStats(4656), max: 2_340_000, sampleCount: 1200 };

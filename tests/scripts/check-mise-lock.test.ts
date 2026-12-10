@@ -2,8 +2,8 @@ import { stringify } from "smol-toml";
 import { describe, expect, it } from "vitest";
 
 import { checkMiseLock } from "../../scripts/check-mise-lock.js";
-import { errorOf } from "../helpers/error-of.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { errorOf } from "../error-of.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const PLATFORMS = ["macos-arm64", "linux-x64", "windows-x64"] as const;
 

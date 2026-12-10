@@ -13,7 +13,7 @@ import {
 } from "../../scripts/design/memory/memory-pass-variants.js";
 import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
 import { isRecord, property } from "../../src/utils.js";
-import { cellAt, tableOf } from "../helpers/contest-scripts.js";
+import { cellAt, tableOf } from "../contest-scripts.js";
 import {
   capturedRun,
   type Ending,
@@ -24,10 +24,10 @@ import {
   processAt,
   processesOf,
   writingEnd,
-} from "../helpers/round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-memory-pass-variants-";
 

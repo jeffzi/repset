@@ -11,9 +11,9 @@ import {
   type TimedResult,
 } from "../src/judge.js";
 import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
-import { errorOf } from "./helpers/error-of.js";
-import { memoryOf } from "./helpers/fake-children.js";
-import { repeated } from "./helpers/repeated.js";
+import { errorOf } from "./error-of.js";
+import { memoryOf } from "./fake-children.js";
+import { repeated } from "./repeated.js";
 import {
   bytesPerCall,
   contender,
@@ -23,7 +23,7 @@ import {
   failedContender,
   processesAt,
   processesOf,
-} from "./helpers/report-results.js";
+} from "./report-results.js";
 
 const CONTEST = "concat";
 

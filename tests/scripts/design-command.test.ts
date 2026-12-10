@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { countOption, runCommand } from "../../scripts/design/contests/command.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 /** Runs a `banana` command doing `work` on `args`, which it rejects unless empty, recording its output. */
 function bananaRun(work: () => readonly string[], args: readonly string[] = []) {

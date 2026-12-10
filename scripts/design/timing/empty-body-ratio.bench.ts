@@ -12,7 +12,7 @@
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
 // one, as a user's child does.
 import { bench } from "../../../dist/index.js";
-import { scatteredValues, sortValues } from "../../check-memory-timing-bodies.js";
+import { scatteredValues, sortValues } from "../../timing-checks/memory-bodies.js";
 
 /** The state an object body keeps its newest object on. */
 interface Kept {
@@ -101,6 +101,7 @@ bench("roots-4-unused", {
   setup: rootsState,
   fn: (state) => {
     // The sum is dropped, not returned: the sampler keeps a body's return value.
+    // oxlint-disable-next-line typescript/no-meaningless-void-operator -- the void is the body under test: it computes the sum and drops it, which the design report measured
     void (Math.sqrt(state.a) + Math.sqrt(state.b) + Math.sqrt(state.c) + Math.sqrt(state.d));
   },
 });

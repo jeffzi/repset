@@ -11,19 +11,19 @@ import {
 } from "../../scripts/design/timing/top-level-await.js";
 import type { Result } from "../../src/report.js";
 import { property } from "../../src/utils.js";
-import { cellAt, tableOf } from "../helpers/contest-scripts.js";
-import { builtProject } from "../helpers/design-series.js";
-import { failed, flatStats, measured, reportOf, type Runtime } from "../helpers/report-results.js";
+import { cellAt, tableOf } from "../contest-scripts.js";
+import { builtProject } from "../design-series.js";
+import { failed, flatStats, measured, reportOf, type Runtime } from "../report-results.js";
 import {
   capturedRun,
   compressMatching,
   fakeRunner,
   filesUnder,
   type Machine,
-} from "../helpers/round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-top-level-await-";
 

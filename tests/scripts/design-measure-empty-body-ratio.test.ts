@@ -12,8 +12,8 @@ import {
 } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import type { RatioProcess } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import { property } from "../../src/utils.js";
-import { rowAt } from "../helpers/contest-scripts.js";
-import { idleWorkers } from "../helpers/design-series.js";
+import { rowAt } from "../contest-scripts.js";
+import { idleWorkers } from "../design-series.js";
 import {
   capturedRun,
   type Ending,
@@ -21,10 +21,10 @@ import {
   type Machine,
   processAt,
   writingEnd,
-} from "../helpers/round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-empty-body-ratio-";
 
@@ -465,7 +465,7 @@ describe("sideOf", () => {
 });
 
 describe("failureOf", () => {
-  it.each([
+  it.each<{ thrown: Error; expected: string }>([
     { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
     { thrown: new RangeError("banana"), expected: "child: banana" },
   ])("files a $thrown.name under $expected", ({ thrown, expected }) => {

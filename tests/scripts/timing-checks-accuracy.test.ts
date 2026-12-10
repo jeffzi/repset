@@ -5,6 +5,12 @@ import { isAbsolute, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  BASELINE_CALLS_VAR,
+  BASELINE_SAMPLES_VAR,
+  baselineName,
+} from "../../scripts/timing-checks/accuracy-bodies.js";
+import { countFromEnv } from "../../scripts/timing-checks/accuracy.bench.js";
+import {
   baselineMedian,
   baselineSpawn,
   checkCount,
@@ -13,33 +19,27 @@ import {
   repsetReading,
   runCheck,
   throwSpawnError,
-} from "../../scripts/check-timing-accuracy.js";
+} from "../../scripts/timing-checks/accuracy.js";
 import type {
   BaselineRun,
   Readers,
   RunEnd,
   Scenario,
-} from "../../scripts/check-timing-accuracy.js";
-import {
-  BASELINE_CALLS_VAR,
-  BASELINE_SAMPLES_VAR,
-  baselineName,
-} from "../../scripts/check-timing-accuracy/bodies.js";
-import { roundLines } from "../../scripts/check-timing-accuracy/round-lines.js";
-import { countFromEnv } from "../../scripts/check-timing-accuracy/timing-accuracy.bench.js";
-import { judgeScenario } from "../../scripts/check-timing-accuracy/verdict.js";
-import type { Pairs } from "../../scripts/check-timing-accuracy/verdict.js";
+} from "../../scripts/timing-checks/accuracy.js";
+import { roundLines } from "../../scripts/timing-checks/round-lines.js";
+import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
+import type { Pairs } from "../../scripts/timing-checks/verdict.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
 import type { Report } from "../../src/report.js";
 import { RESULT_FD } from "../../src/result-fd.js";
-import { errorOf } from "../helpers/error-of.js";
-import { failureLine, FN_KIWI } from "../helpers/fake-children.js";
-import { ROOT } from "../helpers/fixture-path.js";
-import { failed, flatStats, measured, reportOf } from "../helpers/report-results.js";
-import { READING } from "../helpers/repset-reading.js";
-import { cpu } from "../helpers/run-here.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { errorOf } from "../error-of.js";
+import { failureLine, FN_KIWI } from "../fake-children.js";
+import { ROOT } from "../fixture-path.js";
+import { failed, flatStats, measured, reportOf } from "../report-results.js";
+import { READING } from "../repset-reading.js";
+import { cpu } from "../run-here.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every scenario: baseline medians of 1000, and repset readings whose timing lasted their `minTime`. */
 const READERS: Readers = {

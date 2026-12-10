@@ -4,11 +4,12 @@
 // case id ends with its count mode, which `run.ts` filters on, so each count mode's run picks its
 // own cases and every scenario lands as its own metric.
 //
-// `run.ts` copies this file and `bodies.ts` into the revision it measures, so they must import
-// nothing else: `bench` comes from `repset` by name, which resolves to that revision's own build.
+// `run.ts` copies this file and `timing-checks/accuracy-bodies.ts` into the revision it measures,
+// so they must import nothing else: `bench` comes from `repset` by name, which resolves to that
+// revision's own build.
 import { bench } from "repset";
 
-import { BODIES, buildState, COUNT_MODES, type State } from "../check-timing-accuracy/bodies.js";
+import { BODIES, buildState, COUNT_MODES, type State } from "../timing-checks/accuracy-bodies.js";
 
 /** How many points `inlined8` moves per call. */
 const SHORT_SIZE = 8;

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { prepareDesignReports, realOxfmt } from "../../scripts/prepare-design-reports.js";
 import type { RunOxfmt } from "../../scripts/prepare-design-reports.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
+import { temporaryProject } from "../temporary-dir.js";
 
 const SET = "kiwi-set";
 

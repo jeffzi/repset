@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
-import { rowAt } from "../helpers/contest-scripts.js";
-import { builtProject, git } from "../helpers/design-series.js";
-import { flatStats, measured, reportOf } from "../helpers/report-results.js";
+import { rowAt } from "../contest-scripts.js";
+import { builtProject, git } from "../design-series.js";
+import { flatStats, measured, reportOf } from "../report-results.js";
 import {
   afterHeader,
   capturedRun,
@@ -20,9 +20,9 @@ import {
   type Machine,
   QUIET,
   tablesIn,
-} from "../helpers/round-series.js";
-import { temporaryDir, temporaryProject } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../round-series.js";
+import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-count-";
 

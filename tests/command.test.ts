@@ -27,7 +27,7 @@ import {
   terminal,
   unblockWrites,
   workspace,
-} from "./helpers/command-harness.js";
+} from "./command-harness.js";
 import {
   APPLE,
   contender,
@@ -40,9 +40,9 @@ import {
   type StartChild,
   startsNoChild,
   stopped,
-} from "./helpers/fake-children.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import { reportAt } from "./helpers/report-file.js";
+} from "./fake-children.js";
+import { fixturePath } from "./fixture-path.js";
+import { reportAt } from "./report-file.js";
 
 /** The stack of the Error `sort/fast` throws. */
 const STACK = "Error: kiwi\n    at plum (sort.bench.ts:3:9)";

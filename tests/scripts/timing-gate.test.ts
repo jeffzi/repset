@@ -4,19 +4,19 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { CountMode } from "../../scripts/check-timing-accuracy/bodies.js";
+import type { CountMode } from "../../scripts/timing-checks/accuracy-bodies.js";
 import { documentSaver, gateCommand, runGate } from "../../scripts/timing-gate/gate.js";
 import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
 import { gateReport, HEAD_CHECKOUT_VAR, spawnChild } from "../../scripts/timing-gate/run.js";
 import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
 import type { Report, Result } from "../../src/report.js";
-import { errorOf } from "../helpers/error-of.js";
-import { ROOT } from "../helpers/fixture-path.js";
-import { requiresRealBunHere } from "../helpers/real-bun.js";
-import { parseReport } from "../helpers/report-file.js";
-import { failed, flatStats, measured, reportOf } from "../helpers/report-results.js";
-import { temporaryDir, temporaryProject } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { errorOf } from "../error-of.js";
+import { ROOT } from "../fixture-path.js";
+import { requiresRealBunHere } from "../real-bun.js";
+import { parseReport } from "../report-file.js";
+import { failed, flatStats, measured, reportOf } from "../report-results.js";
+import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const RUNTIMES = ["node", "bun"] as const;
 
@@ -54,7 +54,7 @@ function reportsAllBut(countMode: CountMode, run: ChildRun): RunRepset {
 function headCheckout(): string {
   return temporaryProject("timing-gate-head-", {
     "scripts/timing-gate/gate.bench.ts": "// banana gate\n",
-    "scripts/check-timing-accuracy/bodies.ts": "// banana bodies\n",
+    "scripts/timing-checks/accuracy-bodies.ts": "// banana bodies\n",
   });
 }
 
@@ -92,7 +92,7 @@ describe("gateReport", () => {
           inside: !isAbsolute(placed) && !placed.startsWith(".."),
           bench: readFileSync(benchFile, "utf8"),
           bodies: readFileSync(
-            join(dirname(benchFile), "../check-timing-accuracy/bodies.ts"),
+            join(dirname(benchFile), "../timing-checks/accuracy-bodies.ts"),
             "utf8",
           ),
         });

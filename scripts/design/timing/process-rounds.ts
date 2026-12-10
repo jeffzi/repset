@@ -22,7 +22,7 @@ import { childRuntimeFlags } from "../../../src/children.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, TS_LOADER } from "../../check-timing-accuracy.js";
+import { howRunEnded, type RunEnd, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
 import { countOption } from "../contests/command.js";
 import { roundsIn } from "../contests/round-series.js";

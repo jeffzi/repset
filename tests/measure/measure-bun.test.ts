@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { requiresRealBunHere } from "../helpers/real-bun.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { STEP_MS } from "./fixtures.js";
+import { requiresRealBunHere } from "../real-bun.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { STEP_MS } from "./stepped-clock.js";
 
 const MEASURE_PATH = fileURLToPath(new URL("../../src/measure/measure.ts", import.meta.url));
 

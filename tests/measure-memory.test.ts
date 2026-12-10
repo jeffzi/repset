@@ -9,9 +9,9 @@ import {
   samples,
   START_CALLS,
   useCallList,
-} from "./helpers/fake-memory-probe.js";
-import { MEASURE_TIMEOUT_MS } from "./helpers/spawn-limits.js";
-import { enabledGc } from "./measure/fixtures.js";
+} from "./fake-memory-probe.js";
+import { enabledGc } from "./garbage-collector.js";
+import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
 
 useCallList();
 

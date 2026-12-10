@@ -5,7 +5,7 @@ import {
   newHolder,
   scatteredValues,
   sortValues,
-} from "../../scripts/check-memory-timing-bodies.js";
+} from "../../scripts/timing-checks/memory-bodies.js";
 
 describe("allocate", () => {
   it("counts each call and keeps an object built from the count", () => {

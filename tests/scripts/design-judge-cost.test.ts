@@ -4,16 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runJudgeCost } from "../../scripts/design/contests/judge-cost.js";
-import { builtProject } from "../helpers/design-series.js";
-import {
-  capturedRun,
-  fakeMachine,
-  headerLines,
-  type Machine,
-  QUIET,
-} from "../helpers/round-series.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { builtProject } from "../design-series.js";
+import { capturedRun, fakeMachine, headerLines, type Machine, QUIET } from "../round-series.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-judge-cost-";
 

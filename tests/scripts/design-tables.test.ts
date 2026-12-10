@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { generateTables } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const REPORTS = "scripts/design/reports";
 

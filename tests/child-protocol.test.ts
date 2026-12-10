@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { failedResult, parseRequest } from "../src/child-protocol.js";
 import { MeasureError } from "../src/measure/measure.js";
-import { measureRequest } from "./helpers/fake-children.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import { trappedProxy } from "./helpers/thrown-values.js";
+import { measureRequest } from "./fake-children.js";
+import { fixturePath } from "./fixture-path.js";
+import { trappedProxy } from "./thrown-values.js";
 
 const FILE = fixturePath("child", "three-cases.ts");
 

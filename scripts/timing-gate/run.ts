@@ -5,10 +5,11 @@
  *
  *   TIMING_GATE_HEAD_CHECKOUT=<head checkout> node --import tsx <head checkout>/scripts/timing-gate/run.ts
  *
- * Both revisions time the same bodies: the head checkout's `gate.bench.ts` and the `bodies.ts` it
- * imports, copied into a temporary directory inside the working directory, so the base revision
- * needs no `scripts/timing-gate/` of its own. There, `gate.bench.ts` imports `repset` by name,
- * which resolves to the working directory's package and so to its build in `dist/`.
+ * Both revisions time the same bodies: the head checkout's `gate.bench.ts` and the
+ * `timing-checks/accuracy-bodies.ts` it imports, copied into a temporary directory inside the
+ * working directory, so the base revision needs no `scripts/timing-gate/` of its own. There,
+ * `gate.bench.ts` imports `repset` by name, which resolves to the working directory's package and
+ * so to its build in `dist/`.
  *
  * `REPSET_CALLS_PER_SAMPLE` fixes the count for a whole run, so repset runs once per count mode,
  * Node then Bun, and the command merges both runs' results into one report.
@@ -20,8 +21,8 @@ import { join, relative } from "node:path";
 import { OUTPUT_STDOUT } from "../../src/command-line.js";
 import { firstFailedResult, isReport, type Report } from "../../src/report.js";
 import { thrownMessage } from "../../src/utils.js";
-import { howRunEnded, repsetEnv, type RunEnd, throwSpawnError } from "../check-timing-accuracy.js";
-import type { CountMode } from "../check-timing-accuracy/bodies.js";
+import type { CountMode } from "../timing-checks/accuracy-bodies.js";
+import { howRunEnded, repsetEnv, type RunEnd, throwSpawnError } from "../timing-checks/accuracy.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
@@ -46,7 +47,7 @@ export interface GateReportInput {
 const BENCH_FILE = join("scripts", "timing-gate", "gate.bench.ts");
 
 /** The bench file and everything it imports, relative to a checkout's root, `repset` aside. */
-const GATE_FILES = [BENCH_FILE, join("scripts", "check-timing-accuracy", "bodies.ts")];
+const GATE_FILES = [BENCH_FILE, join("scripts", "timing-checks", "accuracy-bodies.ts")];
 
 /** The subject naming the repset run of `countMode` in a sentence. */
 function runSubject(countMode: CountMode): string {

@@ -18,8 +18,9 @@ import {
   type VariantProcess,
 } from "../../scripts/design/timing/timing-loop-variants.js";
 import { property } from "../../src/utils.js";
-import { cellAt, ESTIMATES, SLOW_COUNTS, tableOf } from "../helpers/contest-scripts.js";
-import { builtProject } from "../helpers/design-series.js";
+import { cellAt, ESTIMATES, SLOW_COUNTS, tableOf } from "../contest-scripts.js";
+import { builtProject } from "../design-series.js";
+import { loggingCollector } from "../garbage-collector.js";
 import {
   capturedRun,
   type Ending,
@@ -33,11 +34,10 @@ import {
   processesOf,
   QUIET,
   writingEnd,
-} from "../helpers/round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
-import { loggingCollector } from "../measure/fixtures.js";
+} from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const REPSET = "repset";
 
@@ -774,7 +774,7 @@ describe("emptyReading", () => {
 });
 
 describe("failureOf", () => {
-  it.each([
+  it.each<{ thrown: Error; expected: string }>([
     { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
     { thrown: new MeasureError("fn", new Error("banana")), expected: "fn: banana" },
     { thrown: new RangeError("banana"), expected: "child: banana" },

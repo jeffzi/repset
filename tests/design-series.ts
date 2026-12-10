@@ -6,10 +6,10 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
-import type { Workers } from "../../scripts/design/contests/busy-workers.js";
-import { runSeries } from "../../scripts/design/contests/run.js";
-import type { RepsetRun } from "../../scripts/design/contests/run.js";
+import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
+import type { Workers } from "../scripts/design/contests/busy-workers.js";
+import { runSeries } from "../scripts/design/contests/run.js";
+import type { RepsetRun } from "../scripts/design/contests/run.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
 
 /** What `runSeries` runs and where it prints. */

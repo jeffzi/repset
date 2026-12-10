@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { requireHeapReadings, runCheck } from "../../scripts/check-memory-timing.js";
-import type { Readers } from "../../scripts/check-memory-timing.js";
-import { measured } from "../helpers/report-results.js";
-import { READING } from "../helpers/repset-reading.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { requireHeapReadings, runCheck } from "../../scripts/timing-checks/memory.js";
+import type { Readers } from "../../scripts/timing-checks/memory.js";
+import { measured } from "../report-results.js";
+import { READING } from "../repset-reading.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every body: the same reading with memory measured as without. */
 const READERS: Readers = {

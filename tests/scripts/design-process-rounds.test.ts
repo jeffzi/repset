@@ -9,8 +9,8 @@ import {
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
 import { property } from "../../src/utils.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
 
 const DIR_PREFIX = "design-process-rounds-";
 

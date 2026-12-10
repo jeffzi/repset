@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { aligned, isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../check-timing-accuracy.js";
+import type { RunEnd } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";

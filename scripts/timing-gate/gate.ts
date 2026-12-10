@@ -26,7 +26,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isRecord, property, thrownMessage } from "../../src/utils.js";
-import { howRunEnded } from "../check-timing-accuracy.js";
+import { howRunEnded } from "../timing-checks/accuracy.js";
 import { type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
 
 /** Runs gymrat with `args`, adding `env` to the inherited environment. */

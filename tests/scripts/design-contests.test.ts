@@ -25,8 +25,8 @@ import {
   steadyAt,
   tableRows,
   WIDE_RATIOS,
-} from "../helpers/contest-scripts.js";
-import { errorOf } from "../helpers/error-of.js";
+} from "../contest-scripts.js";
+import { errorOf } from "../error-of.js";
 import {
   contender,
   contenderOver,
@@ -34,9 +34,9 @@ import {
   failedContender,
   processesAt,
   reportOf,
-} from "../helpers/report-results.js";
-import type { Process } from "../helpers/report-results.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+} from "../report-results.js";
+import type { Process } from "../report-results.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
 function contenderOf(

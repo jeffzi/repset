@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { HeadlineMemory, ReportOptions } from "../src/report.js";
+import type { HeadlineMemory, ReportOptions } from "../../src/report.js";
 import {
   bytesPerCall,
   cellsOf,
@@ -12,7 +12,7 @@ import {
   rowIndex,
   type Runtime,
   tableLines,
-} from "./report-results.js";
+} from "../report-results.js";
 
 type Measure = ReportOptions["measure"];
 

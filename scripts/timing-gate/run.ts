@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { OUTPUT_STDOUT } from "../../src/command-line.js";
+import { OUTPUT_STDOUT } from "../../src/cli/command-line.js";
 import { firstFailedResult, isReport, type Report } from "../../src/report.js";
 import { thrownMessage } from "../../src/utils.js";
 import type { CountMode } from "../timing-checks/accuracy-bodies.js";

@@ -9,7 +9,14 @@ import { styleText } from "node:util";
 
 import { CommanderError } from "commander";
 
-import { findRuntime as realFindRuntime, startChild as realStartChild } from "./children.js";
+import { findRuntime as realFindRuntime, startChild as realStartChild } from "../children.js";
+import type { Runtime } from "../measure/runtime.js";
+import { ConfigError, failedWith, resolveOptions } from "../options.js";
+import type { Report } from "../report.js";
+import { packageVersion, run, type RunInput, runOnce } from "../run.js";
+import type { OnceInput } from "../schedule.js";
+import { type ChildFunctions, ListingError, selectCases, shownPath } from "../select.js";
+import { errorStack, isInstance, thrownMessage } from "../utils.js";
 import {
   type Command,
   commandLine,
@@ -18,15 +25,8 @@ import {
   parseCommand,
   REPOSITORY,
 } from "./command-line.js";
-import type { Runtime } from "./measure/runtime.js";
-import { ConfigError, failedWith, resolveOptions } from "./options.js";
 import { progressOn, type Progress } from "./progress.js";
-import type { Report } from "./report.js";
-import { packageVersion, run, type RunInput, runOnce } from "./run.js";
-import type { OnceInput } from "./schedule.js";
-import { type ChildFunctions, ListingError, selectCases, shownPath } from "./select.js";
 import { failureLines, formatTable, paint } from "./table.js";
-import { errorStack, isInstance, thrownMessage } from "./utils.js";
 
 /** Where the command prints: `process.stdout` and `process.stderr` fit. */
 export interface Output {

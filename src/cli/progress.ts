@@ -1,10 +1,10 @@
+import { GRAPHEMES } from "../utils.js";
 /**
  * What the command shows on stderr as each child starts: a live line on a terminal, one line per
  * child elsewhere.
  */
 import type { Output } from "./command.js";
 import { paint, visibleWidth } from "./table.js";
-import { GRAPHEMES } from "./utils.js";
 
 /** The frames of the live line's indicator, one per tick. */
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;

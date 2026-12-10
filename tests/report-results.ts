@@ -1,5 +1,6 @@
 import type { ChildPhase } from "../src/child-protocol.js";
-import type { StrictOmit } from "../src/command-line.js";
+import type { StrictOmit } from "../src/cli/command-line.js";
+import { formatTable } from "../src/cli/table.js";
 import type {
   CaseMeasurement,
   Contest,
@@ -12,7 +13,6 @@ import type {
   Result,
   ResultError,
 } from "../src/report.js";
-import { formatTable } from "../src/table.js";
 import { measured as measuredChild, memoryOf, runtimeOf } from "./fake-children.js";
 
 export type Runtime = Result["runtime"]["name"];

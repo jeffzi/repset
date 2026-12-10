@@ -16,7 +16,7 @@
   ],
   "overrides": [
     {
-      "files": ["scripts/**", "src/cli.ts", "src/cli/**"],
+      "files": ["scripts/**", "src/cli.ts"],
       "rules": {
         "no-console": "off"
       }

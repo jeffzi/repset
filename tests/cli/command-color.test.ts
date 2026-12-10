@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { formatTable } from "../src/table.js";
+import { formatTable } from "../../src/cli/table.js";
 import {
   captured,
   clearShellEnv,
@@ -16,8 +16,8 @@ import {
   styled,
   terminal,
   workspace,
-} from "./command-harness.js";
-import { startsNoChild } from "./fake-children.js";
+} from "../command-harness.js";
+import { startsNoChild } from "../fake-children.js";
 
 describe("main", () => {
   describe("when a stream would show color", () => {

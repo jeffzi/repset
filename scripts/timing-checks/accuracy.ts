@@ -45,7 +45,7 @@ import { parseArgs } from "node:util";
 import type { OnceRequest } from "../../src/child-protocol.js";
 import { readResult } from "../../src/child-result.js";
 import { childRuntimeFlags, findRuntime, howItEnded } from "../../src/children.js";
-import { CALLS_PER_SAMPLE } from "../../src/command-line.js";
+import { CALLS_PER_SAMPLE } from "../../src/cli/command-line.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
 import { RUNTIMES, type Runtime } from "../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../src/options.js";

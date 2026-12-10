@@ -2,9 +2,8 @@
 import { createHelpConfig } from "@jeffzi/epaulettes";
 import { Option, Command as Parser } from "commander";
 
-import type { Colors, Output } from "./command.js";
-import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "./measure/measure.js";
-import { RUNTIMES } from "./measure/runtime.js";
+import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../measure/measure.js";
+import { RUNTIMES } from "../measure/runtime.js";
 import {
   CONFIG_NAMES,
   ConfigError,
@@ -18,9 +17,10 @@ import {
   type OptionsInput,
   QUOTED_MEASURES,
   QUOTED_RUNTIMES,
-} from "./options.js";
+} from "../options.js";
+import { describe } from "../utils.js";
+import type { Colors, Output } from "./command.js";
 import { paint } from "./table.js";
-import { describe } from "./utils.js";
 
 /** Like `Omit`, but `K` must be a key of `T`, so a misspelled or removed key fails to compile. */
 export type StrictOmit<T, K extends keyof T> = Omit<T, K>;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crashReport, runtimeLabel } from "../src/command.js";
+import { crashReport, runtimeLabel } from "../../src/cli/command.js";
 
 describe("runtimeLabel", () => {
   const VERSIONS = { node: "24.3.0", bun: "1.3.2" };

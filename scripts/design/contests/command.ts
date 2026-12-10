@@ -2,7 +2,7 @@
  * Runs the contest scripts as commands: reads their counts, prints their lines and reports their
  * errors in one shape.
  */
-import { countFrom } from "../../../src/command-line.js";
+import { countFrom } from "../../../src/cli/command-line.js";
 import { quotedList, thrownMessage } from "../../../src/utils.js";
 
 /**

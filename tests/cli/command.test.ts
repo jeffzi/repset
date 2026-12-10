@@ -5,9 +5,9 @@ import { stripVTControlCharacters } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Outcome } from "../src/children.js";
-import { countFrom } from "../src/command-line.js";
-import { formatTable } from "../src/table.js";
+import type { Outcome } from "../../src/children.js";
+import { countFrom } from "../../src/cli/command-line.js";
+import { formatTable } from "../../src/cli/table.js";
 import {
   blockWrites,
   captured,
@@ -27,7 +27,7 @@ import {
   terminal,
   unblockWrites,
   workspace,
-} from "./command-harness.js";
+} from "../command-harness.js";
 import {
   APPLE,
   contender,
@@ -40,9 +40,9 @@ import {
   type StartChild,
   startsNoChild,
   stopped,
-} from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
-import { reportAt } from "./report-file.js";
+} from "../fake-children.js";
+import { fixturePath } from "../fixture-path.js";
+import { reportAt } from "../report-file.js";
 
 /** The stack of the Error `sort/fast` throws. */
 const STACK = "Error: kiwi\n    at plum (sort.bench.ts:3:9)";

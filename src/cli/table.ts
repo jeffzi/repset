@@ -5,12 +5,12 @@
  */
 import { stripVTControlCharacters, styleText } from "node:util";
 
-import type { ChildError } from "./child-protocol.js";
-import { contestOf } from "./judge.js";
-import { BYTE_MEASURES, type ByteMeasure, type Measure } from "./options.js";
-import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "./report.js";
-import { contestKey } from "./schedule.js";
-import { GRAPHEMES, valueAt } from "./utils.js";
+import type { ChildError } from "../child-protocol.js";
+import { contestOf } from "../judge.js";
+import { BYTE_MEASURES, type ByteMeasure, type Measure } from "../options.js";
+import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../report.js";
+import { contestKey } from "../schedule.js";
+import { GRAPHEMES, valueAt } from "../utils.js";
 
 /** Time units from nanoseconds up, each a thousand of the one before. */
 const TIME_UNITS = ["ns", "µs", "ms", "s"] as const;

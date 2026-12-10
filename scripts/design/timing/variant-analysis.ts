@@ -23,7 +23,7 @@
  */
 import { fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned, valueAt } from "../../../src/utils.js";
+import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { medianText, NOT_AVAILABLE, percent } from "../contests/report.js";
 import { binomialMasses } from "../contests/share-bound.js";
 import { MOST_ROUNDS } from "./process-rounds.js";
@@ -264,11 +264,6 @@ export function intervalAt(
   return logRatios.length >= fewestRepetitions(pairCount)
     ? signedRankInterval(logRatios, 1 - ALPHA / pairCount)
     : undefined;
-}
-
-/** A p to three significant digits, in exponent form under 0.001 to fit 8 characters. */
-export function pText(p: number): string {
-  return p >= 0.001 ? p.toPrecision(3) : p.toExponential(2);
 }
 
 /** One comparison: a variant other than repset's in one cell, out of `comparisons` printed. */

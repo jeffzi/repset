@@ -235,3 +235,8 @@ export function quantile(sorted: ArrayLike<number>, q: number): number {
   const highValue = valueAt(sorted, Math.ceil(position));
   return lowValue + (highValue - lowValue) * (position - lowerRank);
 }
+
+/** A p to three significant digits, in exponent form under 0.001 to fit 8 characters. */
+export function pText(p: number): string {
+  return p >= 0.001 ? p.toPrecision(3) : p.toExponential(2);
+}

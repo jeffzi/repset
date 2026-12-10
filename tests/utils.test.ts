@@ -5,6 +5,7 @@ import {
   errorStack,
   isRecord,
   property,
+  pText,
   quotedList,
   thrownMessage,
   timerResolutionMs,
@@ -210,5 +211,17 @@ describe("quotedList", () => {
     const list = quotedList(["node", "bun", "deno"], "or");
 
     expect(list).toBe('"node" or "bun" or "deno"');
+  });
+});
+
+describe("pText", () => {
+  it.each([
+    { side: "below 0.001", p: 0.000488, text: "4.88e-4" },
+    { side: "at 0.001", p: 0.001, text: "0.00100" },
+    { side: "above 0.001", p: 0.0123, text: "0.0123" },
+  ])("prints a p-value $side as $text", ({ p, text }) => {
+    const printed = pText(p);
+
+    expect(printed).toBe(text);
   });
 });

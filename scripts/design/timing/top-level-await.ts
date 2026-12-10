@@ -48,7 +48,7 @@ import { hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned, valueAt } from "../../../src/utils.js";
+import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
   caseFailure,
@@ -88,7 +88,6 @@ import {
   intervalAt,
   pairedLogRatios,
   processesTable,
-  pText,
   type VariantReading,
 } from "./variant-analysis.js";
 

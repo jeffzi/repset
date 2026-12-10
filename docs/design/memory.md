@@ -186,6 +186,12 @@ update-step  alone         64     24.3 to 65530.5     -        -     32      32
 
 <!-- /docs -->
 
+The sweep leaves the array body's size unknown, so it has no band. After timing it read one value
+per start in all 59 processes, but not the same value at every start: 8344.0 bytes per call at 1 and
+at 4 calls, 8368.0 at 16 and 8455.1 at 64. That is 111.1 bytes per call between starts, 1.33 % of
+the reading, where 0.2 % of it is 16.7 bytes. Which start reads the body's true size is on the list
+of figures [not yet measured](README.md#not-yet-measured).
+
 At 64 calls a per-call case also holds at most 64 states at once (see
 [per-call states](#10-per-call-states-are-built-before-the-first-mark)).
 
@@ -366,12 +372,19 @@ integer has 31 bits, so `| 0` would still allocate past 2³⁰ − 1.
 The memory pass runs in the child process that timed the case, once timing ends. With
 `--measure memory` alone it runs no timing first, and a case whose timing failed runs no pass.
 
-**Why.** Every body read within its band both after timing and alone, so the pass shares the
-measuring child. A child of its own per case would have added about 3 s over 33 cases for no gain.
+**Why.** Every body of known size read within its band both after timing and alone, so the pass
+shares the measuring child. A child of its own per case would have added about 3 s over 33 cases for
+no gain.
+
+A body without a known size can still read apart. In
+[record 16](#16-a-contenders-memory-is-read-once-after-timing)'s runs, update-step read 65530.5
+bytes per call in every run after timing, and from 24.2 to 65530.5 alone. Run alone, the pass reads
+a body before timing has warmed it, so `--measure memory` reports what a cold body allocates.
 
 **Tried instead.** A child of its own per case.
 
-**Revisit when** a body reads differently after timing than alone, by more than its band.
+**Revisit when** a body of known size reads differently after timing than alone, by more than its
+band.
 
 ### 15. Memory is opt-in
 

@@ -189,7 +189,7 @@ function performanceNow(): number {
  *
  * Nothing samples or collects before the body's run. On Node, another function run through the
  * sampling loops, or a collection before the body's setup, changes how the engine compiles the
- * body: some bodies read up to 78 % slow.
+ * body: timing record 12 read one body 3.94 % and 2.93 % slower.
  *
  * @param benchmark - The benchmark to measure.
  * @param options - A fixed count, a clock to read, and the `minTime` and
@@ -340,9 +340,10 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
  * Runs the exposed collector, outside every timed sample: a minor collection, then a full one.
  *
  * On Node, a full collection that finds the benchmark's state still in the young generation
- * promotes it straight to the old one, often spread over many pages, and a body that walks that
- * state then reads up to 2.3 times slower in that process. The minor collection first compacts the
- * state, so the full one moves it as a block.
+ * promotes it straight to the old one, often spread over many pages. The minor collection first
+ * compacts the state, so the full one moves it as a block. Timing record 10 measured no difference
+ * between the two orders; the minor collection stays so repset collects as the timing accuracy
+ * check's baseline loop does.
  *
  * @param gc - The runtime's exposed collector.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.

@@ -521,9 +521,12 @@ objects.
 The sink does not save a small pure body whose state never changes. In the
 [decision set](#11-a-body-under-142-or-151-times-the-empty-body-fails), Node reduced the pure body
 (`roots-4-unused`) to the empty loop in every process on the M2 Max lightly loaded and on the
-runner. Under 16 busy workers on the M2 Max, it did so in 251 of 310. Bun did so in 2 of 310 on the
-M2 Max lightly loaded and in 14 of 310 on the runner, and not at all under load. A process that
-reads like the empty loop fails the empty-body check.
+runner. Under 16 busy workers on the M2 Max, all 310 processes read at most 1.087 times the empty
+body, where the body Node keeps, `roots-4`, never read under 2.040. The placement classes only 251
+of those 310 as removed: it classes a process by which median is nearer, the do-nothing body's or
+`roots-4`'s, and under that load the do-nothing body's median ratio falls to 0.553. Bun reduced the
+pure body in 2 of 310 on the M2 Max lightly loaded and in 14 of 310 on the runner, and not at all
+under load. A process that reads like the empty loop fails the empty-body check.
 
 **Tried instead.** A store on every call, to a module variable or a holder object. A sink for
 per-call cases.
@@ -653,9 +656,16 @@ percentile, so the procedure keeps 1.42, on medians. The confirmation set confir
 Node's shared-state counts. Means would not do: under 16 busy workers, a few samples the system
 paused raise the empty body's mean far more than its median, and real bodies read a ratio of means
 as low as 0.132 (`counter`) and 0.407 (`object-1`), while their ratios of medians stay at or above
-1.164 and 4.314. The cost is `counter`, an increment about half a nanosecond above the loop: under
-16 busy workers its median ratio is 1.188, so it fails in most processes there. On a quiet M2 Max
-and on the runner it reads at least 1.858.
+1.164 and 4.314.
+
+The ratio of medians moves with load too. Under 16 busy workers, every Node shared-state body reads
+about 0.55 times its lightly loaded ratio: the do-nothing body's median ratio is 0.553 against
+0.996, `counter`'s 1.188 against 2.138, and `roots-4`'s 2.081 against 3.743. Node's per-call bodies
+read about 0.42 times theirs: 0.427 against 1.013 for the empty one, and 49.110 against 117.460 for
+the sorting body. So under that load Node's empty run reads slower against the body's run, whatever
+the body, and no set measures why. The cost is `counter`, an increment about half a nanosecond above
+the loop: at 1.188 it fails in most processes there. On a quiet M2 Max and on the runner it reads at
+least 1.858.
 
 On Bun nothing separates. On the runner, the 2-field allocation (`object-2`) reads as low as 0.780
 times the empty body's median. That is under the 1.247 the empty body reaches against itself. The

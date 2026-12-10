@@ -382,7 +382,9 @@ until a measurement backs it or replaces it.
 - [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
   at 1.42, for shared-state cases on Bun and fixed counts, comes from pmndrs/labs. The decision set
   found nothing that separates a removed shared-state body on Bun from a real one, and no set
-  measured a fixed count, so no table places it.
+  measured a fixed count, so no table places it. Under 16 busy workers every Node ratio of medians
+  read about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
+  measures why.
 - [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
   module code that never runs moves a Bun reading.
 - [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`
@@ -407,7 +409,9 @@ until a measurement backs it or replaces it.
   measurement gives the profiler's resident memory per profile entry, or a process's peak at the
   byte budget.
 - [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
-  measurement reads the allocation count against the band.
+  measurement reads the allocation count against the band. In
+  [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls)'s start sweep, the array body
+  read 8344.0 to 8455.1 bytes per call across starts, and no measurement gives its true size.
 - [Memory #17](memory.md#17-retained-bytes-are-read-at-two-call-counts): no recorded measurement
   shows the retained figure's exactness, sets its 21 readings, compares a cold body's figure with
   the one read after timing, or gives the resident memory a retained sample costs.

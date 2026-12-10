@@ -76,9 +76,9 @@ so repset keeps it for the cells where shared state does move both processes.
   No floor works for both quiet and noisy benchmarks. In the simulation of
   [record 4](#4-an-exact-signed-rank-test), at Bun's 1.9 % floor, one run ranks identical code 53 to
   55 % of the time at a 3 % normal spread. At Node's 6.2 %, it ranks identical code 5 to 13 % of the
-  time at 3 %, and 49 to 54 % at 8.9 %. At 8.9 % it finds 69 to 71 % of real 10 % gaps, and calls
-  3.5 to 8.9 % of them the wrong way. Each range spans the normal and contaminated models of
-  record 4.
+  time at 3 %, and 49 to 54 % at 8.9 %. At 8.9 % it calls a rank in 69 to 71 % of contests with a
+  real 10 % gap, and in 3.5 to 8.9 % of them it calls the rank the wrong way. Each range spans the
+  normal and contaminated models of record 4.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
   compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
@@ -788,12 +788,12 @@ standard errors:
 
 Six find more in cells where slow processes are many or readings are quantized. Bun's `aa-1us` and
 `aa-50ns` in `aa-m2-light-1` are such cells, at both gaps, and so is Node's `aa-each` at 1 %, where
-6 find 5.65 ± 0.52 points more. Seven repetitions allow one dissent only at the smallest rank. A
-slow process that reads against the gap outranks every other repetition, so in such a cell the test
-passes only when all repetitions agree, and seven agree less often than six. Over each set's cells,
-the summary line's mean difference favors 7 in every set and at both gaps. Its interval holds zero
-on the M2 Max. On the runner it lies wholly below zero, from −12.24 % to −2.91 % at 1 % and from
-−15.90 % to −1.93 % at 5 %.
+6 find 5.65 ± 0.52 points more. Seven repetitions allow one dissent only at one of the two smallest
+ranks. A slow process that reads against the gap outranks every other repetition, so in such a cell
+the test passes only when all repetitions agree, and seven agree less often than six. Over each
+set's cells, the summary line's mean difference favors 7 in every set and at both gaps. Its interval
+holds zero on the M2 Max. On the runner it lies wholly below zero, from −12.24 % to −2.91 % at 1 %
+and from −15.90 % to −1.93 % at 5 %.
 
 The sign test never finds more than the signed rank at 7, in any cell of the five sets.
 
@@ -1141,8 +1141,10 @@ of the real gaps, depending on the point; at 5 %, 10 % and 15 %, it found 31 to 
   claims made. It allows false rank claims, and with a few pairs it adds little power.
 - **Testing only neighbors after sorting.** It tests 3 of a contest's 6 pairs, so it can find at
   most half of all real gaps. On the pairs it does test, it found 1 to 100 % of 1 % gaps and 15 to
-  100 % of 5 % gaps. At no grid point and under neither model did it find more there than Holm over
-  every pair. It never tests first against last, so its ranks rest on claims no test made.
+  100 % of 5 % gaps. It corrects over 3 pairs where Holm over every pair corrects over 6, so on
+  those 3 pairs it rejects everything Holm over every pair does, and sometimes more. The table does
+  not show that comparison: its `tested` column for Holm over every pair covers all 6 pairs, the
+  wider gaps included. It never tests first against last, so its ranks rest on claims no test made.
 - **A Friedman test with rank-based follow-up tests**, which ranks the contenders within each
   repetition and compares those ranks. Each pair's result depends on which other contenders are in
   the contest.
@@ -1586,9 +1588,11 @@ agreeing, and only the smallest rank dissenting. So the smallest two-sided p one
 / 2ⁿ. Holm's strictest step is 0.05 / pairs, and the default count is the smallest n where 4 / 2ⁿ
 passes it.
 
-That gives 7 repetitions for two contenders, 8 for three and 12 for eight. The argument covers a
-dissent at the smallest rank only: a dissenting repetition at a larger rank still blocks the test. A
-slow process is a normal event, so one must not veto a real gap. The default is the fewest a verdict
+That gives 7 repetitions for two contenders, 8 for three and 12 for eight. The argument counts a
+dissent at the smallest rank. A dissent at the second-smallest rank allows 6 / 2ⁿ. That also passes
+the strictest step for two contenders at 7, at 0.047, and for eight at 12, but not for three at 8. A
+dissenting repetition at any larger rank blocks the strictest step at all three counts. A slow
+process is a normal event, so one must not veto a real gap. The default is the fewest a verdict
 needs, not the count that settles noisy benchmarks. When the test leaves a pair tied, the table
 suggests twice as many repetitions, through `--contest-repetition-count`. A pair tied on the timer
 gets no such suggestion, since more repetitions do not help.

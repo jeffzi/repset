@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { loadText, waitForQuiet } from "../../scripts/design/contests/accepted-runs.js";
+import { loadText, startArgsOf } from "../../scripts/design/contests/accepted-runs.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { RepsetRun } from "../../scripts/design/contests/run.js";
 import {
@@ -408,21 +408,16 @@ describe("runSeries", () => {
   });
 });
 
-describe("waitForQuiet", () => {
-  it("waits until the one-minute load reads under 2", async () => {
-    const { clock, sleeps } = fakeClock([3, 2, 1.9]);
+describe("startArgsOf", () => {
+  const START_ONLY = new Set(["--out"]);
 
-    await waitForQuiet(() => {}, clock);
-
-    expect(sleeps).toHaveLength(2);
-  });
-
-  it("stops waiting once 20 minutes have passed", async () => {
-    const { clock, sleeps } = fakeClock([5]);
-
-    await waitForQuiet(() => {}, clock);
-
-    expect(sleeps.reduce((total, ms) => total + ms, 0)).toBe(20 * 60 * 1000);
+  it.each([
+    { given: ["--out", "kiwi", "--runs", "2"], inline: false, kept: ["--runs", "2"] },
+    { given: ["--runs", "2", "--resume"], inline: false, kept: ["--runs", "2"] },
+    { given: ["--out=kiwi", "--runs", "2"], inline: true, kept: ["--runs", "2"] },
+    { given: ["--out=kiwi", "--runs", "2"], inline: false, kept: ["--out=kiwi", "--runs", "2"] },
+  ])("keeps $kept of $given when inline values are read is $inline", ({ given, inline, kept }) => {
+    expect(startArgsOf(given, START_ONLY, inline)).toStrictEqual(kept);
   });
 });
 

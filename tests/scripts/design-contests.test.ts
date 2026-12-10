@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { analyzeGaps, callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
+import { analyzeGaps } from "../../scripts/design/contests/analyze-gaps.js";
 import {
   analysisOptions,
-  logRatios,
   positionRatios,
   runAnalysis,
   signedPercent,
@@ -61,34 +60,6 @@ function firstAt(medians: readonly [number, ...number[]]): [Process, ...Process[
 function secondAt(medians: readonly [number, ...number[]]): [Process, ...Process[]] {
   return processesAt(2, medians);
 }
-
-describe("logRatios", () => {
-  describe("when a contender failed", () => {
-    it("returns null", () => {
-      const a = contenderOf("a", firstAt([100]));
-      const failed = failedContender(CONTEST, "b", firstAt([110]));
-      const entry = contestOf(1);
-      const report = reportOf([a, failed], { contests: [entry] });
-
-      const ratios = logRatios(report, entry, A, B);
-
-      expect(ratios).toBeNull();
-    });
-  });
-
-  describe("when a contender ran but was not timed", () => {
-    it("returns null", () => {
-      const a = contenderOf("a", firstAt([100]));
-      const noTime: MeasuredResult = { ...contenderOf("b", secondAt([110])), time: null };
-      const entry = contestOf(1);
-      const report = reportOf([a, noTime], { contests: [entry] });
-
-      const ratios = logRatios(report, entry, A, B);
-
-      expect(ratios).toBeNull();
-    });
-  });
-});
 
 describe("positionRatios", () => {
   it("returns ln(second / first) per repetition by order in the repetition", () => {
@@ -246,6 +217,19 @@ describe("analyzeGaps", () => {
       true,
     );
   });
+
+  it("counts a run whose contender was not timed as failed", () => {
+    const report = gapReport(steadyAt(1.1));
+    const [base, slow] = report.results;
+    if (base === undefined || slow?.status !== "ok") throw new Error("expected two results");
+    const notTimed = { ...report, results: [base, { ...slow, time: null }] };
+
+    const lines = analyzedGaps([gapReport(steadyAt(1.1)), notTimed]);
+
+    expect(lines.some((line) => wordsInOrder(CONTEST, "faster 1/1", "failed 1").test(line))).toBe(
+      true,
+    );
+  });
 });
 
 /**
@@ -293,6 +277,31 @@ function calling(report: Report, faster: string | null | undefined): Report {
 }
 
 describe("analyzeGaps's calls", () => {
+  it.each<{
+    contest: string;
+    faster: (base: string, slow: string) => string | null;
+    calls: string;
+  }>([
+    {
+      contest: "calling base faster",
+      faster: (base) => base,
+      calls: "faster 1/1 (100 %), slow 0, tie 0",
+    },
+    {
+      contest: "calling slow faster",
+      faster: (_base, slow) => slow,
+      calls: "faster 0/1 (0 %), slow 1, tie 0",
+    },
+    { contest: "calling a tie", faster: () => null, calls: "faster 0/1 (0 %), slow 0, tie 1" },
+  ])("counts a run $contest", ({ faster, calls }) => {
+    const report = gapReport(steadyAt(1.1));
+    const called = calling(report, faster(`${CONTEST}/base`, `${CONTEST}/slow`));
+
+    const lines = analyzedGaps([called], "calls");
+
+    expect(lines.some((line) => line.includes(calls))).toBe(true);
+  });
+
   it("counts as outliers the repetitions further than 5 % from the estimate, on either side", () => {
     const center = Array.from({ length: 11 }, () => Math.log(1.1));
     const near = [Math.log(1.06), Math.log(1.14)];
@@ -410,19 +419,6 @@ describe("analyze-gaps's --table", () => {
     const lines = analyzedGaps(reports).filter((line) => !line.startsWith("#"));
 
     expect(lines.filter((line) => line.length > 100)).toStrictEqual([]);
-  });
-});
-
-describe("callOf", () => {
-  it.each<{ contest: string; pair: ContestPair | undefined; call: GapCall }>([
-    { contest: "calling the faster contender", pair: pairCalling(A), call: "faster" },
-    { contest: "calling the slower contender", pair: pairCalling(B), call: "slower" },
-    { contest: "calling a tie", pair: pairCalling(null), call: "tie" },
-    { contest: "with no pair", pair: undefined, call: "failed" },
-  ])("classifies a contest $contest as $call", ({ pair, call }) => {
-    const classified = callOf(pair, A);
-
-    expect(classified).toBe(call);
   });
 });
 

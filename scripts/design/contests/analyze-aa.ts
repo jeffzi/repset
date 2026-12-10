@@ -31,10 +31,11 @@ import { parseArgs } from "node:util";
 import {
   gapOf,
   hodgesLehmann,
+  logRatios,
   resolutionPerCall,
   signedRankInterval,
   signedRankP,
-  timerFloor as judgedFloor,
+  timerFloor,
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
@@ -49,7 +50,6 @@ import {
   clearsFloor,
   DEFAULT_FLOOR_FACTORS,
   DEFAULT_WINDOW,
-  logRatios,
   MIN_WINDOW,
   percent,
   percentOf,
@@ -113,34 +113,6 @@ interface ReportCells {
 }
 
 /**
- * Reads the timer's floor of a two-contender contest, as the judge reads it for its pair.
- *
- * @param report - The report holding the contest's results.
- * @param contest - The contest, on one runtime.
- * @param ids - The ids of the pair's contenders `a` and `b`.
- * @returns `resolution`, the pair's timer resolution per call as a fraction of its time, and
- *   `floor`, the largest gap the contest ties on the timer.
- * @throws RangeError When `a` or `b` is not a timed contender of the contest.
- */
-export function timerFloor(
-  report: Report,
-  contest: Contest,
-  ids: { readonly a: string; readonly b: string },
-): { readonly resolution: number; readonly floor: number } {
-  const contender = (key: "a" | "b"): TimedResult => {
-    const id = ids[key];
-    const result = timedContender(report, contest, id);
-    if (result === undefined) {
-      throw new RangeError(`${cellName(contest)} has no timed contender ${id}`);
-    }
-    return result;
-  };
-  const a = contender("a");
-  const b = contender("b");
-  return { resolution: resolutionPerCall(a, b), floor: judgedFloor(a, b) };
-}
-
-/**
  * The ids of a two-contender contest's `a` and `b`, in id order: the bench files name their
  * contenders so that order puts the baseline first (`a` before `b`, `base` before `slow`). The judge's
  * own pair is no guide: it puts first the contender that ranks or reads faster.
@@ -184,8 +156,9 @@ function cellOf(
 ): Cell | undefined {
   const ids = pairIds(contest);
   const a = timedContender(report, contest, ids.a);
-  const ratios = logRatios(report, contest, ids.a, ids.b);
-  if (a === undefined || ratios === null) return undefined;
+  const b = timedContender(report, contest, ids.b);
+  if (a === undefined || b === undefined) return undefined;
+  const ratios = logRatios(a, b);
   const processes = timedContenders(report, contest).flatMap((result) => result.measurements);
   return {
     report: place,
@@ -196,7 +169,8 @@ function cellOf(
     ratios,
     position: positionRatios(report, contest),
     level,
-    ...timerFloor(report, contest, ids),
+    resolution: resolutionPerCall(a, b),
+    floor: timerFloor(a, b),
     pairs: contest.pairs,
     medians: processes.map(({ time }) => time.stats.median),
     retried: processes.filter(({ time }) => time.sampling.timingAttemptCount > 1).length,

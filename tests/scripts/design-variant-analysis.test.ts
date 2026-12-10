@@ -90,6 +90,7 @@ describe("fisherPower", () => {
   it.each([
     { shares: [0.2, 0.7], rounds: 12, level: 0.025, power: 0.42683578367880015 },
     { shares: [0, 0.5], rounds: 8, level: 0.05, power: 0.36328124999999994 },
+    { shares: [0.5, 1], rounds: 6, level: 0.05, power: 0.10937500000000017 },
   ])(
     "reads $shares over $rounds rounds at $level as $power",
     ({ shares, rounds, level, power }) => {

@@ -9,7 +9,6 @@ import {
   gapOf,
   hodgesLehmann,
   isTimed,
-  logRatios as judgedLogRatios,
   signedRankInterval,
   signedRankP,
   type TimedResult,
@@ -118,26 +117,6 @@ export function timedContender(
 }
 
 /**
- * Reads the per-repetition `ln(median_b / median_a)` of two contenders' process medians, as the
- * contest judges them.
- *
- * @param report - The report holding the contest's results.
- * @param contest - The contest, on one runtime.
- * @param a - The case id of the denominator's contender.
- * @param b - The case id of the numerator's contender.
- * @returns The log ratios, one per repetition in repetition order, or `null` when either
- *   contender failed, was not timed or is absent.
- * @throws RangeError When one contender timed a repetition the other did not; the message names
- *   both contenders and the repetitions each ran alone.
- */
-export function logRatios(report: Report, contest: Contest, a: string, b: string): number[] | null {
-  const denominator = timedContender(report, contest, a);
-  const numerator = timedContender(report, contest, b);
-  if (denominator === undefined || numerator === undefined) return null;
-  return judgedLogRatios(denominator, numerator);
-}
-
-/**
  * Reads the per-repetition `ln(second / first)` of a contest: the median of the process that ran
  * second in a repetition over the median of the one that ran first, whichever contenders they are.
  *
@@ -208,7 +187,7 @@ export function clearsFloor(window: Window, factor: number, resolution: number):
  * @throws Error naming `text` when a factor is not a number above 0.
  */
 function floorFactorsOption(text: string): number[] {
-  const factors = text.split(",").map((part) => (part.trim() === "" ? Number.NaN : Number(part)));
+  const factors = text.split(",").map(Number);
   if (factors.some((factor) => !Number.isFinite(factor) || factor <= 0)) {
     throw new Error(`--floor-factors needs numbers above 0, separated by commas, got ${text}`);
   }

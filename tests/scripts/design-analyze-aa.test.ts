@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { analyzeAa, timerFloor } from "../../scripts/design/contests/analyze-aa.js";
+import { analyzeAa } from "../../scripts/design/contests/analyze-aa.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
 import type { Contest, ContestPair, MeasuredResult, Report } from "../../src/report.js";
 import {
@@ -142,39 +142,6 @@ function withAttempts(result: MeasuredResult, counts: readonly number[]): Measur
   });
   return { ...result, measurements: nonEmpty(measurements) };
 }
-
-describe("timerFloor", () => {
-  describe("when the contenders' timers differ", () => {
-    it("takes the coarser contender's timer over the smaller headline median", () => {
-      // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
-      // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
-      const a = contenderOver(CONTEST, "a", processesAt(1, [1000, 1000]), { resolution: 10 });
-      const measuredB = contenderOver(CONTEST, "b", processesAt(2, [1000, 1000]));
-      const b: MeasuredResult = {
-        ...measuredB,
-        time: { unit: "ns/call", median: 500, resolution: 15 },
-      };
-      const entry = contest(CONTEST, 2, [contender(A, 100), contender(B, 100)], []);
-      const report = reportOf([a, b], { contests: [entry] });
-
-      const floor = timerFloor(report, entry, { a: A, b: B });
-
-      expect(floor.resolution).toBeCloseTo(0.03, 12);
-      expect(floor.floor).toBeCloseTo(0.0375, 12);
-    });
-  });
-
-  describe("when the contest has no timed contender", () => {
-    it("throws a RangeError", () => {
-      const entry = contest(CONTEST, 2, [contender(A, 100), contender(B, 100)], []);
-      const report = reportOf([], { contests: [entry] });
-
-      const error = errorOf(() => timerFloor(report, entry, { a: A, b: B }));
-
-      expect(error).toBeInstanceOf(RangeError);
-    });
-  });
-});
 
 describe("analyze-aa", () => {
   it("names each report's path and seed in its header", () => {
@@ -328,6 +295,22 @@ describe("analyze-aa's timer table", () => {
     const equal = cellOfTable(report, "timer", "equal");
 
     expect(equal).toBe("3");
+  });
+
+  it("prints the coarser contender's timer resolution over the smaller headline median", () => {
+    // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
+    // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
+    const { results, entry } = cellOf(AGREEING, { resolution: 10, base: 1000 });
+    const [a, b] = results;
+    const coarser: MeasuredResult = {
+      ...b,
+      time: { unit: "ns/call", median: 500, resolution: 15 },
+    };
+    const report = reportOfCells([{ results: [a, coarser], entry }]);
+
+    const resolution = cellOfTable(report, "timer", "resolution");
+
+    expect(resolution).toBe("3.000 %");
   });
 
   it("prints the timer floor, 1.25 resolutions per call, not the resolution", () => {

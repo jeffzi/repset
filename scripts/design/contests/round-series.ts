@@ -27,6 +27,7 @@ import {
   type SeriesContext,
   type SeriesLayout,
   type SeriesPlan,
+  startArgsOf,
   startOf,
   SYSTEM_CLOCK,
   waitEnded,
@@ -170,23 +171,6 @@ interface Asked<Measurement, Table extends string> {
   readonly table: Table | undefined;
 }
 
-/**
- * Drops `--out`, `--table` and their values, and `--resume`, from the arguments.
- *
- * @param args - The command's arguments.
- * @returns The arguments a resumed start must repeat, in order.
- */
-function startArgsOf(args: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index] ?? "";
-    const option = arg.split("=")[0] ?? arg;
-    if (START_ONLY_OPTIONS.has(arg)) index++;
-    else if (!START_ONLY_OPTIONS.has(option) && arg !== "--resume") kept.push(arg);
-  }
-  return kept;
-}
-
 function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
@@ -215,7 +199,8 @@ function roundsOf(
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
   const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
   checkQuietOptions(waitQuiet, allowLoaded, load);
-  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs: startArgsOf(args) };
+  const startArgs = startArgsOf(args, START_ONLY_OPTIONS, true);
+  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs };
 }
 
 /**
@@ -467,13 +452,11 @@ async function printedLines<Measurement, Table extends string>(
   const tables = script.tablesOf(dir, header);
   const failures = script.failuresOf?.(dir) ?? [];
   if (table !== undefined) return { lines: tables[table](), failures };
-  const lines = [...header.trimEnd().split("\n"), ""];
-  const printed = script.tables.map((name) => tables[name]()).filter((part) => part.length > 0);
-  for (const [at, part] of printed.entries()) {
-    if (at > 0) lines.push("");
-    lines.push(...part);
-  }
-  return { lines, failures };
+  const printed = script.tables
+    .map((name) => tables[name]())
+    .filter((part) => part.length > 0)
+    .flatMap((part, at) => (at > 0 ? [""].concat(part) : part));
+  return { lines: [...header.trimEnd().split("\n"), "", ...printed], failures };
 }
 
 /** What a run prints, and what failed in the rounds it printed. */

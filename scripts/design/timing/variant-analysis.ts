@@ -25,6 +25,7 @@ import { fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../s
 import { ALPHA } from "../../../src/schedule.js";
 import { aligned, valueAt } from "../../../src/utils.js";
 import { medianText, NOT_AVAILABLE, percent } from "../contests/report.js";
+import { binomialMasses } from "../contests/share-bound.js";
 import { MOST_ROUNDS } from "./process-rounds.js";
 
 /** One process's reading of one variant: nanoseconds per call, or `null` on failure. */
@@ -146,15 +147,6 @@ function psAt(rounds: number): Float64Array {
   }
   equalRowPs.set(rounds, ps);
   return ps;
-}
-
-/** The chance of each count from 0 to `n` among `n` draws at `share`. */
-function binomialMasses(n: number, share: number): number[] {
-  return Array.from({ length: n + 1 }, (_, k) => {
-    if (share === 0) return k === 0 ? 1 : 0;
-    if (share === 1) return k === n ? 1 : 0;
-    return Math.exp(logChoose(n, k) + k * Math.log(share) + (n - k) * Math.log1p(-share));
-  });
 }
 
 /**

@@ -439,7 +439,7 @@ describe("runSeries", () => {
 
     it.each([
       { wait: [], loads: [0.5], ended: ["no wait"] },
-      { wait: ["--wait-quiet"], loads: [3, 1.25], ended: ["quiet at", "1.25"] },
+      { wait: ["--wait-quiet"], loads: [3, 2, 1.9], ended: ["quiet at", "1.90"] },
       { wait: ["--wait-quiet", "--allow-loaded"], loads: [5], ended: ["gave up at", "5.00"] },
     ])("says the quiet wait ended as $ended given $wait", async ({ wait, loads, ended }) => {
       const { header } = await firstHeader(wait, { clock: fakeClock(loads).clock });
@@ -638,6 +638,16 @@ describe("runSeries", () => {
       await seriesStreams(args, failingAroundSecond([]));
 
       expect(runFilesIn(out)).toStrictEqual(["banana-01.json", "banana-01.txt"]);
+    });
+
+    it("runs repset on the bench file with the loader and repset's options, then the report path", async () => {
+      const runs: (readonly string[])[] = [];
+
+      await seriesStreams(seriesArgs("--filter", "^banana"), recordingRepset(runs));
+
+      expect(runs.map((args) => args.slice(0, -1))).toStrictEqual([
+        ["banana.bench.ts", "--node-import", "tsx", "--filter", "^banana", "-o"],
+      ]);
     });
 
     it("lists the cases once, with the bench file and repset's options but no report", async () => {

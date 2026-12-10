@@ -59,6 +59,20 @@ describe("runRounds", () => {
     });
   });
 
+  describe("when a table between two others prints nothing", () => {
+    it("separates the two it prints with one blank line", async () => {
+      const script: RoundScript<null, "kiwi" | "empty" | "lime"> = {
+        ...bananaScript([]),
+        tables: ["kiwi", "empty", "lime"],
+        tablesOf: () => ({ kiwi: () => ["kiwi"], empty: () => [], lime: () => ["lime"] }),
+      };
+
+      const run = await capturedRun({}, (input) => runRounds(script, ["--rounds", "1"], input));
+
+      expect(run.lines.slice(-3)).toStrictEqual(["kiwi", "", "lime"]);
+    });
+  });
+
   describe("with --from", () => {
     it("returns 0 when the script lists a failure in the kept rounds", async () => {
       const out = temporaryDir(DIR_PREFIX);

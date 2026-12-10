@@ -70,6 +70,7 @@ import {
   type SeriesPlan,
   type SeriesStart,
   type SeriesWork,
+  startArgsOf,
   startOf,
   SYSTEM_CLOCK,
   waitEnded,
@@ -161,20 +162,18 @@ function splitOptions(rest: readonly string[]): SplitOptions {
   return { values, flags, repsetArgs };
 }
 
+/** The option a resumed start need not repeat: where the files go. */
+const START_ONLY_OPTIONS: ReadonlySet<string> = new Set(["--out"]);
+
 /**
- * Drops `--out` with its value and `--resume` from the arguments, keeping the rest in order.
+ * The arguments every repset command of a series starts with: the bench file, the loader, and the
+ * options the series passes through.
  *
- * @param args - The command's arguments.
- * @returns The arguments a resumed start must repeat.
+ * @param series - The series.
+ * @returns The arguments, in order.
  */
-function startArgsOf(args: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index] ?? "";
-    if (arg === "--out") index++;
-    else if (arg !== "--resume") kept.push(arg);
-  }
-  return kept;
+function repsetPrefix(series: Series): string[] {
+  return [series.bench, "--node-import", TS_LOADER, ...series.repsetArgs];
 }
 
 /**
@@ -210,7 +209,7 @@ function parseSeries(args: readonly string[]): SeriesArgs {
     keepGoing: flags.has("--keep-going"),
     resume: flags.has("--resume"),
     repsetArgs,
-    startArgs: startArgsOf(args),
+    startArgs: startArgsOf(args, START_ONLY_OPTIONS, false),
   };
 }
 
@@ -367,7 +366,7 @@ async function runOnce(
 ): Promise<RunOutcome> {
   const run = target.name;
   const reportFile = `${run}.json`;
-  const repsetOptions = [series.bench, "--node-import", TS_LOADER, ...series.repsetArgs, "-o"];
+  const repsetOptions = [...repsetPrefix(series), "-o"];
   const startLoad = context.loadBeforeWorkers ?? context.clock.load();
   const header = [
     `# ${run} — ${new Date().toISOString()}`,
@@ -411,14 +410,7 @@ export async function runSeries(args: readonly string[], input: SeriesInput): Pr
   let cases: Promise<readonly string[]> | undefined;
   const repset = {
     run: input.runRepset,
-    listed: () =>
-      (cases ??= listedCases(input.runRepset, [
-        series.bench,
-        "--node-import",
-        TS_LOADER,
-        ...series.repsetArgs,
-        "--list",
-      ])),
+    listed: () => (cases ??= listedCases(input.runRepset, [...repsetPrefix(series), "--list"])),
   };
   const workOf = (context: SeriesContext): SeriesWork => ({
     program: PROGRAM,

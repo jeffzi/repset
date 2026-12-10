@@ -20,7 +20,7 @@
  */
 import { parseArgs } from "node:util";
 
-import { hodgesLehmann, resolutionPerCall } from "../../../src/judge.js";
+import { hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
@@ -34,7 +34,6 @@ import {
   DEFAULT_FLOOR_FACTORS,
   DEFAULT_WINDOW,
   estimateLine,
-  logRatios,
   percent,
   percentOf,
   type ReadReport,
@@ -61,7 +60,7 @@ type TableName = (typeof TABLES)[number];
 const USAGE = "usage: analyze-gaps.ts [--floor-factors <list>] [--table <name>] <report.json>...";
 
 /** How a contest called its pair, against the contender known to be faster. */
-export type GapCall = "faster" | "slower" | "tie" | "failed";
+type GapCall = "faster" | "slower" | "tie" | "failed";
 
 /** One window of a run, with that run's timer resolution per call as a fraction of its time. */
 interface RunWindow {
@@ -85,7 +84,7 @@ interface Cell {
  * @returns `faster` when the pair called that contender faster, `slower` when it called the other,
  *   `tie` when it called neither, `failed` when there is no pair.
  */
-export function callOf(pair: ContestPair | undefined, faster: string): GapCall {
+function callOf(pair: ContestPair | undefined, faster: string): GapCall {
   if (pair === undefined) return "failed";
   if (pair.faster === null) return "tie";
   return pair.faster === faster ? "faster" : "slower";
@@ -114,12 +113,12 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
   const slowId = `${contest.name}/slow`;
   const base = timedContender(report, contest, baseId);
   const slow = timedContender(report, contest, slowId);
-  const ratios = logRatios(report, contest, baseId, slowId);
   const [pair] = contest.pairs;
-  if (ratios === null || base === undefined || slow === undefined) {
+  if (base === undefined || slow === undefined) {
     cell.calls.failed += 1;
     return;
   }
+  const ratios = logRatios(base, slow);
   const call = callOf(pair, base.id);
   cell.calls[call] += 1;
   const resolution = resolutionPerCall(base, slow);

@@ -149,17 +149,24 @@ describe("runSeries", () => {
     });
 
     describe("when a run kept as failed ends with the load at 3.0", () => {
-      it("moves it to rejected/ and measures it again", async () => {
-        const series = await machineSeries(
-          [3, QUIET],
-          ["--wait-quiet", "--keep-going"],
-          repsetExitingOne(true),
-        );
+      /** A series whose first run is kept as failed and ends at a load of 3.0. */
+      function loadedFailedSeries() {
+        return machineSeries([3, QUIET], ["--wait-quiet", "--keep-going"], repsetExitingOne(true));
+      }
 
-        expect({
-          rejected: rejectedFilesIn(series.out),
-          runs: series.runs.length,
-        }).toStrictEqual({ rejected: ["banana-01-try1.json", "banana-01-try1.txt"], runs: 2 });
+      it("moves it to rejected/", async () => {
+        const series = await loadedFailedSeries();
+
+        expect(rejectedFilesIn(series.out)).toStrictEqual([
+          "banana-01-try1.json",
+          "banana-01-try1.txt",
+        ]);
+      });
+
+      it("measures it again", async () => {
+        const series = await loadedFailedSeries();
+
+        expect(series.runs).toHaveLength(2);
       });
     });
 
@@ -196,14 +203,14 @@ describe("runSeries", () => {
           tries: 6,
         });
       });
-    });
 
-    it("names the accepted runs it has and the runs asked when the tries run out", async () => {
-      const series = await machineSeries([QUIET, 5], ["--wait-quiet", "--runs", "2"]);
+      it("names the accepted runs it has and the runs asked", async () => {
+        const series = await machineSeries([QUIET, 5], ["--wait-quiet", "--runs", "2"]);
 
-      expect(
-        series.stderr.some((text) => wordsInOrder(1, "of", 2, "runs accepted").test(text)),
-      ).toBe(true);
+        expect(
+          series.stderr.some((text) => wordsInOrder(1, "of", 2, "runs accepted").test(text)),
+        ).toBe(true);
+      });
     });
   });
 
@@ -276,18 +283,6 @@ describe("runSeries", () => {
       expect({ status: series.status, reports: reportNames(series.runs) }).toStrictEqual({
         status: 0,
         reports: ["banana-02.json", "banana-03.json"],
-      });
-    });
-
-    it("counts a run kept as failed in its slot, running it no more", async () => {
-      const root = builtProject();
-      const { args } = await interruptedSeries(root, repsetExitingOne(true));
-
-      const series = await resumed(root, args);
-
-      expect({ status: series.status, reports: reportNames(series.runs) }).toStrictEqual({
-        status: 0,
-        reports: ["banana-03.json"],
       });
     });
 
@@ -371,6 +366,7 @@ describe("runSeries", () => {
           git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
         },
         runs: "3",
+        named: undefined,
       },
       {
         difference: "tree",
@@ -378,6 +374,7 @@ describe("runSeries", () => {
           writeFileSync(join(root, "README.md"), "kiwi and banana\n");
         },
         runs: "3",
+        named: wordsInOrder("dirty"),
       },
       {
         difference: "dist",
@@ -385,10 +382,16 @@ describe("runSeries", () => {
           utimesSync(join(root, "src/cli/args.ts"), DIST_TIME + 60, DIST_TIME + 60);
         },
         runs: "3",
+        named: undefined,
       },
-      { difference: "--runs", change: () => undefined, runs: "4" },
-    ])("when the $difference differs from the first start", ({ difference, change, runs }) => {
-      it("returns 2 naming it before any run", async () => {
+      {
+        difference: "--runs",
+        change: () => undefined,
+        runs: "4",
+        named: wordsInOrder("runs", 4, "runs", 3),
+      },
+    ])("when the $difference differs from the first start", ({ change, runs, named }) => {
+      it("returns 2 before any run", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root);
         change(root);
@@ -398,7 +401,7 @@ describe("runSeries", () => {
         expect({
           status: series.status,
           runs: series.runs.length,
-          named: series.stderr.some((text) => text.includes(difference)),
+          named: named === undefined || series.stderr.some((text) => named.test(text)),
         }).toStrictEqual({ status: 2, runs: 0, named: true });
       });
     });

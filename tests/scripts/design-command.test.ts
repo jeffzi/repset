@@ -59,6 +59,6 @@ describe("runCommand", () => {
 
 describe("countOption", () => {
   it("throws naming the option, the least count and the value when the value is under it", () => {
-    expect(() => countOption("--kiwi", "banana", 3)).toThrow(wordsInOrder("kiwi", 3, "banana"));
+    expect(() => countOption("--kiwi", "2", 3)).toThrow(wordsInOrder("kiwi", 3, 2));
   });
 });

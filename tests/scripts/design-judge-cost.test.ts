@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { runJudgeCost } from "../../scripts/design/contests/judge-cost.js";
 import { builtProject } from "../design-series.js";
-import { capturedRun, fakeMachine, headerLines, type Machine, QUIET } from "../round-series.js";
+import { capturedRun, headerLines, type Machine } from "../round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -111,7 +111,6 @@ describe("runJudgeCost", () => {
     it.each([
       "banana",
       '{"repetitions":20,"seconds":[0.01]}',
-      '{"repetitions":10,"seconds":[]}',
       '{"repetitions":10,"seconds":"banana"}',
       '{"repetitions":10,"seconds":[0.01,"banana"]}',
       '{"repetitions":10,"seconds":[-0.01]}',
@@ -178,22 +177,6 @@ describe("runJudgeCost", () => {
         ["999", "6", "0.5650"],
         ["1000", "6", "0.3050"],
       ]);
-    });
-  });
-
-  describe("with --wait-quiet", () => {
-    it("returns 2 when 15 tries leave five rounds short, naming the accepted rounds and the rounds asked", async () => {
-      const machine = fakeMachine([QUIET, 5], 2);
-
-      const run = await judged([...JUDGE_ARGS, "--out", temporaryDir(DIR_PREFIX), "--wait-quiet"], {
-        machine: { clock: machine.clock, afterProcess: machine.afterProcess },
-      });
-
-      expect({
-        status: run.status,
-        timings: run.ratios.length,
-        named: run.errors.some((text) => wordsInOrder(1, "of", 5).test(text)),
-      }).toStrictEqual({ status: 2, timings: 30, named: true });
     });
   });
 

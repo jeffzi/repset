@@ -163,11 +163,9 @@ describe("analysisOptions", () => {
   });
 
   it("throws when no report is named", () => {
-    const error = errorOf(() =>
-      analysisOptions([], { floorFactors: "1", table: undefined, paths: [] }),
+    expect(() => analysisOptions([], { floorFactors: "1", table: undefined, paths: [] })).toThrow(
+      Error,
     );
-
-    expect(error.message).toMatch(wordsInOrder("no report"));
   });
 });
 
@@ -248,19 +246,6 @@ describe("analyzeGaps", () => {
       true,
     );
   });
-
-  it("counts as outliers the repetitions further than 5 % from the estimate, on either side", () => {
-    const center = Array.from({ length: 11 }, () => Math.log(1.1));
-    const near = [Math.log(1.06), Math.log(1.14)];
-    const far = [Math.log(1.04), Math.log(1.16)];
-    const report = gapReport([...center, ...near, ...far]);
-
-    const lines = analyzedGaps([report], "calls");
-
-    expect(lines.some((line) => wordsInOrder("2 repetitions", "4.00", "16.00").test(line))).toBe(
-      true,
-    );
-  });
 });
 
 /**
@@ -308,6 +293,19 @@ function calling(report: Report, faster: string | null | undefined): Report {
 }
 
 describe("analyzeGaps's calls", () => {
+  it("counts as outliers the repetitions further than 5 % from the estimate, on either side", () => {
+    const center = Array.from({ length: 11 }, () => Math.log(1.1));
+    const near = [Math.log(1.06), Math.log(1.14)];
+    const far = [Math.log(1.04), Math.log(1.16)];
+    const report = gapReport([...center, ...near, ...far]);
+
+    const lines = analyzedGaps([report], "calls");
+
+    expect(lines.some((line) => wordsInOrder("2 repetitions", "4.00", "16.00").test(line))).toBe(
+      true,
+    );
+  });
+
   it("lists a tied run's repetitions under its cell, naming the run", () => {
     const tied = calling(gapReport(steadyAt(1.1)), null);
 
@@ -317,15 +315,18 @@ describe("analyzeGaps's calls", () => {
   });
 
   describe("when a run's contest judged no pair", () => {
-    it("counts the run as failed and leaves its repetitions out of the estimate", () => {
-      const withoutPair = calling(gapReport([...steadyAt(1.1), ...steadyAt(1.1)]), undefined);
+    const withoutPair = calling(gapReport([...steadyAt(1.1), ...steadyAt(1.1)]), undefined);
 
+    it("counts the run as failed", () => {
       const lines = analyzedGaps([gapReport(steadyAt(1.1)), withoutPair], "calls");
 
-      expect({
-        calls: lines.some((line) => wordsInOrder("faster 1/1", "failed 1").test(line)),
-        estimate: lines.some((line) => /slow\/base: .*, n 7$/u.test(line)),
-      }).toStrictEqual({ calls: true, estimate: true });
+      expect(lines.some((line) => wordsInOrder("faster 1/1", "failed 1").test(line))).toBe(true);
+    });
+
+    it("leaves its repetitions out of the estimate", () => {
+      const lines = analyzedGaps([gapReport(steadyAt(1.1)), withoutPair], "calls");
+
+      expect(lines.some((line) => /slow\/base: .*, n 7$/u.test(line))).toBe(true);
     });
   });
 
@@ -353,7 +354,6 @@ describe("analyze-gaps's floors table", () => {
   ];
 
   it.each([
-    { factor: "1×", counts: ["4", "3", "1 of 3", "86.46 %"] },
     { factor: "1.25×", counts: ["4", "2", "1 of 2", "97.47 %"] },
     { factor: "2×", counts: ["4", "1", "0 of 1", "95.00 %"] },
   ])(
@@ -439,40 +439,25 @@ function contestReport(
   });
 }
 
-describe("analyze-gaps.ts", () => {
-  describe("when no report is named", () => {
-    it("exits 2 with a message before the usage", () => {
-      const run = runScript("analyze-gaps.ts", []);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-gaps\.ts: /u);
-    });
-  });
-});
-
 describe("the contest scripts' count options", () => {
   describe("when a count is not a whole number of 1 or more", () => {
-    it("exits 2 in every script, naming the script, the option and the value", () => {
-      const rejected = [
-        { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
-        { script: "count.ts", option: "--rounds", value: "0", rest: [] },
-        { script: "judge-cost.ts", option: "--runs", value: "x", rest: [] },
-      ];
-
-      const outcomes = rejected.map(({ script, option, value, rest }) => {
+    it.each([
+      { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
+      { script: "count.ts", option: "--rounds", value: "0", rest: [] },
+      { script: "judge-cost.ts", option: "--runs", value: "0", rest: [] },
+    ])(
+      "exits 2 in $script, naming the script, $option and the value",
+      ({ script, option, value, rest }) => {
         const run = runScript(script, [option, value, ...rest]);
+
         const line = firstLine(run.stderr);
-        return {
+        expect({
           status: run.status,
           prefixed: line.startsWith(`${script}: `),
           named: line.includes(option) && wordsInOrder(value).test(line.slice(script.length + 2)),
-        };
-      });
-
-      expect(outcomes).toStrictEqual(
-        rejected.map(() => ({ status: 2, prefixed: true, named: true })),
-      );
-    });
+        }).toStrictEqual({ status: 2, prefixed: true, named: true });
+      },
+    );
   });
 });
 

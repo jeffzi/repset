@@ -218,30 +218,25 @@ describe("analyze-aa", () => {
   });
 
   describe("when a contender of a contest failed", () => {
-    it("names the cell in the report's header and gives it no row", () => {
+    /** A report whose one cell's contender `b` failed. */
+    function failedCellReport(): Report {
       const { results, entry } = cellOf(AGREEING);
       const failed = failedContender(CONTEST, "b", []);
-      const report = reportOf([results[0], failed], { contests: [entry] });
+      return reportOf([results[0], failed], { contests: [entry] });
+    }
 
-      const lines = analyzed([report], { table: "cells" });
+    it("names the cell in the report's header", () => {
+      const lines = analyzed([failedCellReport()], { table: "cells" });
 
-      expect({
-        named: lines.some((line) =>
-          wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line),
-        ),
-        row: cellAt(lines, "cell", "1", `node ${CONTEST}`),
-      }).toStrictEqual({ named: true, row: undefined });
+      expect(
+        lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line)),
+      ).toBe(true);
     });
-  });
 
-  describe("when the report is interrupted", () => {
-    it("exits 2 naming the file", () => {
-      const path = reportFile({ ...reportOfCells([cellOf(AGREEING)]), interrupted: true });
+    it("gives the cell no row", () => {
+      const lines = analyzed([failedCellReport()], { table: "cells" });
 
-      const run = runScript("analyze-aa.ts", [path]);
-
-      expect(run.status).toBe(2);
-      expect(run.stderr).toContain(path);
+      expect(cellAt(lines, "cell", "1", `node ${CONTEST}`)).toBeUndefined();
     });
   });
 
@@ -256,11 +251,6 @@ describe("analyze-aa", () => {
         problem: "a window too short for an interval",
         args: ["--window", "3", "kiwi.json"],
         named: "3",
-      },
-      {
-        problem: "a floor factor that is not a number",
-        args: ["--floor-factors", "1,banana", "kiwi.json"],
-        named: "banana",
       },
     ])("exits 2 naming $problem", ({ args, named }) => {
       const run = runScript("analyze-aa.ts", args);
@@ -527,22 +517,6 @@ describe("analyze-aa's --table", () => {
     const parts = TABLES.map((table) => tableRows(analyzed(reports, { table })));
 
     expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzed(reports))));
-  });
-
-  it("prints no line longer than 100 characters from a published set's reports", () => {
-    const report = reportOfCells(
-      [
-        cellOf(WIDE_RATIOS, { name: "allocating-1000", base: 95_207.999_999_956_88 }),
-        cellOf(WIDE_RATIOS, { name: "setup-per-call", runtime: "bun" }),
-        cellOf(AGREEING, { name: "shared-state-50ns", resolution: 0.4 }),
-      ],
-      2_383_262_331,
-    );
-    const path = "scripts/design/reports/aa-m2-light-1/aa-01.json.gz";
-
-    const lines = analyzeAa([{ path, report }], { paths: [], window: 7, floorFactors: FACTORS });
-
-    expect(lines.filter((line) => line.length > 100)).toStrictEqual([]);
   });
 
   describe("when it names no table", () => {

@@ -42,11 +42,12 @@ type FakeResult = `${string}@${string}:${"failed" | "ok"}`;
 
 /**
  * A repset run that writes a report run on `runtimes` holding `results` to the path after `-o`,
- * and exits 1; given `--list`, it lists the one case `banana`.
+ * and exits with `exitStatus`, 1 unless given; given `--list`, it lists the one case `banana`.
  */
 export function repsetReportingOne(
   runtimes: readonly string[],
   results: readonly FakeResult[],
+  exitStatus = 1,
 ): (args: readonly string[]) => RepsetRun {
   return (args) => {
     if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
@@ -57,7 +58,7 @@ export function repsetReportingOne(
     });
     const options = { runtimes };
     writeFileSync(report, JSON.stringify({ schema: 1, options, results: written, contests: [] }));
-    return { status: 1, stdout: "", stderr: "" };
+    return { status: exitStatus, stdout: "", stderr: "" };
   };
 }
 

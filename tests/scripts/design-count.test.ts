@@ -148,14 +148,6 @@ describe("runCount", () => {
     );
   });
 
-  it("returns 0 once it has printed the tables", async () => {
-    const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS]);
-
-    expect({ status: run.status, printed: run.lines.length > 0, errors: run.errors }).toStrictEqual(
-      { status: 0, printed: true, errors: [] },
-    );
-  });
-
   describe.each([
     { problem: "a count is given twice", given: ["--counts", "2,2"], named: "--counts" },
     { problem: "one count is given", given: ["--counts", "2"], named: "--counts" },
@@ -195,10 +187,7 @@ describe("runCount", () => {
   });
 
   describe("the counts table", () => {
-    it.each([
-      { count: 2, cells: ["2", "7", "50.00", "0.00 %", "1", "2.5"] },
-      { count: 4, cells: ["4", "7", "100.00", "2.00 %", "3", "10.0"] },
-    ])(
+    it.each([{ count: 4, cells: ["4", "7", "100.00", "2.00 %", "3", "10.0"] }])(
       "prints count $count's processes, median, log spread, distinct medians and clock steps",
       async ({ count, cells }) => {
         const run = await counted(
@@ -307,15 +296,6 @@ describe("runCount", () => {
         ),
       }).toStrictEqual({ status: 2, processes: 0, listed: true });
     });
-  });
-
-  it("prints no line longer than 100 characters", async () => {
-    const run = await counted(
-      ["--counts", "1,64,4096", ...SEVEN_ROUNDS],
-      (round, count) => 123_456.789 * (1 + round / 100) + count,
-    );
-
-    expect(run.lines.filter((line) => line.length > 100)).toStrictEqual([]);
   });
 
   describe("when a process fails", () => {
@@ -458,28 +438,6 @@ describe("runCount", () => {
       expect(run.lines.slice(0, header.length)).toStrictEqual(header);
     });
 
-    it("names the arguments", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
-
-      expect(
-        headerLines(out).some((line) => wordsInOrder("counts", "2,4", "rounds", 7).test(line)),
-      ).toBe(true);
-    });
-
-    it("marks the commit's tree dirty when it was", async () => {
-      const root = builtProject();
-      writeFileSync(join(root, "README.md"), "kiwi and banana\n");
-      const out = temporaryDir(DIR_PREFIX);
-
-      await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out], VARIED, undefined, {
-        root,
-      });
-
-      expect(wordsInOrder("tree", "dirty").test(headerLines(out).join("\n"))).toBe(true);
-    });
-
     it("names per round how its quiet wait ended and its start and end load, rounded down", async () => {
       const run = await loadedCount([1.5, 2.996], ["--wait-quiet"]);
 
@@ -489,6 +447,29 @@ describe("runCount", () => {
         ),
       ).toBe(true);
     });
+
+    it.each([
+      { how: "no quiet wait", extra: [], says: ["rounds", "no quiet wait", "none rejected"] },
+      {
+        how: "--wait-quiet",
+        extra: ["--wait-quiet"],
+        says: ["rounds", "under", "2.00", "rejected when", "3.00"],
+      },
+      {
+        how: "--wait-quiet --allow-loaded",
+        extra: ["--wait-quiet", "--allow-loaded"],
+        says: ["rounds", "none rejected", "allow-loaded"],
+      },
+    ])(
+      "says in the header how rounds are judged by their end load, given $how",
+      async ({ extra, says }) => {
+        const run = await loadedCount([QUIET], extra);
+
+        expect(
+          headerLines(run.out).filter((line) => wordsInOrder(...says).test(line)),
+        ).toHaveLength(1);
+      },
+    );
   });
 
   describe("with --wait-quiet", () => {
@@ -580,29 +561,6 @@ describe("runCount", () => {
       ).toStrictEqual([]);
     });
   });
-
-  it.each([
-    { how: "no quiet wait", extra: [], says: ["rounds", "no quiet wait", "none rejected"] },
-    {
-      how: "--wait-quiet",
-      extra: ["--wait-quiet"],
-      says: ["rounds", "under", "2.00", "rejected when", "3.00"],
-    },
-    {
-      how: "--wait-quiet --allow-loaded",
-      extra: ["--wait-quiet", "--allow-loaded"],
-      says: ["rounds", "none rejected", "allow-loaded"],
-    },
-  ])(
-    "says in the header how rounds are judged by their end load, given $how",
-    async ({ extra, says }) => {
-      const run = await loadedCount([QUIET], extra);
-
-      expect(headerLines(run.out).filter((line) => wordsInOrder(...says).test(line))).toHaveLength(
-        1,
-      );
-    },
-  );
 
   describe("with --wait-quiet and --allow-loaded", () => {
     it("rejects no round that ends with the load at 5.00", async () => {

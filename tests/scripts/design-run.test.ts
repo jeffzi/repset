@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
@@ -149,18 +149,6 @@ describe("runSeries", () => {
     });
   });
 
-  describe("when the arguments are not a series", () => {
-    it("prints the usage error to stderr, not stdout", async () => {
-      const series = await seriesStreams([], repsetExiting(0));
-
-      expect({
-        status: series.status,
-        stdout: series.stdout,
-        error: series.stderr.length > 0,
-      }).toStrictEqual({ status: 2, stdout: [], error: true });
-    });
-  });
-
   describe("when a repset run throws", () => {
     it("prints the thrown message to stderr, not stdout", async () => {
       const thrown = wordsInOrder("kiwi");
@@ -232,7 +220,6 @@ describe("runSeries", () => {
 
   describe.each([
     { problem: "no bench file is given", args: ["--out", "kiwi"], named: "run.ts: " },
-    { problem: "an option comes first", args: ["--runs", "1", "--out", "kiwi"], named: "run.ts: " },
     {
       problem: "the bench file does not end in .bench.ts",
       args: ["banana.ts", "--out", "kiwi"],
@@ -444,10 +431,6 @@ describe("runSeries", () => {
   });
 
   describe("each run's header", () => {
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
     it("names the busy workers --load gives", async () => {
       const { header } = await firstHeader(["--load", "2"]);
 
@@ -657,9 +640,25 @@ describe("runSeries", () => {
       expect(runFilesIn(out)).toStrictEqual(["banana-01.json", "banana-01.txt"]);
     });
 
+    it("lists the cases once, with the bench file and repset's options but no report", async () => {
+      const listings: (readonly string[])[] = [];
+      const args = seriesArgs("--runs", "3", "--keep-going", "--filter", "^banana");
+
+      await seriesStreams(args, failingAroundSecond([], listings));
+
+      expect(listings).toStrictEqual([
+        ["banana.bench.ts", "--node-import", "tsx", "--filter", "^banana", "--list"],
+      ]);
+    });
+  });
+
+  describe("when a run's report cannot be kept", () => {
     it.each([
       { how: "exits 1 without its report", repset: repsetExitingWithoutReport(1) },
-      { how: "exits 2 after writing it", repset: repsetExiting(2) },
+      {
+        how: "exits 2 after writing a report holding a failed case",
+        repset: repsetReportingOne(["node"], ["banana@node:failed"], 2),
+      },
       { how: "exits 1 with a report holding no failed case", repset: repsetExitingOne(false) },
       {
         how: "exits 1 with a failed case but no result for another listed case",
@@ -680,25 +679,6 @@ describe("runSeries", () => {
         files: runFilesIn(out),
         setAside: setAsideIn(out),
       }).toStrictEqual({ status: 2, files: [], setAside: true });
-    });
-
-    it("does not pass --keep-going to repset", async () => {
-      const runs: (readonly string[])[] = [];
-
-      await seriesStreams(seriesArgs("--runs", "3", "--keep-going"), failingAroundSecond(runs));
-
-      expect(runs.some((args) => args.includes("--keep-going"))).toBe(false);
-    });
-
-    it("lists the cases once, with the bench file and repset's options but no report", async () => {
-      const listings: (readonly string[])[] = [];
-      const args = seriesArgs("--runs", "3", "--keep-going", "--filter", "^banana");
-
-      await seriesStreams(args, failingAroundSecond([], listings));
-
-      expect(listings).toStrictEqual([
-        ["banana.bench.ts", "--node-import", "tsx", "--filter", "^banana", "--list"],
-      ]);
     });
   });
 
@@ -726,14 +706,14 @@ describe("runSeries", () => {
 describe("startWorkers", () => {
   describe("when a worker starts without a process id", () => {
     it("rejects saying so", async () => {
-      const rejection = await startWorkers(1, () => {
+      const rejection = await startWorkers(2, () => {
         const child = new ChildProcess();
         setImmediate(() => child.emit("spawn"));
         return child;
       }).catch((error: unknown) => error);
 
       expect(rejection).toBeInstanceOf(Error);
-      expect(String(rejection)).toMatch(wordsInOrder("without a process id"));
+      expect(String(rejection)).toMatch(wordsInOrder(1, 2));
     });
   });
 

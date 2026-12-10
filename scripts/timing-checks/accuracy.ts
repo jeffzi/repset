@@ -156,7 +156,7 @@ function scenarioName(scenario: Scenario): string {
  * @param args - The arguments after the script's path.
  * @throws TypeError naming the argument when `args` holds any.
  */
-function refuseArguments(args: readonly string[]): void {
+export function refuseArguments(args: readonly string[]): void {
   parseArgs({ args: [...args], options: {} });
 }
 

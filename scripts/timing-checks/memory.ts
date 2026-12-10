@@ -16,7 +16,7 @@
 import { join } from "node:path";
 
 import type { MeasuredResult } from "../../src/report.js";
-import { PAIRS, readRepsetRun, type RepsetReading } from "./accuracy.js";
+import { PAIRS, readRepsetRun, refuseArguments, type RepsetReading } from "./accuracy.js";
 import { MEMORY_BODY_NAMES, type MemoryBodyName, memoryBenchName } from "./memory-bodies.js";
 import { roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
 import { judgeScenario, type Pairs } from "./verdict.js";
@@ -180,6 +180,7 @@ export function runCheck(readers: Readers, print: (text: string) => void = conso
 }
 
 if (import.meta.main) {
+  refuseArguments(process.argv.slice(2));
   process.exitCode = runCheck({
     alone: (body) => readRun(body, "alone"),
     withMemory: (body) => readRun(body, "withMemory"),

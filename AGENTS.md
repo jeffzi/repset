@@ -96,9 +96,11 @@ other side of a pair cancels it.
 numbered record per decision. When you change a constant or rule a record describes, update that
 record in the same commit, with the measurement behind the change.
 
-A record's measured figure is one a table it embeds shows: a `docs CODE` block with `lang="text"`
-names the file under `scripts/design/tables/`. A table changes only through its script or its report
-set, never by hand. When an embedded table changes, read the record's prose against it again.
+A record that embeds a table quotes only the measured figures that table shows: a `docs CODE` block
+with `lang="text"` names the file under `scripts/design/tables/`. Other figures may come from
+measurements kept in no report set, as `docs/design/README.md` says. A table changes only through
+its script or its report set, never by hand. When an embedded table changes, read the record's prose
+against it again.
 
 ## Tools (mise)
 

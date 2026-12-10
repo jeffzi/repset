@@ -67,7 +67,7 @@ body a call of its own without adding time.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:228`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:232`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
@@ -1306,7 +1306,7 @@ the child exited before the send called back.
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:385`). A child that runs a case once, without timing
+collector (`exposedGc`, `src/measure/measure.ts:394`). A child that runs a case once, without timing
 it, needs none (`runOnce`, `src/child.ts:136`).
 
 **Why.**

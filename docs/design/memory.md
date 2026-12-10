@@ -222,7 +222,9 @@ pass cheaper (see [the cost](#15-memory-is-opt-in)).
 
 ### 6. 21 clean pairs
 
-The pass reads the median of 21 clean pairs of samples.
+The pass reads the median of 21 clean pairs of samples. At one call per sample, where it can halve
+no further, it allows 21 extra pairs it cannot keep, then stops and reads the median of the clean
+pairs it kept, which can be fewer than 21. The reading's `sampleCount` shows how many.
 
 **Why.** A process's first 6 pairs read high, so with 11 pairs the median landed among them, at 56
 bytes per call for a body that allocates nothing. 21 pairs put them safely in the tail.
@@ -316,8 +318,10 @@ as in timing.
 repset promises that a clean reading lands within the larger of 8 bytes per call and 0.2 % of what
 the body allocates. Nothing checks the promise at run time. The test suite holds bodies of known
 size within their band, from 0 to 49 200 bytes per call, as shared-state and as per-call cases, at
-64 calls per sample. It also holds the 49 200-byte body within its band with V8's young-generation
-semi-space capped at 1 MB (`--max-semi-space-size=1`), where V8 allocates its objects in old space.
+64 calls per sample. It holds a body of 4 000 000 bytes per call within 0.2 % at the fewer calls per
+sample its 16 MB sample budget allows. It also holds the 49 200-byte body within its band with V8's
+young-generation semi-space capped at 1 MB (`--max-semi-space-size=1`), where V8 allocates its
+objects in old space.
 
 **Why.** The band is the promise repset makes, wider than any reading the pass has shown, so a
 reading inside it says the body allocates about that much.

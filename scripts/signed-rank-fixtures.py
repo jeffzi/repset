@@ -185,7 +185,7 @@ def case(name: str, d: list[float]) -> Case:
         The case, with its interval at `LEVEL` when an exact one exists at this n.
 
     Raises:
-        AssertionError: When scipy's exact p value disagrees with the untied tail at a critical
+        RuntimeError: When scipy's exact p value disagrees with the untied tail at a critical
             value, or when n is past `SCIPY_EXACT_MAX_N` and scipy's p is not above
             `MIN_P_PAST_EXACT_MAX_N`.
     """

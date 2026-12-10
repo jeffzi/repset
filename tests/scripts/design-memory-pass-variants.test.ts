@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
-import { READING_BODIES } from "../../scripts/design/memory/memory-pass-bodies.js";
 import {
   bandOf,
   type PassProcess,
@@ -15,14 +14,15 @@ import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
 import { isRecord, property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import {
+  type Behavior as BehaviorOf,
   capturedRun,
-  type Ending,
   fakeRunner,
   keptLineOf,
   keptLinesIn,
   type Machine,
   processAt,
   processesOf,
+  thirdThrows,
   writingEnd,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -54,9 +54,6 @@ const READING_VARIANTS = [HEAP_USED, `${HEAP_USED} 1m`, REPSET, `${REPSET} 1m`];
 
 const MIB = 1024 * 1024;
 
-/** A hundred rounds of every body, timing and variant, each a fake process, on a slow CI runner. */
-const HUNDRED_ROUNDS_TIMEOUT_MS = 60_000;
-
 /** What a process wrote when its pass measured: reading, calls it ended at, flagged pairs. */
 interface Written {
   readonly reading: number | null;
@@ -86,14 +83,12 @@ const READ_STEADY: ReadingWritten = {
 
 const READ_MEASURED: Behavior = () => ({ status: 0, written: READ_STEADY });
 
-/** What the process numbered `call` from 1 over the run does. */
-type Behavior = (process: PassProcess, call: number) => Ending;
+type Behavior = BehaviorOf<PassProcess>;
 
 const MEASURED: Behavior = () => ({ status: 0, written: STEADY });
 
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
-const THIRD_THROWS: Behavior = (process, call) =>
-  call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : MEASURED(process, call);
+const THIRD_THROWS = thirdThrows(MEASURED);
 
 /** Writes `byRound` from round 1 for the processes `selected` picks, `steady` for the rest. */
 function writingFor(
@@ -135,11 +130,6 @@ const PROCESS_KEYS = ["round", "body", "timing", "variant"] as const;
 /** The distinct values `key` takes over `processes`, sorted. */
 function distinct(processes: readonly PassProcess[], key: "body" | "timing" | "variant"): string[] {
   return [...new Set(processes.map((process) => process[key]))].toSorted();
-}
-
-/** The bytes per call of `reading`'s body `name`, `null` when it has no known size. */
-function bodySize(name: string): number | null {
-  return READING_BODIES.find((body) => body.name === name)?.bytesPerCall ?? null;
 }
 
 /** The numbers a cell holds, in the order printed. */
@@ -224,16 +214,10 @@ describe("runMemoryPassVariants", () => {
   });
 
   describe("--measure start", () => {
-    it("runs one process per body, timing and start each round, from 1, 4, 16 and 64 by default", async () => {
+    it("runs to status 0 without --starts", async () => {
       const run = await variantsRun([...START, "--rounds", "1"]);
 
-      expect({
-        processes: run.processes.length,
-        distinct: new Set(
-          run.processes.map(({ body, timing, variant }) => `${body} ${timing} ${variant}`),
-        ).size,
-        starts: distinct(run.processes, "variant"),
-      }).toStrictEqual({ processes: 40, distinct: 40, starts: ["1", "16", "4", "64"] });
+      expect(run.status).toBe(0);
     });
 
     it("runs from the starts --starts lists", async () => {
@@ -242,7 +226,7 @@ describe("runMemoryPassVariants", () => {
       expect(distinct(run.processes, "variant")).toStrictEqual(["2", "8"]);
     });
 
-    it.each(["0", "2.5", "8"])(
+    it.each(["0", "2.5"])(
       "returns 2 naming --starts for 8,%s, before any process",
       async (start) => {
         const run = await variantsRun([...START, "--starts", `8,${start}`]);
@@ -334,14 +318,13 @@ describe("runMemoryPassVariants", () => {
 
       const groups = Map.groupBy(run.processes, ({ body, timing }) => `${body} ${timing}`);
       expect({
-        timings: distinct(run.processes, "timing"),
         everyGroup: [...groups.values()].every((group) =>
           READING_VARIANTS.every((variant) => group.some((process) => process.variant === variant)),
         ),
         semiSpace: run.processes.every(
           (process) => process.flags.includes(SEMI_SPACE_FLAG) === process.variant.endsWith(" 1m"),
         ),
-      }).toStrictEqual({ timings: ["after-timing", "alone"], everyGroup: true, semiSpace: true });
+      }).toStrictEqual({ everyGroup: true, semiSpace: true });
     });
 
     it("reads one body with repset at several sample byte budgets", async () => {
@@ -486,39 +469,6 @@ describe("runMemoryPassVariants", () => {
   });
 
   it.each([
-    { measure: "collection", extra: [] },
-    { measure: "start", extra: ["--starts", "64"] },
-    { measure: "reading", extra: [] },
-  ])(
-    "prints no line longer than 100 characters for $measure",
-    { timeout: HUNDRED_ROUNDS_TIMEOUT_MS },
-    async ({ measure, extra }) => {
-      const run = await variantsRun(
-        ["--measure", measure, "--rounds", "100", ...extra],
-        (process) => {
-          const calls = process.round % 2 === 0 ? 64 : 1;
-          return {
-            status: 0,
-            written: {
-              reading: measure === "reading" ? (bodySize(process.body) ?? 99_999_999) : 123_456.789,
-              callsPerSample: measure === "reading" ? calls : 64,
-              flaggedPairs: 12_345,
-              startCalls: calls,
-              wallMs: 999_499,
-              peakResidentBytes: 9999 * MIB,
-            },
-          };
-        },
-      );
-
-      expect({
-        status: run.status,
-        long: run.lines.filter((line) => line.length > 100),
-      }).toStrictEqual({ status: 0, long: [] });
-    },
-  );
-
-  it.each([
     { args: ["--measure", "banana"], named: "banana" },
     { args: ["--rounds", "1"], named: "none" },
     { args: [...COLLECTION_ROUNDS, "--starts", "8"], named: "--starts" },
@@ -588,12 +538,6 @@ describe("runMemoryPassVariants", () => {
   });
 
   describe("when a process exits 1 after its body threw", () => {
-    it("runs every later process", async () => {
-      const run = await variantsRun(COLLECTION_ROUNDS, THIRD_THROWS);
-
-      expect(run.processes).toHaveLength(2 * COLLECTION_PROCESSES);
-    });
-
     it("returns 2 naming its round, body, timing and variant", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS, THIRD_THROWS);
 

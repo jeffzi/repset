@@ -4,13 +4,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  checkRounds,
+  distinctListOf,
+  keptLinesIn,
   parsedKeptLine,
   runChild,
+  runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
 import { property } from "../../src/utils.js";
+import { errorOf } from "../error-of.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-process-rounds-";
 
@@ -41,6 +47,46 @@ describe("parsedKeptLine", () => {
     const line = parsedKeptLine(text, nameOf, countOf);
 
     expect(line).toBeUndefined();
+  });
+});
+
+describe("runtimesOf", () => {
+  it.each([
+    { problem: "an unknown runtime", text: "node,banana" },
+    { problem: "a runtime named twice", text: "node,node" },
+  ])("throws naming --runtime for $problem", ({ text }) => {
+    expect(() => runtimesOf(text)).toThrow(wordsInOrder("runtime"));
+  });
+});
+
+describe("keptLinesIn", () => {
+  describe("when the directory holds no matching file", () => {
+    it("throws naming the directory", () => {
+      const dir = temporaryDir(DIR_PREFIX);
+      writeFileSync(join(dir, "banana.txt"), "kiwi\n");
+
+      const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({}), "kept"));
+
+      expect(error.message).toContain(dir);
+    });
+  });
+});
+
+describe("distinctListOf", () => {
+  describe("when an entry repeats", () => {
+    it("throws naming the option", () => {
+      expect(() => distinctListOf("kiwi", "a,a", /^[a-z]$/u, "letters")).toThrow(
+        wordsInOrder("kiwi"),
+      );
+    });
+  });
+});
+
+describe("checkRounds", () => {
+  it("accepts no --rounds", () => {
+    expect(() => {
+      checkRounds(undefined);
+    }).not.toThrow();
   });
 });
 

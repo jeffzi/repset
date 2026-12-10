@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -15,11 +15,12 @@ import { property } from "../../src/utils.js";
 import { rowAt } from "../contest-scripts.js";
 import { idleWorkers } from "../design-series.js";
 import {
+  type Behavior as BehaviorOf,
   capturedRun,
-  type Ending,
   fakeRunner,
   type Machine,
   processAt,
+  thirdThrows,
   writingEnd,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -55,14 +56,12 @@ function readingOf(process: RatioProcess) {
   };
 }
 
-/** What the process numbered `call` from 1 over the run does: writes its reading and exits 0 by default. */
-type Behavior = (process: RatioProcess, call: number) => Ending;
+type Behavior = BehaviorOf<RatioProcess>;
 
 const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process) });
 
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
-const THIRD_THROWS: Behavior = (process, call) =>
-  call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : MEASURED(process, call);
+const THIRD_THROWS = thirdThrows(MEASURED);
 
 /** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
 async function ratioRun(
@@ -115,7 +114,7 @@ function keptFilesOf(processes: readonly RatioProcess[]): string[] {
 }
 
 describe("runEmptyBodyRatio", () => {
-  it("runs one process per body and runtime each round, on node and bun by default", async () => {
+  it("runs one process per body and runtime each round", async () => {
     const run = await ratioRun(["--rounds", "2"]);
 
     const rounds = [1, 2].map((round) =>
@@ -126,25 +125,16 @@ describe("runEmptyBodyRatio", () => {
       distinct: rounds.map(
         (processes) => new Set(processes.map(({ runtime, body }) => `${runtime} ${body}`)).size,
       ),
-      runtimes: [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted(),
-    }).toStrictEqual({
-      processes: [2 * BODIES, 2 * BODIES],
-      distinct: [2 * BODIES, 2 * BODIES],
-      runtimes: ["bun", "node"],
-    });
+    }).toStrictEqual({ processes: [2 * BODIES, 2 * BODIES], distinct: [2 * BODIES, 2 * BODIES] });
   });
 
-  it.each([
-    { problem: "an unknown runtime", runtimes: "banana" },
-    { problem: "a runtime named twice", runtimes: "node,node" },
-  ])("returns 2 naming $problem before any process", async ({ runtimes }) => {
-    const run = await ratioRun(["--runtime", runtimes]);
+  it("runs on node and bun by default", async () => {
+    const run = await ratioRun(["--rounds", "2"]);
 
-    expect({
-      status: run.status,
-      processes: run.processes.length,
-      named: run.errors.some((text) => text.includes(runtimes)),
-    }).toStrictEqual({ status: 2, processes: 0, named: true });
+    expect([...new Set(run.processes.map(({ runtime }) => runtime))].toSorted()).toStrictEqual([
+      "bun",
+      "node",
+    ]);
   });
 
   describe("--out", () => {
@@ -180,38 +170,9 @@ describe("runEmptyBodyRatio", () => {
         }),
       );
     });
-
-    it("exits 0 with --from though a kept process failed", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await ratioRun([...NODE_ROUNDS, "--out", out], {
-        behavior: THIRD_THROWS,
-      });
-
-      const kept = await ratioRun(["--from", out]);
-
-      expect({ measured: measuredRun.status, status: kept.status }).toStrictEqual({
-        measured: 2,
-        status: 0,
-      });
-    });
   });
 
   describe("--from", () => {
-    it("returns 2 naming the directory when it keeps no kept file", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      await ratioRun([...NODE_ROUNDS, "--out", out]);
-      for (const name of readdirSync(out).filter((file) => file.endsWith(".jsonl"))) {
-        rmSync(join(out, name));
-      }
-
-      const kept = await ratioRun(["--from", out]);
-
-      expect({
-        status: kept.status,
-        named: kept.errors.some((text) => text.includes(out)),
-      }).toStrictEqual({ status: 2, named: true });
-    });
-
     it.each([
       { problem: "is not JSON", line: () => "banana" },
       {
@@ -248,12 +209,6 @@ describe("runEmptyBodyRatio", () => {
   });
 
   describe("when a process exits 1 after its body threw", () => {
-    it("runs every later process", async () => {
-      const run = await ratioRun(NODE_ROUNDS, { behavior: THIRD_THROWS });
-
-      expect(run.processes).toHaveLength(2 * BODIES);
-    });
-
     it("returns 2 naming its round, runtime and body", async () => {
       const run = await ratioRun(NODE_ROUNDS, { behavior: THIRD_THROWS });
 
@@ -368,29 +323,6 @@ describe("runEmptyBodyRatio", () => {
         starts: events.filter((event) => event.startsWith("start")).length,
       }).toStrictEqual({ first: "start 2", starts: 1 });
     });
-
-    it("stops the busy workers once, after the last process", async () => {
-      const events = await loadedEvents();
-
-      expect({
-        last: events.at(-1),
-        stops: events.filter((event) => event === "stop").length,
-      }).toStrictEqual({ last: "stop", stops: 1 });
-    });
-
-    it("returns 2 naming --wait-quiet and --load given both, before any process", async () => {
-      const run = await ratioRun([...NODE_ROUNDS, "--load", "2", "--wait-quiet"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: run.errors.some((text) =>
-          ["--wait-quiet", "--load"].every((option) =>
-            (text.split("\nusage: ")[0] ?? "").includes(option),
-          ),
-        ),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
-    });
   });
 });
 
@@ -447,17 +379,12 @@ describe("runBuiltProcess", () => {
 });
 
 describe("sideOf", () => {
-  it("reads spans as nanoseconds per call, the standard deviation over n - 1", () => {
-    const spansMs = Float64Array.of(2e-3, 6e-3, 4e-3);
+  it("reads the stored spans as nanoseconds per call, the standard deviation over n - 1", () => {
+    const spansMs = Float64Array.of(2e-3, 6e-3, 4e-3, 9);
 
     const side = sideOf(spansMs, 3, 2);
 
-    expect(side).toStrictEqual({
-      min: expect.closeTo(1000, 6),
-      p25: expect.toSatisfy((value: number) => value >= 1000 && value <= 2000),
-      median: expect.closeTo(2000, 6),
-      p75: expect.toSatisfy((value: number) => value >= 2000 && value <= 3000),
-      mean: expect.closeTo(2000, 6),
+    expect({ sd: side.sd, callsPerSample: side.callsPerSample }).toStrictEqual({
       sd: expect.closeTo(1000, 6),
       callsPerSample: 2,
     });

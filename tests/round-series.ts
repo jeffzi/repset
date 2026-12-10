@@ -141,6 +141,15 @@ export interface Ending {
   written?: object;
 }
 
+/** What the process numbered `call` from 1 over a run does. */
+export type Behavior<Process> = (process: Process, call: number) => Ending;
+
+/** A behavior whose third process exits 1 after its body threw `banana`, the rest as `measured` says. */
+export function thirdThrows<Process>(measured: Behavior<Process>): Behavior<Process> {
+  return (process, call) =>
+    call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : measured(process, call);
+}
+
 /** An `end` for {@link fakeRunner} that writes what `behavior` says to the process's reading path. */
 export function writingEnd<Process extends { readingPath: string }>(
   behavior: (process: Process, call: number) => Ending,

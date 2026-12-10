@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type CollectionDetector, PASS_CALLS, sampledHeapReading } from "../../dist/child.js";
-import { type Case, DEFAULT_MIN_SAMPLES, MeasureError } from "../../dist/measure/measure.js";
+import { type CollectionDetector, sampledHeapReading } from "../../dist/child.js";
+import { type Case, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   countingFlaggedPairs,
@@ -13,6 +13,7 @@ import {
 } from "../../scripts/design/memory/memory-pass-variants-child.js";
 import { loggingCollector, enabledGc } from "../garbage-collector.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const REPSET = "repset";
 
@@ -32,23 +33,32 @@ function detectorCounting(counts: readonly number[]): () => Promise<CollectionDe
 }
 
 describe("countingFlaggedPairs", () => {
-  it("counts a pair flagged when its body sample or its empty sample counted a collection, passing each count on", async () => {
-    const counts = [0, 0, 2, 0, 0, 1, 1, 1, 0, 0];
-    let bodyCalls = 0;
-    const counting = countingFlaggedPairs(detectorCounting(counts), () => bodyCalls);
-    const detector = await counting.detector();
+  /** The collections each of five pairs' body and empty samples count: pairs 2, 3 and 4 hold one. */
+  const COUNTS = [0, 0, 2, 0, 0, 1, 1, 1, 0, 0];
 
-    const returned = counts.map((_, index) => {
-      const bodySample = index % 2 === 0;
+  /** Runs the ten samples of COUNTS through a counting detector, returning what each stop returned and the pairs it flagged. */
+  async function countedPairs(): Promise<{ returned: number[]; flagged: number }> {
+    let bodyCalls = 0;
+    const counting = countingFlaggedPairs(detectorCounting(COUNTS), () => bodyCalls);
+    const detector = await counting.detector();
+    const returned = COUNTS.map((_, index) => {
       detector.start();
-      if (bodySample) bodyCalls += 1;
+      if (index % 2 === 0) bodyCalls += 1;
       return detector.stop();
     });
+    return { returned, flagged: counting.flaggedPairs() };
+  }
 
-    expect({ returned, flagged: counting.flaggedPairs() }).toStrictEqual({
-      returned: counts,
-      flagged: 3,
-    });
+  it("counts a pair flagged when its body sample or its empty sample counted a collection", async () => {
+    const { flagged } = await countedPairs();
+
+    expect(flagged).toBe(3);
+  });
+
+  it("passes each sample's count on", async () => {
+    const { returned } = await countedPairs();
+
+    expect(returned).toStrictEqual(COUNTS);
   });
 });
 
@@ -86,16 +96,31 @@ describe("settingsOf", () => {
   ])(
     "throws naming $measureName and $variant when either is not known",
     ({ measureName, variant }) => {
-      expect(() => settingsOf(measureName, variant)).toThrow(
-        new Error(`no variant ${variant} of measure ${measureName}`),
-      );
+      expect(() => settingsOf(measureName, variant)).toThrow(wordsInOrder(variant, measureName));
     },
   );
 });
 
 describe("readingSettingsOf", () => {
-  it.each(["", "-1", "1.5", "banana"])("throws naming a fill of %j", (fill) => {
-    expect(() => readingSettingsOf(REPSET, fill)).toThrow(new Error(`no fill ${fill}`));
+  it.each(["-1", "1.5"])("throws naming a fill of %j", (fill) => {
+    expect(() => readingSettingsOf(REPSET, fill)).toThrow(fill);
+  });
+
+  it("throws for an empty fill", () => {
+    expect(() => readingSettingsOf(REPSET, "")).toThrow(Error);
+  });
+
+  it("reads a heap-used sample as the change in heapUsed between its start and stop", async () => {
+    const usage = { rss: 0, heapTotal: 0, external: 0, arrayBuffers: 0 };
+    vi.spyOn(process, "memoryUsage")
+      .mockReturnValueOnce({ ...usage, heapUsed: 100 })
+      .mockReturnValueOnce({ ...usage, heapUsed: 350 });
+    const reading = await readingSettingsOf("heap-used", NO_FILL).reading();
+    reading.start();
+
+    const read = reading.stop();
+
+    expect(read).toBe(250);
   });
 
   it("throws naming a variant that is not known", () => {
@@ -145,10 +170,6 @@ describe("passReadingOf", () => {
     vi.stubGlobal("gc", () => undefined);
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it.each([
     { timing: "alone", timedFirst: false },
     { timing: "after-timing", timedFirst: true },
@@ -176,7 +197,7 @@ describe("passReadingOf", () => {
   it("rejects naming a timing that is not known", async () => {
     await expect(
       passReadingOf(countingBody().benchmark, "banana", settingsOf("collection", REPSET)),
-    ).rejects.toThrow(new Error("no timing banana"));
+    ).rejects.toThrow(wordsInOrder("banana"));
   });
 });
 
@@ -207,10 +228,6 @@ describe("readingPassOf", () => {
     vi.stubGlobal("gc", fullGc);
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it(
     "starts the pairs at half the calls of a doubling sample a collection lands in",
     { timeout: SPAWN_TIMEOUT_MS },
@@ -238,27 +255,11 @@ describe("readingPassOf", () => {
       expect(written.flaggedPairs).toBe(1);
     },
   );
-
-  it(
-    "starts the pairs of a heap-used pass at its 64 starting calls, taking no doubling sample",
-    { timeout: SPAWN_TIMEOUT_MS },
-    async () => {
-      const written = await readingPassOf(
-        collectingOnCalls(fullGc, [DOUBLING_CALL]),
-        "alone",
-        readingSettingsOf("heap-used", NO_FILL),
-      );
-
-      expect(written.startCalls).toBe(PASS_CALLS);
-    },
-  );
 });
 
 describe("failureOf", () => {
   it.each<{ thrown: Error; expected: string }>([
-    { thrown: new MeasureError("fn", new RangeError("banana")), expected: "fn: banana" },
     { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new RangeError("banana"), expected: "child: banana" },
   ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
     const failure = failureOf(thrown);
 

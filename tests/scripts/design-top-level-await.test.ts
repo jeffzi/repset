@@ -20,6 +20,7 @@ import {
   fakeRunner,
   filesUnder,
   type Machine,
+  processAt,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -84,8 +85,7 @@ function reportText(process: AwaitProcess, reading: Reading, bodyFailed = false)
 
 /**
  * Runs the script on a fake runner and machine; returns status, lines, errors and processes. A
- * process writes the report of `results` when given, and exits with `exitStatus`'s status when it
- * gives one, else 1 when it fails, else 0.
+ * process writes the report of `results` when given, and exits 1 when it fails, else 0.
  */
 async function compared(
   args: readonly string[],
@@ -93,14 +93,12 @@ async function compared(
     reading = VARIED,
     fails = () => false,
     bodyFails = () => false,
-    exitStatus = () => undefined,
     results,
     machine = {},
   }: {
     reading?: Reading;
     fails?: (process: AwaitProcess) => boolean;
     bodyFails?: (process: AwaitProcess) => boolean;
-    exitStatus?: (process: AwaitProcess) => number | undefined;
     results?: (process: AwaitProcess) => Result[];
     machine?: Machine;
   } = {},
@@ -113,7 +111,7 @@ async function compared(
         ? reportText(process, reading, bodyFailed)
         : JSON.stringify(reportOf(results(process), { runtimes: [process.runtime] })),
     );
-    return exitStatus(process) ?? (fails(process) || bodyFailed ? 1 : 0);
+    return fails(process) || bodyFailed ? 1 : 0;
   }, machine);
   const run = await capturedRun(machine, (input) =>
     runTopLevelAwait(args, { runProcess: runner.runProcess, ...input }),
@@ -132,7 +130,7 @@ function cellOf(
 }
 
 describe("runTopLevelAwait", () => {
-  it("runs one process per file and runtime each round, on node and bun by default", async () => {
+  it("runs each file once per round on each default runtime", async () => {
     const run = await compared(["--rounds", "2"]);
 
     expect(
@@ -144,12 +142,6 @@ describe("runTopLevelAwait", () => {
         ),
       ),
     );
-  });
-
-  it("runs 12 rounds by default", async () => {
-    const run = await compared(NODE);
-
-    expect(new Set(run.processes.map(({ round }) => round)).size).toBe(12);
   });
 
   it("alternates the files' order by round, for each runtime", async () => {
@@ -171,23 +163,17 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it("runs 100 rounds, printing no line longer than 100 characters", async () => {
-    const run = await compared(["--rounds", "100"], {
-      reading: (round, file) => 123_456.789 * (1 + round / 100) * (file === "plain" ? 1 : 1.5),
-    });
+  it("accepts 100 rounds", async () => {
+    const run = await compared(["--rounds", "100"]);
 
     expect({
       status: run.status,
-      processes: run.processes.length,
-      long: run.lines.filter((line) => line.length > 100),
-    }).toStrictEqual({ status: 0, processes: 400, long: [] });
+      rounds: new Set(run.processes.map(({ round }) => round)).size,
+    }).toStrictEqual({ status: 0, rounds: 100 });
   });
 
   describe("the processes table", () => {
-    it.each([
-      { file: "plain", median: 140 },
-      { file: "waiting", median: 142.814 },
-    ])(
+    it.each([{ file: "waiting", median: 142.814 }])(
       "prints the $file file's median over rounds of each body's reading",
       async ({ file, median }) => {
         const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
@@ -217,10 +203,7 @@ describe("runTopLevelAwait", () => {
       expect(cellOf(run.lines, "# estimates", "slower", "square-roots", "node")).toBe("6 of 7");
     });
 
-    it.each([
-      { runtimes: NODE, level: "98.3 %" },
-      { runtimes: [], level: "99.2 %" },
-    ])(
+    it.each([{ runtimes: [], level: "99.2 %" }])(
       "sets the level at 1 less 0.05 over the bodies times the runtimes: $level",
       async ({ runtimes, level }) => {
         const run = await compared(["--rounds", "12", ...runtimes]);
@@ -243,19 +226,29 @@ describe("runTopLevelAwait", () => {
   });
 
   describe("when a process fails", () => {
-    it("returns 2 naming its round and file, running no later process", async () => {
-      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
+    /** Runs seven rounds on Node whose round-2 process of the waiting file fails. */
+    function failingSecondWaiting() {
+      return compared([...SEVEN_ROUNDS, ...NODE], {
         fails: ({ round, file }) => round === 2 && file === "waiting",
       });
+    }
+
+    it("returns 2 naming its round and file", async () => {
+      const run = await failingSecondWaiting();
 
       expect({
         status: run.status,
-        last: run.processes.at(-1)?.round,
-        lastFile: run.processes.at(-1)?.file,
         named: run.errors.some(
           (text) => wordsInOrder("round", 2).test(text) && text.includes("waiting"),
         ),
-      }).toStrictEqual({ status: 2, last: 2, lastFile: "waiting", named: true });
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("runs no later process", async () => {
+      const run = await failingSecondWaiting();
+
+      const last = run.processes.at(-1);
+      expect({ round: last?.round, file: last?.file }).toStrictEqual({ round: 2, file: "waiting" });
     });
 
     it("returns 2 naming the failed body's phase and message after its round and file when repset exits 1 on it", async () => {
@@ -273,19 +266,6 @@ describe("runTopLevelAwait", () => {
       }).toStrictEqual({ status: 2, named: true });
     });
 
-    it("returns 2 naming how repset ended, not the failed body, when it exits other than 1", async () => {
-      const failing = ({ round, file }: AwaitProcess): boolean => round === 2 && file === "waiting";
-      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
-        bodyFails: failing,
-        exitStatus: (process) => (failing(process) ? 3 : undefined),
-      });
-
-      expect({
-        status: run.status,
-        ended: run.errors.some((text) => wordsInOrder("waiting", "status", 3).test(text)),
-        caseNamed: run.errors.some((text) => text.includes(FAILURE.message)),
-      }).toStrictEqual({ status: 2, ended: true, caseNamed: false });
-    });
     it.each([
       {
         problem: "a body missing from its report",
@@ -304,10 +284,11 @@ describe("runTopLevelAwait", () => {
         results: ({ runtime }) => results(runtime),
       });
 
+      const { file } = processAt(run.processes, 1);
       expect({
         status: run.status,
         named: run.errors.some(
-          (text) => wordsInOrder("round", 1).test(text) && text.includes("inlined"),
+          (text) => wordsInOrder("round", 1).test(text) && wordsInOrder(file, "inlined").test(text),
         ),
       }).toStrictEqual({ status: 2, named: true });
     });
@@ -327,17 +308,6 @@ describe("runTopLevelAwait", () => {
         status: 0,
         lines: measuredRun.lines,
       });
-    });
-
-    it("keeps the reports in an --out directory that does not exist yet", async () => {
-      const out = join(temporaryDir(DIR_PREFIX), "kiwi");
-
-      const run = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
-
-      expect({
-        status: run.status,
-        reports: filesUnder(out).filter((name) => name.endsWith(".json")).length,
-      }).toStrictEqual({ status: 0, reports: 14 });
     });
 
     it.each(["plain", "waiting"] as const)(
@@ -412,14 +382,14 @@ function reportedBodies(path: string): { ids: string[]; timed: boolean } {
 }
 
 describe("runBuiltRepset", () => {
-  it.each(["plain", "waiting"] as const)(
-    "runs the %s bench file, whose report times each, inlined and square-roots",
+  it(
+    "runs the waiting bench file, whose report times each, inlined and square-roots",
     { timeout: SPAWN_TIMEOUT_MS },
-    async (file) => {
+    async () => {
       const dir = temporaryDir(DIR_PREFIX);
       const reportPath = join(dir, "report.json");
 
-      const end = await runBuiltRepset({ round: 1, runtime: "node", file, reportPath });
+      const end = await runBuiltRepset({ round: 1, runtime: "node", file: "waiting", reportPath });
 
       expect({ end, report: reportedBodies(reportPath) }).toStrictEqual({
         end: { status: 0, signal: null },

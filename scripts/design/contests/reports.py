@@ -452,7 +452,7 @@ def figure(value: float | None, spec: str) -> str:
 
 
 def fraction(text: str) -> float:
-    """An argument strictly between 0 and 1, for a level or a quantile.
+    """An argument strictly between 0 and 1, for a share such as a `--point`'s slow share.
 
     Args:
         text: The argument as given.

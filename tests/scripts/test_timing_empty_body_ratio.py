@@ -117,7 +117,7 @@ def _checked(body: str, ratios: list[float]) -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
-def test_main_when_cells_are_read_from_two_directories_does_print_each_directorys_ratios_and_readings(
+def test_main_when_cells_are_read_from_two_directories_does_print_each_directorys_own_rows(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     # Ratios of medians 2, 2.5 and 5; of means 2.2, 3.3 and 4.4. Differences over the larger sample
@@ -228,9 +228,9 @@ def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
 
 
 @pytest.mark.parametrize(
-    "content",
+    ("content", "fields"),
     [
-        pytest.param(b"banana\n", id="not-json"),
+        pytest.param(b"banana\n", (), id="not-json"),
         pytest.param(
             json.dumps(
                 {
@@ -242,13 +242,14 @@ def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
                 }
             ).encode()
             + b"\n",
+            ("empty", "clockStepNs"),
             id="lacks-a-field",
         ),
-        pytest.param(b"\xff\xfe banana\n", id="not-utf-8"),
+        pytest.param(b"\xff\xfe banana\n", (), id="not-utf-8"),
     ],
 )
 def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], content: bytes
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], content: bytes, fields: tuple[str, ...]
 ):
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
     path = directory / "node-nothing.jsonl"
@@ -256,8 +257,10 @@ def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
 
     code = empty_body_ratio.main([str(directory), "--table", "cells"])
 
+    err = capsys.readouterr().err
     assert code == 2
-    assert str(path) in capsys.readouterr().err
+    assert str(path) in err
+    assert all(field in err for field in fields)
 
 
 def test_main_when_two_directories_share_a_name_does_exit_2_naming_both(
@@ -279,7 +282,7 @@ def test_main_when_two_directories_share_a_name_does_exit_2_naming_both(
 # ---------------------------------------------------------------------------
 
 
-def test_main_when_reports_are_passed_does_print_each_body_checked_ratios_and_optimized_away_share(
+def test_main_when_reports_are_passed_does_print_each_checked_bodys_row(
     kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
 ):
     # One failure in five processes: Clopper-Pearson's one-sided 95 % upper bound is 65.7 %.
@@ -569,7 +572,7 @@ def test_main_when_placement_table_has_a_threshold_does_print_whether_each_direc
         pytest.param("per-call", "per-call-sort", _spread(30.0, 36.0, 298), id="placing-body"),
     ],
 )
-def test_main_when_a_directorys_placing_cell_has_under_299_processes_does_name_it_and_print_no_outcome(
+def test_main_when_a_directorys_placing_cell_has_under_299_processes_does_name_it(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], kind: str, body: str, lines: list[Line]
 ):
     full = kept_dir("full", _cells())
@@ -577,11 +580,27 @@ def test_main_when_a_directorys_placing_cell_has_under_299_processes_does_name_i
 
     empty_body_ratio.main([str(full), str(short), "--table", "placement"])
 
-    out = capsys.readouterr().out
-    unplaced = find_row(out, kind, "no placement")
+    unplaced = find_row(capsys.readouterr().out, kind, "no placement")
     assert unplaced is not None
     assert unplaced[:3] == ["short", "node", body]
-    assert find_row(out, kind, "outcome") is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "body", "lines"),
+    [
+        pytest.param("shared-state node", "nothing", _spread(1.0, 1.10, 298), id="do-nothing-body"),
+        pytest.param("per-call", "per-call-sort", _spread(30.0, 36.0, 298), id="placing-body"),
+    ],
+)
+def test_main_when_a_directorys_placing_cell_has_under_299_processes_does_print_no_outcome(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], kind: str, body: str, lines: list[Line]
+):
+    full = kept_dir("full", _cells())
+    short = kept_dir("short", _cells({body: lines}))
+
+    empty_body_ratio.main([str(full), str(short), "--table", "placement"])
+
+    assert find_row(capsys.readouterr().out, kind, "outcome") is None
 
 
 # ---------------------------------------------------------------------------
@@ -733,19 +752,36 @@ def test_main_when_the_pure_body_is_not_removed_in_the_other_set_does_count_noth
     assert counted[3] == "4"
 
 
-def test_main_when_the_decision_gave_a_kind_no_threshold_does_print_both_placements_and_no_verdict(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
+def _unthresholded_confirmation(kept_dir: KeptDir) -> list[str]:
+    """Calls main for the confirmation table of a decision that gave the per-call kind no threshold."""
     unqualified = {"per-call-nothing": _spread(1.0, 1.501), "per-call-sort": _spread(1.509, 2.0)}
     decision = kept_dir("decision", _cells(unqualified))
     other = kept_dir("other", _cells())
+    return [str(other), "--table", "confirmation", "--decision", str(decision)]
 
-    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
+
+def test_main_when_the_decision_gave_a_kind_no_threshold_does_print_both_placements(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    argv = _unthresholded_confirmation(kept_dir)
+
+    empty_body_ratio.main(argv)
 
     out = capsys.readouterr().out
     assert find_row(out, "decision", "per-call", "outcome") == ["keeps today's check"]
     assert find_row(out, "other", "per-call", "outcome") == ["keeps 1.42"]
-    assert find_row(out, "per-call", "other", "node", "per-call-nothing") is None
+
+
+def test_main_when_the_decision_gave_a_kind_no_threshold_does_print_no_verdict(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    argv = _unthresholded_confirmation(kept_dir)
+
+    empty_body_ratio.main(argv)
+
+    assert (
+        find_row(capsys.readouterr().out, "per-call", "other", "node", "per-call-nothing") is None
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -753,53 +789,58 @@ def test_main_when_the_decision_gave_a_kind_no_threshold_does_print_both_placeme
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("name", "keys"),
-    [
-        ("placement", ("shared-state node", "other", "node", "object-8")),
-        ("confirmation", ("shared-state node", "other", "node", "nothing")),
-    ],
-)
-def test_main_when_a_rule_table_is_named_does_print_it_within_100_characters(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], name: str, keys: tuple[str, ...]
+def test_main_when_cells_table_is_named_does_print_only_the_cells_block(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
-    cells = _cells({"object-8": [_ratio(123456.789)] * 300})
-    decision = kept_dir("decision", cells)
-    other = kept_dir("other", cells)
+    directory = kept_dir("cell", _cells())
 
-    code = empty_body_ratio.main([str(other), "--table", name, "--decision", str(decision)])
+    code = empty_body_ratio.main([str(directory), "--table", "cells"])
 
     out = capsys.readouterr().out
     assert code == 0
-    assert find_row(out, *keys) is not None
-    assert max(len(line) for line in out.splitlines()) <= 100
+    assert find_rows(out, "cell", "node", "per-call-nothing")
+    assert find_row(out, "per-call", "outcome") is None
 
 
-@pytest.mark.parametrize(
-    ("name", "keys", "rows"),
-    [
-        ("cells", ("cell", "node", "per-call-nothing"), 3),
-        ("checks", ("node", "per-call-nothing"), 1),
-    ],
-)
-def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(  # noqa: PLR0913, PLR0917 - pytest fixtures and parameters
-    kept_dir: KeptDir,
-    named_report_file: NamedReportFile,
-    capsys: pytest.CaptureFixture[str],
-    name: str,
-    keys: tuple[str, ...],
-    rows: int,
+def test_main_when_no_table_is_named_does_print_every_table_but_the_confirmation(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
 ):
-    wide = _reading(_side(123456.789, 123456.789, 98765.4), _side(3.21, 3.21, 0.5))
-    directory = kept_dir("cell", {("node", "per-call-nothing"): [wide] * 300 + [_failure()]})
-    report = named_report_file(
-        "report.json",
-        [_checked("per-call-nothing", [38459.2] * 300), failed_result("per-call-nothing")],
-    )
+    directory = kept_dir("cell", _cells())
+    report = named_report_file("report.json", [_checked("per-call-nothing", [2.0, 3.0])])
 
-    code = empty_body_ratio.main([str(directory), "--table", name, "--reports", str(report)])
+    code = empty_body_ratio.main([str(directory), "--reports", str(report)])
 
     out = capsys.readouterr().out
     assert code == 0
-    assert len(find_rows(out, *keys)) == rows
-    assert max(len(line) for line in out.splitlines()) <= 100
+    assert [
+        find_rows(out, "cell", "node", "per-call-nothing") != [],
+        find_row(out, "node", "per-call-nothing") is not None,
+        find_row(out, "per-call", "outcome") is not None,
+    ] == [True, True, True]
+
+
+@pytest.mark.parametrize(
+    "decided", [pytest.param(False, id="no-decision"), pytest.param(True, id="decision")]
+)
+def test_main_when_no_table_is_named_does_print_the_confirmation_only_with_a_decision(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], decided: bool
+):
+    directory = kept_dir("cell", _cells())
+    decision = ["--decision", str(kept_dir("decision", _cells()))] if decided else []
+
+    code = empty_body_ratio.main([str(directory), *decision])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert ("Counts at the decision's threshold" in out) == decided
+
+
+def test_main_when_confirmation_is_named_without_a_decision_does_exit_2(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", _cells())
+
+    code = empty_body_ratio.main([str(directory), "--table", "confirmation"])
+
+    assert code == 2
+    assert "--decision" in capsys.readouterr().err

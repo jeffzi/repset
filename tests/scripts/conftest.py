@@ -2,13 +2,25 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 
 type ProcessRow = tuple[int | None, int | None, float]
 type ContenderResult = Callable[[str, str | None, list[ProcessRow]], dict[str, object]]
 type ReportFile = Callable[[list[dict[str, object]]], Path]
-type NamedReportFile = Callable[[str, list[dict[str, object]]], Path]
+
+
+class NamedReportFile(Protocol):
+    """Writes a schema-1 report `name` holding `results`, and `options` when given, and returns its path."""
+
+    def __call__(
+        self,
+        name: str,
+        results: list[dict[str, object]],
+        *,
+        options: dict[str, object] | None = ...,
+    ) -> Path: ...
 
 
 def result_of(
@@ -54,13 +66,16 @@ def contender_result() -> ContenderResult:
 
 @pytest.fixture
 def named_report_file(tmp_path: Path) -> NamedReportFile:
-    """Writes a schema-1 report `name` holding `results` and no contest, and returns its path."""
+    """Writes a schema-1 report `name` holding `results`, `options` when given, and no contest, and returns its path."""
 
-    def write(name: str, results: list[dict[str, object]]) -> Path:
+    def write(
+        name: str, results: list[dict[str, object]], *, options: dict[str, object] | None = None
+    ) -> Path:
         path = tmp_path / name
-        path.write_text(
-            json.dumps({"schema": 1, "results": results, "contests": []}), encoding="utf8"
-        )
+        report: dict[str, object] = {"schema": 1, "results": results, "contests": []}
+        if options is not None:
+            report["options"] = options
+        path.write_text(json.dumps(report), encoding="utf8")
         return path
 
     return write

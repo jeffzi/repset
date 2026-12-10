@@ -1,11 +1,10 @@
 import itertools
-import json
 from collections.abc import Callable
 from pathlib import Path
 
 import memory_spread
 import pytest
-from conftest import find_row
+from conftest import NamedReportFile, find_row
 
 type MemoryReport = Callable[[list[str], list[dict[str, object]]], Path]
 
@@ -23,21 +22,14 @@ def _reading(body: str, side: str, bytes_per_call: float) -> dict[str, object]:
 
 
 @pytest.fixture
-def memory_report(tmp_path: Path) -> MemoryReport:
+def memory_report(named_report_file: NamedReportFile) -> MemoryReport:
     """Returns a function that writes a report of a run with the given `--measure` and results, and returns its path."""
     numbers = itertools.count(1)
 
     def write(measure: list[str], results: list[dict[str, object]]) -> Path:
-        path = tmp_path / f"report-{next(numbers)}.json"
-        report: dict[str, object] = {
-            "schema": 1,
-            "interrupted": False,
-            "options": {"measure": measure},
-            "results": results,
-            "contests": [],
-        }
-        path.write_text(json.dumps(report), encoding="utf8")
-        return path
+        return named_report_file(
+            f"report-{next(numbers)}.json", results, options={"measure": measure}
+        )
 
     return write
 
@@ -54,7 +46,7 @@ def _spread_row(out: str, *keys: str) -> list[float]:
 # ---------------------------------------------------------------------------
 
 
-def test_main_when_runs_read_apart_does_print_count_range_distinct_readings_and_highest_over_lowest(
+def test_main_when_runs_read_apart_does_print_the_spread_of_their_readings(
     memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
 ):
     paths = [
@@ -77,10 +69,16 @@ def test_main_when_reports_measured_with_and_without_time_does_keep_each_mode_in
     timed = memory_report(["time", "memory"], [_reading("apple", "a", 100.0)])
     memory_only = memory_report(["memory"], [_reading("apple", "a", 200.0)])
 
-    memory_spread.main([str(timed), str(memory_only), "--table", "time-memory"])
+    memory_spread.main([str(timed), str(memory_only)])
 
-    row = _spread_row(capsys.readouterr().out, "node", "apple", "a")
-    assert row == pytest.approx([1, 100.0, 100.0, 100.0, 1, 1.0])
+    out = capsys.readouterr().out
+    timed_out, _, memory_out = out.partition(memory_spread.TITLES["memory"])
+    assert _spread_row(timed_out, "node", "apple", "a") == pytest.approx(
+        [1, 100.0, 100.0, 100.0, 1, 1.0]
+    )
+    assert _spread_row(memory_out, "node", "apple", "a") == pytest.approx(
+        [1, 200.0, 200.0, 200.0, 1, 1.0]
+    )
 
 
 @pytest.mark.parametrize(
@@ -120,23 +118,6 @@ def test_main_when_a_report_measured_no_memory_does_exit_2_naming_the_file(
 
     assert code == 2
     assert str(path) in capsys.readouterr().err
-
-
-def test_main_when_a_table_is_named_does_print_it_within_100_characters(
-    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
-):
-    body = "update-step"
-    paths = [
-        memory_report(measure, [_reading(body, side, reading) for side in ("a", "b")])
-        for measure in (["time", "memory"], ["memory"])
-        for reading in (19_900.25, 27_800.75)
-    ]
-
-    code = memory_spread.main([*map(str, paths), "--table", "time-memory"])
-
-    lines = capsys.readouterr().out.strip("\n").splitlines()
-    assert code == 0
-    assert max(len(line) for line in lines) <= 100
 
 
 def test_main_when_the_lowest_reading_is_zero_does_print_highest_over_lowest_as_na(

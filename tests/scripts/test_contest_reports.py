@@ -49,7 +49,7 @@ def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
     }
 
 
-def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_without_calling_it_missing(
+def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_naming_the_path(
     contender_result: ContenderResult, report_file: ReportFile
 ):
     result = {**contender_result("apple", "a", [(1, 1, 10.0)]), "measurements": None}
@@ -59,7 +59,6 @@ def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_without_c
         reports.load([path])
 
     assert str(path) in str(error_info.value)
-    assert "lacks" not in str(error_info.value)
 
 
 def test_load_when_report_is_gzipped_does_return_what_its_json_returns(

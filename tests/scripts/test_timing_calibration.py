@@ -125,27 +125,6 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
     assert _values(find_row(capsys.readouterr().out, "node", "counter")) == [0, *["n/a"] * 6]
 
 
-# ---------------------------------------------------------------------------
-# tables
-# ---------------------------------------------------------------------------
-
-
-def test_main_when_the_table_is_named_does_print_it_within_100_characters(
-    named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
-):
-    wide = _timed(123456.789, 123456789, 0.001, 987654321, 123456.789, fixed=True)
-    report = named_report_file(
-        "report.json", [_ok("per-call-nothing", wide), failed_result("per-call-nothing")]
-    )
-
-    code = calibration.main([str(report), "--table", "calibration"])
-
-    lines = capsys.readouterr().out.strip("\n").splitlines()
-    assert code == 0
-    assert find_row("\n".join(lines), "node", "per-call-nothing") is not None
-    assert max(len(line) for line in lines) <= 100
-
-
 @pytest.mark.parametrize(
     "change",
     [

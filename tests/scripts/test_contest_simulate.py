@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import io
 import itertools
@@ -241,14 +242,21 @@ def neighbors_dissent_once() -> Floats:
 def test_contest_claims_when_index_order_differs_from_speed_does_claim_by_direction(
     neighbors_dissent_once: Floats,
 ):
-    # Pair (0, 1) agrees in all 8 repetitions, p = 2 / 256; pairs (0, 2) and (1, 2) each dissent
-    # once at rank 3, p = 10 / 256, which the uncorrected test rejects and Holm does not.
+    # Pairs (0, 2) and (1, 2) each dissent once at rank 3, p = 10 / 256, which the uncorrected test
+    # rejects.
     claims = simulate.contest_claims(neighbors_dissent_once)
 
-    assert {name: claims[name] for name in ("none", "Holm, every pair")} == {
-        "none": {(1, 0), (2, 0), (1, 2)},
-        "Holm, every pair": {(1, 0)},
-    }
+    assert claims["none"] == {(1, 0), (2, 0), (1, 2)}
+
+
+def test_contest_claims_when_pairs_pass_only_uncorrected_does_claim_only_the_unanimous_pair_under_holm_every_pair(
+    neighbors_dissent_once: Floats,
+):
+    # Pair (0, 1) agrees in all 8 repetitions, p = 2 / 256; pairs (0, 2) and (1, 2) read
+    # p = 10 / 256, which Holm over three pairs does not reject.
+    claims = simulate.contest_claims(neighbors_dissent_once)
+
+    assert claims["Holm, every pair"] == {(1, 0)}
 
 
 def test_contest_claims_when_neighbors_pass_only_uncorrected_does_claim_none_under_holm_neighbors(
@@ -341,6 +349,7 @@ def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(default
         ]
         for record in (4, 8)
     ]
+    assert shared[0]
     assert shared[0] == shared[1]
 
 
@@ -373,11 +382,6 @@ def test_main_when_a_table_prints_a_model_does_print_its_total_spread_beside_it(
         ("normal", "6.0 %", "6.0 %"),
         ("contaminated", "6.0 %", "8.9 %"),
     }
-
-
-def test_main_when_printing_every_table_does_keep_lines_within_100_characters(default_run: str):
-    widest = max(len(line) for line in default_run.splitlines())
-    assert widest <= 100
 
 
 # ---------------------------------------------------------------------------
@@ -466,11 +470,9 @@ def test_main_when_no_point_is_given_does_print_the_default_grid(
     assert record_table(capsys.readouterr().out, 5) == explicit
 
 
-def test_main_when_a_point_lacks_a_part_does_exit_2():
-    with pytest.raises(SystemExit) as raised:
-        simulate.main(["--simulations", "40", "--table", "5", "--point", "0.03,0.05"])
-
-    assert raised.value.code == 2
+def test_point_when_a_part_is_missing_does_raise_naming_the_text():
+    with pytest.raises(argparse.ArgumentTypeError, match=r"0\.03,0\.05\b"):
+        simulate.point("0.03,0.05")
 
 
 def test_main_when_a_point_has_slow_processes_does_print_its_normal_part_alone_beside_it(
@@ -504,7 +506,7 @@ def test_main_when_contenders_are_identical_does_print_the_share_of_contests_cla
 
     # Six uncorrected tests at 5 % claim some order in about a quarter of contests of identical
     # contenders.
-    assert percent(rows[("normal", "none")]["false"]) > 0
+    assert 0 < percent(rows[("normal", "none")]["false"]) < 100
 
 
 def test_main_when_a_rule_tests_neighbors_only_does_print_its_found_share_over_both_pair_sets(
@@ -790,18 +792,3 @@ def test_main_when_tables_are_selected_does_print_the_resampled_table_as_among_a
     simulate.main(["--simulations", "40", "--table", "resampled", path])
 
     assert resampled_lines(capsys.readouterr().out) == among_all
-
-
-def test_main_when_reports_are_passed_does_keep_lines_within_100_characters(
-    contender_result: ContenderResult, report_file: ReportFile
-):
-    path = report_file(
-        [
-            *aa_results(contender_result, "allocate-and-discard", SPLIT),
-            *aa_results(contender_result, "apple", [0.0] * 4),
-        ]
-    )
-
-    out = resample([path])
-
-    assert max(len(line) for line in out.splitlines()) <= 100

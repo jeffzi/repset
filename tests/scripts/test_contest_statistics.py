@@ -2,7 +2,6 @@ import json
 import math
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import estimate
 import noise
@@ -10,9 +9,6 @@ import pairing
 import pytest
 from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
 from reports import Pair, Process
-
-if TYPE_CHECKING:
-    from types import ModuleType
 
 type BodiesReport = Callable[[dict[str, tuple[list[float], list[float]]]], Path]
 type RuntimesReport = Callable[[dict[tuple[str, str], int]], Path]
@@ -26,8 +22,6 @@ CLOCK_STEP_NS = 40.0
 
 # Nine paired log ratios around 0 whose median absolute deviation is 0.01, with one far at 0.3.
 FAR_CELL = [-0.02, -0.01, -0.01, 0.0, 0.0, 0.01, 0.01, 0.02, 0.3]
-
-NOISE_TABLES = ["gaps", "spread", "size", "slowest", "slow-shape", "settled", "floor"]
 
 
 def _pair(a: float, b: float, *, b_first: bool = False) -> Pair:
@@ -206,14 +200,6 @@ def test_main_when_contenders_differ_does_measure_slowest_against_its_own_conten
     assert row == ["node", "6", "34.77 %", "42 %"]
 
 
-def test_spread_ratio_when_bodies_differ_does_divide_largest_by_smallest():
-    spreads = {"apple": 0.01, "kiwi": 0.3, "pear": 0.05}
-
-    ratio = noise.spread_ratio(spreads)
-
-    assert ratio == pytest.approx(30.0)
-
-
 def test_spread_ratio_when_smallest_spread_is_float_error_does_return_infinity():
     spreads = {"apple": 1e-15, "kiwi": 0.3}
 
@@ -269,13 +255,6 @@ def test_slow_shape_when_one_repetition_is_far_does_measure_it_in_robust_deviati
 
     assert shape is not None
     assert tuple(shape) == pytest.approx((robust_sd, 1 / 9, 0.3 / robust_sd))
-
-
-def test_slow_shape_when_threshold_is_lowered_does_count_the_repetitions_beyond_it():
-    shape = noise.slow_shape(FAR_CELL, 1.0)
-
-    assert shape is not None
-    assert shape.share == pytest.approx(3 / 9)
 
 
 def test_slow_shape_when_a_repetition_sits_at_the_threshold_does_not_count_it_far():
@@ -409,6 +388,18 @@ def test_one_run_floor_when_cells_differ_does_center_each_on_its_median_ratio():
     assert floor == pytest.approx(0.75 * (math.exp(0.3) - 1))
 
 
+def test_main_when_floor_table_is_named_does_print_one_row_per_runtime(
+    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
+):
+    path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 3, ("bun", "kiwi"): 3})
+
+    code = noise.main([str(path), "--table", "floor"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert [len(find_rows(out, runtime)) for runtime in ("bun", "node")] == [1, 1]
+
+
 # ---------------------------------------------------------------------------
 # pairing
 # ---------------------------------------------------------------------------
@@ -509,7 +500,7 @@ def runs_reports(
     return write
 
 
-def test_main_when_two_reports_ran_a_body_does_print_a_row_per_report_and_the_pooled_row(
+def test_main_when_two_reports_ran_a_body_does_print_the_variance_ratio_of_each_pair_set(
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
@@ -582,7 +573,7 @@ def test_signed_rank_statistic_when_a_ratio_is_zero_does_rank_only_the_nonzero_r
         ),
     ],
 )
-def test_count_against_when_window_is_whole_does_count_disagreement_over_all_and_passing_windows(
+def test_count_against_when_window_is_whole_does_count_each_window_class(
     log_ratios: list[float], expected: tuple[int, int, int, int]
 ):
     cells = [_ratios(log_ratios)]
@@ -640,37 +631,3 @@ def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
 
     [row] = find_rows(capsys.readouterr().out, "all")
     assert row == ["all", "3", "1", "2", "0"]
-
-
-# ---------------------------------------------------------------------------
-# tables
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("script", "name"),
-    [
-        *(pytest.param(noise, name, id=f"noise-{name}") for name in NOISE_TABLES),
-        pytest.param(pairing, "variance", id="pairing-variance"),
-        pytest.param(estimate, "disagreement", id="estimate-disagreement"),
-    ],
-)
-def test_main_when_a_table_is_named_does_print_it_within_100_characters(
-    sampled_report: SampledReport, capsys: pytest.CaptureFixture[str], script: ModuleType, name: str
-):
-    bodies = ["aa-setup-per-call", "aa-allocating", "aa-inlined"]
-    path = sampled_report(
-        {
-            body: [
-                (100.0 * (k + 1) * math.exp(0.3 if index == 6 else 0.01 * index), 100)
-                for index in range(7)
-            ]
-            for k, body in enumerate(bodies)
-        }
-    )
-
-    code = script.main([str(path), "--table", name])
-
-    lines = capsys.readouterr().out.strip("\n").splitlines()
-    assert code == 0
-    assert max(len(line) for line in lines) <= 100

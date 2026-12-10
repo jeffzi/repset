@@ -20,7 +20,9 @@ def _generator():
     return module
 
 
-def test_main_does_write_the_committed_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_main_when_given_an_output_path_does_write_the_committed_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     out = tmp_path / "signed-rank.json"
     monkeypatch.setattr("sys.argv", ["signed-rank-fixtures.py", str(out)])
 
@@ -32,5 +34,5 @@ def test_main_does_write_the_committed_fixture(tmp_path: Path, monkeypatch: pyte
 def test_scipy_untied_p_when_no_ranks_sum_to_c_does_raise():
     generator = _generator()
 
-    with pytest.raises(ValueError, match="is not a sum of distinct ranks"):
+    with pytest.raises(ValueError, match=r"\b7\b.*\b3\b"):
         generator.scipy_untied_p(3, 7)

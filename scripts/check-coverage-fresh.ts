@@ -5,22 +5,24 @@ const COVERAGE_REPORT = "coverage/coverage-final.json";
 const VITEST_CONFIG = "vitest.config.ts";
 const PYTHON_CACHE = "__pycache__";
 
-/**
- * Directories under `scripts/` that hold the design records' data: `task design-tables` writes the
- * tables and `task prepare-design-reports` the report sets. Neither holds a source.
- */
-const DATA_DIRECTORIES = ["scripts/design/tables", "scripts/design/reports"];
+/** Where `task design-tables` writes the design records' tables, from the repository root. */
+export const TABLES_DIR = "scripts/design/tables";
+
+/** Where `task prepare-design-reports` leaves the design records' report sets, from the root. */
+export const REPORTS_DIR = "scripts/design/reports";
+
+/** Directories under `scripts/` that hold the design records' data. Neither holds a source. */
+const DATA_DIRECTORIES = [TABLES_DIR, REPORTS_DIR];
 
 function isSourceFile(name: string): boolean {
   return name.endsWith(".ts") && !name.endsWith(".d.ts");
 }
 
-function isInPythonCache(root: string, path: string): boolean {
-  return relative(root, path).split(sep).includes(PYTHON_CACHE);
+function isInPythonCache(projectPath: string): boolean {
+  return projectPath.split("/").includes(PYTHON_CACHE);
 }
 
-function isInDataDirectory(root: string, path: string): boolean {
-  const projectPath = relative(root, path).replaceAll(sep, "/");
+function isInDataDirectory(projectPath: string): boolean {
   return DATA_DIRECTORIES.some(
     (directory) => projectPath === directory || projectPath.startsWith(`${directory}/`),
   );
@@ -69,10 +71,12 @@ export function checkCoverageFresh(projectRoot: string): void {
     ...listInputs(join(projectRoot, "tests"), () => true),
     ...listInputs(join(projectRoot, "scripts"), isSourceFile),
     join(projectRoot, VITEST_CONFIG),
-  ].filter((path) => !isInPythonCache(projectRoot, path) && !isInDataDirectory(projectRoot, path));
+  ]
+    .map((path) => ({ path, projectPath: relative(projectRoot, path).replaceAll(sep, "/") }))
+    .filter(({ projectPath }) => !isInPythonCache(projectPath) && !isInDataDirectory(projectPath));
   const stale = inputs
-    .filter((path) => statSync(path).mtimeMs > coverage.mtimeMs)
-    .map((path) => relative(projectRoot, path).replaceAll(sep, "/"))
+    .filter(({ path }) => statSync(path).mtimeMs > coverage.mtimeMs)
+    .map(({ projectPath }) => projectPath)
     .toSorted();
 
   if (stale.length > 0) {

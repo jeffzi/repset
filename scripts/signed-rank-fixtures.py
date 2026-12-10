@@ -213,8 +213,8 @@ def main() -> None:
     def draws(n: int, mean: float, sd: float = 0.05) -> list[float]:
         return [rng.gauss(mean, sd) for _ in range(n)]
 
-    def on_grid(values: list[float], step: float = 0.01) -> list[float]:
-        return [round(round(v / step) * step, 2) for v in values]
+    def on_grid(values: list[float]) -> list[float]:
+        return [round(round(v / 0.01) * 0.01, 2) for v in values]
 
     cases = [
         case("untied, n = 6", draws(6, 0.02)),

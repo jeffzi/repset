@@ -22,7 +22,14 @@ import { OUTPUT_STDOUT } from "../../src/command-line.js";
 import { firstFailedResult, isReport, type Report } from "../../src/report.js";
 import { thrownMessage } from "../../src/utils.js";
 import type { CountMode } from "../timing-checks/accuracy-bodies.js";
-import { howRunEnded, repsetEnv, type RunEnd, throwSpawnError } from "../timing-checks/accuracy.js";
+import {
+  CLI,
+  howRunEnded,
+  repsetEnv,
+  type RunEnd,
+  throwSpawnError,
+  TS_LOADER,
+} from "../timing-checks/accuracy.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
@@ -156,14 +163,14 @@ function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): Chil
     runSubject(countMode),
     process.execPath,
     [
-      join("dist", "cli.js"),
+      CLI,
       relative(cwd, benchFile),
       "--runtime",
       "node,bun",
       "--filter",
       `/${countMode}$`,
       "--node-import",
-      "tsx",
+      TS_LOADER,
       "--output",
       OUTPUT_STDOUT,
     ],

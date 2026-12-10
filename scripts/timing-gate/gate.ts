@@ -263,13 +263,13 @@ export function gateCommand(
  *
  * @param outputDir - The directory to write to, created on the first write; unset or empty to
  *   keep no files.
- * @returns The writer, or `undefined` when `outputDir` is unset or empty. The writer throws the
- *   filesystem error from creating the directory or writing the file.
+ * @returns The writer, which writes nothing when `outputDir` is unset or empty. The writer throws
+ *   the filesystem error from creating the directory or writing the file.
  */
 export function documentSaver(
   outputDir: string | undefined,
-): ((file: string, content: string) => void) | undefined {
-  if (outputDir === undefined || outputDir === "") return undefined;
+): (file: string, content: string) => void {
+  if (outputDir === undefined || outputDir === "") return () => {};
   return (file, content) => {
     mkdirSync(outputDir, { recursive: true });
     writeFileSync(join(outputDir, file), content);
@@ -289,6 +289,6 @@ if (import.meta.main) {
     print: (text) => {
       process.stdout.write(`${text}\n`);
     },
-    save: documentSaver(process.env[OUTPUT_DIR_VAR]) ?? ((): void => {}),
+    save: documentSaver(process.env[OUTPUT_DIR_VAR]),
   });
 }

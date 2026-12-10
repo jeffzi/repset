@@ -12,6 +12,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import { isReport } from "../src/report.js";
 import { thrownMessage } from "../src/utils.js";
+import { REPORTS_DIR } from "./check-coverage-fresh.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -181,7 +182,7 @@ export function prepareDesignReports(args: readonly string[], input: PrepareInpu
 
 if (import.meta.main) {
   process.exitCode = prepareDesignReports(process.argv.slice(2), {
-    reportsDir: join(ROOT, "scripts", "design", "reports"),
+    reportsDir: join(ROOT, REPORTS_DIR),
     runOxfmt: realOxfmt,
     output: CONSOLE_OUTPUT,
   });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -588,8 +588,8 @@ describe("documentSaver", () => {
     const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
     const save = documentSaver(outputDir);
 
-    save?.("first-compare.json", '{"apple": 1}');
-    save?.("second-compare.json", '{"kiwi": 2}');
+    save("first-compare.json", '{"apple": 1}');
+    save("second-compare.json", '{"kiwi": 2}');
 
     expect({
       first: readFileSync(join(outputDir, "first-compare.json"), "utf8"),
@@ -601,7 +601,12 @@ describe("documentSaver", () => {
     { when: "unset", outputDir: undefined },
     { when: "empty", outputDir: "" },
   ])("saves nowhere when the directory is $when", ({ outputDir }) => {
-    expect(documentSaver(outputDir)).toBeUndefined();
+    const file = join(temporaryDir("timing-gate-output-"), "banana.json");
+    const save = documentSaver(outputDir);
+
+    save(file, '{"apple": 1}');
+
+    expect(existsSync(file)).toBe(false);
   });
 });
 

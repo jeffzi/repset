@@ -80,7 +80,7 @@ describe("checkCoverageFresh", () => {
   });
 
   describe("when a script source is newer than the coverage report", () => {
-    it("throws naming the source", () => {
+    it("throws naming the source by its path from the project root", () => {
       const source = "scripts/design/contests/count.ts";
       const dir = createProject({ [source]: COVERAGE_MTIME + 100 }, COVERAGE_MTIME);
 
@@ -88,7 +88,7 @@ describe("checkCoverageFresh", () => {
         checkCoverageFresh(dir);
       };
 
-      expect(check).toThrow(source);
+      expect(check).toThrow(` ${source}`);
     });
   });
 

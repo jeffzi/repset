@@ -5,16 +5,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   checkRounds,
+  childRunner,
   distinctListOf,
   keptLinesIn,
   parsedKeptLine,
-  runChild,
   spawnedChild,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
+import type { FindRuntime } from "../fake-children.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -101,12 +102,48 @@ describe("setAsideUnaccepted", () => {
   });
 });
 
-describe("runChild", () => {
-  it("runs a bun child on the bun executable", { timeout: SPAWN_TIMEOUT_MS }, async () => {
+/** A script under a fresh directory that exits 0. */
+function exitingScript(): string {
+  const script = join(temporaryDir(DIR_PREFIX), "exits.mjs");
+  writeFileSync(script, "process.exit(0);\n");
+  return script;
+}
+
+/** A runtime lookup that finds the runtime at `executable` on its first call and throws on any later one. */
+function lookupOnce(executable: string): FindRuntime {
+  let looked = false;
+  return async (runtime) => {
+    if (looked) throw new Error("looked up twice");
+    looked = true;
+    return { runtime, executable, version: "1.0.0" };
+  };
+}
+
+describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  it("runs a bun child on the bun executable", async () => {
     const script = join(temporaryDir(DIR_PREFIX), "runtime.mjs");
     writeFileSync(script, 'process.exit(typeof Bun === "undefined" ? 1 : 0);\n');
 
-    const end = await runChild("bun", [script], "banana");
+    const end = await childRunner()("bun", [script], "banana");
+
+    expect(end).toStrictEqual({ status: 0, signal: null });
+  });
+
+  it("runs a node child on the executable the lookup finds, not on the current process's", async () => {
+    const missing = join(temporaryDir(DIR_PREFIX), "kiwi");
+    const run = childRunner(lookupOnce(missing));
+
+    const end = run("node", [exitingScript()], "banana");
+
+    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
+  });
+
+  it("looks a runtime up once for every child it runs", async () => {
+    const run = childRunner(lookupOnce(process.execPath));
+    const script = exitingScript();
+    await run("node", [script], "apple");
+
+    const end = await run("node", [script], "banana");
 
     expect(end).toStrictEqual({ status: 0, signal: null });
   });

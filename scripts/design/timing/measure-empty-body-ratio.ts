@@ -57,6 +57,7 @@ import { type RoundScript, runRounds, type RoundsInput } from "../contests/round
 import type { Side } from "./empty-body-ratio-child.js";
 import {
   acceptedRounds,
+  childRunner,
   errorOf,
   exitedCleanly,
   failureIn,
@@ -69,11 +70,13 @@ import {
   READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
-  runChild,
   runtimesOf,
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
+
+/** Starts the series' children, each runtime on the executable looked up at its first child. */
+const runChild = childRunner();
 
 const PROGRAM = "measure-empty-body-ratio.ts";
 

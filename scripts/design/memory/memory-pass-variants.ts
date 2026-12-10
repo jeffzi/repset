@@ -91,6 +91,7 @@ import { shareBound } from "../contests/share-bound.js";
 import {
   acceptedRounds,
   checkRounds,
+  childRunner,
   distinctListOf,
   errorOf,
   exitedCleanly,
@@ -102,7 +103,6 @@ import {
   READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
-  runChild,
   setAsideUnaccepted,
   writtenAt,
 } from "../timing/process-rounds.js";
@@ -123,6 +123,9 @@ import {
   TIMINGS,
 } from "./memory-pass-kept.js";
 import { SAMPLE_BUDGETS, START } from "./pass-start.js";
+
+/** Starts the series' children, each runtime on the executable looked up at its first child. */
+const runChild = childRunner();
 
 const PROGRAM = "memory-pass-variants.ts";
 

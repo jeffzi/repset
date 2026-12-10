@@ -18,9 +18,9 @@ import {
 } from "node:fs";
 import { join, sep } from "node:path";
 
-import { childRuntimeFlags } from "../../../src/children.js";
+import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/children.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isRuntime } from "../../../src/options.js";
+import { DEFAULT_TIMEOUT, isRuntime } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
@@ -331,18 +331,39 @@ export function setAsideUnaccepted(dir: string): void {
 }
 
 /**
- * Runs a child on the runtime's executable, with the flags repset's children start with, and `tsx`
- * as the module a Node child imports first.
+ * Runs a child on a runtime without blocking the event loop, so a signal that stops the series is
+ * heard while it runs.
  *
  * @param runtime - The runtime the child runs on.
- * @param args - The script the child runs, then its arguments.
+ * @param args - The script it runs, then its arguments.
  * @param name - The process's name, which an error that it cannot start carries.
- * @returns How the child ended, once it ends; the event loop runs meanwhile, so a signal is heard.
- * @throws Error naming the process when it cannot start.
+ * @returns How the child ended, once it ends.
+ * @throws Error naming the process when it cannot start, and the error the runtime lookup throws
+ *   when it cannot resolve `runtime`, for every child of that runtime.
  */
-export function runChild(runtime: Runtime, args: readonly string[], name: string): Promise<RunEnd> {
-  const executable = runtime === "node" ? process.execPath : runtime;
-  return spawnedChild(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], name);
+type RunChild = (runtime: Runtime, args: readonly string[], name: string) => Promise<RunEnd>;
+
+/**
+ * A series' child runner: it starts each child on the executable `find` resolves for its runtime,
+ * as repset's own children start, with the flags they start with and `tsx` as the module a Node
+ * child imports first. Each runtime is looked up once, at its first child, and every later child of
+ * that runtime starts on the same executable.
+ *
+ * @param find - Resolves a runtime to the executable its children start on, with the probe timeout
+ *   a repset run gets by default.
+ * @returns The runner.
+ */
+export function childRunner(find: typeof findRuntime = findRuntime): RunChild {
+  const lookups = new Map<Runtime, Promise<FoundRuntime>>();
+  return async (runtime, args, name) => {
+    let lookup = lookups.get(runtime);
+    if (lookup === undefined) {
+      lookup = find(runtime, { timeout: DEFAULT_TIMEOUT });
+      lookups.set(runtime, lookup);
+    }
+    const { executable } = await lookup;
+    return spawnedChild(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], name);
+  };
 }
 
 /**

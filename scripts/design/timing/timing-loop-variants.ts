@@ -78,6 +78,7 @@ import { type RoundScript, runRounds, type RoundsInput } from "../contests/round
 import {
   acceptedRounds,
   checkRounds,
+  childRunner,
   DEFAULT_ROUNDS,
   distinctListOf,
   errorOf,
@@ -93,7 +94,6 @@ import {
   READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
-  runChild,
   runtimesOf,
   setAsideUnaccepted,
   writtenAt,
@@ -189,6 +189,9 @@ function growthTable(grown: readonly GrownReading[]): string[] {
     ),
   ];
 }
+
+/** Starts the series' children, each runtime on the executable looked up at its first child. */
+const runChild = childRunner();
 
 const PROGRAM = "timing-loop-variants.ts";
 

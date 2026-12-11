@@ -7,13 +7,21 @@
     "scripts/design/contests/*.ts",
     "scripts/design/timing/*.ts",
     "scripts/design/memory/*.ts",
-    "scripts/check-timing-accuracy/timing-accuracy.bench.ts",
     "examples/*.ts",
     "docs/snippets/*.ts",
     "tests/**/*.test-d.ts"
   ],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": ["@arethetypeswrong/cli", "publint"],
+  "ignoreDependencies": [
+    "@arethetypeswrong/cli",
+    "cspell",
+    "fallow",
+    "markdownlint-cli2",
+    "oxfmt",
+    "oxlint",
+    "oxlint-tsgolint",
+    "publint"
+  ],
   "duplicates": { "ignore": ["tests/**"] },
   "rules": { "duplicate-exports": "off" },
   "health": {

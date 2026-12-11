@@ -1,16 +1,35 @@
 # Memory
 
-How `--measure memory` reads the heap bytes one call allocates, and why. This document groups the
-records by topic:
+How `--measure memory` reads the heap bytes one call allocates, how `--measure retained` reads the
+bytes a call leaves alive, and why. This document groups the records by topic:
 
 - [The pass](#the-pass) itself
+  - [1. Memory has samples of its own](#1-memory-has-samples-of-its-own)
+  - [2. The reading is an allocation count](#2-the-reading-is-an-allocation-count)
+  - [3. Node only](#3-node-only)
+  - [4. A forced collection before every sample](#4-a-forced-collection-before-every-sample)
+  - [5. 64 calls per sample, with no warmup calls](#5-64-calls-per-sample-with-no-warmup-calls)
+  - [6. 21 clean pairs](#6-21-clean-pairs)
+  - [7. Each body sample is paired with an empty-body sample](#7-each-body-sample-is-paired-with-an-empty-body-sample)
+  - [8. A `GCProfiler` per sample detects a collection inside it](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it)
+  - [9. On a flagged pair, halve the calls and start again](#9-on-a-flagged-pair-halve-the-calls-and-start-again)
+  - [10. Per-call states are built before the first mark](#10-per-call-states-are-built-before-the-first-mark)
+  - [11. A shared-state return value is stored after the second mark](#11-a-shared-state-return-value-is-stored-after-the-second-mark)
 - [The accuracy promise](#the-accuracy-promise)
+  - [12. Within 8 bytes per call, or 0.2 % of the body's size](#12-within-8-bytes-per-call-or-02--of-the-bodys-size)
+  - [13. Keep a sink that lives across calls in the small-integer range](#13-keep-a-sink-that-lives-across-calls-in-the-small-integer-range)
 - [Where it runs, and what it costs](#where-it-runs-and-what-it-costs)
+  - [14. In the measuring child, after timing](#14-in-the-measuring-child-after-timing)
+  - [15. Memory is opt-in](#15-memory-is-opt-in)
 - [Contests](#contests), and how they use memory
+  - [16. A contender's memory is read once, after timing](#16-a-contenders-memory-is-read-once-after-timing)
+- [What a call leaves alive](#what-a-call-leaves-alive), read by `--measure retained`
+  - [17. Retained bytes are read at two call counts](#17-retained-bytes-are-read-at-two-call-counts)
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again. Terms such as band, sweep, clean pair and sink are
-defined in the [glossary](README.md#glossary).
+and some say when to measure the choice again. A record that embeds tables puts them last, in a
+folded block under **Evidence.** Terms such as band, sweep, clean pair and sink are defined in the
+[glossary](README.md#glossary).
 
 ## The pass
 
@@ -24,7 +43,7 @@ forbids both the collection and the count inside its samples (see
 [nothing encloses the timed calls](timing.md#1-nothing-encloses-the-timed-calls)), so neither
 measurement runs inside the other's samples.
 
-**Tried instead.** Reading the heap around timing samples, as mitata does (see
+**Tried instead.** Reading the heap around timing samples, as the benchmark library mitata does (see
 [the reading](#2-the-reading-is-an-allocation-count)).
 
 ### 2. The reading is an allocation count
@@ -39,10 +58,11 @@ otherwise flag in every sample. When the session cannot connect, as under `--per
 
 **Why.** A count holds only the objects the sample allocated. `heapUsed` was the reading before it.
 It also counted the room V8 leaves unused at the end of a young-generation page when the next
-allocation does not fit. Once V8 allocates a body's objects in old space, it also counted the room
-left at the end of old-space allocation buffers. A `heapUsed` reading therefore moved with where a
-sample started on its page. The count covers the JavaScript heap only: an `ArrayBuffer`'s backing
-store lives outside it. The measurements that compare the two readings are on the list of figures
+allocation does not fit. Once V8 allocates a body's objects in old space, the main part of the old
+generation, it also counted the room left at the end of the buffers V8 reserves there to place new
+objects in. A `heapUsed` reading therefore moved with where a sample started on its page. The count
+covers the JavaScript heap only: an `ArrayBuffer`'s backing store lives outside it. The measurements
+that compare the two readings are on the list of figures
 [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
@@ -73,45 +93,180 @@ Before every memory sample, the pass runs a minor collection, then a full one, s
 count.
 
 **Why.** The collection empties the young generation, so a sample meets a collection only when its
-own calls fill it. Without it, a body that allocates a 1024-element array per call filled the young
-generation sooner. The pass then halved its calls per sample twice, from 64 to 16, on collections it
-would not have met. No recorded measurement backs that halving, so it is on the list of figures
-[not yet measured](README.md#not-yet-measured).
+own calls fill it. Without it, the young generation fills sooner, and the pass halves its calls per
+sample on collections it would not have met. In 59 processes per variant, the body that allocates a
+1024-element array per call ended at 16 calls per sample without the collection, in every process,
+with 118 flagged pairs after timing and 118 alone. With the collection, all 59 stayed at 64.
+update-step ended at 2 calls without it and at 32 with it. The bodies that allocate nothing or 40
+bytes held 64 either way.
 
 **Revisit when** a Node major changes the young generation's sizing.
 
+**Evidence.** The figures in this record come from
+`node --import tsx scripts/design/memory/memory-pass-variants.ts` on
+`memory-pass-variants-collection`:
+
+<details>
+<summary>Tables for record 4</summary>
+
+<!-- docs CODE
+  src="../../scripts/design/tables/memory-pass-variants-memory-pass-variants-collection-collection.txt"
+  lang="text"
+-->
+
+```text
+# collection: calls per sample ended at (lowest, median); median bytes per call
+body         timing        variant        processes  lowest  median  under 64  flagged  bytes
+zero         after-timing  repset         59         64      64      0         0        0.0
+zero         after-timing  no-collection  59         64      64      0         0        0.0
+zero         alone         repset         59         64      64      0         0        0.0
+zero         alone         no-collection  59         64      64      0         0        0.0
+object       after-timing  repset         59         64      64      0         0        40.0
+object       after-timing  no-collection  59         64      64      0         0        40.0
+object       alone         repset         59         64      64      0         0        40.0
+object       alone         no-collection  59         64      64      0         0        40.0
+array        after-timing  repset         59         64      64      0         0        8455.1
+array        after-timing  no-collection  59         16      16      59        118      8353.5
+array        alone         repset         59         64      64      0         0        8455.1
+array        alone         no-collection  59         16      16      59        118      8351.5
+per-call     after-timing  repset         59         64      64      0         0        40.0
+per-call     after-timing  no-collection  59         64      64      0         0        40.0
+per-call     alone         repset         59         64      64      0         0        40.0
+per-call     alone         no-collection  59         64      64      0         0        40.0
+update-step  after-timing  repset         59         32      32      59        59       65530.5
+update-step  after-timing  no-collection  59         2       2       59        295      65528.0
+update-step  alone         repset         59         32      32      59        59       24.3
+update-step  alone         no-collection  59         2       2       59        295      65528.0
+```
+
+<!-- /docs -->
+
+</details>
+
 ### 5. 64 calls per sample, with no warmup calls
 
-The pass starts at 64 calls per sample, or fewer under an allocation budget, and makes no warmup
-calls. Before its first sample, the pass calls `fn` once, under the profiler, to check that its
-result has no callable `then`, as a Promise does, and to count that call's allocations. The budget
-is 1 000 000 allocations per sample. When 64 calls of that many allocations would reach it, the pass
-starts at the most calls that keep a sample under it, at least 1.
+The pass starts its pairs at 64 calls per sample, or fewer under a budget of 16 000 000 bytes per
+sample. Before its first sample, the pass calls `fn` once, outside the profiler, to check that its
+result has no callable `then`, as a Promise does. It then takes body samples at 1, 2, 4 and so on
+calls, each taken as any sample is. It doubles while the last sample had no collection inside and
+twice its bytes stay under the budget, up to 64 calls. The pairs start at the last count taken. A
+doubling sample that a collection lands inside, or that reads the budget or more, ends the doubling,
+and the pairs start at half its calls, at least 1. These are up to seven samples, 127 calls of the
+body at most, and apart from that check the pass calls the body nowhere else before its pairs. A
+body that allocates 250 000 bytes or more per call starts under 64 calls.
 
-**Why.** That was the smallest setting that held every test body within its band, both after timing
-and alone. At 64 calls a per-call case also holds at most 64 states at once (see
-[per-call states](#10-per-call-states-are-built-before-the-first-mark)). The profiler's time and
-native memory grow with each allocation it records, so the budget bounds both per sample. The
-budget's figure is on the list of figures [not yet measured](README.md#not-yet-measured).
+**Why.** A sweep started the pass at 1, 4, 16 and 64 calls, in 59 processes each, with empty-body
+subtraction on. Of those starts, only 64 held every body of known size within its band, both after
+timing and alone. After timing, the bodies that allocate nothing, one 40-byte object, or one
+per-call state read in band at every start. Run alone, the 40-byte object and the per-call state
+read outside their band in 59 of 59 processes at 1, 4 and 16 calls. They read at most 16.0 bytes per
+call from their size, and held at 64.
+
+The sweep leaves the array body's size unknown, so it has no band. After timing it read one value
+per start in all 59 processes, but not the same value at every start: 8344.0 bytes per call at 1 and
+at 4 calls, 8368.0 at 16 and 8455.1 at 64. That is 111.1 bytes per call between starts, 1.33 % of
+the reading, where 0.2 % of it is 16.7 bytes. Which start reads the body's true size is on the list
+of figures [not yet measured](README.md#not-yet-measured).
+
+At 64 calls a per-call case also holds at most 64 states at once (see
+[per-call states](#10-per-call-states-are-built-before-the-first-mark)).
+
+The budget bounds the profile entries a sample records, which the profiler's time and resident
+memory grow with. It counts bytes, not entries, because one call's count of entries moves with how
+far V8 has optimized the body (see [tier-up](README.md#tier-up)). In some optimized code the
+profiler records several objects as one entry of their combined size, while the bytes stay the same.
+No entry is smaller than 16 bytes, the size of a heap number, so 16 000 000 bytes hold a sample to
+at most 1 000 000 entries.
+
+The pass doubles from 1 call instead of sizing its start from the allocations of a single probe
+call, because no single call bounds the calls after it. A cold body can allocate little in an early
+call, while V8 replaces its loop midway (see
+[on-stack replacement](README.md#on-stack-replacement)), and then allocate in full in the calls that
+follow. Doubling meets those calls at 1 or 2 calls per sample, where they cost about one call's
+entries. The budget's figure is on the list of figures
+[not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
-- **Fewer calls.** 1, 4 and 16 calls failed, because the pass's own 288 bytes per sample, divided by
-  the calls, swamped small bodies. The
+- **Fewer calls.** 1, 4 and 16 calls failed in the first design, because the pass's own bytes per
+  sample, divided by the calls, swamped small bodies. The
   [empty-body subtraction](#7-each-body-sample-is-paired-with-an-empty-body-sample) now cancels
-  those bytes, but no sweep has started under 64 since, so 64 is on the list of figures
-  [not yet measured](README.md#not-yet-measured).
+  those bytes, and the sweep above still fails those starts: run alone, two of the known-size bodies
+  miss the band at 1, 4 and 16 calls.
 - **12 800 warmup calls,** the first design. Its readings turned out to measure two artifacts: a
   benchmark's accumulator that had outgrown a small integer (see
   [the sink advice](#13-keep-a-sink-that-lives-across-calls-in-the-small-integer-range)), and
   collections inside samples.
 
-**Revisit when** a sweep starts the pass under 64 calls with the subtraction on. A lower count would
-make the pass cheaper (see [the cost](#15-memory-is-opt-in)).
+**Revisit when** the start sweep, run again after a change to the pass or a Node major, holds every
+known-size body in band under 64 calls, alone as well as after timing. A lower count would make the
+pass cheaper (see [the cost](#15-memory-is-opt-in)).
+
+**Evidence.** The sweep's figures in this record come from
+`node --import tsx scripts/design/memory/memory-pass-variants.ts` on `memory-pass-variants-start`:
+
+<details>
+<summary>Tables for record 5</summary>
+
+<!-- docs CODE
+  src="../../scripts/design/tables/memory-pass-variants-memory-pass-variants-start-start.txt"
+  lang="text"
+-->
+
+```text
+# start: k of n in band, exact 95 % lower bound, widest miss; no known size: reading range
+body         timing        start  in band             bound    miss  lowest  median
+zero         after-timing  1      59 of 59            95.05 %  0.0   1       1
+zero         after-timing  4      59 of 59            95.05 %  0.0   4       4
+zero         after-timing  16     59 of 59            95.05 %  0.0   16      16
+zero         after-timing  64     59 of 59            95.05 %  0.0   64      64
+zero         alone         1      59 of 59            95.05 %  0.0   1       1
+zero         alone         4      59 of 59            95.05 %  0.0   4       4
+zero         alone         16     59 of 59            95.05 %  0.0   16      16
+zero         alone         64     59 of 59            95.05 %  0.0   64      64
+object       after-timing  1      59 of 59            95.05 %  0.0   1       1
+object       after-timing  4      59 of 59            95.05 %  0.0   4       4
+object       after-timing  16     59 of 59            95.05 %  0.0   16      16
+object       after-timing  64     59 of 59            95.05 %  0.0   64      64
+object       alone         1      0 of 59             0.00 %   16.0  1       1
+object       alone         4      0 of 59             0.00 %   16.0  4       4
+object       alone         16     0 of 59             0.00 %   16.0  16      16
+object       alone         64     59 of 59            95.05 %  0.0   64      64
+array        after-timing  1      8344.0 to 8344.0    -        -     1       1
+array        after-timing  4      8344.0 to 8344.0    -        -     4       4
+array        after-timing  16     8368.0 to 8368.0    -        -     16      16
+array        after-timing  64     8455.1 to 8455.1    -        -     64      64
+array        alone         1      8344.0 to 9104.0    -        -     1       1
+array        alone         4      8344.0 to 8344.0    -        -     4       4
+array        alone         16     8344.0 to 8344.0    -        -     16      16
+array        alone         64     8455.1 to 8455.1    -        -     64      64
+per-call     after-timing  1      59 of 59            95.05 %  0.0   1       1
+per-call     after-timing  4      59 of 59            95.05 %  0.0   4       4
+per-call     after-timing  16     59 of 59            95.05 %  0.0   16      16
+per-call     after-timing  64     59 of 59            95.05 %  0.0   64      64
+per-call     alone         1      0 of 59             0.00 %   16.0  1       1
+per-call     alone         4      0 of 59             0.00 %   16.0  4       4
+per-call     alone         16     0 of 59             0.00 %   16.0  16      16
+per-call     alone         64     59 of 59            95.05 %  0.0   64      64
+update-step  after-timing  1      65536.0 to 65536.0  -        -     1       1
+update-step  after-timing  4      65532.0 to 65532.0  -        -     4       4
+update-step  after-timing  16     65531.0 to 65531.0  -        -     16      16
+update-step  after-timing  64     65530.5 to 65530.5  -        -     32      32
+update-step  alone         1      16.0 to 65536.0     -        -     1       1
+update-step  alone         4      16.0 to 16.0        -        -     4       4
+update-step  alone         16     16.0 to 16.0        -        -     16      16
+update-step  alone         64     24.3 to 65530.5     -        -     32      32
+```
+
+<!-- /docs -->
+
+</details>
 
 ### 6. 21 clean pairs
 
-The pass reads the median of 21 clean pairs of samples.
+The pass reads the median of 21 clean pairs of samples. At one call per sample, where it can halve
+no further, it allows 21 extra pairs it cannot keep, then stops and reads the median of the clean
+pairs it kept, which can be fewer than 21. The reading's `sampleCount` shows how many.
 
 **Why.** A process's first 6 pairs read high, so with 11 pairs the median landed among them, at 56
 bytes per call for a body that allocates nothing. 21 pairs put them safely in the tail.
@@ -173,9 +328,18 @@ With `setupPerCall`, the pass builds every state a sample uses before the sample
 tears them down after the second.
 
 **Why.** Only `fn` then allocates between the two marks. Starting at 64 calls caps the states alive
-at once. The heaviest per-call cases peaked at about 200 MiB of resident memory at 64 calls, against
-nearly 2 GiB at 4096. Every torn-down state is released before the next sample, so its collection
-cannot land between a later sample's marks.
+at once. On the pass that read `heapUsed`, before the profiler, the heaviest per-call cases peaked
+at about 200 MiB of resident memory at 64 calls, against nearly 2 GiB at 4096. That figure leaves
+out the profiler's own cost. Every torn-down state is released before the next sample, so its
+collection cannot land between a later sample's marks. The doubling samples build and tear down
+their states the same way.
+
+The profiler's resident memory grows with the entries a sample records, most of it when the profile
+is read back through the inspector. For a body whose bytes per call are steady, the
+[byte budget](#5-64-calls-per-sample-with-no-warmup-calls) bounds that cost per sample. A body whose
+one call allocates past the budget costs memory in proportion, at one call per sample, since no
+sample holds fewer calls. A cold body can cost about one such call before the optimizer's
+[allocation removal](README.md#allocation-removal) takes out its allocations.
 
 **Tried instead.** Larger counts, whose states cost resident memory.
 
@@ -196,8 +360,10 @@ as in timing.
 repset promises that a clean reading lands within the larger of 8 bytes per call and 0.2 % of what
 the body allocates. Nothing checks the promise at run time. The test suite holds bodies of known
 size within their band, from 0 to 49 200 bytes per call, as shared-state and as per-call cases, at
-64 calls per sample. It also holds the 49 200-byte body within its band with V8's young-generation
-semi-space capped at 1 MB (`--max-semi-space-size=1`), where V8 allocates its objects in old space.
+64 calls per sample. It holds a body of 4 000 000 bytes per call within 0.2 % at the fewer calls per
+sample the byte budget of 16 000 000 bytes per sample allows. It also holds the 49 200-byte body
+within its band with each half of V8's young generation, a semi-space, capped at 1 MB
+(`--max-semi-space-size=1`). There V8 allocates the body's objects in old space.
 
 **Why.** The band is the promise repset makes, wider than any reading the pass has shown, so a
 reading inside it says the body allocates about that much.
@@ -242,12 +408,19 @@ integer has 31 bits, so `| 0` would still allocate past 2³⁰ − 1.
 The memory pass runs in the child process that timed the case, once timing ends. With
 `--measure memory` alone it runs no timing first, and a case whose timing failed runs no pass.
 
-**Why.** Every body read within its band both after timing and alone, so the pass shares the
-measuring child. A child of its own per case would have added about 3 s over 33 cases for no gain.
+**Why.** Every body of known size read within its band both after timing and alone, so the pass
+shares the measuring child. A child of its own per case would have added about 3 s over 33 cases for
+no gain.
+
+A body without a known size can still read apart. In
+[record 16](#16-a-contenders-memory-is-read-once-after-timing)'s runs, update-step read 65530.5
+bytes per call in every run after timing, and from 24.2 to 65530.5 alone. Run alone, the pass reads
+a body before timing has warmed it, so `--measure memory` reports what a cold body allocates.
 
 **Tried instead.** A child of its own per case.
 
-**Revisit when** a body reads differently after timing than alone, by more than its band.
+**Revisit when** a body of known size reads differently after timing than alone, by more than its
+band.
 
 ### 15. Memory is opt-in
 
@@ -275,12 +448,107 @@ object. Read after timing, every such body read the same bytes per call in every
 read is enough. Ranks and verdicts come from time only. A contest measured for memory alone runs
 once and judges nothing.
 
-That agreement does not cover every body. After timing, a few larger benchmarks with no known size
-still varied across processes. One update step over a few thousand objects read from about 19 900 to
-27 800 bytes per call. Run alone, with no timing first, even bodies with a known size varied
-slightly, by a fraction of a byte.
+Twenty runs per contender read that agreement. After timing, every body, update-step included, read
+one value in all 20 runs; update-step read 65530.5 bytes per call. Run alone, with no timing first,
+each known-size body still read one value, and only update-step varied, from 24.2 to 65530.5 bytes
+per call.
 
 **Tried instead.** Reading memory in every repetition, which would pay
 [the pass's cost](#15-memory-is-opt-in) once per repetition.
 
 **Revisit when** contest bodies are seen to vary in bytes per call across processes after timing.
+
+**Evidence.** The figures in this record come from `uv run scripts/design/memory/memory_spread.py`
+on `memory-spread-time-and-memory` and `memory-spread-memory-only`:
+
+<details>
+<summary>Tables for record 16</summary>
+
+<!-- docs CODE
+  src="../../scripts/design/tables/memory_spread-memory-spread-time-and-memory-time-memory.txt"
+  lang="text"
+-->
+
+```text
+Memory record 16: bytes per call across runs of --measure time,memory
+runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
+node     array        a          20    8455.1    8455.1    8455.1     1         1.000
+node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     object       a          20    40.0      40.0      40.0       1         1.000
+node     object       b          20    40.0      40.0      40.0       1         1.000
+node     per-call     a          20    40.0      40.0      40.0       1         1.000
+node     per-call     b          20    40.0      40.0      40.0       1         1.000
+node     update-step  a          20    65530.5   65530.5   65530.5    1         1.000
+node     update-step  b          20    65530.5   65530.5   65530.5    1         1.000
+node     zero         a          20    0.0       0.0       0.0        1         n/a
+node     zero         b          20    0.0       0.0       0.0        1         n/a
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/memory_spread-memory-spread-memory-only-memory.txt"
+  lang="text"
+-->
+
+```text
+Memory record 16: bytes per call across runs of --measure memory
+runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
+node     array        a          20    8455.1    8455.1    8455.1     1         1.000
+node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     object       a          20    40.0      40.0      40.0       1         1.000
+node     object       b          20    40.0      40.0      40.0       1         1.000
+node     per-call     a          20    40.0      40.0      40.0       1         1.000
+node     per-call     b          20    40.0      40.0      40.0       1         1.000
+node     update-step  a          20    24.2      65530.5   65530.5    2         2702.289
+node     update-step  b          20    24.2      24.2      65530.5    2         2702.289
+node     zero         a          20    0.0       0.0       0.0        1         n/a
+node     zero         b          20    0.0       0.0       0.0        1         n/a
+```
+
+<!-- /docs -->
+
+</details>
+
+## What a call leaves alive
+
+### 17. Retained bytes are read at two call counts
+
+`--measure retained` reports the bytes each further call of `fn` leaves alive. A sample's retained
+bytes are the bytes it allocated that are still reachable when it ends. An object counts when the
+sample allocated it and it survives the full collection that stopping the profiler forces. This is
+not heap growth, since older objects the sample released are not subtracted.
+
+The profiler reads them with `includeObjectsCollectedByMajorGC` and
+`includeObjectsCollectedByMinorGC` off, so its profile holds only what is still alive. Each reading
+takes a body sample and an empty-body sample at a count `n` and at twice that count. It subtracts
+the empty-body sample from the body sample at each count. The reading is that difference at twice
+the count, less the difference at the count, all divided by the count: `(D(2n) − D(n)) / n`, where
+`D(c)` is the body sample's bytes less the empty-body sample's at `c` calls. The count is half the
+calls the [doubling samples](#5-64-calls-per-sample-with-no-warmup-calls) leave the pairs to start
+at, and at least 1. A body that starts its pairs at 64 is therefore read at 32 and 64. The pass
+takes 21 readings, as many as its [clean pairs](#6-21-clean-pairs), all at the same count.
+
+**Why.** A body's retained bytes have a part that grows with the calls and a part that does not. The
+part that does not grow is state the body replaces, such as a fixed ring it refills. It also
+includes the pass's own hold on a shared-state body's last result (see
+[the return value](#11-a-shared-state-return-value-is-stored-after-the-second-mark)). The difference
+between two counts cancels that part, so what remains is what each call adds. A body that replaces
+its state reads 0 at any count, and a body that keeps one object per call reads that object's size.
+
+A retained sample needs no
+[collection check](#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): a collection inside
+it frees only what is no longer reachable, which the reading leaves out anyway. So none of the 21
+readings is dropped, and the count never halves.
+
+A body that grows by rare reallocation, as an array or a `Map` does when it outgrows its store,
+reads 0 at the median: most readings fall between two reallocations. The growth shows in the
+maximum. A body measured without `time` is read cold, before
+[allocation removal](README.md#allocation-removal) has taken out allocations it would take out after
+timing, so its figure can differ from the one read after timing.
+
+**Tried instead.** Retained bytes at one count, over its calls. That figure counts the part that
+does not grow with the calls once per sample. A body that only refills a fixed ring would therefore
+read more bytes per call the fewer its calls, while nothing accumulates.
+
+**Revisit when** a body's retained bytes per call are seen to move with the count.

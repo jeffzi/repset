@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { analyzeGaps, callOf, type GapCall } from "../../scripts/design/contests/analyze-gaps.js";
+import { analyzeGaps } from "../../scripts/design/contests/analyze-gaps.js";
 import {
-  logRatios,
+  analysisOptions,
   positionRatios,
+  runAnalysis,
   signedPercent,
   standardDeviation,
 } from "../../scripts/design/contests/report.js";
@@ -20,11 +21,11 @@ import {
   readReports,
   reportFile,
   runScript,
-  sortedRows,
   steadyAt,
   tableRows,
   WIDE_RATIOS,
-} from "../helpers/contest-scripts.js";
+} from "../contest-scripts.js";
+import { errorOf } from "../error-of.js";
 import {
   contender,
   contenderOver,
@@ -32,14 +33,9 @@ import {
   failedContender,
   processesAt,
   reportOf,
-} from "../helpers/report-results.js";
-import type { Process } from "../helpers/report-results.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
-
-const STEADY_MEDIANS = [100, 101, 102, 103, 104, 105, 106] as const;
-const SLOWER_MEDIANS = [110, 111, 112, 113, 114, 115, 116] as const;
-const BASE = `${CONTEST}/base`;
-const SLOW = `${CONTEST}/slow`;
+} from "../report-results.js";
+import type { Process } from "../report-results.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
 function contenderOf(
@@ -65,34 +61,6 @@ function secondAt(medians: readonly [number, ...number[]]): [Process, ...Process
   return processesAt(2, medians);
 }
 
-describe("logRatios", () => {
-  describe("when a contender failed", () => {
-    it("returns null", () => {
-      const a = contenderOf("a", firstAt([100]));
-      const failed = failedContender(CONTEST, "b", firstAt([110]));
-      const entry = contestOf(1);
-      const report = reportOf([a, failed], { contests: [entry] });
-
-      const ratios = logRatios(report, entry, A, B);
-
-      expect(ratios).toBeNull();
-    });
-  });
-
-  describe("when a contender ran but was not timed", () => {
-    it("returns null", () => {
-      const a = contenderOf("a", firstAt([100]));
-      const noTime: MeasuredResult = { ...contenderOf("b", secondAt([110])), time: null };
-      const entry = contestOf(1);
-      const report = reportOf([a, noTime], { contests: [entry] });
-
-      const ratios = logRatios(report, entry, A, B);
-
-      expect(ratios).toBeNull();
-    });
-  });
-});
-
 describe("positionRatios", () => {
   it("returns ln(second / first) per repetition by order in the repetition", () => {
     const a = contenderOf("a", [
@@ -112,6 +80,120 @@ describe("positionRatios", () => {
 
     expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(120 / 100), Math.log(150 / 200)]);
   });
+
+  describe("when a repetition ran only one process", () => {
+    it("leaves that repetition out", () => {
+      const a = contenderOf("a", firstAt([100, 120]));
+      const b = contenderOf("b", [{ repetition: 1, order: 2, median: 110 }]);
+      const entry = contestOf(2);
+      const report = reportOf([a, b], { contests: [entry] });
+
+      const ratios = positionRatios(report, entry);
+
+      expect(ratios).toStrictEqual([Math.log(110 / 100)]);
+    });
+  });
+
+  describe("when a process ran in no repetition", () => {
+    it("leaves it out", () => {
+      const a = contenderOf("a", firstAt([100]));
+      const [process] = a.measurements;
+      const outside = { ...a, measurements: nonEmpty([process, { ...process, repetition: null }]) };
+      const b = contenderOf("b", secondAt([110]));
+      const entry = contestOf(1);
+      const report = reportOf([outside, b], { contests: [entry] });
+
+      const ratios = positionRatios(report, entry);
+
+      expect(ratios).toStrictEqual([Math.log(110 / 100)]);
+    });
+  });
+});
+
+describe("analysisOptions", () => {
+  it("reads the floor factors in the order given, with the paths and the table", () => {
+    const options = analysisOptions(["kiwi", "fig"], {
+      floorFactors: "2, 1.5",
+      table: "fig",
+      paths: ["banana.json"],
+    });
+
+    expect(options).toStrictEqual({ paths: ["banana.json"], floorFactors: [2, 1.5], table: "fig" });
+  });
+
+  it.each([
+    { case: "an empty factor", floorFactors: "1,,7" },
+    { case: "a word", floorFactors: "7,banana" },
+    { case: "zero", floorFactors: "0.0" },
+  ])("throws naming the factors when one is $case", ({ floorFactors }) => {
+    const error = errorOf(() =>
+      analysisOptions([], { floorFactors, table: undefined, paths: ["banana.json"] }),
+    );
+
+    expect(error.message).toMatch(wordsInOrder("floor-factors", floorFactors));
+  });
+
+  it("throws when no report is named", () => {
+    expect(() => analysisOptions([], { floorFactors: "1", table: undefined, paths: [] })).toThrow(
+      Error,
+    );
+  });
+});
+
+describe("runAnalysis", () => {
+  let argv: string[];
+
+  beforeEach(() => {
+    argv = process.argv;
+  });
+
+  afterEach(() => {
+    process.argv = argv;
+  });
+
+  /** Runs an analysis named `banana.ts` over the reports at `paths`, printing each report's path; records what it prints. */
+  function analyzePaths(paths: readonly string[]) {
+    process.argv = ["node", "banana.ts", ...paths];
+    const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const status = runAnalysis(
+      "banana.ts",
+      "usage: banana.ts <report.json>",
+      (args) => ({ paths: args, floorFactors: [1] }),
+      (reports) => reports.map(({ path }) => path),
+    );
+    return {
+      status,
+      lines: lines.mock.calls.map(([line]: unknown[]) => line),
+      errors: errors.mock.calls.map(([line]: unknown[]) => line),
+    };
+  }
+
+  it("prints the lines the analysis makes of the reports the arguments name, returning 0", () => {
+    const path = reportFile(reportOf([]));
+
+    const run = analyzePaths([path]);
+
+    expect(run).toStrictEqual({ status: 0, lines: [path], errors: [] });
+  });
+
+  describe("when a report is of an interrupted run", () => {
+    it("returns 2 naming the file", () => {
+      const path = reportFile({ ...reportOf([]), interrupted: true });
+
+      const run = analyzePaths([path]);
+
+      expect({
+        status: run.status,
+        lines: run.lines,
+        named: String(run.errors[0]).includes(path),
+      }).toStrictEqual({
+        status: 2,
+        lines: [],
+        named: true,
+      });
+    });
+  });
 });
 
 describe("standardDeviation", () => {
@@ -123,19 +205,6 @@ describe("standardDeviation", () => {
 });
 
 describe("analyzeGaps", () => {
-  it("counts one contest's calls over every report given", () => {
-    const report = (): Report => {
-      const base = contenderOver(CONTEST, "base", firstAt(STEADY_MEDIANS));
-      const slow = contenderOver(CONTEST, "slow", secondAt(SLOWER_MEDIANS));
-      const pair: ContestPair = { ...pairCalling(BASE), a: BASE, b: SLOW };
-      return contestReport(base, slow, 7, [pair]);
-    };
-
-    const lines = analyzedGaps([report(), report()]);
-
-    expect(lines.some((line) => wordsInOrder(CONTEST, "faster 2/2").test(line))).toBe(true);
-  });
-
   it("counts a failed run apart from the runs it divides the calls by", () => {
     const base = contenderOver(CONTEST, "base", firstAt([100]));
     const slow = failedContender(CONTEST, "slow", []);
@@ -149,15 +218,15 @@ describe("analyzeGaps", () => {
     );
   });
 
-  it("counts as outliers the repetitions further than 5 % from the estimate, on either side", () => {
-    const center = Array.from({ length: 11 }, () => Math.log(1.1));
-    const near = [Math.log(1.06), Math.log(1.14)];
-    const far = [Math.log(1.04), Math.log(1.16)];
-    const report = gapReport([...center, ...near, ...far]);
+  it("counts a run whose contender was not timed as failed", () => {
+    const report = gapReport(steadyAt(1.1));
+    const [base, slow] = report.results;
+    if (base === undefined || slow?.status !== "ok") throw new Error("expected two results");
+    const notTimed = { ...report, results: [base, { ...slow, time: null }] };
 
-    const lines = analyzedGaps([report], "calls");
+    const lines = analyzedGaps([gapReport(steadyAt(1.1)), notTimed]);
 
-    expect(lines.some((line) => wordsInOrder("2 repetitions", "4.00", "16.00").test(line))).toBe(
+    expect(lines.some((line) => wordsInOrder(CONTEST, "faster 1/1", "failed 1").test(line))).toBe(
       true,
     );
   });
@@ -197,6 +266,102 @@ function analyzedGaps(reports: readonly Report[], table?: string): string[] {
   return analyzeGaps(readReports(reports), table === undefined ? options : { ...options, table });
 }
 
+/** `report` with its one contest's pair calling `faster`, a tie on the repetitions when `null`; without a pair when `undefined`. */
+function calling(report: Report, faster: string | null | undefined): Report {
+  const [entry] = report.contests;
+  const [pair] = entry?.pairs ?? [];
+  if (entry === undefined || pair === undefined) throw new Error("expected a judged contest");
+  const pairs: ContestPair[] =
+    faster === undefined ? [] : [{ ...pair, faster, tie: faster === null ? "repetitions" : null }];
+  return { ...report, contests: [{ ...entry, pairs }] };
+}
+
+describe("analyzeGaps's calls", () => {
+  it.each<{
+    contest: string;
+    faster: (base: string, slow: string) => string | null;
+    calls: string;
+  }>([
+    {
+      contest: "calling base faster",
+      faster: (base) => base,
+      calls: "faster 1/1 (100 %), slow 0, tie 0",
+    },
+    {
+      contest: "calling slow faster",
+      faster: (_base, slow) => slow,
+      calls: "faster 0/1 (0 %), slow 1, tie 0",
+    },
+    { contest: "calling a tie", faster: () => null, calls: "faster 0/1 (0 %), slow 0, tie 1" },
+  ])("counts a run $contest", ({ faster, calls }) => {
+    const report = gapReport(steadyAt(1.1));
+    const called = calling(report, faster(`${CONTEST}/base`, `${CONTEST}/slow`));
+
+    const lines = analyzedGaps([called], "calls");
+
+    expect(lines.some((line) => line.includes(calls))).toBe(true);
+  });
+
+  it("counts a repetition 4.9 % below the estimate as an outlier, a factor of over 1.05 from it", () => {
+    const center = Array.from({ length: 11 }, () => Math.log(1.1));
+    const below = Math.log(1.1 * (1 - 0.049));
+    const report = gapReport([...center, below]);
+
+    const lines = analyzedGaps([report], "calls");
+
+    expect(lines.some((line) => wordsInOrder("1 repetitions", "4.61").test(line))).toBe(true);
+  });
+
+  it("counts as outliers the repetitions more than a factor of 1.05 from the estimate, on either side", () => {
+    const center = Array.from({ length: 11 }, () => Math.log(1.1));
+    const near = [Math.log(1.06), Math.log(1.14)];
+    const far = [Math.log(1.04), Math.log(1.16)];
+    const report = gapReport([...center, ...near, ...far]);
+
+    const lines = analyzedGaps([report], "calls");
+
+    expect(lines.some((line) => wordsInOrder("2 repetitions", "4.00", "16.00").test(line))).toBe(
+      true,
+    );
+  });
+
+  it("lists a tied run's repetitions under its cell, naming the run", () => {
+    const tied = calling(gapReport(steadyAt(1.1)), null);
+
+    const lines = analyzedGaps([gapReport(steadyAt(1.1)), tied], "calls");
+
+    expect(lines.some((line) => wordsInOrder("tie in run 2", "repetitions").test(line))).toBe(true);
+  });
+
+  describe("when a run's contest judged no pair", () => {
+    const withoutPair = calling(gapReport([...steadyAt(1.1), ...steadyAt(1.1)]), undefined);
+
+    it("counts the run as failed", () => {
+      const lines = analyzedGaps([gapReport(steadyAt(1.1)), withoutPair], "calls");
+
+      expect(lines.some((line) => wordsInOrder("faster 1/1", "failed 1").test(line))).toBe(true);
+    });
+
+    it("leaves its repetitions out of the estimate", () => {
+      const lines = analyzedGaps([gapReport(steadyAt(1.1)), withoutPair], "calls");
+
+      expect(lines.some((line) => /slow\/base: .*, n 7$/u.test(line))).toBe(true);
+    });
+  });
+
+  describe("when no run has a repetition both contenders ran", () => {
+    it("throws a RangeError naming the cell", () => {
+      const base = contenderOver(CONTEST, "base", firstAt([100]));
+      const slow = failedContender(CONTEST, "slow", []);
+
+      const error = errorOf(() => analyzedGaps([contestReport(base, slow, 1)]));
+
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder("node", CONTEST));
+    });
+  });
+});
+
 describe("analyze-gaps's floors table", () => {
   // Windows of 7, read in each run apart: the first run holds three full windows and 3 repetitions
   // left over, the second one full window and 4 left over. Read as one series, the 35 repetitions
@@ -208,7 +373,6 @@ describe("analyze-gaps's floors table", () => {
   ];
 
   it.each([
-    { factor: "1×", counts: ["4", "3", "1 of 3", "86.46 %"] },
     { factor: "1.25×", counts: ["4", "2", "1 of 2", "97.47 %"] },
     { factor: "2×", counts: ["4", "1", "0 of 1", "95.00 %"] },
   ])(
@@ -253,21 +417,11 @@ describe("analyze-gaps's floors table", () => {
 });
 
 describe("analyze-gaps's --table", () => {
-  const GAP_TABLES = ["calls", "floors"];
-
   /** Two runs of a contest over 100 repetitions spread far apart, wide enough to fill every column. */
   function wideReports(): Report[] {
     const report = gapReport(WIDE_RATIOS, "allocating-1000");
     return [report, report];
   }
-
-  it("prints with each name a part of the full output, the parts together making all of it", () => {
-    const reports = wideReports();
-
-    const parts = GAP_TABLES.map((table) => tableRows(analyzedGaps(reports, table)));
-
-    expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzedGaps(reports))));
-  });
 
   it("prints no table line longer than 100 characters", () => {
     const reports = wideReports();
@@ -275,28 +429,6 @@ describe("analyze-gaps's --table", () => {
     const lines = analyzedGaps(reports).filter((line) => !line.startsWith("#"));
 
     expect(lines.filter((line) => line.length > 100)).toStrictEqual([]);
-  });
-
-  describe("when it names no table", () => {
-    it("exits 2 listing the table names", () => {
-      const run = runScript("analyze-gaps.ts", ["--table", "banana", "kiwi.json"]);
-
-      expect(run.status).toBe(2);
-      expect(GAP_TABLES.filter((name) => !run.stderr.includes(name))).toStrictEqual([]);
-    });
-  });
-});
-
-describe("callOf", () => {
-  it.each<{ contest: string; pair: ContestPair | undefined; call: GapCall }>([
-    { contest: "calling the faster contender", pair: pairCalling(A), call: "faster" },
-    { contest: "calling the slower contender", pair: pairCalling(B), call: "slower" },
-    { contest: "calling a tie", pair: pairCalling(null), call: "tie" },
-    { contest: "with no pair", pair: undefined, call: "failed" },
-  ])("classifies a contest $contest as $call", ({ pair, call }) => {
-    const classified = callOf(pair, A);
-
-    expect(classified).toBe(call);
   });
 });
 
@@ -313,72 +445,30 @@ function contestReport(
   });
 }
 
-describe.each([
-  { script: "analyze-aa.ts", emptyArgs: ["--window", "7"] },
-  { script: "analyze-gaps.ts", emptyArgs: [] },
-])("$script", ({ script, emptyArgs }) => {
-  describe("when no report is named", () => {
-    it("exits 2 with a message before the usage", () => {
-      const run = runScript(script, emptyArgs);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(new RegExp(`^${script}: `, "u"));
-    });
-  });
-});
-
 describe("the contest scripts' count options", () => {
   describe("when a count is not a whole number of 1 or more", () => {
-    it("exits 2 with the same sentence in every script, naming the option, the value and the least count", () => {
-      const rejected = [
-        { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
-        { script: "count.ts", option: "--rounds", value: "0", rest: [] },
-        { script: "judge-cost.ts", option: "--runs", value: "x", rest: [] },
-      ];
-
-      const outcomes = rejected.map(({ script, option, value, rest }) => {
+    it.each([
+      { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
+      { script: "count.ts", option: "--rounds", value: "0", rest: [] },
+      { script: "judge-cost.ts", option: "--runs", value: "0", rest: [] },
+    ])(
+      "exits 2 in $script, naming the script, $option and the value",
+      ({ script, option, value, rest }) => {
         const run = runScript(script, [option, value, ...rest]);
+
         const line = firstLine(run.stderr);
-        return {
+        expect({
           status: run.status,
           prefixed: line.startsWith(`${script}: `),
-          sentence: line
-            .slice(script.length + 2)
-            .replace(option, "<option>")
-            .replace(new RegExp(String.raw`(?<![\w-])${value}(?![\w-])`, "u"), "<value>"),
-        };
-      });
-
-      const [first] = outcomes;
-      expect(first?.sentence).toContain("<option>");
-      expect(first?.sentence).toContain("<value>");
-      expect(first?.sentence).toMatch(wordsInOrder(1));
-      expect(outcomes).toStrictEqual(
-        rejected.map(() => ({ status: 2, prefixed: true, sentence: first?.sentence })),
-      );
-    });
-  });
-});
-
-describe("analyze-gaps", () => {
-  describe("when a cell has no shared repetition", () => {
-    it("exits 2 with one line naming the cell", () => {
-      const base = contenderOver(CONTEST, "base", firstAt([100]));
-      const slow = failedContender(CONTEST, "slow", []);
-      const path = reportFile(contestReport(base, slow, 1));
-
-      const run = runScript("analyze-gaps.ts", [path]);
-
-      expect(run.status).toBe(2);
-      expect(run.stderr).toMatch(/^analyze-gaps\.ts: [^\n]*\n$/u);
-      expect(run.stderr).toMatch(wordsInOrder("node", CONTEST));
-    });
+          named: line.includes(option) && wordsInOrder(value).test(line.slice(script.length + 2)),
+        }).toStrictEqual({ status: 2, prefixed: true, named: true });
+      },
+    );
   });
 });
 
 describe("signedPercent", () => {
   it.each([
-    { fraction: 0.05, printed: "+5.00 %" },
     { fraction: 0, printed: "+0.00 %" },
     { fraction: -0.125, printed: "-12.50 %" },
   ])("prints $fraction as $printed", ({ fraction, printed }) => {

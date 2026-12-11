@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { property, quotedList, thrownMessage } from "../../../src/utils.js";
+import { property, thrownMessage } from "../../../src/utils.js";
 import {
   END_LOAD,
   loadText,
@@ -27,13 +27,14 @@ import {
   type SeriesContext,
   type SeriesLayout,
   type SeriesPlan,
+  startArgsOf,
   startOf,
   SYSTEM_CLOCK,
   waitEnded,
 } from "./accepted-runs.js";
 import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
-import { type CONSOLE_OUTPUT, countOption } from "./command.js";
+import { checkQuietOptions, type CONSOLE_OUTPUT, countOption, tableOption } from "./command.js";
 import { triesOf } from "./count-tables.js";
 
 /** The header's file name in the directory that keeps the rounds. */
@@ -86,7 +87,7 @@ export interface RoundScript<Measurement, Table extends string> {
   readonly filesOf: (measurement: Measurement, round: number) => readonly string[];
   /**
    * The names of the files a round keeps: the round in the first capture group. A script whose
-   * rounds measure at a value (see {@link roundFile}) captures that value in the second, which
+   * rounds measure at a value (see {@link valueReportFile}) captures that value in the second, which
    * only {@link valuesIn} reads. A file whose name does not match is not a round's.
    */
   readonly filePattern: RegExp;
@@ -170,23 +171,6 @@ interface Asked<Measurement, Table extends string> {
   readonly table: Table | undefined;
 }
 
-/**
- * Drops `--out`, `--table` and their values, and `--resume`, from the arguments.
- *
- * @param args - The command's arguments.
- * @returns The arguments a resumed start must repeat, in order.
- */
-function startArgsOf(args: readonly string[]): string[] {
-  const kept: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    const arg = args[index] ?? "";
-    const option = arg.split("=")[0] ?? arg;
-    if (START_ONLY_OPTIONS.has(arg)) index++;
-    else if (!START_ONLY_OPTIONS.has(option) && arg !== "--resume") kept.push(arg);
-  }
-  return kept;
-}
-
 function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
@@ -209,16 +193,14 @@ function roundsOf(
 ): Rounds {
   const waitQuiet = valueOf("wait-quiet") === true;
   const allowLoaded = valueOf("allow-loaded") === true;
-  if (allowLoaded && !waitQuiet) throw new Error("--allow-loaded needs --wait-quiet");
   const resume = valueOf("resume") === true;
   const out = stringOf(valueOf("out"));
   if (resume && out === undefined) throw new Error("--resume needs --out");
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
   const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
-  if (load > 0 && waitQuiet) {
-    throw new Error("--load above 0 refuses --wait-quiet, whose wait would read the workers' load");
-  }
-  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs: startArgsOf(args) };
+  checkQuietOptions(waitQuiet, allowLoaded, load);
+  const startArgs = startArgsOf(args, START_ONLY_OPTIONS, true);
+  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs };
 }
 
 /**
@@ -244,10 +226,7 @@ function parsed<Measurement, Table extends string>(
   const { values } = parseArgs({ args: [...args], options: { ...own, ...ROUND_OPTIONS } });
   const valueOf = (option: string): unknown => property(values, option);
   const tableText = stringOf(values.table);
-  const table = script.tables.find((name) => name === tableText);
-  if (tableText !== undefined && table === undefined) {
-    throw new Error(`--table needs ${quotedList(script.tables, "or")}, got ${tableText}`);
-  }
+  const table = tableText === undefined ? undefined : tableOption(tableText, script.tables);
   const from = stringOf(values.from);
   if (from === undefined) {
     const measurement = script.measurementOf((option) => stringOf(valueOf(option)));
@@ -269,8 +248,13 @@ function parsed<Measurement, Table extends string>(
  * @param value - The value the round measured at.
  * @returns The file name, which a script's `filePattern` reads back.
  */
-export function roundFile(round: number, kind: string, value: number): string {
-  return `round-${String(round).padStart(2, "0")}-${kind}-${String(value)}.json`;
+export function valueReportFile(round: number, kind: string, value: number): string {
+  return `${roundName(round)}-${kind}-${String(value)}.json`;
+}
+
+/** The name every file of round `round` starts with: `round-NN`. */
+export function roundName(round: number): string {
+  return `round-${String(round).padStart(2, "0")}`;
 }
 
 /** The matches of `pattern` among the names in `dir`. */
@@ -473,13 +457,11 @@ async function printedLines<Measurement, Table extends string>(
   const tables = script.tablesOf(dir, header);
   const failures = script.failuresOf?.(dir) ?? [];
   if (table !== undefined) return { lines: tables[table](), failures };
-  const lines = [...header.trimEnd().split("\n"), ""];
-  const printed = script.tables.map((name) => tables[name]()).filter((part) => part.length > 0);
-  for (const [at, part] of printed.entries()) {
-    if (at > 0) lines.push("");
-    lines.push(...part);
-  }
-  return { lines, failures };
+  const printed = script.tables
+    .map((name) => tables[name]())
+    .filter((part) => part.length > 0)
+    .flatMap((part, at) => (at > 0 ? [""].concat(part) : part));
+  return { lines: [...header.trimEnd().split("\n"), "", ...printed], failures };
 }
 
 /** What a run prints, and what failed in the rounds it printed. */

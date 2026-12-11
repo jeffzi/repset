@@ -17,12 +17,13 @@ export default defineConfig({
     },
     coverage: {
       provider: "istanbul",
-      include: ["src/**/*.ts"],
+      include: ["src/**/*.ts", "scripts/**/*.ts"],
+      // A bench file only registers bodies with bench(); it runs inside a repset child process.
+      exclude: ["scripts/**/*.bench.ts"],
+      // A global threshold counts every included file, so each tree gets its own.
       thresholds: {
-        lines: 90,
-        functions: 90,
-        branches: 90,
-        statements: 90,
+        "src/**": { lines: 90, functions: 90, branches: 90, statements: 90 },
+        "scripts/**": { lines: 90, functions: 90, branches: 90, statements: 90 },
       },
     },
   },

@@ -197,7 +197,8 @@ A case can fail before it gives a reading. Two failures have a fix in how you wr
 
 - **`failed in optimized-away`.** The body read under 1.42 times the time of an empty function, or
   for a per-call case whose calls per sample were calibrated, its median under 1.51 times the empty
-  function's, so the engine most likely removed its work. Return the body's result, or make it
+  function's, so the engine most likely removed its work. On Node, a shared-state case whose calls
+  per sample were calibrated compares medians too, at 1.42. Return the body's result, or make it
   depend on its input.
 - **`failed in calibration`.** repset could not settle the calls per sample. Either the body kept
   getting faster through three timing attempts, or the calls per sample passed the cap set for the
@@ -259,6 +260,14 @@ revisions takes a comparison tool.
 - **When a collection interferes.** When a garbage collection runs inside a sample, repset halves
   the calls per sample and starts its count of clean samples again. A row reads `no clean pair` when
   every sample was disturbed.
+- **What it costs.** The profiler costs resident memory in proportion to what a sample allocates.
+  repset keeps a sample under 16 MB of allocations by taking fewer calls per sample for a heavier
+  body. One call is the floor, so a body whose one call allocates more than 16 MB costs resident
+  memory in proportion to that call.
+- **Without `time`.** `--measure memory` reads each body cold, before V8 has optimized it. An
+  unoptimized call can allocate objects the optimizer later removes, so it can read more bytes than
+  the same body read after timing. A heavy body's single-call floor then costs that larger
+  allocation in resident memory.
 - **With `setupPerCall`.** To read memory, repset sets up every call of a sample before it runs the
   first, so one sample's per-call states are alive together. To read an empty call, it also sets up
   and tears down states it never passes to `fn`. State shared across calls, such as a pool or a
@@ -272,6 +281,30 @@ A number kept across calls allocates once it outgrows a small integer: on Node, 
 1 allocates 16 bytes. If `fn` adds into a module-level sink that is never reset, its bytes per call
 then depend on how many calls ran before. Keep such a sink small, for example
 `sink = (sink + x) & 0x3fffffff`.
+
+### What a call leaves alive
+
+`--measure retained` adds a `retained` column after `memory`: the bytes each further call of `fn`
+leaves alive. It counts the objects a sample allocated that are still reachable once the sample ends
+and a full collection has run. repset reads this at two call counts, so state the body replaces
+cancels out. repset does not subtract older objects a call releases, so it is not the growth of the
+heap. Combine it with `time`, `memory` or both, for example `--measure time,memory,retained`.
+
+- **What 0 means.** The body leaves nothing more alive with each call. It may still allocate:
+  `memory` shows that.
+- **Growth by rare reallocation.** A body whose only per-call growth is an array's or a `Map`'s
+  backing store, such as pushing numbers, reads 0 at the median, because most readings fall between
+  two reallocations. The growth shows in `measurements[].retained.stats.max` in
+  [the JSON report](#read-the-json-report).
+- **What it costs.** Each reading forces a full collection, so the run takes longer the more the
+  body allocates. Timings are read before it and are unaffected.
+- **Without `time`.** Without `time`, repset reads the body cold, before V8 has optimized it, so its
+  figure can differ from the one read after timing.
+- **On Bun.** Bun has no heap reading, so its rows show `n/a`, as for `memory`, and
+  `--measure retained` on Bun alone exits with an error.
+- **Under `--permission`.** Under Node's `--permission`, reading retained bytes also needs
+  `--allow-inspector`.
+- **In a contest.** repset reads each contender's retained bytes once, in its first repetition.
 
 ## Compare functions in a contest
 
@@ -369,17 +402,17 @@ export default defineConfig({
 });
 ```
 
-| Option                   | Flag                         | Type                     | What it sets                                                                                            | Default                          |
-| ------------------------ | ---------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `include`                | file arguments               | `string[]`               | Globs for benchmark files, relative to the config file                                                  | `["**/*.bench.{ts,mts,js,mjs}"]` |
-| `runtimes`               | `--runtime`                  | `("node" \| "bun")[]`    | Runtimes to run on, in this order                                                                       | `["node"]`                       |
-| `minTime`                | `--min-time`                 | number, 0 or more        | The fewest milliseconds to time each case for                                                           | `1000`                           |
-| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more       | The fewest samples to take of each case                                                                 | `64`                             |
-| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more       | Repetitions each contest runs                                                                           | by contest size                  |
-| `timeout`                | `--timeout`                  | integer, 1 to 2147483647 | Milliseconds one process may run before its case fails                                                  | `600000`                         |
-| `nodeImport`             | `--node-import`              | `string`                 | Module Node loads first; a `./` or `../` path is relative to the config file. Bun ignores it            | none                             |
-| `measure`                | `--measure`                  | `("time" \| "memory")[]` | What to measure of each case: `time`, `memory` or both                                                  | `["time"]`                       |
-| `debug`                  | `-d`, `--debug`              | `boolean`                | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report | `false`                          |
+| Option                   | Flag                         | Type                                   | What it sets                                                                                            | Default                          |
+| ------------------------ | ---------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `include`                | file arguments               | `string[]`                             | Globs for benchmark files, relative to the config file                                                  | `["**/*.bench.{ts,mts,js,mjs}"]` |
+| `runtimes`               | `--runtime`                  | `("node" \| "bun")[]`                  | Runtimes to run on, in this order                                                                       | `["node"]`                       |
+| `minTime`                | `--min-time`                 | number, 0 or more                      | The fewest milliseconds to time each case for                                                           | `1000`                           |
+| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more                     | The fewest samples to take of each case                                                                 | `64`                             |
+| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                     | Repetitions each contest runs                                                                           | by contest size                  |
+| `timeout`                | `--timeout`                  | integer, 1 to 2147483647               | Milliseconds one process may run before its case fails                                                  | `600000`                         |
+| `nodeImport`             | `--node-import`              | `string`                               | Module Node loads first; a `./` or `../` path is relative to the config file. Bun ignores it            | none                             |
+| `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]` | What to measure of each case: any of `time`, `memory` and `retained`                                    | `["time"]`                       |
+| `debug`                  | `-d`, `--debug`              | `boolean`                              | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report | `false`                          |
 
 A flag on the command line overrides the file: `npx repset --runtime node` runs Node alone.
 
@@ -404,22 +437,30 @@ Each entry of `results` holds:
 
 - `id`, `name`, `contender`, `file` and `runtime`, which name the case and where it ran.
 - `status`, `"ok"` or `"failed"`, and `error`, which says why a failed case failed.
-- `time.median`, in nanoseconds per call, and `memory.median`, in bytes per call.
+- `time`, `memory` and `retained`, each `null` when it was not measured, and `memory` and `retained`
+  also on Bun. `time.median` is in nanoseconds per call. `memory.median` and `retained.median` are
+  in bytes per call; `memory.median` is `null` when no pair of samples was free of a collection.
 - `time.resolution`, the timer's resolution per call, in nanoseconds: the largest across the case's
   measurements.
-- `measurements[]`, one entry per process, each with its own `time` and `memory`.
+- `measurements[]`, one entry per process, each with its own `time`, `memory` and `retained`.
 - `measurements[].time.stats`, the per-call statistics of the timed samples in nanoseconds: `min`,
   `p25`, `median`, `p75`, `p99`, `max`, `mean` and `sampleCount`.
 - `measurements[].time.sampling`, how the process took its samples: `timerResolutionNs`,
   `callsPerSample`, `callsPerSampleFixed`, `warmupSampleCount`, `timingAttemptCount` and `timingMs`.
 - `measurements[].time.checks.ratioToEmptyBody`, the body's time per call divided by an empty
   function's: the ratio of medians for a per-call case whose calls per sample were calibrated, which
-  fails in `optimized-away` under 1.51, and the ratio of means otherwise, which fails under 1.42.
+  fails in `optimized-away` under 1.51; the ratio of medians for a shared-state case on Node whose
+  calls per sample were calibrated, which fails under 1.42; and the ratio of means otherwise, which
+  fails under 1.42.
 - `measurements[].time.gc`, the garbage collections seen while the samples were timed:
   `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
   `nodeMajorCollectionCount`. It is `null` unless `--debug` is on, and on a runtime that delivers no
   collection entries.
 - `measurements[].time.rawSamples`, always `null`.
+- `measurements[].memory` and `measurements[].retained`, the bytes per call a process read. Each
+  holds `stats`, the same statistics as `time.stats` in bytes (for `memory`, `null` when no pair of
+  samples was free of a collection); `sampling.callsPerSample`; and `rawSamples`, always `null`.
+  Each is `null` when not measured, on Bun, and in a contender's repetitions after its first.
 
 Each entry of `contests` holds `repetitionCount`, `contenders[]` with each contender's `ratio` and
 `rank`, and `pairs[]`. Each pair names its contenders `a` and `b` and gives their `ratio`, its

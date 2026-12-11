@@ -45,7 +45,7 @@ function now(): number {
 }
 
 /** One run's per-call readings in nanoseconds, and the calls each sample ran. */
-interface Side {
+export interface Side {
   readonly min: number;
   readonly p25: number;
   readonly median: number;
@@ -187,6 +187,8 @@ export function failureOf(error: unknown): string {
   return `${failure.phase}: ${failure.message}`;
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-measure-empty-body-ratio.test.ts runs this script that way. */
 if (import.meta.main) {
   const [body = "", readingPath = ""] = process.argv.slice(2);
   try {

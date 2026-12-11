@@ -1,15 +1,12 @@
 /**
  * Reads A/A contest reports, whose contests pit two copies `a` and `b` of one function against each
- * other, and prints six tables, one row per cell (a contest on one runtime) unless said otherwise:
+ * other, and prints five tables, one row per cell (a contest on one runtime) unless said otherwise:
  *
  * - `cells`: the exact interval of the per-repetition log ratio at the joint level over every cell,
  *   whether it includes 1×, and the contest's verdict.
  * - `timer`: the median of `a`, the repetitions of equal medians, how many process medians are
  *   distinct, the timer's resolution per call and floor, the gap the command's ratio stands for, and
  *   the processes that discarded their first timing attempt.
- * - `spread`: the per-repetition spread, then the null spread across windows of the default
- *   repetition count: the windows, those passing, the lowest and highest estimate, their spread
- *   and the median window's 95 % half-width.
  * - `windows`: per report and in total, the windows, those holding enough nonzero log ratios to pass
  *   at all, those passing, and the rate among the former.
  * - `floors`: per report and in total, the passing windows whose gap clears each factor's floor.
@@ -20,7 +17,7 @@
  *     [--floor-factors <list>] [--table <name>] <report.json>...
  *
  * `--cells` is the joint family's size (default: the report's own contests, one per body and
- * runtime); `--window` is the repetitions in one window of the null spread (default: the count
+ * runtime); `--window` is the repetitions in one window of the windows and floors tables (default: the count
  * repset runs for a two-contender contest that measures time and sets no count);
  * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to count (default
  * `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table alone.
@@ -31,16 +28,16 @@ import { parseArgs } from "node:util";
 import {
   gapOf,
   hodgesLehmann,
+  logRatios,
   resolutionPerCall,
   signedRankInterval,
   signedRankP,
-  timerFloor as judgedFloor,
+  timerFloor,
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
-import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned } from "../../../src/utils.js";
+import { aligned, pText } from "../../../src/utils.js";
 import { countOption } from "./command.js";
 import {
   analysisOptions,
@@ -49,7 +46,6 @@ import {
   clearsFloor,
   DEFAULT_FLOOR_FACTORS,
   DEFAULT_WINDOW,
-  logRatios,
   MIN_WINDOW,
   percent,
   percentOf,
@@ -57,7 +53,6 @@ import {
   type ReadReport,
   readWindows,
   runAnalysis,
-  standardDeviation,
   tableNames,
   tableSections,
   timedContender,
@@ -65,7 +60,7 @@ import {
   type Window,
 } from "./report.js";
 
-const TABLES = ["cells", "timer", "spread", "windows", "floors", "position"] as const;
+const TABLES = ["cells", "timer", "windows", "floors", "position"] as const;
 
 type TableName = (typeof TABLES)[number];
 
@@ -79,7 +74,7 @@ interface AaOptions extends AnalysisOptions {
    * each report's number of contests.
    */
   readonly cells?: number | undefined;
-  /** The repetitions in one window of the null spread. */
+  /** The repetitions in one window of the windows and floors tables. */
   readonly window: number;
 }
 
@@ -113,34 +108,6 @@ interface ReportCells {
 }
 
 /**
- * Reads the timer's floor of a two-contender contest, as the judge reads it for its pair.
- *
- * @param report - The report holding the contest's results.
- * @param contest - The contest, on one runtime.
- * @param ids - The ids of the pair's contenders `a` and `b`.
- * @returns `resolution`, the pair's timer resolution per call as a fraction of its time, and
- *   `floor`, the largest gap the contest ties on the timer.
- * @throws RangeError When `a` or `b` is not a timed contender of the contest.
- */
-export function timerFloor(
-  report: Report,
-  contest: Contest,
-  ids: { readonly a: string; readonly b: string },
-): { readonly resolution: number; readonly floor: number } {
-  const contender = (key: "a" | "b"): TimedResult => {
-    const id = ids[key];
-    const result = timedContender(report, contest, id);
-    if (result === undefined) {
-      throw new RangeError(`${cellName(contest)} has no timed contender ${id}`);
-    }
-    return result;
-  };
-  const a = contender("a");
-  const b = contender("b");
-  return { resolution: resolutionPerCall(a, b), floor: judgedFloor(a, b) };
-}
-
-/**
  * The ids of a two-contender contest's `a` and `b`, in id order: the bench files name their
  * contenders so that order puts the baseline first (`a` before `b`, `base` before `slow`). The judge's
  * own pair is no guide: it puts first the contender that ranks or reads faster.
@@ -168,7 +135,7 @@ function pairIds(contest: Contest): { readonly a: string; readonly b: string } {
  * @param contest - The contest, on one runtime.
  * @param place - The report's place among the reports, from 1.
  * @param level - The intervals' level.
- * @param window - The repetitions in one window of the null spread.
+ * @param window - The repetitions in one window of the windows and floors tables.
  * @returns The cell, or `undefined` when a contender failed.
  * @throws RangeError When the contest does not have exactly two contenders, or its two contenders
  *   ran different repetitions.
@@ -184,8 +151,9 @@ function cellOf(
 ): Cell | undefined {
   const ids = pairIds(contest);
   const a = timedContender(report, contest, ids.a);
-  const ratios = logRatios(report, contest, ids.a, ids.b);
-  if (a === undefined || ratios === null) return undefined;
+  const b = timedContender(report, contest, ids.b);
+  if (a === undefined || b === undefined) return undefined;
+  const ratios = logRatios(a, b);
   const processes = timedContenders(report, contest).flatMap((result) => result.measurements);
   return {
     report: place,
@@ -196,7 +164,8 @@ function cellOf(
     ratios,
     position: positionRatios(report, contest),
     level,
-    ...timerFloor(report, contest, ids),
+    resolution: resolutionPerCall(a, b),
+    floor: timerFloor(a, b),
     pairs: contest.pairs,
     medians: processes.map(({ time }) => time.stats.median),
     retried: processes.filter(({ time }) => time.sampling.timingAttemptCount > 1).length,
@@ -209,7 +178,7 @@ function cellOf(
  *
  * @param read - The report, with the path it was read from.
  * @param place - The report's place among the reports, from 1.
- * @param options - The joint family's size and the null spread's window.
+ * @param options - The joint family's size and the windows' repetitions.
  * @returns The header lines, naming each cell a contender failed in, and the other cells.
  * @throws RangeError When a contest does not have exactly two contenders, or its two contenders ran
  *   different repetitions.
@@ -263,7 +232,7 @@ function cellsTable(cells: readonly Cell[]): string[] {
       percent(hodgesLehmann(cell.ratios)),
       percent(low),
       percent(high),
-      signedRankP(cell.ratios).toPrecision(3),
+      pText(signedRankP(cell.ratios)),
       low <= 0 && high >= 0 ? "in" : "out",
       verdictOf(cell),
     ];
@@ -289,28 +258,6 @@ function timerTable(cells: readonly Cell[]): string[] {
   });
   const header = ["report", "cell", "a median", "equal", "distinct", "resolution", "floor"];
   return aligned([...header, "gap", "retried"], rows);
-}
-
-/** The spread table: each cell's per-repetition spread and its windows' spread. */
-function spreadTable(cells: readonly Cell[]): string[] {
-  const rows = cells.map((cell) => {
-    const estimates = cell.windows.map(({ estimate }) => estimate).toSorted((x, y) => x - y);
-    const [lowest, highest] = [estimates[0], estimates.at(-1)];
-    const halfWidths = cell.windows.map(({ halfWidth }) => halfWidth);
-    return [
-      String(cell.report),
-      cell.name,
-      percentOf(standardDeviation(cell.ratios), 2),
-      String(cell.windows.length),
-      String(cell.windows.filter(({ passing }) => passing).length),
-      lowest === undefined ? "-" : percent(lowest),
-      highest === undefined ? "-" : percent(highest),
-      estimates.length < 2 ? "-" : percentOf(standardDeviation(estimates), 2),
-      halfWidths.length === 0 ? "-" : percentOf(medianOf(halfWidths), 2),
-    ];
-  });
-  const header = ["report", "cell", "sd", "windows", "pass", "low", "high", "window sd"];
-  return aligned([...header, "half-width"], rows);
 }
 
 /** The rows of a per-report table, then its total row, from each report's windows. */
@@ -359,7 +306,7 @@ function positionCells(ratios: readonly number[], level: number): string[] {
     percent(low),
     percent(high),
     percentOf(level, 2),
-    signedRankP(ratios).toPrecision(3),
+    pText(signedRankP(ratios)),
     `${ratios.filter((ratio) => ratio > 0).length}/${ratios.length}`,
   ];
 }
@@ -391,12 +338,12 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * Analyzes A/A contest reports.
  *
  * @param reports - The reports, each with the path it was read from.
- * @param options - The joint family's size, the null spread's window, the floor factors, and the
+ * @param options - The joint family's size, the windows' repetitions, the floor factors, and the
  *   one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
- * @throws RangeError When the table asked for is none of the tables, a contest does not have exactly
- *   two contenders, its repetitions are too few for an interval at its level, or its two contenders
- *   ran different repetitions.
+ * @throws Error listing the tables' names when the table asked for is none of them.
+ * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
+ *   few for an interval at its level, or its two contenders ran different repetitions.
  */
 export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
   const names = tableNames(TABLES, options.table);
@@ -405,7 +352,6 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
   const tables: Record<TableName, () => string[]> = {
     cells: () => cellsTable(cells),
     timer: () => timerTable(cells),
-    spread: () => spreadTable(cells),
     windows: () => windowsTable(read),
     floors: () => floorsTable(read, options.floorFactors),
     position: () => positionTable(read),
@@ -420,9 +366,9 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
  * @returns The options.
  * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
  * @throws Error saying what is wrong when `--cells` or `--window` is not a whole number of 1 or
- *   more, the window is too short for an interval at level `1 − ALPHA`, a floor factor is not a
- *   number above 0, or no report is named.
- * @throws RangeError listing the tables' names when `--table` names none of them.
+ *   more, the window is under `MIN_WINDOW`, the fewest repetitions that can pass, a floor factor
+ *   is not a number above 0, or no report is named.
+ * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseAaArgs(args: readonly string[]): AaOptions {
   const parsed = parseArgs({
@@ -440,8 +386,7 @@ function parseAaArgs(args: readonly string[]): AaOptions {
   const window = countOption("--window", parsed.values.window);
   if (window < MIN_WINDOW) {
     throw new Error(
-      `--window needs ${MIN_WINDOW} or more for an interval at ${percentOf(1 - ALPHA, 0)}, ` +
-        `got ${window}`,
+      `--window needs ${MIN_WINDOW} or more, the fewest repetitions that can pass, got ${window}`,
     );
   }
   const shared = analysisOptions(TABLES, {
@@ -452,6 +397,8 @@ function parseAaArgs(args: readonly string[]): AaOptions {
   return { ...shared, cells, window };
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-analyze-aa.test.ts runs this script that way. */
 if (import.meta.main) {
   process.exitCode = runAnalysis("analyze-aa.ts", USAGE, parseAaArgs, analyzeAa);
 }

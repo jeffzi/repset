@@ -5,9 +5,9 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { readReport } from "../../scripts/read-report.js";
-import { errorOf } from "../helpers/error-of.js";
-import { reportOf } from "../helpers/report-results.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
+import { errorOf } from "../error-of.js";
+import { reportOf } from "../report-results.js";
+import { temporaryProject } from "../temporary-dir.js";
 
 const PROJECT_PREFIX = "read-report-";
 

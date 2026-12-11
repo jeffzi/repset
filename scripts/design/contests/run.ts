@@ -47,18 +47,18 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { firstFailedResult, type Report } from "../../../src/report.js";
 import { thrownMessage } from "../../../src/utils.js";
+import { readReport } from "../../read-report.js";
 import {
   CLI,
   howRunEnded,
   repsetEnv,
   type RunEnd,
   TS_LOADER,
-} from "../../check-timing-accuracy.js";
-import { readReport } from "../../read-report.js";
+} from "../../timing-checks/accuracy.js";
 import {
   loadText,
   type QuietClock,
@@ -70,13 +70,148 @@ import {
   type SeriesPlan,
   type SeriesStart,
   type SeriesWork,
+  startArgsOf,
   startOf,
   SYSTEM_CLOCK,
   waitEnded,
 } from "./accepted-runs.js";
 import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
-import { parseSeries, PROGRAM, type SeriesArgs, USAGE } from "./run-args.js";
+import { checkQuietOptions, countOption } from "./command.js";
+
+/** What the arguments ask for, as far as the arguments say it. */
+interface SeriesArgs extends Omit<SeriesPlan, "layout"> {
+  readonly name: string;
+  /** How many busy workers run beside the series, which each header names. */
+  readonly load: number;
+  readonly bench: string;
+  /** Every argument that is not a series option, in order; `-o` is refused, since each run sets it. */
+  readonly repsetArgs: readonly string[];
+}
+
+const PROGRAM = "run.ts";
+
+const USAGE = `usage: ${PROGRAM} <bench> --out <dir> [--runs <k>] [--load <n> | --wait-quiet [--allow-loaded]] [--keep-going] [--resume] [repset options...]`;
+
+const BENCH_SUFFIX = ".bench.ts";
+
+/** The series' own options that take a value; every option outside these and {@link FLAGS} goes to repset. */
+const VALUE_OPTIONS: ReadonlySet<string> = new Set(["--out", "--runs", "--load"]);
+
+/** The series' own options that take no value. */
+const FLAGS: ReadonlySet<string> = new Set([
+  "--wait-quiet",
+  "--allow-loaded",
+  "--keep-going",
+  "--resume",
+]);
+
+/** repset's report options, which the series sets per run from `--out`. */
+const OUTPUT_OPTIONS: ReadonlySet<string> = new Set(["-o", "--output"]);
+
+/** The arguments after the bench file, split between the series and repset. */
+interface SplitOptions {
+  /** Each value option given, with the argument after it, `undefined` when none follows. */
+  readonly values: ReadonlyMap<string, string | undefined>;
+  /** Each of {@link FLAGS} given. */
+  readonly flags: ReadonlySet<string>;
+  readonly repsetArgs: readonly string[];
+}
+
+/**
+ * Reads a count option's value.
+ *
+ * @param option - The option, which the error names.
+ * @param values - The value options given.
+ * @param fallback - The count when the option is not given.
+ * @param least - The smallest count allowed.
+ * @returns The count.
+ * @throws Error when the option is given without a value, or with one that is not decimal
+ *   digits naming a safe integer of `least` or more.
+ */
+function countOf(
+  option: string,
+  values: SplitOptions["values"],
+  fallback: number,
+  least: number,
+): number {
+  if (!values.has(option)) return fallback;
+  const value = values.get(option);
+  if (value === undefined) throw new Error(`${option} needs a value`);
+  return countOption(option, value, least);
+}
+
+/**
+ * Splits the arguments after the bench file between the series' options and repset's.
+ *
+ * @param rest - The arguments after the bench file.
+ * @returns The series' options and the arguments left for repset, in order.
+ * @throws Error when repset's own output option is given.
+ */
+function splitOptions(rest: readonly string[]): SplitOptions {
+  const values = new Map<string, string | undefined>();
+  const flags = new Set<string>();
+  const repsetArgs: string[] = [];
+  for (let index = 0; index < rest.length; index++) {
+    const arg = rest[index] ?? "";
+    if (OUTPUT_OPTIONS.has(arg)) throw new Error(`${arg} is set per run from --out`);
+    if (VALUE_OPTIONS.has(arg)) values.set(arg, rest[++index]);
+    else if (FLAGS.has(arg)) flags.add(arg);
+    else repsetArgs.push(arg);
+  }
+  return { values, flags, repsetArgs };
+}
+
+/** The option a resumed start need not repeat: where the files go. */
+const START_ONLY_OPTIONS: ReadonlySet<string> = new Set(["--out"]);
+
+/**
+ * The arguments every repset command of a series starts with: the bench file, the loader, and the
+ * options the series passes through.
+ *
+ * @param series - The series.
+ * @returns The arguments, in order.
+ */
+function repsetPrefix(series: Series): string[] {
+  return [series.bench, "--node-import", TS_LOADER, ...series.repsetArgs];
+}
+
+/**
+ * Reads the series the arguments ask for; options it does not know go to repset.
+ *
+ * @param args - The command's arguments.
+ * @returns The series.
+ * @throws Error when the bench file or `--out` is missing, the bench file's name does not end
+ *   in `.bench.ts`, a count is not a whole number in range, repset's own output option is given,
+ *   `--allow-loaded` comes without `--wait-quiet`, or `--wait-quiet` comes with a `--load` above 0.
+ */
+function parseSeries(args: readonly string[]): SeriesArgs {
+  const [bench, ...rest] = args;
+  if (bench === undefined || bench.startsWith("-")) throw new Error("no bench file given");
+  if (!bench.endsWith(BENCH_SUFFIX)) {
+    throw new Error(`the bench file ${bench} does not end in ${BENCH_SUFFIX}`);
+  }
+  const { values, flags, repsetArgs } = splitOptions(rest);
+  const out = values.get("--out");
+  if (out === undefined) throw new Error("no --out directory given");
+  const waitQuiet = flags.has("--wait-quiet");
+  const allowLoaded = flags.has("--allow-loaded");
+  const load = countOf("--load", values, 0, 0);
+  checkQuietOptions(waitQuiet, allowLoaded, load);
+  return {
+    bench,
+    name: basename(bench, BENCH_SUFFIX),
+    out,
+    runs: countOf("--runs", values, 1, 1),
+    load,
+    waitQuiet,
+    allowLoaded,
+    keepGoing: flags.has("--keep-going"),
+    resume: flags.has("--resume"),
+    repsetArgs,
+    startArgs: startArgsOf(args, START_ONLY_OPTIONS, false),
+  };
+}
 
 /** How one repset run ended and what it printed to each stream. */
 export interface RepsetRun extends RunEnd {
@@ -231,7 +366,7 @@ async function runOnce(
 ): Promise<RunOutcome> {
   const run = target.name;
   const reportFile = `${run}.json`;
-  const repsetOptions = [series.bench, "--node-import", TS_LOADER, ...series.repsetArgs, "-o"];
+  const repsetOptions = [...repsetPrefix(series), "-o"];
   const startLoad = context.loadBeforeWorkers ?? context.clock.load();
   const header = [
     `# ${run} — ${new Date().toISOString()}`,
@@ -275,14 +410,7 @@ export async function runSeries(args: readonly string[], input: SeriesInput): Pr
   let cases: Promise<readonly string[]> | undefined;
   const repset = {
     run: input.runRepset,
-    listed: () =>
-      (cases ??= listedCases(input.runRepset, [
-        series.bench,
-        "--node-import",
-        TS_LOADER,
-        ...series.repsetArgs,
-        "--list",
-      ])),
+    listed: () => (cases ??= listedCases(input.runRepset, [...repsetPrefix(series), "--list"])),
   };
   const workOf = (context: SeriesContext): SeriesWork => ({
     program: PROGRAM,
@@ -393,6 +521,8 @@ async function runBuiltRepset(args: readonly string[]): Promise<RepsetRun> {
   };
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-run.test.ts runs this script that way. */
 if (import.meta.main) {
   process.exitCode = await runSeries(process.argv.slice(2), {
     runRepset: runBuiltRepset,

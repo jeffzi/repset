@@ -6,14 +6,18 @@ import {
   sampleSharedState,
   type SamplerResult,
 } from "../../src/measure/sampler.js";
-import { errorOf } from "../helpers/error-of.js";
+import { errorOf } from "../error-of.js";
 import {
-  COARSE_RESOLUTION,
-  FINE_RESOLUTION,
   type RecordedLifecycle,
   type RecordedWorld,
   recordedLifecycle,
-} from "./fixtures.js";
+} from "./recorded-lifecycle.js";
+
+/** A timer resolution fine enough that 100 ms samples span far more than 200 times the resolution. */
+const FINE_RESOLUTION = 2 ** -10;
+
+/** A timer resolution coarse enough that short samples span few multiples of the resolution or none. */
+const COARSE_RESOLUTION = 2 ** -4;
 
 interface World {
   readonly name: string;

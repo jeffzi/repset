@@ -8,13 +8,13 @@
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
 // one, as a user's child does.
 import { bench } from "../../../dist/index.js";
+import { BODIES, buildState } from "../../timing-checks/accuracy-bodies.js";
 import {
   allocate,
   newHolder,
   scatteredValues,
   sortValues,
-} from "../../check-memory-timing-bodies.js";
-import { BODIES, buildState } from "../../check-timing-accuracy/bodies.js";
+} from "../../timing-checks/memory-bodies.js";
 import { inputOf } from "./square-roots.js";
 
 const TINY = 16;

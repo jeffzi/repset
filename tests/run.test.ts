@@ -7,7 +7,7 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
 import { runOnce } from "../src/run.js";
-import { expectConfigError } from "./helpers/config-error.js";
+import { expectConfigError } from "./config-error.js";
 import {
   answered,
   APPLE,
@@ -23,19 +23,13 @@ import {
   measuredOutcome,
   memoryOf,
   ranOnce,
+  retainedOf,
   type StartChild,
   startsNoChild,
   stopped,
-} from "./helpers/fake-children.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import {
-  cpu,
-  DISCOVERY,
-  measuresAll,
-  type RunInput,
-  runHere,
-  starter,
-} from "./helpers/run-here.js";
+} from "./fake-children.js";
+import { fixturePath } from "./fixture-path.js";
+import { cpu, DISCOVERY, measuresAll, type RunInput, runHere, starter } from "./run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");
@@ -141,7 +135,10 @@ describe("run", () => {
             error: null,
             time: { unit: "ns/call", median: 4656, resolution: 20.85 },
             memory: null,
-            measurements: [{ repetition: null, orderInRepetition: null, time, memory: null }],
+            retained: null,
+            measurements: [
+              { repetition: null, orderInRepetition: null, time, memory: null, retained: null },
+            ],
           },
         ],
         contests: [],
@@ -233,7 +230,7 @@ describe("run", () => {
       const echoCount = starter((request) =>
         failedOutcome(
           "fn",
-          request.mode === "measure" && "callsPerSample" in request
+          request.mode === "measure" && request.callsPerSample !== undefined
             ? String(request.callsPerSample)
             : "none",
         ),
@@ -269,7 +266,16 @@ describe("run", () => {
           error: { ...error, output: "plum\n" },
           time: null,
           memory: null,
-          measurements: [{ repetition: null, orderInRepetition: null, time: null, memory: null }],
+          retained: null,
+          measurements: [
+            {
+              repetition: null,
+              orderInRepetition: null,
+              time: null,
+              memory: null,
+              retained: null,
+            },
+          ],
         },
       ]);
     });
@@ -280,23 +286,33 @@ describe("run", () => {
       measure: NonNullable<RunInput["measure"]>;
       time: unknown;
       memory: unknown;
+      retained: unknown;
       measurement: object;
     }>([
       {
         measure: ["time"],
         time: { unit: "ns/call", median: 4656, resolution: 20.85 },
         memory: null,
-        measurement: { time: { ...measured(4656).time, gc: null }, memory: null },
+        retained: null,
+        measurement: { time: { ...measured(4656).time, gc: null }, memory: null, retained: null },
       },
       {
         measure: ["memory"],
         time: null,
         memory: { unit: "B/call", median: 40 },
-        measurement: { time: null, memory: memoryOf(40) },
+        retained: null,
+        measurement: { time: null, memory: memoryOf(40), retained: null },
+      },
+      {
+        measure: ["retained"],
+        time: null,
+        memory: null,
+        retained: { unit: "B/call", median: 16 },
+        measurement: { time: null, memory: null, retained: retainedOf(16) },
       },
     ])(
-      "gives a measured result under the measure option $measure its time $time and memory $memory",
-      async ({ measure, time, memory, measurement }) => {
+      "gives a measured result under the measure option $measure its time $time, memory $memory and retained $retained",
+      async ({ measure, time, memory, retained, measurement }) => {
         const report = await runHere({ measure, startChild: answersAsked });
 
         expect(
@@ -304,6 +320,7 @@ describe("run", () => {
             status: result.status,
             time: result.time,
             memory: result.memory,
+            retained: result.retained,
             measurements: result.measurements,
           })),
         ).toStrictEqual([
@@ -311,6 +328,7 @@ describe("run", () => {
             status: "ok",
             time,
             memory,
+            retained,
             measurements: [{ repetition: null, orderInRepetition: null, ...measurement }],
           },
         ]);
@@ -332,7 +350,11 @@ describe("run", () => {
     it("runs memory alone when one of the runtimes has a heap reading", async () => {
       const noHeapOnBun = starter((request, runtime) =>
         runtime.runtime === "bun"
-          ? { status: "ok", result: { status: "ok", time: null, memory: null }, output: "" }
+          ? {
+              status: "ok",
+              result: { status: "ok", time: null, memory: null, retained: null },
+              output: "",
+            }
           : answered(request),
       );
 
@@ -350,22 +372,24 @@ describe("run", () => {
         runtimes: ["bun"],
         measure: ["time", "memory"],
         startChild: starter((request) =>
-          request.mode === "measure" ? answered({ ...request, memory: false }) : answered(request),
+          request.mode === "measure"
+            ? answered({ ...request, memory: false, retained: false })
+            : answered(request),
         ),
       });
 
       expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
     });
 
-    describe("when no runtime has a heap reading and measure holds only memory", () => {
-      it("throws a ConfigError naming the runtimes given before any measuring child starts", async () => {
+    describe("when no runtime has a heap reading and measure holds no time", () => {
+      it("throws a ConfigError naming the runtimes given and the measure memory before any measuring child starts", async () => {
         const result = runHere({
           runtimes: ["bun"],
           measure: ["memory"],
           startChild: startsNoMeasuringChild,
         });
 
-        await expectConfigError(result, ["bun"]);
+        await expectConfigError(result, ["bun", "memory"]);
       });
     });
   });

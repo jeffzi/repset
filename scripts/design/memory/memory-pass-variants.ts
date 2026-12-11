@@ -6,30 +6,31 @@
  * the pass alone, `alone`.
  *
  *   node --import tsx scripts/design/memory/memory-pass-variants.ts --measure <name>
- *     [--starts <list>] [--runtime node] [--rounds <n>] [--wait-quiet [--allow-loaded]]
+ *     [--starts <list>] [--rounds <n>] [--wait-quiet [--allow-loaded]]
  *     [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/memory/memory-pass-variants.ts --from <dir> [--table <name>]
  *
  * The measures (memory records 4 and 5 in `docs/design/memory.md`):
  *
  * - `collection`: the pass with repset's forced collection before each sample, `repset`, against
- *   `no-collection`, the pass with none, both from 64 calls per sample.
- * - `start`: the pass from each starting calls per sample `--starts` lists, whole numbers of 1 or
- *   more (default 1,4,16,64), one variant per start, named by it.
+ *   `no-collection`, the pass with none, both doubling their samples up to 64 calls under repset's
+ *   byte budget, as repset's pass does.
+ * - `start`: the pass doubling its samples up to each calls per sample `--starts` lists, whole
+ *   numbers of 1 or more (default 1,4,16,64), one variant per start, named by it.
  * - `reading`: on the bodies of `READING_BODIES`, the pass reading `heapUsed` around each sample,
- *   `heap-used`, against repset's own pass and its allocation count, `repset`, both from 64 calls;
+ *   `heap-used`, which starts every body at 64 calls, against repset's own pass, `repset`, which
+ *   doubles its samples up to 64 calls under its byte budget;
  *   each again, `heap-used 1m` and `repset 1m`, in processes started with
- *   `--max-semi-space-size=1`; and on `objects`, `repset <budget>` at each sample allocation
+ *   `--max-semi-space-size=1`; and on `objects-10k`, `repset <budget>` at each sample byte
  *   budget of `SAMPLE_BUDGETS`. A `heapUsed` reading moves with where a sample starts on its 256 KiB
  *   young-generation page, so before each sample a process allocates a young filler after the
  *   forced collection: round r of n starts every sample of its processes (r - 1) / n of a page
  *   along, rounded down to whole 8-byte words, so the rounds spread their starts evenly across one
  *   page, the same place for every variant of a round.
  *
- * The pass runs on Node alone: `--runtime` naming a runtime with no heap reading, as Bun has none,
- * exits 2. `--rounds` sets how many accepted rounds the series holds (default 59, at most 100):
- * with none of 59 processes outside a body's band, the exact bound on the share outside it is under
- * 5 %.
+ * The pass runs on Node alone, as Bun has no heap reading. `--rounds` sets how many accepted rounds
+ * the series holds (default 59, at most 100): with none of 59 processes outside a body's band, the
+ * exact bound on the share outside it is under 5 %.
  * Each round runs one process per body, timing and variant, the variants' order reversed in even
  * rounds. Rounds follow the rules of `count.ts`'s rounds: `--wait-quiet`, `--allow-loaded` and
  * `--resume` act on each round as they do there, a round rejected for its end load runs again, and
@@ -61,8 +62,9 @@
  * each over the processes whose pass ran:
  *
  * - `collection`: per body, timing and variant, the processes, the calls per sample the pass ended
- *   at (lowest, median), the processes that ended under the 64 they started at, the pairs flagged
- *   on the way, and the median bytes per call.
+ *   at (lowest, median), the processes that ended under 64, whether a doubling sample or a
+ *   flagged pair lowered them, the pairs flagged on the way (a doubling sample is in no pair), and
+ *   the median bytes per call.
  * - `start`: per body, timing and start, for a body of known size the processes whose reading lies
  *   within its band (memory record 12: the larger of 8 bytes per call and 0.2 % of its size) as
  *   `k of n`, the exact 95 % lower bound on that share, and the widest miss from the size; for a
@@ -74,34 +76,33 @@
  *   highest peak resident memory of a process.
  * - `rejected`: each try rejected for its end load and each round lost, with both loads.
  */
-import { appendFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { hasHeapReading } from "../../../src/measure/runtime.js";
+import { PASS_CALLS } from "../../../dist/child.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, valueAt, wrapped } from "../../../src/utils.js";
-import type { RunEnd } from "../../check-timing-accuracy.js";
-import { CONSOLE_OUTPUT } from "../contests/command.js";
+import type { RunEnd } from "../../timing-checks/accuracy.js";
+import { CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
-import { percentOf } from "../contests/report.js";
+import { medianText, NOT_AVAILABLE, percentOf } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import { shareBound } from "../contests/share-bound.js";
 import {
   acceptedRounds,
   checkRounds,
+  childRunner,
   distinctListOf,
   errorOf,
   exitedCleanly,
   failuresIn,
   inRoundOrder,
+  keepProcess,
   markRound,
   type Places,
   READING_FILE,
   ROUND_FILE,
-  roundFile,
-  runChild,
-  runtimesOf,
+  roundMarkerFile,
   setAsideUnaccepted,
   writtenAt,
 } from "../timing/process-rounds.js";
@@ -121,12 +122,15 @@ import {
   type Timing,
   TIMINGS,
 } from "./memory-pass-kept.js";
-import { REPSET_START, SAMPLE_BUDGETS, START } from "./pass-start.js";
+import { SAMPLE_BUDGETS, START } from "./pass-start.js";
+
+/** Starts the series' children, each runtime on the executable looked up at its first child. */
+const runChild = childRunner();
 
 const PROGRAM = "memory-pass-variants.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} --measure <name> [--starts <list>] [--runtime node] [--rounds <n>]`,
+  `usage: ${PROGRAM} --measure <name> [--starts <list>] [--rounds <n>]`,
   "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
@@ -156,7 +160,7 @@ const READING_VARIANTS = ["heap-used", "repset", "heap-used 1m", "repset 1m"];
 const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
 
 /** The body `reading` also reads with repset at each budget of `SAMPLE_BUDGETS`. */
-const BUDGET_BODY = "objects";
+const BUDGET_BODY = "objects-10k";
 
 /** `reading`'s variants on {@link BUDGET_BODY} beside its own: repset at each sample budget. */
 const BUDGET_VARIANTS = [...SAMPLE_BUDGETS.keys()].map((budget) => `repset ${budget}`);
@@ -165,9 +169,6 @@ const BUDGET_VARIANTS = [...SAMPLE_BUDGETS.keys()].map((budget) => `repset ${bud
 const YOUNG_PAGE = 256 * 1024;
 
 const MIB = 1024 * 1024;
-
-/** The longest header line, which the design records embed under markdownlint's line length. */
-const HEADER_WIDTH = 100;
 
 const TABLES = ["collection", "start", "reading", "rejected"] as const;
 
@@ -220,9 +221,8 @@ function processName({ round, body, timing, variant }: Omit<KeptIdentity, "measu
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
  * @throws Error naming `--measure` when it names no measure, `--starts` when the measure is not
- *   `start` or a start is not a whole number of 1 or more or comes twice, `--rounds` when it is not
- *   a whole number from 1 to 100, and `--runtime` when it names a runtime twice, one not known, or
- *   one with no heap reading.
+ *   `start` or a start is not a whole number of 1 or more or comes twice, and `--rounds` when it is
+ *   not a whole number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const measure = valueOf("measure");
@@ -232,12 +232,6 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const variants = variantsOf(measure, valueOf("starts"));
   const rounds = valueOf("rounds") ?? DEFAULT_PASS_ROUNDS;
   checkRounds(rounds);
-  const refused = runtimesOf(valueOf("runtime") ?? "node").filter(
-    (runtime) => !hasHeapReading(runtime),
-  );
-  if (refused.length > 0) {
-    throw new Error(`--runtime ${refused.join(", ")} has no heap reading: the pass runs on node`);
-  }
   return { measure, variants, rounds: Number(rounds) };
 }
 
@@ -342,13 +336,14 @@ async function measureRound(
     const ordered = inRoundOrder(variantsFor(measurement, body), round);
     for (const timing of TIMINGS) {
       for (const variant of ordered) {
-        rmSync(readingPath, { force: true });
         const flags = flagsOf(variant);
         const passProcess = { round, measure, body, timing, variant, fill, flags, readingPath };
-        const end = await context.runProcess(passProcess);
-        const line = keptLineOf(passProcess, end, places);
-        rmSync(readingPath, { force: true });
-        appendFileSync(join(dir, keptFile(passProcess)), `${JSON.stringify(line)}\n`);
+        await keepProcess(
+          passProcess,
+          context.runProcess,
+          (kept, end) => keptLineOf(kept, end, places),
+          join(dir, keptFile(passProcess)),
+        );
         processes += 1;
       }
     }
@@ -387,7 +382,7 @@ function readLines(group: readonly KeptLine[]): ReadLine[] {
 
 /** A group's lowest and median calls per sample the pass ended at, `n/a` when no pass ran. */
 function callsCells(read: readonly ReadLine[]): [string, string] {
-  if (read.length === 0) return ["n/a", "n/a"];
+  if (read.length === 0) return [NOT_AVAILABLE, NOT_AVAILABLE];
   const calls = read.map(({ callsPerSample }) => callsPerSample);
   return [String(Math.min(...calls)), String(medianOf(calls))];
 }
@@ -399,7 +394,7 @@ function readingsOf(read: readonly ReadLine[]): number[] {
 
 /**
  * The `collection` table: per body, timing and variant, the processes, their end counts, those
- * that ended under {@link REPSET_START}, the flagged pairs and the median bytes per call.
+ * that ended under {@link PASS_CALLS}, the flagged pairs and the median bytes per call.
  *
  * @param lines - Every kept line.
  * @returns The table's lines; none when no line is `collection`'s.
@@ -417,9 +412,9 @@ function collectionTable(lines: readonly KeptLine[]): string[] {
       String(read.length),
       lowest,
       median,
-      String(read.filter(({ callsPerSample }) => callsPerSample < REPSET_START).length),
+      String(read.filter(({ callsPerSample }) => callsPerSample < PASS_CALLS).length),
       String(read.reduce((sum, { flaggedPairs }) => sum + flaggedPairs, 0)),
-      readings.length === 0 ? "n/a" : medianOf(readings).toFixed(1),
+      medianText(readings, 1),
     ];
   });
   if (rows.length === 0) return [];
@@ -459,7 +454,7 @@ export function bandOf(size: number): number {
 function bandCells(size: number | null, read: readonly ReadLine[]): [string, string, string] {
   const readings = readingsOf(read);
   if (size === null) {
-    if (readings.length === 0) return ["n/a", "-", "-"];
+    if (readings.length === 0) return [NOT_AVAILABLE, "-", "-"];
     const range = `${Math.min(...readings).toFixed(1)} to ${Math.max(...readings).toFixed(1)}`;
     return [range, "-", "-"];
   }
@@ -470,7 +465,7 @@ function bandCells(size: number | null, read: readonly ReadLine[]): [string, str
   return [
     `${String(within)} of ${String(n)}`,
     n === 0 ? "-" : percentOf(1 - shareBound(n - within, n), 2),
-    misses.length === 0 ? "n/a" : Math.max(...misses).toFixed(1),
+    misses.length === 0 ? NOT_AVAILABLE : Math.max(...misses).toFixed(1),
   ];
 }
 
@@ -508,7 +503,7 @@ function costedLines(read: readonly ReadLine[]): PassCost[] {
 
 /** A cell of the lowest and highest of `values`, one number when they are equal, `n/a` with none. */
 function rangeCell(values: readonly number[]): string {
-  if (values.length === 0) return "n/a";
+  if (values.length === 0) return NOT_AVAILABLE;
   const [lowest, highest] = [Math.min(...values), Math.max(...values)];
   return lowest === highest ? String(lowest) : `${String(lowest)}..${String(highest)}`;
 }
@@ -534,7 +529,7 @@ function distanceCell(distance: number): string {
  */
 function distanceCells(size: number | null, read: readonly ReadLine[]): [string, string] {
   const readings = readingsOf(read);
-  if (readings.length === 0) return ["n/a", "n/a"];
+  if (readings.length === 0) return [NOT_AVAILABLE, NOT_AVAILABLE];
   const [lowest, highest] = [Math.min(...readings), Math.max(...readings)];
   if (size === null) return [lowest.toFixed(0), highest.toFixed(0)];
   return [distanceCell(lowest - size), distanceCell(highest - size)];
@@ -569,8 +564,10 @@ function readingTable(lines: readonly KeptLine[]): string[] {
       highest,
       rangeCell(costed.map(({ startCalls }) => startCalls)),
       rangeCell(read.map(({ callsPerSample }) => callsPerSample)),
-      costed.length === 0 ? "n/a" : secondsCell(medianOf(costed.map(({ wallMs }) => wallMs))),
-      peaks.length === 0 ? "n/a" : (Math.max(...peaks) / MIB).toFixed(0),
+      costed.length === 0
+        ? NOT_AVAILABLE
+        : secondsCell(medianOf(costed.map(({ wallMs }) => wallMs))),
+      peaks.length === 0 ? NOT_AVAILABLE : (Math.max(...peaks) / MIB).toFixed(0),
     ];
   });
   if (rows.length === 0) return [];
@@ -640,10 +637,10 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     program: PROGRAM,
     usage: USAGE,
     defaultRounds: DEFAULT_PASS_ROUNDS,
-    options: ["measure", "runtime", "starts"],
+    options: ["measure", "starts"],
     measurementOf,
     tables: TABLES,
-    filesOf: (_measurement, round) => [roundFile(round)],
+    filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
     headerLines: ({ measure, variants }) => [
       `# measure ${measure}: variants ${variants.join(", ")}`,
@@ -654,7 +651,7 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
         bodiesOf(measure).map(({ name, bytesPerCall }) =>
           bytesPerCall === null ? name : `${name} (${String(bytesPerCall)} B)`,
         ),
-        HEADER_WIDTH - 1,
+        MARKDOWN_WIDTH - 1,
       ).map((line, index) => (index === 0 ? line : `#${line}`)),
     ],
     measure: (measurement, dir, round) => measureRound(measurement, dir, round, context),

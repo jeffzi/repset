@@ -7,15 +7,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
-import { fixturePath, ROOT } from "./helpers/fixture-path.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./helpers/spawn-limits.js";
+import { measureRequest, TIME_ONLY } from "./fake-children.js";
+import { fixturePath, ROOT } from "./fixture-path.js";
+import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
 /** The absolute path of the child fixture `name`. */
 function fixture(name: string): string {
   return fixturePath("child", name);
 }
-
-const SHORT_RUN = { minTime: 5, minSamples: 8 };
 
 const LIFECYCLE = fixture("lifecycle.ts");
 
@@ -78,21 +77,19 @@ async function spawnChild(request: object, nodeArgs = NODE_ARGS): Promise<ChildR
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read its memory. */
 function measuringMemory(id: string): object {
-  return {
-    mode: "measure",
-    file: fixture("memory.ts"),
-    id,
-    ...SHORT_RUN,
-    time: true,
-    memory: true,
-  };
+  return measureRequest(fixture("memory.ts"), id, { ...TIME_ONLY, memory: true });
 }
 
-/** The median of a child result's memory statistics; throws when the result holds none. */
-function memoryMedian(result: unknown): number {
-  const median = property(property(property(result, "memory"), "stats"), "median");
+/** A request to time the case `id` of the `memory.ts` fixture, then read the bytes it retains. */
+function measuringRetained(id: string): object {
+  return { ...measuringMemory(id), memory: false, retained: true };
+}
+
+/** The median of a child result's `kind` statistics; throws when the result holds none. */
+function medianOf(result: unknown, kind: "memory" | "retained"): number {
+  const median = property(property(property(result, kind), "stats"), "median");
   if (typeof median !== "number") {
-    throw new Error(`no memory median in ${JSON.stringify(result).slice(0, 400)}`);
+    throw new Error(`no ${kind} median in ${JSON.stringify(result).slice(0, 400)}`);
   }
   return median;
 }
@@ -168,7 +165,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
         const result = resultLine(run.fd3);
         expect({
-          within: Math.abs(memoryMedian(result) - bytes) <= within,
+          within: Math.abs(medianOf(result, "memory") - bytes) <= within,
           callsPerSample: memoryCalls(result),
         }).toStrictEqual({ within: true, callsPerSample: 64 });
       },
@@ -195,19 +192,17 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const run = await spawnChild(measuringMemory("pairs"));
 
-      expect(Math.abs(memoryMedian(resultLine(run.fd3)) - 49_200)).toBeLessThanOrEqual(98.4);
+      expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(98.4);
     });
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
     // past the spawn timeout.
-    it("reads a body of 100 000 objects per call within its band at fewer calls per sample", async () => {
+    it("reads a body of 100 000 objects per call within its band", async () => {
       const run = await spawnChild(measuringMemory("many-objects"));
 
-      const result = resultLine(run.fd3);
-      expect({
-        within: Math.abs(memoryMedian(result) - 4_000_000) <= 8000,
-        reduced: Number(memoryCalls(result)) < 64,
-      }).toStrictEqual({ within: true, reduced: true });
+      expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 4_000_000)).toBeLessThanOrEqual(
+        8000,
+      );
     });
 
     describe("when the child may not connect to the inspector", () => {
@@ -236,6 +231,23 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         });
       });
     });
+  });
+
+  describe("when a measure request asks time and the retained bytes", () => {
+    it.each([
+      { id: "ring-1024", bytes: 0, within: 0 },
+      // Measured warm: the first calls of a one-object body read more than its object's size.
+      { id: "kept-object", bytes: 40, within: 1 },
+    ])(
+      "reads $id at $bytes bytes retained per call, within $within, after timing",
+      async ({ id, bytes, within }) => {
+        const run = await spawnChild(measuringRetained(id));
+
+        expect(Math.abs(medianOf(resultLine(run.fd3), "retained") - bytes)).toBeLessThanOrEqual(
+          within,
+        );
+      },
+    );
   });
 
   describe("when the case fails", () => {

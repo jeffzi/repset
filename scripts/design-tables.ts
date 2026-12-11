@@ -19,11 +19,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Where the report sets live, from the repository root. */
-const REPORTS_DIR = "scripts/design/reports";
-
-/** Where the tables are written, from the repository root. */
-const TABLES_DIR = "scripts/design/tables";
+import { REPORTS_DIR, TABLES_DIR } from "./check-coverage-fresh.js";
 
 /** The reports a set's tables read: what `task prepare-design-reports` leaves in a set. */
 const REPORT_EXTENSION = ".json.gz";
@@ -211,13 +207,13 @@ function aaTables(set: string): DesignTable[] {
   return [
     ...tablesOf(
       `${CONTESTS}/analyze-aa.ts`,
-      ["cells", "timer", "spread", "windows", "floors", "position"],
+      ["cells", "timer", "windows", "floors", "position"],
       set,
       reports,
     ),
     ...tablesOf(
       `${CONTESTS}/noise.py`,
-      ["gaps", "spread", "size", "slowest", "slow-shape", "settled", "floor"],
+      ["gaps", "size", "slowest", "slow-shape", "settled", "floor"],
       set,
       reports,
     ),
@@ -350,11 +346,7 @@ if (import.meta.main) {
     root: fileURLToPath(new URL("..", import.meta.url)),
     tables: TABLES,
     run: runCommand,
-    print: (line) => {
-      console.log(line);
-    },
-    printError: (line) => {
-      console.error(line);
-    },
+    print: console.log,
+    printError: console.error,
   });
 }

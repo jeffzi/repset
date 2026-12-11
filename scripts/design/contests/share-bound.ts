@@ -2,20 +2,34 @@
 import { ALPHA } from "../../../src/schedule.js";
 
 /**
- * The chance of `k` or fewer successes in `n` trials at `share`.
+ * The chance of each count of successes from 0 to `most` in `n` trials at `share`.
  *
- * @param k - The successes, from 0.
  * @param n - The trials.
- * @param share - The chance of a success, strictly between 0 and 1.
- * @returns The binomial distribution's cumulative chance at `k`.
+ * @param share - The chance of a success, from 0 to 1.
+ * @param most - The largest count read, `n` when omitted.
+ * @returns The binomial distribution's chance at each count, from 0.
  */
-function binomialAtMost(k: number, n: number, share: number): number {
+export function binomialMasses(n: number, share: number, most = n): number[] {
+  const masses: number[] = [];
   let logChoose = 0;
-  let sum = 0;
-  for (let successes = 0; successes <= k; successes++) {
+  for (let successes = 0; successes <= most; successes++) {
     if (successes > 0) logChoose += Math.log(n - successes + 1) - Math.log(successes);
-    sum += Math.exp(logChoose + successes * Math.log(share) + (n - successes) * Math.log1p(-share));
+    if (share === 0) masses.push(successes === 0 ? 1 : 0);
+    else if (share === 1) masses.push(successes === n ? 1 : 0);
+    else {
+      const failures = n - successes;
+      masses.push(
+        Math.exp(logChoose + successes * Math.log(share) + failures * Math.log1p(-share)),
+      );
+    }
   }
+  return masses;
+}
+
+/** The chance of `k` or fewer successes in `n` trials at `share`. */
+function binomialAtMost(k: number, n: number, share: number): number {
+  let sum = 0;
+  for (const mass of binomialMasses(n, share, k)) sum += mass;
   return sum;
 }
 

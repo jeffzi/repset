@@ -30,8 +30,10 @@ export interface MeasureRequest {
   readonly callsPerSample?: number | undefined;
   /** Whether to time the case. */
   readonly time: boolean;
-  /** Whether to read the case's heap bytes per call, after timing when `time` is set too. */
+  /** Whether to read the heap bytes per call the case allocates, after timing when `time` is set too. */
   readonly memory: boolean;
+  /** Whether to read the heap bytes per call the case keeps alive, after timing when `time` is set too. */
+  readonly retained: boolean;
 }
 
 /** Runs one case of a benchmark file once, with no timing. */
@@ -79,22 +81,32 @@ export interface MeasuredTime extends Measurement {
   readonly rawSamples: null;
 }
 
-/** A measurement's `memory` block: the memory pass's reading, in bytes per call. */
-export interface MeasuredMemory {
-  /** The per-call statistics of the kept paired differences, or `null` when no pair was clean. */
+/**
+ * A measurement's `memory` or `retained` block: the bytes per call the memory pass read, allocated
+ * or kept alive.
+ */
+export interface MeasuredBytes {
+  /** The per-call statistics of the kept readings, or `null` when no pair was clean. */
   readonly stats: Statistics | null;
   readonly sampling: { readonly callsPerSample: number };
   readonly rawSamples: null;
 }
 
+/** A measurement's `retained` block, whose statistics are never `null`: no retained reading is dropped. */
+export interface MeasuredRetained extends MeasuredBytes {
+  readonly stats: Statistics;
+}
+
 /**
- * A measuring child's result: the `time` and `memory` blocks of the report's measurement entry,
- * each `null` when not asked, and `memory` `null` too on a runtime with no heap reading.
+ * A measuring child's result: the `time`, `memory` and `retained` blocks of the report's measurement
+ * entry, each `null` when not asked, and `memory` and `retained` `null` too on a runtime with no
+ * heap reading.
  */
 export interface Measured {
   readonly status: "ok";
   readonly time: MeasuredTime | null;
-  readonly memory: MeasuredMemory | null;
+  readonly memory: MeasuredBytes | null;
+  readonly retained: MeasuredRetained | null;
 }
 
 /** A once child's result: the case ran, and nothing was timed. */
@@ -132,7 +144,7 @@ function field(request: object, name: string, type: "string" | "number" | "boole
  * Parses the child's request argument, before anything loads.
  *
  * @param argument - The request as JSON: `mode` and an absolute `file` always, `id` for `measure`
- *   and `once`, `minTime`, `minSamples`, `time` and `memory` for `measure`, and optionally
+ *   and `once`, `minTime`, `minSamples`, `time`, `memory` and `retained` for `measure`, and optionally
  *   `callsPerSample` for `measure`.
  * @returns The request, holding only the fields its mode reads.
  * @throws SyntaxError when `argument` is not JSON.
@@ -167,6 +179,7 @@ export function parseRequest(argument: string): ChildRequest {
             : field(request, "callsPerSample", "number"),
         time: field(request, "time", "boolean"),
         memory: field(request, "memory", "boolean"),
+        retained: field(request, "retained", "boolean"),
       };
     default:
       throw new TypeError(

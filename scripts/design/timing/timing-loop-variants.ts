@@ -63,20 +63,22 @@
  *   change, `applied`, and the rest, `other`: how many, and their medians of the warmup samples, the
  *   calls per sample the timing settled on, the warmup time and the reading.
  */
-import { appendFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../check-timing-accuracy.js";
+import { isRuntime } from "../../../src/options.js";
+import { medianOf } from "../../../src/run.js";
+import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
+import type { RunEnd } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
+import { medianText } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
-import { type GrownReading, type Growth, growthTable, stepsTable } from "./growth-tables.js";
 import {
   acceptedRounds,
   checkRounds,
+  childRunner,
   DEFAULT_ROUNDS,
   distinctListOf,
   errorOf,
@@ -84,20 +86,112 @@ import {
   failureIn,
   failuresIn,
   inRoundOrder,
-  isRuntime,
+  keepProcess,
   keptLinesIn,
   markRound,
   parsedKeptLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
-  roundFile,
-  runChild,
+  roundMarkerFile,
   runtimesOf,
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
 import { analysisLines, type VariantReading } from "./variant-analysis.js";
+
+/** What a `growth` process's warmup did, as its child wrote it. */
+interface Growth {
+  /** The clock step, in nanoseconds. */
+  readonly stepNs: number;
+  /** Whether the warmup read a sample with no clock change, so its count grew by the factor. */
+  readonly applied: boolean;
+  readonly warmupSamples: number;
+  readonly callsPerSample: number;
+  readonly warmupMs: number;
+}
+
+/** A `growth` process that read: its reading and what its warmup did. */
+interface GrownReading extends VariantReading {
+  readonly reading: number;
+  readonly growth: Growth;
+}
+
+/**
+ * The `steps` table: per body and runtime, the median time per call in clock steps.
+ *
+ * @param grown - The `growth` processes that read.
+ * @returns The table's lines.
+ */
+function stepsTable(grown: readonly GrownReading[]): string[] {
+  const cells = Map.groupBy(grown, ({ body, runtime }) => JSON.stringify([body, runtime]));
+  const rows = [...cells.values()].map((cell) => {
+    const { body, runtime } = valueAt(cell, 0);
+    const steps = medianOf(cell.map(({ reading, growth }) => reading / growth.stepNs));
+    return [body, runtime, String(cell.length), steps.toFixed(3)];
+  });
+  return [
+    "# steps: median time per call in clock steps over every factor",
+    ...aligned(["body", "runtime", "processes", "steps"], rows),
+  ];
+}
+
+/** The `growth` table's groups of a factor's processes, by whether the warmup applied it. */
+const GROUPS = [
+  ["applied", true],
+  ["other", false],
+] as const;
+
+/**
+ * The `growth` table: per body, runtime, factor and group, the processes and their medians.
+ *
+ * @param grown - The `growth` processes that read.
+ * @returns The table's lines.
+ */
+function growthTable(grown: readonly GrownReading[]): string[] {
+  const cells = Map.groupBy(grown, ({ body, runtime, variant }) =>
+    JSON.stringify([body, runtime, variant]),
+  );
+  const rows = [...cells.values()].flatMap((cell) => {
+    const { body, runtime, variant } = valueAt(cell, 0);
+    return GROUPS.map(([group, applied]) => {
+      const members = cell.filter((line) => line.growth.applied === applied);
+      return [
+        body,
+        runtime,
+        variant,
+        group,
+        String(members.length),
+        medianText(
+          members.map(({ growth }) => growth.warmupSamples),
+          1,
+        ),
+        medianText(
+          members.map(({ growth }) => growth.callsPerSample),
+          1,
+        ),
+        medianText(
+          members.map(({ growth }) => growth.warmupMs),
+          1,
+        ),
+        medianText(
+          members.map(({ reading }) => reading),
+          2,
+        ),
+      ];
+    });
+  });
+  return [
+    "# growth: applied when warmup read no clock change; medians; warmup in ms, reading in ns/call",
+    ...aligned(
+      ["body", "runtime", "factor", "group", "processes", "samples", "calls", "warmup", "reading"],
+      rows,
+    ),
+  ];
+}
+
+/** Starts the series' children, each runtime on the executable looked up at its first child. */
+const runChild = childRunner();
 
 const PROGRAM = "timing-loop-variants.ts";
 
@@ -160,7 +254,7 @@ const TABLES = ["processes", "estimates", "slow-counts", "steps", "growth", "rej
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name as `keptFile` writes it: a change to `keptFile` changes this pattern. */
-const KEPT_FILE = /^(?:node|bun)-.+\.jsonl$/u;
+const KEPT_FILE = new RegExp(`^(?:${RUNTIMES.join("|")})-.+\\.jsonl$`, "u");
 
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface VariantProcess {
@@ -349,12 +443,12 @@ async function measureRound(
   for (const runtime of runtimes) {
     for (const body of bodies) {
       for (const variant of ordered) {
-        rmSync(readingPath, { force: true });
-        const variantProcess = { round, runtime, measure, body, variant, readingPath };
-        const end = await context.runProcess(variantProcess);
-        const line = keptLineOf(variantProcess, end, places);
-        rmSync(readingPath, { force: true });
-        appendFileSync(join(dir, keptFile(runtime, body, variant)), `${JSON.stringify(line)}\n`);
+        await keepProcess(
+          { round, runtime, measure, body, variant, readingPath },
+          context.runProcess,
+          (variantProcess, end) => keptLineOf(variantProcess, end, places),
+          join(dir, keptFile(runtime, body, variant)),
+        );
       }
     }
   }
@@ -527,7 +621,7 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     options: ["measure", "runtime", "factors"],
     measurementOf,
     tables: TABLES,
-    filesOf: (_measurement, round) => [roundFile(round)],
+    filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
     headerLines: ({ measure, runtimes, variants }) => [
       `# measure ${measure}: variants ${variants.join(", ")}`,

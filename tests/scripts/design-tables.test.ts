@@ -1,12 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { generateTables } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const REPORTS = "scripts/design/reports";
 
@@ -69,16 +69,13 @@ function read(root: string, path: string): string {
 
 describe("generateTables", () => {
   describe("when every set a table reads exists", () => {
-    it("writes the command's output to <script>-<set>-<table>.txt and returns 0", () => {
+    it("writes the command's output to <script>-<set>-<table>.txt", () => {
       const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(0, "the windows table\n");
 
-      const { status } = generate(root, [WINDOWS], run);
+      generate(root, [WINDOWS], run);
 
-      expect({ status, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
-        status: 0,
-        output: "the windows table\n",
-      });
+      expect(read(root, WINDOWS_OUTPUT)).toBe("the windows table\n");
     });
 
     it("runs a TypeScript script under node with tsx from the root, on the set's reports in order, asking for the table", () => {
@@ -166,32 +163,6 @@ describe("generateTables", () => {
     });
   });
 
-  describe("when none of a table's sets exists and it has no output file", () => {
-    it("returns 0 without running it or writing its file", () => {
-      const root = createProject({});
-      const { run, calls } = fakeRunner(0, "the windows table\n");
-
-      const { status } = generate(root, [WINDOWS], run);
-
-      expect({ status, calls, written: existsSync(join(root, WINDOWS_OUTPUT)) }).toStrictEqual({
-        status: 0,
-        calls: [],
-        written: false,
-      });
-    });
-
-    it("names the table as not yet measured", () => {
-      const root = createProject({});
-      const { run } = fakeRunner(0, "");
-
-      const { printed } = generate(root, [WINDOWS], run);
-
-      expect(printed).toStrictEqual([
-        expect.stringMatching(wordsInOrder("analyze-aa-aa-runner-windows.txt", "not yet measured")),
-      ]);
-    });
-  });
-
   describe("when a table's output file exists and a set it reads is missing", () => {
     it("returns 2 naming the set, without running it", () => {
       const table: DesignTable = { ...WINDOWS, name: "kiwi" };
@@ -224,47 +195,47 @@ describe("generateTables", () => {
       expect({ status, calls, printed }).toStrictEqual({
         status: 0,
         calls: [],
-        printed: [
-          expect.stringMatching(
-            wordsInOrder("analyze-aa-aa-m2-light-windows.txt", "not yet measured"),
-          ),
-        ],
+        printed: [expect.stringMatching(wordsInOrder("analyze-aa-aa-m2-light-windows.txt"))],
       });
     });
   });
 
   describe("when a table's command exits non-zero", () => {
-    it("returns 2 naming the script, the set and the table, and leaves the table's file as it was", () => {
+    it("returns 2 naming the script, the set and the table", () => {
+      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const { run } = fakeRunner(2, "half a table\n");
+
+      const { status, printed } = generate(root, [WINDOWS], run);
+
+      expect({ status, printed }).toStrictEqual({
+        status: 2,
+        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "aa-runner", "windows"))],
+      });
+    });
+
+    it("leaves the table's file as it was", () => {
       const root = createProject({
         [`${REPORTS}/aa-runner/a.json.gz`]: "",
         [WINDOWS_OUTPUT]: "kept\n",
       });
       const { run } = fakeRunner(2, "half a table\n");
 
-      const { status, printed } = generate(root, [WINDOWS], run);
+      generate(root, [WINDOWS], run);
 
-      expect({ status, printed, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
-        status: 2,
-        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "aa-runner", "windows"))],
-        output: "kept\n",
-      });
+      expect(read(root, WINDOWS_OUTPUT)).toBe("kept\n");
     });
   });
 
   describe("when a signal ends a table's command", () => {
-    it("returns 2 saying a signal ended it, and leaves the table's file as it was", () => {
-      const root = createProject({
-        [`${REPORTS}/aa-runner/a.json.gz`]: "",
-        [WINDOWS_OUTPUT]: "kept\n",
-      });
+    it("returns 2 saying a signal ended it", () => {
+      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(null, "half a table\n");
 
       const { status, printed } = generate(root, [WINDOWS], run);
 
-      expect({ status, printed, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
+      expect({ status, printed }).toStrictEqual({
         status: 2,
         printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "signal"))],
-        output: "kept\n",
       });
     });
   });

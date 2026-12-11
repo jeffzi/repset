@@ -6,7 +6,13 @@
  * `schema` and never a key.
  */
 
-import type { ChildError, ListedCase, MeasuredMemory, MeasuredTime } from "./child-protocol.js";
+import type {
+  ChildError,
+  ListedCase,
+  MeasuredBytes,
+  MeasuredRetained,
+  MeasuredTime,
+} from "./child-protocol.js";
 import type { Runtime } from "./measure/runtime.js";
 import type { Measure } from "./options.js";
 import { isRecord } from "./utils.js";
@@ -59,18 +65,21 @@ interface MeasurementPlace {
 /**
  * The measurement of one measuring child that measured its case; its `time.gc` is `null` unless the
  * `debug` option is on, whatever the runtime delivers. `time` is `null` when `measure` holds no
- * `time`; `memory` is `null` when `measure` holds no `memory`, on a runtime with no heap reading,
- * and in a contender's measurements after its first repetition, the one that reads its memory.
+ * `time`; `memory` and `retained` are each `null` when `measure` does not hold it, on a runtime
+ * with no heap reading, and in a contender's measurements after its first repetition, the one that
+ * reads them.
  */
 export interface CaseMeasurement extends MeasurementPlace {
   readonly time: MeasuredTime | null;
-  readonly memory: MeasuredMemory | null;
+  readonly memory: MeasuredBytes | null;
+  readonly retained: MeasuredRetained | null;
 }
 
 /** The measurement of the measuring child that failed, holding `null` for what it did not read. */
 interface FailedMeasurement extends MeasurementPlace {
   readonly time: null;
   readonly memory: null;
+  readonly retained: null;
 }
 
 /** A case's headline time, in nanoseconds per call, over the measurements that timed it. */
@@ -86,8 +95,9 @@ export interface HeadlineTime {
 }
 
 /**
- * A case's headline memory: the median heap bytes one call allocates, from the measurement that
- * read it, or `null` when no pair of samples was free of a collection.
+ * A case's headline memory or retained bytes: the median heap bytes one call allocates, or that
+ * each further call leaves alive, from the measurement that read them. A memory median is `null`
+ * when no pair of samples was clean; a retained median never is.
  */
 export interface HeadlineMemory {
   readonly unit: "B/call";
@@ -104,13 +114,14 @@ export interface ResultBase extends Pick<ListedCase, "id" | "name" | "contender"
 
 /**
  * A case that was measured, one measurement per measuring child. `time` is `null` when `measure`
- * holds no `time`; `memory` is `null` when no measurement read memory.
+ * holds no `time`; `memory` and `retained` are each `null` when no measurement read it.
  */
 export interface MeasuredResult extends ResultBase {
   readonly status: "ok";
   readonly error: null;
   readonly time: HeadlineTime | null;
   readonly memory: HeadlineMemory | null;
+  readonly retained: HeadlineMemory | null;
   readonly measurements: readonly [CaseMeasurement, ...CaseMeasurement[]];
 }
 
@@ -123,6 +134,7 @@ export interface FailedResult extends ResultBase {
   readonly error: ResultError;
   readonly time: null;
   readonly memory: null;
+  readonly retained: null;
   readonly measurements: readonly [...CaseMeasurement[], FailedMeasurement];
 }
 
@@ -131,12 +143,14 @@ export type Result = MeasuredResult | FailedResult;
 
 /**
  * A contender of a judged contest, or of one that cannot be judged with `ratio` and `rank` `null`;
- * a failed contender has a `null` time and memory too. Its `time` and `memory` are its result's.
+ * a failed contender has a `null` time, memory and retained too. Its `time`, `memory` and
+ * `retained` are its result's.
  */
 export interface ContestContender {
   readonly id: string;
   readonly time: HeadlineTime | null;
   readonly memory: HeadlineMemory | null;
+  readonly retained: HeadlineMemory | null;
   /** Its pair's ratio with the fastest contender, 1 for the fastest itself. */
   readonly ratio: number | null;
   /** 1 plus the number of contenders proven faster. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { release } from "node:os";
 
-import { crashReport, main, runtimeLabel, streamColors } from "./command.js";
+import { crashReport, main, runtimeLabel, streamColors } from "./cli/command.js";
 import { runningRuntime } from "./measure/runtime.js";
 import { packageVersion } from "./run.js";
 

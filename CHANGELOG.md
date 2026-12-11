@@ -11,18 +11,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Add `-d, --debug` (`debug` in the config), which prints each failed case's stack and its process's
   output to stderr.
-- Add `--measure` (`measure` in the config) to read the heap bytes one call allocates on Node,
-  counted by V8's sampling heap profiler, in the table and the JSON report, which also records the
-  `measure` and `debug` options and writes `time` as `null` when time is not measured. Under Node's
-  `--permission`, reading memory needs `--allow-inspector`.
+- Add `--measure` (`measure` in the config) to read, on Node, the heap bytes one call allocates
+  (`memory`) or leaves alive (`retained`).
 - Add `time.resolution` to each result and contender in the JSON report, the timer's resolution per
   call.
 
 ### Changed
 
-- **Breaking:** A per-call case whose calls per sample were calibrated now fails in `optimized-away`
-  when its median per call is under 1.51 times the empty body's median, instead of its mean under
-  1.42 times, and its `checks.ratioToEmptyBody` is that ratio of medians.
+- **Breaking:** Judge a per-call case whose calls per sample were calibrated by medians instead of
+  means, in the `optimized-away` check and in `checks.ratioToEmptyBody`.
 - **Breaking:** Rename `--min-samples` and `minSamples` to `--min-sample-count` and
   `minSampleCount`, and `--rounds` and `rounds` to `--contest-repetition-count` and
   `contestRepetitionCount`; update your config files and scripts.
@@ -36,9 +33,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. Update any script
   that reads the report.
 - **Breaking:** Count only minor and major garbage collections in `time.gc`, no longer
-  incremental-marking steps or weak-callback processing, and write it only with `--debug`. Read its
-  counts from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
+  incremental-marking steps or weak-callback processing, and write it only with `--debug`. Read it
+  from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
   `nodeMajorCollectionCount`.
+
+### Fixed
+
+- **Breaking:** Stop failing real shared-state bodies in `optimized-away` on a loaded Node machine:
+  a case whose calls per sample were calibrated now compares medians, in the check and in
+  `checks.ratioToEmptyBody`.
 
 ## [0.3.0] - 2026-11-21
 

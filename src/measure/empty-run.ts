@@ -3,8 +3,9 @@
  * tell a body from the loop around it. Spans are in milliseconds.
  *
  * Its loops are functions of their own, never `sampleSharedState` or `samplePerCall`: on Node, a
- * sampling loop that has already run the body reads the empty body about six times slow. The loops
- * keep the shape of the body's samplers, so they time what the body's loops cost.
+ * sampling loop that has already run the body reads the empty body about nine times slow (timing
+ * record 12). The loops keep the shape of the body's samplers, so they time what the body's loops
+ * cost.
  */
 
 import {

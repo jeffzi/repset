@@ -44,35 +44,39 @@
  * short of the rounds asked, a process that cannot start, or, once printed, when a process it just
  * measured failed, naming each; `--from` names a kept failed process and still exits 0.
  */
-import { appendFileSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { aligned, isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../check-timing-accuracy.js";
+import type { RunEnd } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
+import type { Side } from "./empty-body-ratio-child.js";
 import {
   acceptedRounds,
+  childRunner,
   errorOf,
   exitedCleanly,
   failureIn,
   failuresIn,
-  isRuntime,
+  keepProcess,
+  keptLinesIn,
   markRound,
-  nonEmptyLines,
-  parsedLine,
+  parsedKeptLine,
   type Places,
   READING_FILE,
   ROUND_FILE,
-  roundFile,
-  runChild,
+  roundMarkerFile,
   runtimesOf,
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
+
+/** Starts the series' children, each runtime on the executable looked up at its first child. */
+const runChild = childRunner();
 
 const PROGRAM = "measure-empty-body-ratio.ts";
 
@@ -107,9 +111,18 @@ const TABLES = ["processes", "rejected"] as const;
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name: the runtime in the first capture group, the body in the second. */
-const KEPT_FILE = /^(node|bun)-(.+)\.jsonl$/u;
+const KEPT_FILE = new RegExp(`^(${RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
 
-const SIDE_FIELDS = ["min", "p25", "median", "p75", "mean", "sd", "callsPerSample"] as const;
+/** Each field of a side, as the child writes it: the type check fails when the two differ. */
+const SIDE_FIELDS: Readonly<Record<keyof Side, true>> = {
+  min: true,
+  p25: true,
+  median: true,
+  p75: true,
+  mean: true,
+  sd: true,
+  callsPerSample: true,
+};
 
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface RatioProcess {
@@ -137,9 +150,6 @@ interface Measurement {
   /** In the order given, each different. */
   readonly runtimes: readonly Runtime[];
 }
-
-/** One run's per-call readings in nanoseconds, as a process writes them. */
-type Side = Readonly<Record<(typeof SIDE_FIELDS)[number], number>>;
 
 /** One kept line: a process of an accepted round, read or failed. */
 interface KeptLine {
@@ -173,7 +183,7 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
 
 /** Whether `value` is a side: a finite number for every field. */
 function isSide(value: unknown): value is Side {
-  return SIDE_FIELDS.every((field) => {
+  return Object.keys(SIDE_FIELDS).every((field) => {
     const number = property(value, field);
     return typeof number === "number" && Number.isFinite(number);
   });
@@ -234,12 +244,12 @@ async function measureRound(
   const places = { root: context.root, dir: resolve(dir) };
   for (const runtime of measurement.runtimes) {
     for (const body of BODIES) {
-      rmSync(readingPath, { force: true });
-      const ratioProcess = { round, runtime, body, readingPath };
-      const end = await context.runProcess(ratioProcess);
-      const line = keptLineOf(ratioProcess, end, places);
-      rmSync(readingPath, { force: true });
-      appendFileSync(join(dir, keptFile(runtime, body)), `${JSON.stringify(line)}\n`);
+      await keepProcess(
+        { round, runtime, body, readingPath },
+        context.runProcess,
+        (ratioProcess, end) => keptLineOf(ratioProcess, end, places),
+        join(dir, keptFile(runtime, body)),
+      );
     }
   }
   markRound(dir, round, measurement.runtimes.length * BODIES.length);
@@ -264,23 +274,36 @@ function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
 }
 
 /**
- * Reads one kept line.
+ * Reads what a kept line names: its round, runtime and body.
  *
- * @param text - The line.
- * @param runtime - The runtime its file names.
- * @param body - The body its file names.
- * @returns The line, or `undefined` when it is not JSON, its round is not a whole number of 1 or
- *   more, it names another runtime or body, or it holds neither a reading nor an error alone (see
- *   {@link keptOutcomeOf}).
+ * @param value - The parsed line.
+ * @param name - The name of the file it is in.
+ * @returns The three, or `undefined` when the round is not a whole number of 1 or more, or the
+ *   runtime and body do not name the file.
  */
-function keptLineFrom(text: string, runtime: string, body: string): KeptLine | undefined {
-  const value = parsedLine(text);
+function keptIdentityOf(
+  value: unknown,
+  name: string,
+): { round: number; runtime: Runtime; body: string } | undefined {
+  const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
   const round = property(value, "round");
   if (!isCount(round, 1)) return undefined;
   if (!isRuntime(runtime) || property(value, "runtime") !== runtime) return undefined;
   if (property(value, "body") !== body) return undefined;
-  const outcome = keptOutcomeOf(value);
-  return outcome === undefined ? undefined : { round, runtime, body, ...outcome };
+  return { round, runtime, body };
+}
+
+/**
+ * Reads one kept line.
+ *
+ * @param text - The line.
+ * @param name - The name of the file it is in.
+ * @returns The line, or `undefined` when it is not JSON, it does not name its file (see
+ *   {@link keptIdentityOf}), or it holds neither a reading nor an error alone (see
+ *   {@link keptOutcomeOf}).
+ */
+function keptLineFrom(text: string, name: string): KeptLine | undefined {
+  return parsedKeptLine(text, (value) => keptIdentityOf(value, name), keptOutcomeOf);
 }
 
 /**
@@ -293,16 +316,7 @@ function keptLineFrom(text: string, runtime: string, body: string): KeptLine | u
  * @throws The filesystem error from reading `dir` or a kept file.
  */
 function keptLines(dir: string): KeptLine[] {
-  const names = readdirSync(dir).filter((name) => KEPT_FILE.test(name));
-  if (names.length === 0) throw new Error(`${dir} keeps no ${keptFile("node", "<body>")} file`);
-  return names.flatMap((name) => {
-    const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
-    return nonEmptyLines(join(dir, name)).map((text, at) => {
-      const line = keptLineFrom(text, runtime, body);
-      if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
-      return line;
-    });
-  });
+  return keptLinesIn(dir, KEPT_FILE, keptLineFrom, keptFile("node", "<body>"));
 }
 
 /** Where `runtime` and `body` sort: by runtime, then in the bench file's order. */
@@ -398,7 +412,7 @@ function ratioScript(input: RatioInput): RoundScript<Measurement, TableName> {
     options: ["runtime"],
     measurementOf,
     tables: TABLES,
-    filesOf: (_measurement, round) => [roundFile(round)],
+    filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
     headerLines: ({ runtimes }) => [
       `# runtimes ${runtimes.join(",")}: ${String(BODIES.length)} bodies of ${BENCH_FILE}`,

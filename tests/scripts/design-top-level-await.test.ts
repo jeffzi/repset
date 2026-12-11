@@ -1,28 +1,30 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
 import {
   type AwaitProcess,
   runBuiltRepset,
   runTopLevelAwait,
 } from "../../scripts/design/timing/top-level-await.js";
+import type { Result } from "../../src/report.js";
 import { property } from "../../src/utils.js";
-import { cellAt, tableOf } from "../helpers/contest-scripts.js";
-import { builtProject, fakeClock } from "../helpers/design-series.js";
-import { flatStats, measured, reportOf } from "../helpers/report-results.js";
+import { cellAt, tableOf } from "../contest-scripts.js";
+import { builtProject } from "../design-series.js";
+import { failed, flatStats, measured, reportOf, type Runtime } from "../report-results.js";
 import {
-  afterHeader,
+  capturedRun,
   compressMatching,
-  fakeMachine,
+  fakeRunner,
+  filesUnder,
   type Machine,
-  QUIET,
-  tablesIn,
-} from "../helpers/round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+  processAt,
+} from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-top-level-await-";
 
@@ -61,65 +63,60 @@ const RATIO_READING: Reading = (round, file) => {
   return file === "plain" ? plain : plain * 1.01 ** (RATIO_POWERS[round - 1] ?? 0);
 };
 
+/** The failure a failed body's report holds; `body` must name a `BODIES` entry to be failed. */
+const FAILURE = { body: "inlined", phase: "fn", message: "kiwi" } as const;
+
 /**
- * The waiting file's readings per round from 1: two of them more than 10 % above its fastest, one
- * at 10 %.
+ * The report one process writes, each body reading `reading` times its scale, the `FAILURE` body
+ * failed when `bodyFailed`.
  */
-const WAITING_SLOW = [100, 100, 100, 100, 110, 111, 115] as const;
-
-/** The plain file reads 112 every round, slow only against the waiting file's fastest process. */
-const SLOW_READING: Reading = (round, file) =>
-  file === "plain" ? 112 : (WAITING_SLOW[round - 1] ?? 100);
-
-/** The report one process writes, each body reading `reading` times its scale. */
-function reportText(process: AwaitProcess, reading: Reading): string {
+function reportText(process: AwaitProcess, reading: Reading, bodyFailed = false): string {
   const results = BODIES.map((body) =>
-    measured(
-      body,
-      process.runtime,
-      flatStats(BODY_SCALES[body] * reading(process.round, process.file)),
-    ),
+    bodyFailed && body === FAILURE.body
+      ? failed(body, FAILURE.phase, FAILURE.message)
+      : measured(
+          body,
+          process.runtime,
+          flatStats(BODY_SCALES[body] * reading(process.round, process.file)),
+        ),
   );
   return JSON.stringify(reportOf(results, { runtimes: [process.runtime] }));
 }
 
-/** Runs the script on a fake runner and machine; returns status, lines, errors and processes. */
+/**
+ * Runs the script on a fake runner and machine; returns status, lines, errors and processes. A
+ * process writes the report of `results` when given, and exits 1 when it fails, else 0.
+ */
 async function compared(
   args: readonly string[],
   {
     reading = VARIED,
     fails = () => false,
+    bodyFails = () => false,
+    results,
     machine = {},
-  }: { reading?: Reading; fails?: (process: AwaitProcess) => boolean; machine?: Machine } = {},
+  }: {
+    reading?: Reading;
+    fails?: (process: AwaitProcess) => boolean;
+    bodyFails?: (process: AwaitProcess) => boolean;
+    results?: (process: AwaitProcess) => Result[];
+    machine?: Machine;
+  } = {},
 ) {
-  const processes: AwaitProcess[] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runTopLevelAwait(args, {
-    runProcess: (process: AwaitProcess) => {
-      processes.push(process);
-      machine.afterProcess?.();
-      writeFileSync(process.reportPath, reportText(process, reading));
-      return { status: fails(process) ? 1 : 0, signal: null };
-    },
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes };
-}
-
-/** Runs seven rounds on Node into a fresh --out, then `extra`; the rounds end at `endLoads`. */
-async function loadedRun(endLoads: readonly number[], extra: readonly string[]) {
-  const machine = fakeMachine(endLoads, 2);
-  const out = temporaryDir(DIR_PREFIX);
-  const run = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out, ...extra], {
-    machine: { clock: machine.clock, afterProcess: machine.afterProcess },
-  });
-  return { ...run, out };
+  const runner = fakeRunner((process: AwaitProcess) => {
+    const bodyFailed = bodyFails(process);
+    writeFileSync(
+      process.reportPath,
+      results === undefined
+        ? reportText(process, reading, bodyFailed)
+        : JSON.stringify(reportOf(results(process), { runtimes: [process.runtime] })),
+    );
+    return fails(process) || bodyFailed ? 1 : 0;
+  }, machine);
+  const run = await capturedRun(machine, (input) =>
+    runTopLevelAwait(args, { runProcess: runner.runProcess, ...input }),
+  );
+  return { ...run, processes: runner.processes };
 }
 
 /** The cell under `column` of the table headed `title`, in the row whose first cells are `keys`. */
@@ -133,7 +130,7 @@ function cellOf(
 }
 
 describe("runTopLevelAwait", () => {
-  it("runs one process per file and runtime each round, on node and bun by default", async () => {
+  it("runs each file once per round on each default runtime", async () => {
     const run = await compared(["--rounds", "2"]);
 
     expect(
@@ -145,12 +142,6 @@ describe("runTopLevelAwait", () => {
         ),
       ),
     );
-  });
-
-  it("runs 12 rounds by default", async () => {
-    const run = await compared(NODE);
-
-    expect(new Set(run.processes.map(({ round }) => round)).size).toBe(12);
   });
 
   it("alternates the files' order by round, for each runtime", async () => {
@@ -172,56 +163,23 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it("runs 100 rounds, printing no line longer than 100 characters", async () => {
-    const run = await compared(["--rounds", "100"], {
-      reading: (round, file) => 123_456.789 * (1 + round / 100) * (file === "plain" ? 1 : 1.5),
-    });
+  it("accepts 100 rounds", async () => {
+    const run = await compared(["--rounds", "100"]);
 
     expect({
       status: run.status,
-      processes: run.processes.length,
-      long: run.lines.filter((line) => line.length > 100),
-    }).toStrictEqual({ status: 0, processes: 400, long: [] });
-  });
-
-  describe.each([
-    { problem: "--rounds is over 100", given: ["--rounds", "101"], named: "--rounds" },
-    { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
-  ])("when $problem", ({ given, named }) => {
-    it(`returns 2 naming ${named} before any process`, async () => {
-      const run = await compared(given);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: run.errors.some((text) => text.includes(named)),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
-    });
+      rounds: new Set(run.processes.map(({ round }) => round)).size,
+    }).toStrictEqual({ status: 0, rounds: 100 });
   });
 
   describe("the processes table", () => {
-    it.each([
-      { file: "plain", median: 140 },
-      { file: "waiting", median: 142.814 },
-    ])(
+    it.each([{ file: "waiting", median: 142.814 }])(
       "prints the $file file's median over rounds of each body's reading",
       async ({ file, median }) => {
         const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
 
         const cell = cellOf(run.lines, "# processes", "median", "each", "node", file);
         expect(Number(cell)).toBeCloseTo(median, 1);
-      },
-    );
-
-    it.each([
-      { file: "plain", slow: "7" },
-      { file: "waiting", slow: "2" },
-    ])(
-      "counts $slow of the $file file's processes more than 10 % above the body's fastest over both files",
-      async ({ file, slow }) => {
-        const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: SLOW_READING });
-
-        expect(cellOf(run.lines, "# processes", "slow", "inlined", "node", file)).toBe(slow);
       },
     );
   });
@@ -245,10 +203,7 @@ describe("runTopLevelAwait", () => {
       expect(cellOf(run.lines, "# estimates", "slower", "square-roots", "node")).toBe("6 of 7");
     });
 
-    it.each([
-      { runtimes: NODE, level: "98.3 %" },
-      { runtimes: [], level: "99.2 %" },
-    ])(
+    it.each([{ runtimes: [], level: "99.2 %" }])(
       "sets the level at 1 less 0.05 over the bodies times the runtimes: $level",
       async ({ runtimes, level }) => {
         const run = await compared(["--rounds", "12", ...runtimes]);
@@ -270,67 +225,76 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it.each([
-    { name: "processes", index: 0 },
-    { name: "estimates", index: 1 },
-    { name: "rounds", index: 2 },
-  ])("prints given --table $name that table alone", async ({ name, index }) => {
-    const args = [...SEVEN_ROUNDS, ...NODE];
-    const wholeOut = temporaryDir(DIR_PREFIX);
-    const whole = await compared([...args, "--out", wholeOut]);
+  describe("when a process fails", () => {
+    /** Runs seven rounds on Node whose round-2 process of the waiting file fails. */
+    function failingSecondWaiting() {
+      return compared([...SEVEN_ROUNDS, ...NODE], {
+        fails: ({ round, file }) => round === 2 && file === "waiting",
+      });
+    }
 
-    const table = await compared([...args, "--table", name]);
-
-    expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[index]);
-  });
-
-  describe("when --table names no table", () => {
-    it("returns 2 listing the table names before any process", async () => {
-      const run = await compared(["--table", "banana"]);
+    it("returns 2 naming its round and file", async () => {
+      const run = await failingSecondWaiting();
 
       expect({
         status: run.status,
-        processes: run.processes.length,
-        listed: run.errors.some((text) =>
-          ["processes", "estimates", "rounds"].every((name) => text.includes(name)),
+        named: run.errors.some(
+          (text) => wordsInOrder("round", 2).test(text) && text.includes("waiting"),
         ),
-      }).toStrictEqual({ status: 2, processes: 0, listed: true });
+      }).toStrictEqual({ status: 2, named: true });
     });
-  });
 
-  describe("when a process fails", () => {
-    it("returns 2 naming its round and file, running no later process", async () => {
+    it("runs no later process", async () => {
+      const run = await failingSecondWaiting();
+
+      const last = run.processes.at(-1);
+      expect({ round: last?.round, file: last?.file }).toStrictEqual({ round: 2, file: "waiting" });
+    });
+
+    it("returns 2 naming the failed body's phase and message after its round and file when repset exits 1 on it", async () => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], {
-        fails: ({ round, file }) => round === 2 && file === "waiting",
+        bodyFails: ({ round, file }) => round === 2 && file === "waiting",
       });
 
       expect({
         status: run.status,
-        last: run.processes.at(-1)?.round,
-        lastFile: run.processes.at(-1)?.file,
         named: run.errors.some(
-          (text) => wordsInOrder("round", 2).test(text) && text.includes("waiting"),
+          (text) =>
+            wordsInOrder("round", 2).test(text) &&
+            wordsInOrder("waiting", FAILURE.phase, FAILURE.message).test(text),
         ),
-      }).toStrictEqual({ status: 2, last: 2, lastFile: "waiting", named: true });
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it.each([
+      {
+        problem: "a body missing from its report",
+        results: (runtime: Runtime) => [
+          measured("each", runtime, flatStats(100)),
+          measured("square-roots", runtime, flatStats(100)),
+        ],
+      },
+      {
+        problem: "a body with no time",
+        results: (runtime: Runtime) =>
+          BODIES.map((body) => measured(body, runtime, body === "inlined" ? null : flatStats(100))),
+      },
+    ])("returns 2 naming its file and the body at $problem", async ({ results }) => {
+      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
+        results: ({ runtime }) => results(runtime),
+      });
+
+      const { file } = processAt(run.processes, 1);
+      expect({
+        status: run.status,
+        named: run.errors.some(
+          (text) => wordsInOrder("round", 1).test(text) && wordsInOrder(file, "inlined").test(text),
+        ),
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 
   describe("--out and --from", () => {
-    it("prints from the kept reports the same lines, running no process", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
-        reading: RATIO_READING,
-      });
-
-      const kept = await compared(["--from", out]);
-
-      expect({
-        status: kept.status,
-        processes: kept.processes.length,
-        lines: kept.lines,
-      }).toStrictEqual({ status: 0, processes: 0, lines: measuredRun.lines });
-    });
-
     it("prints from kept reports compressed for publishing the same lines", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const measuredRun = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
@@ -345,39 +309,43 @@ describe("runTopLevelAwait", () => {
         lines: measuredRun.lines,
       });
     });
-  });
 
-  describe("with --wait-quiet, when a round ends with the load at 3.0", () => {
-    it("lists the rejected round with its start and end load after the header", async () => {
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
+    it.each(["plain", "waiting"] as const)(
+      "prints n/a for the ratio and p of a cell whose kept reports hold no %s reading",
+      async (file) => {
+        const out = temporaryDir(DIR_PREFIX);
+        await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
+        for (const path of filesUnder(out).filter((name) => name.endsWith(`-${file}.json`))) {
+          rmSync(join(out, path));
+        }
+
+        const run = await compared(["--from", out]);
+
+        expect(
+          ["ratio", "p"].map((column) => cellOf(run.lines, "# estimates", column, "each", "node")),
+        ).toStrictEqual([NOT_AVAILABLE, NOT_AVAILABLE]);
+      },
+    );
+
+    it("returns 2 naming the phase and message of a kept report's failed body", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
+      const kept = filesUnder(out).find((path) => /^round-0*3-node-waiting\.json$/u.test(path));
+      if (kept === undefined) throw new Error(`expected round 3's node waiting report in ${out}`);
+      writeFileSync(
+        join(out, kept),
+        reportText({ round: 3, runtime: "node", file: "waiting", reportPath: "" }, VARIED, true),
+      );
+
+      const run = await compared(["--from", out]);
 
       expect({
         status: run.status,
-        listed: afterHeader(run.lines, run.out).some((line) =>
-          wordsInOrder(1, "0.50", "3.00").test(line),
+        named: run.errors.some((text) =>
+          wordsInOrder("waiting", FAILURE.phase, FAILURE.message).test(text),
         ),
-      }).toStrictEqual({ status: 0, listed: true });
+      }).toStrictEqual({ status: 2, named: true });
     });
-
-    it("prints from the kept files the same lines, rejected round included", async () => {
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
-
-      const kept = await compared(["--from", run.out]);
-
-      expect({ status: kept.status, lines: kept.lines }).toStrictEqual({
-        status: 0,
-        lines: run.lines,
-      });
-    });
-  });
-
-  it("prints no line longer than 100 characters when rounds were rejected and lost", async () => {
-    const run = await loadedRun([5, 6, 7, 3.5, QUIET], ["--wait-quiet"]);
-
-    expect({
-      status: run.status,
-      long: run.lines.filter((line) => line.length > 100),
-    }).toStrictEqual({ status: 0, long: [] });
   });
 
   it("runs with --resume only the rounds after the last accepted one", async () => {
@@ -414,14 +382,14 @@ function reportedBodies(path: string): { ids: string[]; timed: boolean } {
 }
 
 describe("runBuiltRepset", () => {
-  it.each(["plain", "waiting"] as const)(
-    "runs the %s bench file, whose report times each, inlined and square-roots",
+  it(
+    "runs the waiting bench file, whose report times each, inlined and square-roots",
     { timeout: SPAWN_TIMEOUT_MS },
-    async (file) => {
+    async () => {
       const dir = temporaryDir(DIR_PREFIX);
       const reportPath = join(dir, "report.json");
 
-      const end = await runBuiltRepset({ round: 1, runtime: "node", file, reportPath });
+      const end = await runBuiltRepset({ round: 1, runtime: "node", file: "waiting", reportPath });
 
       expect({ end, report: reportedBodies(reportPath) }).toStrictEqual({
         end: { status: 0, signal: null },

@@ -39,14 +39,14 @@ import {
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
   exposedGc,
-  MeasureError,
+  failedIn,
   measurePerCall,
   measureSharedState,
   runtimeNoInline,
   summarize,
 } from "../../../dist/measure/measure.js";
 import { type SamplerResult, sampleSharedState } from "../../../dist/measure/sampler.js";
-import { thrownMessage, timerResolutionMs } from "../../../dist/utils.js";
+import { timerResolutionMs } from "../../../dist/utils.js";
 
 type Collector = NonNullable<typeof globalThis.gc>;
 
@@ -174,7 +174,9 @@ interface Runs {
  * @param variant - `repset`, repset's own empty run, or `after-body`, the empty function through the
  *   shared-state sampler's loop.
  * @returns The empty run's reading.
- * @throws MeasureError from the runs, as `measure` throws it.
+ * @throws MeasureError from the runs, as `measure` throws it, and CalibrationError from the empty
+ *   run when its count would pass the sampler's cap, or, for `after-body`, when its third timing
+ *   attempt is discarded too.
  */
 export async function emptyReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
@@ -193,7 +195,8 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
  * @param variant - `repset`, nothing first, `empty-first`, repset's own empty run, or
  *   `collection-first`, repset's collection.
  * @returns The body run's reading.
- * @throws MeasureError from the runs or the collection, as `measure` throws it.
+ * @throws MeasureError from the runs or the collection, as `measure` throws it, and
+ *   CalibrationError from `empty-first`'s empty run when its count would pass the sampler's cap.
  */
 export async function orderReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
@@ -374,13 +377,20 @@ function caseOf(body: string): Case<unknown> {
   return found.case;
 }
 
-/** Names what failed: a run's phase and message, or the message of anything else thrown. */
-function failureOf(error: unknown): string {
-  return error instanceof MeasureError
-    ? `${error.phase}: ${error.message}`
-    : `child: ${thrownMessage(error)}`;
+/**
+ * Names what failed in the phase `measure` would file it under: a run's own phase, `calibration`
+ * for a sampler's refusal, `child` for anything else thrown.
+ *
+ * @param error - The value thrown.
+ * @returns The phase and the message, as `<phase>: <message>`.
+ */
+export function failureOf(error: unknown): string {
+  const failure = failedIn("child", error);
+  return `${failure.phase}: ${failure.message}`;
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-timing-loop-variants.test.ts runs this script that way. */
 if (import.meta.main) {
   const [measure = "", body = "", variant = "", readingPath = ""] = process.argv.slice(2);
   try {

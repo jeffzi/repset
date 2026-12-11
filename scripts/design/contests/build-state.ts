@@ -7,7 +7,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { cpus, release, type } from "node:os";
 import { join } from "node:path";
 
-import { cpuName } from "../../check-timing-accuracy.js";
+import { cpuName } from "../../timing-checks/accuracy.js";
 
 /**
  * Runs a command and reads what it prints.

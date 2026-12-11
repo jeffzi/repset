@@ -11,7 +11,7 @@ import type { ChildError, MeasureRequest } from "./child-protocol.js";
 import type { FoundRuntime } from "./children.js";
 import { contestOf } from "./judge.js";
 import { HEAP_READING_RUNTIMES, hasHeapReading, type Runtime } from "./measure/runtime.js";
-import { ConfigError, type ResolvedOptions } from "./options.js";
+import { type ByteMeasure, ConfigError, type ResolvedOptions } from "./options.js";
 import type {
   CaseMeasurement,
   Contest,
@@ -24,6 +24,7 @@ import type {
   ReportOptions,
   Result,
   ResultBase,
+  ResultError,
 } from "./report.js";
 import { isContest, type OnceInput, type StartHandlers, startEach } from "./schedule.js";
 import type { SelectedCase } from "./select.js";
@@ -144,8 +145,9 @@ export function medianOf(values: readonly number[]): number {
  * @param measurements - Its measurements, in run order.
  * @returns The measured result: its `time.median` the median of the measurements'
  *   `time.stats.median`s, its `time.resolution` the largest timer step per call among them, and its
- *   `memory.median` that of the one measurement that read memory. Its `time` is `null` when no
- *   measurement timed the case and its `memory` `null` when none read memory.
+ *   `memory.median` and `retained.median` those of the one measurement that read each. Its `time`
+ *   is `null` when no measurement timed the case, and its `memory` and `retained` each `null` when
+ *   none read it.
  */
 function measuredResult(
   selected: SelectedCase,
@@ -163,15 +165,48 @@ function measuredResult(
             ...timed.map(({ sampling }) => sampling.timerResolutionNs / sampling.callsPerSample),
           ),
         };
-  const read = measurements.find(({ memory }) => memory !== null)?.memory ?? null;
-  const memory: HeadlineMemory | null =
-    read === null ? null : { unit: "B/call", median: read.stats?.median ?? null };
   return {
     ...resultBase(selected, runtime),
     status: "ok",
     error: null,
     time,
-    memory,
+    memory: headlineBytes(measurements, "memory"),
+    retained: headlineBytes(measurements, "retained"),
+    measurements,
+  };
+}
+
+/** The headline of the `memory` or `retained` block, `null` when no measurement read one. */
+function headlineBytes(
+  measurements: readonly CaseMeasurement[],
+  name: ByteMeasure,
+): HeadlineMemory | null {
+  const read = measurements.find((measurement) => measurement[name] !== null)?.[name] ?? null;
+  return read === null ? null : { unit: "B/call", median: read.stats?.median ?? null };
+}
+
+/**
+ * Builds the result of a case whose measuring child failed.
+ *
+ * @param selected - The case.
+ * @param runtime - The runtime its children ran on.
+ * @param error - Why its child failed.
+ * @param measurements - Its measurements, in run order, the failed child's last.
+ * @returns The failed result, with a `null` time, memory and retained.
+ */
+function failedResult(
+  selected: SelectedCase,
+  runtime: FoundRuntime,
+  error: ResultError,
+  measurements: FailedResult["measurements"],
+): FailedResult {
+  return {
+    ...resultBase(selected, runtime),
+    status: "failed",
+    error,
+    time: null,
+    memory: null,
+    retained: null,
     measurements,
   };
 }
@@ -207,25 +242,25 @@ function resultHandlers(
     finished: ({ runtime, selected, group, outcome, repetition, orderInRepetition }) => {
       const measurements = ran.get(selected) ?? [];
       if (outcome.status === "ok") {
-        const { time: measured, memory } = outcome.result;
+        const { time: measured, memory, retained } = outcome.result;
         const time = measured === null || keepsGc() ? measured : { ...measured, gc: null };
-        ran.set(selected, [...measurements, { repetition, orderInRepetition, time, memory }]);
+        ran.set(selected, [
+          ...measurements,
+          { repetition, orderInRepetition, time, memory, retained },
+        ]);
         return;
       }
       ran.delete(selected);
       const { phase, message, stack, teardownError } = outcome.error;
-      const error = { phase, message, stack, teardownError, output: outcome.output };
-      const result: FailedResult = {
-        ...resultBase(selected, runtime),
-        status: "failed",
-        error,
-        time: null,
-        memory: null,
-        measurements: [
+      const result = failedResult(
+        selected,
+        runtime,
+        { phase, message, stack, teardownError, output: outcome.output },
+        [
           ...measurements,
-          { repetition, orderInRepetition, time: null, memory: null },
+          { repetition, orderInRepetition, time: null, memory: null, retained: null },
         ],
-      };
+      );
       const contestEnds =
         isContest(group) && group.every((member) => member === selected || failed.has(member));
       if (contestEnds) {
@@ -303,17 +338,47 @@ function reportOptions(
 }
 
 /**
- * Refuses a run that would read nothing: `measure` holds only `memory` while no runtime has a heap
- * reading.
+ * Builds the request of one measuring child.
+ *
+ * @param resolved - The resolved options, whose run limits and `measure` it reads.
+ * @param selected - The case the child measures.
+ * @param repetition - The child's repetition, `null` for a plain case.
+ * @param callsPerSample - The calls per sample to fix, none when `undefined`.
+ * @returns The request. It asks for the heap readings `measure` holds only of a plain case or of a
+ *   contender's first repetition, so a contender's heap is read once per contest.
+ */
+function measureRequest(
+  resolved: ResolvedOptions,
+  selected: SelectedCase,
+  repetition: number | null,
+  callsPerSample: number | undefined,
+): MeasureRequest {
+  const readsHeap = repetition === null || repetition === 1;
+  return {
+    mode: "measure",
+    file: selected.path,
+    id: selected.id,
+    minTime: resolved.minTime,
+    minSamples: resolved.minSampleCount,
+    callsPerSample,
+    time: resolved.measure.includes("time"),
+    memory: readsHeap && resolved.measure.includes("memory"),
+    retained: readsHeap && resolved.measure.includes("retained"),
+  };
+}
+
+/**
+ * Refuses a run that would read nothing: `measure` holds no `time`, so only heap readings, while no
+ * runtime has a heap reading.
  *
  * @param options - The resolved options, whose `measure` and `runtimes` it reads.
- * @throws `ConfigError` Naming the runtimes, when the run would read nothing.
+ * @throws `ConfigError` Naming the measures and the runtimes, when the run would read nothing.
  */
 function requireReading(options: ResolvedOptions): void {
   if (options.measure.includes("time")) return;
   if (options.runtimes.some(hasHeapReading)) return;
   throw new ConfigError(
-    `measure holds only "memory", and no runtime in runtimes (${options.runtimes.join(", ")}) has a heap reading: add ${quotedList(HEAP_READING_RUNTIMES, "or")} to runtimes or "time" to measure`,
+    `measure holds only ${quotedList(options.measure, "and")}, and no runtime in runtimes (${options.runtimes.join(", ")}) has a heap reading: add ${quotedList(HEAP_READING_RUNTIMES, "or")} to runtimes or "time" to measure`,
   );
 }
 
@@ -337,8 +402,8 @@ function requireReading(options: ResolvedOptions): void {
  * @throws {@link Error} The error reading the package's `package.json`, before any child starts;
  *   what `onSelected` or `onPlanned` throws, before the first child of its phase starts; what
  *   `onResult` or `onDropped` throws, once a child has finished; or what starting a child throws.
- * @throws `ConfigError` When the options are invalid, the selection fails, or `measure` holds only
- *   `memory` while no runtime in `runtimes` has a heap reading, before any measuring child starts.
+ * @throws `ConfigError` When the options are invalid, the selection fails, or `measure` holds no
+ *   `time` while no runtime in `runtimes` has a heap reading, before any measuring child starts.
  */
 export async function run(input: RunInput): Promise<Report> {
   const startedAt = new Date().toISOString();
@@ -350,7 +415,6 @@ export async function run(input: RunInput): Promise<Report> {
   const contests: Contest[] = [];
   let contested = false;
   let debug = false;
-  const { callsPerSample } = input;
   const reportOf = (options: ResolvedOptions, interrupted: boolean): Report => ({
     schema: 1,
     repset,
@@ -367,17 +431,8 @@ export async function run(input: RunInput): Promise<Report> {
   };
   const { options, interrupted } = await startEach<MeasureRequest>(
     input,
-    (resolved, selected, repetition) => ({
-      mode: "measure",
-      file: selected.path,
-      id: selected.id,
-      minTime: resolved.minTime,
-      minSamples: resolved.minSampleCount,
-      ...(callsPerSample === undefined ? {} : { callsPerSample }),
-      time: resolved.measure.includes("time"),
-      // A contender's memory is read once per contest, by its first repetition's child.
-      memory: resolved.measure.includes("memory") && (repetition === null || repetition === 1),
-    }),
+    (resolved, selected, repetition) =>
+      measureRequest(resolved, selected, repetition, input.callsPerSample),
     {
       passed: (resolved, total, formed) => {
         requireReading(resolved);

@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Prints how far a contender's bytes per call read apart across processes, per body and runtime.
 
 Memory record 16. Give it reports of contests whose contenders run identical code, each the report
@@ -18,13 +20,11 @@ not a contest's contender is left out.
 Usage: uv run --locked scripts/design/memory/memory_spread.py <report>... [--table <name>]
 """
 
-import argparse
 import statistics
 import sys
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 # The contests' report reader lives beside them; the path is resolved here so the script runs from
 # any directory.
@@ -32,6 +32,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contests"))
 
 import reports
 from reports import Cell
+
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
 # Each table's name, by the measures of the runs it reads.
 MODES: dict[frozenset[str], str] = {
@@ -44,7 +48,17 @@ TITLES: dict[str, str] = {
     "memory": "Memory record 16: bytes per call across runs of --measure memory",
 }
 
-HEADER = ["runtime", "body", "contender", "runs", "lowest B", "median B", "highest B", "distinct", "high/low"]
+HEADER = [
+    "runtime",
+    "body",
+    "contender",
+    "runs",
+    "lowest B",
+    "median B",
+    "highest B",
+    "distinct",
+    "high/low",
+]
 
 type Readings = dict[Cell, list[float]]
 
@@ -54,7 +68,8 @@ def _mode(path: Path, document: Mapping[str, Any]) -> str:
         measure = frozenset(document["options"]["measure"])
     mode = MODES.get(measure)
     if mode is None:
-        raise reports.ReportError(f"{path} measured {', '.join(sorted(measure))}, which reads no memory")
+        msg = f"{path} measured {', '.join(sorted(measure))}, which reads no memory"
+        raise reports.ReportError(msg)
     return mode
 
 
@@ -128,7 +143,7 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Prints the tables of memory record 16 for the reports `argv` names, or the one `--table` names.
+    """Prints memory record 16's tables for the reports `argv` names, or the one `--table` names.
 
     Args:
         argv: The command's arguments, or `None` for the process's own.

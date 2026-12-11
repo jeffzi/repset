@@ -85,7 +85,7 @@ const GC_NUMBERS = Object.keys(GC_NUMBER_KEYS);
  *
  * @param written - Everything the child wrote on file descriptor {@link RESULT_FD}.
  * @param request - The child's request: its mode sets the shape the line must have, and a
- *   measurement must answer its `time` and `memory`.
+ *   measurement must answer its `time`, `memory` and `retained`.
  * @returns The result, or what was wrong with what the child wrote.
  */
 export function readResult<R extends ChildRequest>(
@@ -164,7 +164,7 @@ function isListed(value: unknown): value is Listed {
 
 /**
  * Whether `value` is a measurement answering `asked`: a `time` block exactly when time was asked,
- * and a `memory` that is `null`, or a `memory` block only when memory was asked.
+ * and a `memory` and a `retained` that are each `null`, or a well-formed block only when asked.
  *
  * @param value - The parsed result line.
  * @param asked - What the request asked the child to read.
@@ -172,13 +172,14 @@ function isListed(value: unknown): value is Listed {
  */
 function isMeasured(
   value: unknown,
-  asked: Pick<MeasureRequest, "time" | "memory">,
+  asked: Pick<MeasureRequest, "time" | "memory" | "retained">,
 ): value is Measured {
   if (!isRecord(value) || value["status"] !== "ok") return false;
-  const { time, memory } = value;
+  const { time, memory, retained } = value;
   return (
     (asked.time ? isMeasuredTime(time) : time === null) &&
-    (memory === null || (asked.memory && isMeasuredMemory(memory)))
+    answersBytesBlock(memory, asked.memory, true) &&
+    answersBytesBlock(retained, asked.retained, false)
   );
 }
 
@@ -202,15 +203,36 @@ function isMeasuredTime(time: unknown): boolean {
   );
 }
 
-/** Whether `memory` is a well-formed `memory` block, its statistics `null` when no pair was clean. */
-function isMeasuredMemory(memory: unknown): boolean {
-  if (!isRecord(memory)) return false;
-  const { stats, sampling, rawSamples } = memory;
+/**
+ * Whether `block` is a well-formed `memory` or `retained` block.
+ *
+ * @param block - The parsed result's `memory` or `retained` field.
+ * @param nullStats - Whether its statistics may be `null`: a `memory` block's are when no pair was
+ *   clean, a `retained` block's never are.
+ * @returns Whether it holds numeric statistics, or `null` ones when `nullStats` allows, its calls per
+ *   sample, and no raw samples.
+ */
+function isMeasuredBytes(block: unknown, nullStats: boolean): boolean {
+  if (!isRecord(block)) return false;
+  const { stats, sampling, rawSamples } = block;
   return (
     rawSamples === null &&
-    (stats === null || hasNumbers(stats, STATISTICS)) &&
+    ((nullStats && stats === null) || hasNumbers(stats, STATISTICS)) &&
     hasNumbers(sampling, ["callsPerSample"])
   );
+}
+
+/**
+ * Whether `block` is `null`, or a well-formed `memory` or `retained` block when that block was
+ * asked.
+ *
+ * @param block - The parsed result's `memory` or `retained` field.
+ * @param asked - Whether the request asked for that block.
+ * @param nullStats - Whether the block's statistics may be `null`.
+ * @returns Whether `block` answers the request.
+ */
+function answersBytesBlock(block: unknown, asked: boolean, nullStats: boolean): boolean {
+  return block === null || (asked && isMeasuredBytes(block, nullStats));
 }
 
 /** Whether `value` is a once child's result: `status` `"ok"` and nothing else. */

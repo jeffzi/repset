@@ -32,8 +32,9 @@ import {
 const NS_PER_MS = 1_000_000;
 
 /**
- * Every run except a per-call run at a calibrated count fails when the body's mean per call is
- * below this multiple of the empty body's.
+ * A shared-state run at a calibrated count on Node fails when the body's median per call is below
+ * this multiple of the empty body's; every other run except a per-call run at a calibrated count
+ * fails when the body's mean per call is.
  */
 const MIN_RATIO_TO_EMPTY_BODY = 1.42;
 
@@ -118,8 +119,9 @@ export interface Measurement {
   readonly stats: Statistics;
   readonly sampling: SamplingReport;
   /**
-   * The body's median per call divided by the empty body's for a per-call run at a calibrated count;
-   * the body's mean per call divided by the empty body's otherwise.
+   * The body's median per call divided by the empty body's for a per-call run at a calibrated count,
+   * and for a shared-state run at a calibrated count on Node; the body's mean per call divided by the
+   * empty body's otherwise.
    */
   readonly checks: { readonly ratioToEmptyBody: number };
   /** The collections seen during timing, or `null` where the runtime delivers no `gc` entries. */
@@ -187,7 +189,7 @@ function performanceNow(): number {
  *
  * Nothing samples or collects before the body's run. On Node, another function run through the
  * sampling loops, or a collection before the body's setup, changes how the engine compiles the
- * body: some bodies read up to 78 % slow.
+ * body: timing record 12 read one body 3.94 % and 2.93 % slower.
  *
  * @param benchmark - The benchmark to measure.
  * @param options - A fixed count, a clock to read, and the `minTime` and
@@ -212,8 +214,10 @@ function performanceNow(): number {
  *   sharedState body's third timing attempt is discarded too, naming the count a fourth would need.
  * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
  *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both medians; on any other run, when the body's mean per call is below
- *   {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, naming both means.
+ *   naming both medians; on a shared-state run at a calibrated count on Node, when the body's median
+ *   per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, naming both medians; on
+ *   any other run, when the body's mean per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the
+ *   empty body's, naming both means.
  */
 export async function measure<State>(
   benchmark: Case<State>,
@@ -285,8 +289,11 @@ export async function measure<State>(
  * Times the empty body in the benchmark's own lifecycle and divides the body's reading by its
  * reading.
  *
- * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY};
- * every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}.
+ * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY}.
+ * A shared-state run at a calibrated count on Node compares medians, at
+ * {@link MIN_RATIO_TO_EMPTY_BODY}: a few samples the system paused raise the empty body's mean far
+ * more than its median. Every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no
+ * statistic tells a shared-state body the engine removed from one it kept (timing record 11).
  *
  * @param body - The body's per-call statistics, in nanoseconds.
  * @param kind - The benchmark's lifecycle.
@@ -307,8 +314,10 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
     throw failedIn("child", error);
   }
   const emptyStats = summarize(emptyRun.spans, emptyRun.sampleCount, emptyRun.callsPerSample);
-  const byMedian = kind === "perCall" && sampling.callsPerSample === undefined;
-  const minRatio = byMedian ? MIN_MEDIAN_RATIO_TO_EMPTY_BODY : MIN_RATIO_TO_EMPTY_BODY;
+  const calibrated = sampling.callsPerSample === undefined;
+  const byMedian = calibrated && (kind === "perCall" || runningRuntime() === "node");
+  const minRatio =
+    calibrated && kind === "perCall" ? MIN_MEDIAN_RATIO_TO_EMPTY_BODY : MIN_RATIO_TO_EMPTY_BODY;
   const statistic = byMedian ? "median" : "mean";
   const bodyNs = body[statistic];
   const emptyNs = emptyStats[statistic];
@@ -331,9 +340,10 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
  * Runs the exposed collector, outside every timed sample: a minor collection, then a full one.
  *
  * On Node, a full collection that finds the benchmark's state still in the young generation
- * promotes it straight to the old one, often spread over many pages, and a body that walks that
- * state then reads up to 2.3 times slower in that process. The minor collection first compacts the
- * state, so the full one moves it as a block.
+ * promotes it straight to the old one, often spread over many pages. The minor collection first
+ * compacts the state, so the full one moves it as a block. Timing record 10 measured no difference
+ * between the two orders; the minor collection stays so repset collects as the timing accuracy
+ * check's baseline loop does.
  *
  * @param gc - The runtime's exposed collector.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.

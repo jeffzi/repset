@@ -20,11 +20,12 @@
  */
 import { parseArgs } from "node:util";
 
-import { hodgesLehmann, resolutionPerCall } from "../../../src/judge.js";
+import { hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { ALPHA } from "../../../src/schedule.js";
-import { aligned, wrapped } from "../../../src/utils.js";
+import { aligned, pText, wrapped } from "../../../src/utils.js";
+import { MARKDOWN_WIDTH } from "./command.js";
 import {
   analysisOptions,
   type AnalysisOptions,
@@ -33,7 +34,6 @@ import {
   DEFAULT_FLOOR_FACTORS,
   DEFAULT_WINDOW,
   estimateLine,
-  logRatios,
   percent,
   percentOf,
   type ReadReport,
@@ -47,14 +47,15 @@ import {
 } from "./report.js";
 import { shareBound } from "./share-bound.js";
 
-/** How far a repetition may sit from its cell's pooled estimate, as a ratio's percentage. */
+/**
+ * How far a repetition may sit from its cell's pooled estimate, as a percentage of the factor
+ * between the two, on either side: a repetition counts as an outlier past a factor of 1.05, so
+ * 4.9 % below the estimate already counts.
+ */
 const OUTLIER_PERCENT = 5;
 
 /** A repetition this far from its cell's pooled estimate, in log ratio, counts as an outlier. */
 const OUTLIER = Math.log(1 + OUTLIER_PERCENT / 100);
-
-/** The longest line a table prints, the width `task check`'s Markdown step allows in a code block. */
-const WIDTH = 100;
 
 const TABLES = ["calls", "floors"] as const;
 
@@ -63,7 +64,7 @@ type TableName = (typeof TABLES)[number];
 const USAGE = "usage: analyze-gaps.ts [--floor-factors <list>] [--table <name>] <report.json>...";
 
 /** How a contest called its pair, against the contender known to be faster. */
-export type GapCall = "faster" | "slower" | "tie" | "failed";
+type GapCall = "faster" | "slower" | "tie" | "failed";
 
 /** One window of a run, with that run's timer resolution per call as a fraction of its time. */
 interface RunWindow {
@@ -87,7 +88,7 @@ interface Cell {
  * @returns `faster` when the pair called that contender faster, `slower` when it called the other,
  *   `tie` when it called neither, `failed` when there is no pair.
  */
-export function callOf(pair: ContestPair | undefined, faster: string): GapCall {
+function callOf(pair: ContestPair | undefined, faster: string): GapCall {
   if (pair === undefined) return "failed";
   if (pair.faster === null) return "tie";
   return pair.faster === faster ? "faster" : "slower";
@@ -116,12 +117,12 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
   const slowId = `${contest.name}/slow`;
   const base = timedContender(report, contest, baseId);
   const slow = timedContender(report, contest, slowId);
-  const ratios = logRatios(report, contest, baseId, slowId);
   const [pair] = contest.pairs;
-  if (ratios === null || base === undefined || slow === undefined) {
+  if (base === undefined || slow === undefined) {
     cell.calls.failed += 1;
     return;
   }
+  const ratios = logRatios(base, slow);
   const call = callOf(pair, base.id);
   cell.calls[call] += 1;
   const resolution = resolutionPerCall(base, slow);
@@ -133,9 +134,9 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
   if (call === "tie") {
     cell.ties.push(
       ...wrapped(
-        `  tie in run ${run}: p ${pair.p.toPrecision(3)}, repetitions`,
+        `  tie in run ${run}: p ${pText(pair.p)}, repetitions`,
         ratios.map(percent),
-        WIDTH,
+        MARKDOWN_WIDTH,
       ),
     );
   }
@@ -190,9 +191,9 @@ function cellLines(key: string, cell: Cell): string[] {
     `  per-repetition sd ${percentOf(standardDeviation(cell.ratios), 2)},` +
       ` scaled MAD ${percentOf(scaledMad(cell.ratios), 2)}`,
     ...wrapped(
-      `  ${outliers.length} repetitions more than ${OUTLIER_PERCENT} % from the estimate:`,
+      `  ${outliers.length} repetitions more than a factor of ${String(1 + OUTLIER_PERCENT / 100)} from the estimate:`,
       outliers,
-      WIDTH,
+      MARKDOWN_WIDTH,
     ),
     ...cell.ties,
   ];
@@ -233,9 +234,9 @@ function floorsTable(cells: ReadonlyMap<string, Cell>, factors: readonly number[
  * @param options - The floor factors and the one table to print.
  * @returns The run count and each run's path, then each table, or the one asked for, under its
  *   name.
- * @throws RangeError When the table asked for is none of the tables, a contest's repetitions, over
- *   every run, are none or too few for an interval at 95 %, or a run's two contenders ran
- *   different repetitions.
+ * @throws Error listing the tables' names when the table asked for is none of them.
+ * @throws RangeError When a contest's repetitions, over every run, are none or too few for an
+ *   interval at 95 %, or a run's two contenders ran different repetitions.
  */
 export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOptions): string[] {
   const names = tableNames(TABLES, options.table);
@@ -258,7 +259,7 @@ export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOpt
  * @returns The options.
  * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
  * @throws Error When a floor factor is not a number above 0, or no report is named.
- * @throws RangeError listing the tables' names when `--table` names none of them.
+ * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseGapsArgs(args: readonly string[]): AnalysisOptions {
   const parsed = parseArgs({
@@ -276,6 +277,8 @@ function parseGapsArgs(args: readonly string[]): AnalysisOptions {
   });
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-contests.test.ts runs this script that way. */
 if (import.meta.main) {
   process.exitCode = runAnalysis("analyze-gaps.ts", USAGE, parseGapsArgs, analyzeGaps);
 }

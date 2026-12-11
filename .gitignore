@@ -8,6 +8,10 @@
 
 # Coverage
 coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 *.lcov
 
 # Dependency directories
@@ -54,8 +58,12 @@ Thumbs.db
 # Task checksums and timestamps
 .task/
 
-# uv environment
+# Python
 .venv/
+__pycache__/
+*.py[codz]
+.pytest_cache/
+.ruff_cache/
 
 # StrykerJS sandbox
 .stryker-tmp/

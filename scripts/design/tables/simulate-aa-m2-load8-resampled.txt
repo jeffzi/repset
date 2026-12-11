@@ -1,4 +1,4 @@
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  12.05 ± 0.73   22.00 ± 0.93   8.80 ± 0.63    -9.95 ± 0.77
 aa-100us           bun      5 %  38.20 ± 1.09   32.90 ± 1.05   32.70 ± 1.05   5.30 ± 0.52

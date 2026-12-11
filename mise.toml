@@ -1,5 +1,5 @@
 # No [settings] or [env]: they would make every clone run `mise trust`.
-min_version = "2026.11.1"
+min_version = "2026.12.6"
 
 [tools]
 "aqua:evilmartians/lefthook" = "2"

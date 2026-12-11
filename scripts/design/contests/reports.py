@@ -1,3 +1,5 @@
+# A script directory on the import path, not a package: it holds no __init__.py.
+# ruff: noqa: INP001
 """Loads repset JSON reports into the processes the contest statistics read.
 
 A two-contender contest's contenders each run one process per repetition. This module keeps, per
@@ -16,18 +18,74 @@ import math
 import sys
 import zlib
 from collections import defaultdict
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from scipy import stats
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Callable,
+        Collection,
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
+
+    from numpy.typing import NDArray
 
 REPORT_SCHEMA = 1
 DEFAULT_REPETITIONS = 7
+# The two-sided level every contest test runs at.
+ALPHA = 0.05
 # A spread or an effect over a body's repetitions needs two or more of them.
 MIN_REPETITIONS = 2
+# A pair needs exactly two contenders.
+PAIR = 2
 # What a table prints where a statistic has no value.
 NOT_AVAILABLE = "n/a"
+# The signed-rank test needs two nonzero log ratios to rank.
+MIN_NONZERO = 2
+
+
+def _null_distribution(weights: NDArray[np.int64]) -> NDArray[np.float64]:
+    mass = np.ones(1)
+    for weight in weights:
+        share = mass / 2
+        mass = np.zeros(len(share) + weight)
+        mass[: len(share)] = share
+        mass[weight:] += share
+    return mass
+
+
+def signed_rank_p(log_ratios: NDArray[np.float64]) -> float:
+    """The exact two-sided signed-rank p, as repset's judge computes it.
+
+    Equal magnitudes share their average rank. Every rank is doubled so those averages stay
+    integers, and the null distribution of the positive ranks' sum is built over the doubled ranks
+    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Each tail is
+    summed in ascending order, as the judge sums it, so the two return the same float.
+
+    Args:
+        log_ratios: The log ratios; zeros are dropped.
+
+    Returns:
+        The p value, 1 when fewer than two log ratios are nonzero.
+    """
+    nonzero = log_ratios[log_ratios != 0]
+    if len(nonzero) < MIN_NONZERO:
+        return 1.0
+    ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
+    observed = int(ranks[nonzero > 0].sum())
+    mass = _null_distribution(ranks)
+    lower = np.cumsum(mass[: observed + 1])[-1]
+    upper = np.cumsum(mass[observed:])[-1]
+    return float(min(1.0, 2 * min(lower, upper)))
 
 
 class ReportError(Exception):
@@ -80,7 +138,7 @@ class Repetition:
 
 @dataclass(frozen=True, slots=True)
 class SampledProcess:
-    """One process's settled calls per sample, its median per call, and its timer resolution in ns."""
+    """A process's settled calls per sample, per-call median and timer resolution in ns."""
 
     calls: int
     median: float
@@ -92,14 +150,17 @@ type Paired = dict[tuple[str, str], list[Pair]]
 
 
 def _not_a_report(path: Path, reason: str | None = None) -> ReportError:
-    return ReportError(f"{path} is not a repset report" + (f": {reason}" if reason is not None else ""))
+    return ReportError(
+        f"{path} is not a repset report" + (f": {reason}" if reason is not None else "")
+    )
 
 
 def _read(path: Path) -> bytes:
     try:
         content = path.read_bytes()
     except OSError as error:
-        raise ReportError(f"cannot read {path}: {error.strerror}") from error
+        msg = f"cannot read {path}: {error.strerror}"
+        raise ReportError(msg) from error
     if path.suffix != ".gz":
         return content
     try:
@@ -136,7 +197,7 @@ def read_report(path: Path) -> dict[str, Any]:
     Raises:
         ReportError: The file cannot be read, is not a repset report, or is the report of an
             interrupted run.
-    """
+    """  # noqa: DOC501 - _not_a_report builds the ReportError the docstring names
     content = _read(path)
     try:
         document = json.loads(content.decode("utf8"))
@@ -150,12 +211,13 @@ def read_report(path: Path) -> dict[str, Any]:
     ):
         raise _not_a_report(path)
     if document.get("interrupted"):
-        raise ReportError(f"{path} is an interrupted run: the stop signal ended it before every case ran")
+        msg = f"{path} is an interrupted run: the stop signal ended it before every case ran"
+        raise ReportError(msg)
     return document
 
 
 @contextmanager
-def fields_of(path: Path) -> Iterator[None]:
+def fields_of(path: Path) -> Generator[None]:
     """Reads the fields of the report at `path`, naming the file when one is missing or malformed.
 
     Args:
@@ -164,7 +226,7 @@ def fields_of(path: Path) -> Iterator[None]:
     Raises:
         ReportError: The block raised `KeyError` for a field a result lacks, or `TypeError` or
             `ValueError` for a field of the wrong type or out of range.
-    """
+    """  # noqa: DOC501 - _not_a_report builds the ReportError the docstring names
     try:
         yield
     except KeyError as error:
@@ -173,7 +235,7 @@ def fields_of(path: Path) -> Iterator[None]:
         raise _not_a_report(path, f"{error}") from error
 
 
-def whole(value: Any, field: str) -> int:
+def whole(value: object, field: str) -> int:
     """Checks that a measurement's field is a whole number.
 
     Args:
@@ -187,11 +249,12 @@ def whole(value: Any, field: str) -> int:
         ValueError: `value` is not an integer; a boolean is not one.
     """
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"a measurement's {field} {value!r} is not a whole number")
+        msg = f"a measurement's {field} {value!r} is not a whole number"
+        raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
     return value
 
 
-def finite(value: Any, name: str) -> float:
+def finite(value: object, name: str) -> float:
     """Checks that a value is a finite number.
 
     Args:
@@ -206,11 +269,12 @@ def finite(value: Any, name: str) -> float:
             number.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f"{name} {value!r} is not a finite number")
+        msg = f"{name} {value!r} is not a finite number"
+        raise ValueError(msg)
     return float(value)
 
 
-def above_zero(value: Any, field: str) -> float:
+def above_zero(value: object, field: str) -> float:
     """Checks that a measurement's field is a finite number above 0.
 
     Args:
@@ -226,7 +290,8 @@ def above_zero(value: Any, field: str) -> float:
     """
     is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
     if not (is_number and math.isfinite(value) and value > 0):
-        raise ValueError(f"a measurement's {field} {value!r} is not a finite number above 0")
+        msg = f"a measurement's {field} {value!r} is not a finite number above 0"
+        raise ValueError(msg)
     return value
 
 
@@ -275,7 +340,7 @@ def load(paths: Sequence[Path]) -> Processes:
         ReportError: A file cannot be read, is not a repset report, holds a median that is not a
             finite number above 0 or a repetition or position that is not a whole number, or is the
             report of an interrupted run.
-    """
+    """  # noqa: DOC501 - _not_a_report builds the ReportError the docstring names
     cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
     for index, path in enumerate(paths):
         results = read_results(path)
@@ -332,7 +397,7 @@ def load_sampling(paths: Sequence[Path], cells: Processes) -> dict[Cell, list[Sa
         ReportError: A file cannot be read, is not a repset report, or is the report of an
             interrupted run; or a measurement's sampling lacks a field, holds calls per sample that
             are not a whole number, or a timer resolution that is not a finite number above 0.
-    """
+    """  # noqa: DOC501 - _not_a_report builds the ReportError the docstring names
     sampled: defaultdict[Cell, list[SampledProcess]] = defaultdict(list)
     for index, path in enumerate(paths):
         try:
@@ -340,7 +405,8 @@ def load_sampling(paths: Sequence[Path], cells: Processes) -> dict[Cell, list[Sa
                 for cell, process in _sampled(result, index, cells):
                     sampled[cell].append(process)
         except (KeyError, TypeError) as error:
-            raise ReportError(f"{path} holds a measurement whose sampling lacks {error}") from error
+            msg = f"{path} holds a measurement whose sampling lacks {error}"
+            raise ReportError(msg) from error
         except ValueError as error:
             raise _not_a_report(path, f"{error}") from error
     return dict(sampled)
@@ -378,8 +444,15 @@ def percent(value: float, digits: int = 2) -> str:
     return NOT_AVAILABLE if math.isnan(value) else f"{100 * value:.{digits}f} %"
 
 
+def figure(value: float | None, spec: str) -> str:
+    """Formats `value` with the format spec `spec`; `None` and NaN format as "n/a"."""
+    if value is None or math.isnan(value):
+        return NOT_AVAILABLE
+    return format(value, spec)
+
+
 def fraction(text: str) -> float:
-    """An argument strictly between 0 and 1, for a level or a quantile.
+    """An argument strictly between 0 and 1, for a share such as a `--point`'s slow share.
 
     Args:
         text: The argument as given.
@@ -393,7 +466,8 @@ def fraction(text: str) -> float:
     """
     value = float(text)
     if not 0 < value < 1:
-        raise argparse.ArgumentTypeError(f"{text} is not between 0 and 1")
+        msg = f"{text} is not between 0 and 1"
+        raise argparse.ArgumentTypeError(msg)
     return value
 
 
@@ -412,7 +486,8 @@ def positive(text: str) -> float:
     """
     value = float(text)
     if not value > 0:
-        raise argparse.ArgumentTypeError(f"{text} is not above 0")
+        msg = f"{text} is not above 0"
+        raise argparse.ArgumentTypeError(msg)
     return value
 
 
@@ -432,7 +507,8 @@ def at_least(text: str, least: int) -> int:
     """
     value = int(text)
     if value < least:
-        raise argparse.ArgumentTypeError(f"{text} is below {least}")
+        msg = f"{text} is below {least}"
+        raise argparse.ArgumentTypeError(msg)
     return value
 
 
@@ -526,14 +602,14 @@ def run(
     try:
         tables = list(report(options))
     except ReportError as error:
-        print(f"{arguments.prog}: error: {error}", file=sys.stderr)
+        sys.stderr.write(f"{arguments.prog}: error: {error}\n")
         return 2
-    print("\n\n".join(tables))
+    sys.stdout.write("\n\n".join(tables) + "\n")
     return 0
 
 
 def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
-    """Pairs the processes of each repetition both contenders of a two-contender body ran in `cells`.
+    """Pairs the processes of each repetition both contenders of a two-contender body ran.
 
     A body's contenders pair in name order, so the first is `a` and the second `b`: the bench files
     name them that way (`a` before `b`, `base` before `slow`).
@@ -554,17 +630,18 @@ def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
         contenders[cell.body, cell.runtime].append(cell.contender)
     paired: Paired = {}
     for (body, runtime), names in contenders.items():
-        if len(names) != 2:
+        if len(names) != PAIR:
             continue
         a, b = (cells[Cell(body, runtime, name)] for name in names)
         shared = sorted(a.keys() & b.keys())
         if shared:
             paired[body, runtime] = [Pair(a[r], b[r]) for r in shared]
     if not paired:
-        raise ReportError(
+        msg = (
             "no repetition holds both contenders of a two-contender body in"
             f" {', '.join(map(str, paths))}"
         )
+        raise ReportError(msg)
     return paired
 
 
@@ -601,5 +678,6 @@ def repeated(runtime: str, bodies: Mapping[str, Sequence[Pair]]) -> dict[str, Se
     """
     kept = {body: pairs for body, pairs in bodies.items() if len(pairs) >= MIN_REPETITIONS}
     if not kept:
-        raise ReportError(f"no body on {runtime} ran two or more repetitions of both contenders")
+        msg = f"no body on {runtime} ran two or more repetitions of both contenders"
+        raise ReportError(msg)
     return kept

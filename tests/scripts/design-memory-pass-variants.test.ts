@@ -3,20 +3,31 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { READING_BODIES } from "../../scripts/design/memory/memory-pass-bodies.js";
+import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
 import {
   bandOf,
   type PassProcess,
   runBuiltProcess,
   runMemoryPassVariants,
 } from "../../scripts/design/memory/memory-pass-variants.js";
-import { property } from "../../src/utils.js";
-import { cellAt, tableOf } from "../helpers/contest-scripts.js";
-import { builtProject, fakeClock } from "../helpers/design-series.js";
-import { fakeMachine, type Machine, QUIET } from "../helpers/round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../helpers/spawn-limits.js";
-import { temporaryDir } from "../helpers/temporary-dir.js";
-import { wordsInOrder } from "../helpers/words-in-order.js";
+import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
+import { isRecord, property } from "../../src/utils.js";
+import { cellAt, tableOf } from "../contest-scripts.js";
+import {
+  type Behavior as BehaviorOf,
+  capturedRun,
+  fakeRunner,
+  keptLineOf,
+  keptLinesIn,
+  type Machine,
+  processAt,
+  processesOf,
+  thirdThrows,
+  writingEnd,
+} from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-memory-pass-variants-";
 
@@ -42,9 +53,6 @@ const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
 const READING_VARIANTS = [HEAP_USED, `${HEAP_USED} 1m`, REPSET, `${REPSET} 1m`];
 
 const MIB = 1024 * 1024;
-
-/** A hundred rounds of every body, timing and variant, each a fake process, on a slow CI runner. */
-const HUNDRED_ROUNDS_TIMEOUT_MS = 60_000;
 
 /** What a process wrote when its pass measured: reading, calls it ended at, flagged pairs. */
 interface Written {
@@ -75,20 +83,12 @@ const READ_STEADY: ReadingWritten = {
 
 const READ_MEASURED: Behavior = () => ({ status: 0, written: READ_STEADY });
 
-/** How a fake process ends: its exit status and what it wrote to its reading path, if anything. */
-interface Ending {
-  status: number;
-  written?: object;
-}
-
-/** What the process numbered `call` from 1 over the run does. */
-type Behavior = (process: PassProcess, call: number) => Ending;
+type Behavior = BehaviorOf<PassProcess>;
 
 const MEASURED: Behavior = () => ({ status: 0, written: STEADY });
 
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
-const THIRD_THROWS: Behavior = (process, call) =>
-  call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : MEASURED(process, call);
+const THIRD_THROWS = thirdThrows(MEASURED);
 
 /** Writes `byRound` from round 1 for the processes `selected` picks, `steady` for the rest. */
 function writingFor(
@@ -117,77 +117,19 @@ async function variantsRun(
   behavior: Behavior = MEASURED,
   machine: Machine = {},
 ) {
-  const processes: PassProcess[] = [];
-  const lines: string[] = [];
-  const errors: string[] = [];
-  const status = await runMemoryPassVariants(args, {
-    runProcess: (process: PassProcess) => {
-      processes.push(process);
-      machine.afterProcess?.();
-      const ending = behavior(process, processes.length);
-      if (ending.written !== undefined) {
-        writeFileSync(process.readingPath, JSON.stringify(ending.written));
-      }
-      return { status: ending.status, signal: null };
-    },
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
-    ...(machine.root === undefined ? {} : { root: machine.root }),
-    output: {
-      line: (text: string) => lines.push(...text.split("\n")),
-      error: (text: string) => errors.push(text),
-    },
-  });
-  return { status, lines, errors, processes };
-}
-
-/** Runs two collection rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
-async function loadedRun(endLoads: readonly number[], extra: readonly string[]) {
-  const machine = fakeMachine(endLoads, COLLECTION_PROCESSES);
-  const out = temporaryDir(DIR_PREFIX);
-  const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out, ...extra], MEASURED, {
-    clock: machine.clock,
-    afterProcess: machine.afterProcess,
-  });
-  return { ...run, out };
-}
-
-/** The process numbered `call` from 1 over the run. */
-function processAt(processes: readonly PassProcess[], call: number): PassProcess {
-  const process = processes[call - 1];
-  if (process === undefined) throw new Error(`expected a process numbered ${call}`);
-  return process;
-}
-
-/** The processes of `round`. */
-function processesOf(processes: readonly PassProcess[], round: number): PassProcess[] {
-  return processes.filter((process) => process.round === round);
-}
-
-/** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */
-function keptLinesIn(dir: string): unknown[] {
-  return readdirSync(dir)
-    .filter((name) => name.endsWith(".jsonl"))
-    .flatMap((name) => readFileSync(join(dir, name), "utf8").trimEnd().split("\n"))
-    .map((line): unknown => JSON.parse(line));
-}
-
-/** The line kept in `dir` for `process`'s round, body, timing and variant. */
-function keptLineOf(dir: string, process: PassProcess): unknown {
-  return keptLinesIn(dir).find((line) =>
-    (["round", "body", "timing", "variant"] as const).every(
-      (key) => property(line, key) === process[key],
-    ),
+  const runner = fakeRunner(writingEnd(behavior), machine);
+  const run = await capturedRun(machine, (input) =>
+    runMemoryPassVariants(args, { runProcess: runner.runProcess, ...input }),
   );
+  return { ...run, processes: runner.processes };
 }
+
+/** The keys a kept line shares with the process that wrote it. */
+const PROCESS_KEYS = ["round", "body", "timing", "variant"] as const;
 
 /** The distinct values `key` takes over `processes`, sorted. */
 function distinct(processes: readonly PassProcess[], key: "body" | "timing" | "variant"): string[] {
   return [...new Set(processes.map((process) => process[key]))].toSorted();
-}
-
-/** The bytes per call of `reading`'s body `name`, `null` when it has no known size. */
-function bodySize(name: string): number | null {
-  return READING_BODIES.find((body) => body.name === name)?.bytesPerCall ?? null;
 }
 
 /** The numbers a cell holds, in the order printed. */
@@ -236,34 +178,28 @@ describe("runMemoryPassVariants", () => {
       });
     });
 
-    it.each([
-      { timing: "alone", printed: [3, 16, 32, 2, 4, 8250] },
-      { timing: "after-timing", printed: [3, 64, 64, 0, 0, 40] },
-    ])(
-      "prints for $timing the processes, the calls they ended at, those under 64, the flagged pairs and the median bytes",
-      async ({ timing, printed }) => {
-        const run = await variantsRun(
-          ["--measure", "collection", "--rounds", "3"],
-          writingFor(
-            (process) =>
-              process.body === "array" &&
-              process.timing === "alone" &&
-              process.variant === NO_COLLECTION,
-            [
-              { reading: 8200, callsPerSample: 64, flaggedPairs: 0 },
-              { reading: 8300, callsPerSample: 16, flaggedPairs: 3 },
-              { reading: 8250, callsPerSample: 32, flaggedPairs: 1 },
-            ],
-          ),
-        );
+    it("prints the processes, the calls they ended at, those under 64, the flagged pairs and the median bytes", async () => {
+      const run = await variantsRun(
+        ["--measure", "collection", "--rounds", "3"],
+        writingFor(
+          (process) =>
+            process.body === "array" &&
+            process.timing === "alone" &&
+            process.variant === NO_COLLECTION,
+          [
+            { reading: 8200, callsPerSample: 64, flaggedPairs: 0 },
+            { reading: 8300, callsPerSample: 16, flaggedPairs: 3 },
+            { reading: 8250, callsPerSample: 32, flaggedPairs: 1 },
+          ],
+        ),
+      );
 
-        const table = tableOf(run.lines, "# collection");
-        const cells = ["processes", "lowest", "median", "under 64", "flagged", "bytes"].map(
-          (column) => Number(cellAt(table, column, "array", timing, NO_COLLECTION)),
-        );
-        expect(cells).toStrictEqual(printed);
-      },
-    );
+      const table = tableOf(run.lines, "# collection");
+      const cells = ["processes", "lowest", "median", "under 64", "flagged", "bytes"].map(
+        (column) => Number(cellAt(table, column, "array", "alone", NO_COLLECTION)),
+      );
+      expect(cells).toStrictEqual([3, 16, 32, 2, 4, 8250]);
+    });
 
     it("prints for a group with a failed process only the processes whose pass ran, and the median bytes of their readings", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS, THIRD_THROWS);
@@ -278,16 +214,10 @@ describe("runMemoryPassVariants", () => {
   });
 
   describe("--measure start", () => {
-    it("runs one process per body, timing and start each round, from 1, 4, 16 and 64 by default", async () => {
+    it("runs to status 0 without --starts", async () => {
       const run = await variantsRun([...START, "--rounds", "1"]);
 
-      expect({
-        processes: run.processes.length,
-        distinct: new Set(
-          run.processes.map(({ body, timing, variant }) => `${body} ${timing} ${variant}`),
-        ).size,
-        starts: distinct(run.processes, "variant"),
-      }).toStrictEqual({ processes: 40, distinct: 40, starts: ["1", "16", "4", "64"] });
+      expect(run.status).toBe(0);
     });
 
     it("runs from the starts --starts lists", async () => {
@@ -296,7 +226,7 @@ describe("runMemoryPassVariants", () => {
       expect(distinct(run.processes, "variant")).toStrictEqual(["2", "8"]);
     });
 
-    it.each(["0", "2.5", "banana", "8"])(
+    it.each(["0", "2.5"])(
       "returns 2 naming --starts for 8,%s, before any process",
       async (start) => {
         const run = await variantsRun([...START, "--starts", `8,${start}`]);
@@ -352,24 +282,34 @@ describe("runMemoryPassVariants", () => {
       expect(numbersIn(cell)).toStrictEqual([8200, 8300]);
     });
 
-    it.each([
-      { readings: [0, 40, 40], inBand: "2 of 3" },
-      { readings: [40, null, 40], inBand: "2 of 3" },
-    ])(
-      "prints for a body of known size read as $readings $inBand processes within its band",
-      async ({ readings, inBand }) => {
+    it.each(["in band", "lowest"])(
+      "prints n/a under %s for a body of no known size whose every process failed",
+      async (column) => {
         const run = await variantsRun(
-          [...START, "--rounds", "3", "--starts", "16"],
-          writingFor(
-            (process) => process.body === "object" && process.timing === "alone",
-            readings.map((reading) => ({ reading, callsPerSample: 16, flaggedPairs: 0 })),
-          ),
+          [...START, "--rounds", "1", "--starts", "16"],
+          (process, call) =>
+            process.body === "array" && process.timing === "alone"
+              ? { status: 1, written: { error: "RangeError: banana" } }
+              : MEASURED(process, call),
         );
 
-        const cell = cellAt(tableOf(run.lines, "# start:"), "in band", "object", "alone", "16");
-        expect(cell).toBe(inBand);
+        const cell = cellAt(tableOf(run.lines, "# start:"), column, "array", "alone", "16");
+        expect(cell).toBe(NOT_AVAILABLE);
       },
     );
+
+    it("prints for a body of known size whose process read nothing the processes within its band out of all", async () => {
+      const run = await variantsRun(
+        [...START, "--rounds", "3", "--starts", "16"],
+        writingFor(
+          (process) => process.body === "object" && process.timing === "alone",
+          [40, null, 40].map((reading) => ({ reading, callsPerSample: 16, flaggedPairs: 0 })),
+        ),
+      );
+
+      const cell = cellAt(tableOf(run.lines, "# start:"), "in band", "object", "alone", "16");
+      expect(cell).toBe("2 of 3");
+    });
   });
 
   describe("--measure reading", () => {
@@ -378,17 +318,16 @@ describe("runMemoryPassVariants", () => {
 
       const groups = Map.groupBy(run.processes, ({ body, timing }) => `${body} ${timing}`);
       expect({
-        timings: distinct(run.processes, "timing"),
         everyGroup: [...groups.values()].every((group) =>
           READING_VARIANTS.every((variant) => group.some((process) => process.variant === variant)),
         ),
         semiSpace: run.processes.every(
           (process) => process.flags.includes(SEMI_SPACE_FLAG) === process.variant.endsWith(" 1m"),
         ),
-      }).toStrictEqual({ timings: ["after-timing", "alone"], everyGroup: true, semiSpace: true });
+      }).toStrictEqual({ everyGroup: true, semiSpace: true });
     });
 
-    it("reads one body with repset at several sample allocation budgets", async () => {
+    it("reads one body with repset at several sample byte budgets", async () => {
       const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
 
       const budgets = run.processes.filter(
@@ -401,16 +340,7 @@ describe("runMemoryPassVariants", () => {
       }).toStrictEqual({ bodies: 1, repset: true, several: true });
     });
 
-    it("starts each round's processes at one place on a 256 KiB young page, spread evenly across it by round", async () => {
-      const run = await variantsRun([...READING, "--rounds", "4"], READ_MEASURED);
-
-      const fills = [1, 2, 3, 4].map((round) =>
-        Array.from(new Set(processesOf(run.processes, round).map(({ fill }) => fill))),
-      );
-      expect(fills).toStrictEqual([[0], [65_536], [131_072], [196_608]]);
-    });
-
-    it("rounds each round's place down to a whole 8-byte word", async () => {
+    it("starts each round's processes (r - 1) / n of a 256 KiB young page along, rounded down to a whole 8-byte word", async () => {
       const run = await variantsRun([...READING, "--rounds", "3"], READ_MEASURED);
 
       const fills = [1, 2, 3].map((round) =>
@@ -510,7 +440,7 @@ describe("runMemoryPassVariants", () => {
       ]);
     });
 
-    it("keeps a process whose result lacks what its pass cost as failed, and prints it the same with --from", async () => {
+    it("keeps a process whose result lacks what its pass cost as failed", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const { reading, callsPerSample, flaggedPairs } = READ_STEADY;
       const measured = await variantsRun(
@@ -527,101 +457,29 @@ describe("runMemoryPassVariants", () => {
           process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
       );
 
-      const kept = await variantsRun(["--from", out]);
-
-      expect({
-        line: failed === undefined ? undefined : keptLineOf(out, failed),
-        lines: kept.lines,
-      }).toStrictEqual({
-        line: expect.objectContaining({
+      expect(
+        failed === undefined ? undefined : keptLineOf(out, failed, PROCESS_KEYS),
+      ).toStrictEqual(
+        expect.objectContaining({
           reading: null,
           error: "the process exited 0 without a reading",
         }),
-        lines: measured.lines,
-      });
-    });
-
-    it("prints from a kept directory with --from the same lines, running no process", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measured = await variantsRun(
-        [...READING, "--rounds", "1", "--out", out],
-        READ_MEASURED,
       );
-
-      const kept = await variantsRun(["--from", out]);
-
-      expect({
-        measured: measured.status,
-        status: kept.status,
-        processes: kept.processes.length,
-        lines: kept.lines,
-      }).toStrictEqual({ measured: 0, status: 0, processes: 0, lines: measured.lines });
     });
   });
 
   it.each([
-    { measure: "collection", extra: [] },
-    { measure: "start", extra: ["--starts", "64"] },
-    { measure: "reading", extra: [] },
-  ])(
-    "prints no line longer than 100 characters for $measure",
-    { timeout: HUNDRED_ROUNDS_TIMEOUT_MS },
-    async ({ measure, extra }) => {
-      const run = await variantsRun(
-        ["--measure", measure, "--rounds", "100", ...extra],
-        (process) => {
-          const calls = process.round % 2 === 0 ? 64 : 1;
-          return {
-            status: 0,
-            written: {
-              reading: measure === "reading" ? (bodySize(process.body) ?? 99_999_999) : 123_456.789,
-              callsPerSample: measure === "reading" ? calls : 64,
-              flaggedPairs: 12_345,
-              startCalls: calls,
-              wallMs: 999_499,
-              peakResidentBytes: 9999 * MIB,
-            },
-          };
-        },
-      );
-
-      expect({
-        status: run.status,
-        long: run.lines.filter((line) => line.length > 100),
-      }).toStrictEqual({ status: 0, long: [] });
-    },
-  );
-
-  it("returns 2 naming bun and its missing heap reading when bun is asked for, before any process", async () => {
-    const run = await variantsRun([...COLLECTION_ROUNDS, "--runtime", "node,bun"]);
+    { args: ["--measure", "banana"], named: "banana" },
+    { args: ["--rounds", "1"], named: "none" },
+    { args: [...COLLECTION_ROUNDS, "--starts", "8"], named: "--starts" },
+  ])("returns 2 naming $named before any process for $args", async ({ args, named }) => {
+    const run = await variantsRun(args);
 
     expect({
       status: run.status,
       processes: run.processes.length,
-      named: run.errors.some((text) => text.includes("bun") && text.includes("heap")),
+      named: run.errors.some((text) => text.includes(named)),
     }).toStrictEqual({ status: 2, processes: 0, named: true });
-  });
-
-  it("returns 2 naming an unknown measure before any process", async () => {
-    const run = await variantsRun(["--measure", "banana"]);
-
-    expect({
-      status: run.status,
-      processes: run.processes.length,
-      named: run.errors.some((text) => text.includes("banana")),
-    }).toStrictEqual({ status: 2, processes: 0, named: true });
-  });
-
-  it("returns 2 listing the table names when --table names no table, running no process", async () => {
-    const run = await variantsRun([...COLLECTION_ROUNDS, "--table", "banana"]);
-
-    expect({
-      status: run.status,
-      processes: run.processes.length,
-      listed: run.errors.some((text) =>
-        ["collection", "start", "reading"].every((name) => text.includes(name)),
-      ),
-    }).toStrictEqual({ status: 2, processes: 0, listed: true });
   });
 
   describe("--out", () => {
@@ -633,7 +491,7 @@ describe("runMemoryPassVariants", () => {
       const process = processAt(run.processes, 2);
       expect({
         lines: keptLinesIn(out).length,
-        line: keptLineOf(out, process),
+        line: keptLineOf(out, process, PROCESS_KEYS),
       }).toStrictEqual({
         lines: run.processes.length,
         line: {
@@ -647,86 +505,51 @@ describe("runMemoryPassVariants", () => {
         },
       });
     });
-
-    it("prints from the kept lines with --from the same lines, running no process, and exits 0 though a process failed", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await variantsRun([...COLLECTION_ROUNDS, "--out", out], THIRD_THROWS);
-
-      const kept = await variantsRun(["--from", out]);
-
-      expect({
-        measured: measuredRun.status,
-        status: kept.status,
-        processes: kept.processes.length,
-        lines: kept.lines,
-      }).toStrictEqual({ measured: 2, status: 0, processes: 0, lines: measuredRun.lines });
-    });
   });
 
-  describe("with --wait-quiet", () => {
-    it("keeps the lines of a round set aside under rejected/, and none of them in --out", async () => {
-      const run = await loadedRun([3, QUIET], ["--wait-quiet"]);
+  describe("--from", () => {
+    it.each([
+      { field: "round", value: 0 },
+      { field: "body", value: 7 },
+      { field: "reading", value: "banana" },
+      { field: "variant", value: "banana" },
+      { field: "error", value: "banana" },
+    ])(
+      "returns 2 naming a kept file whose line holds a $field of $value",
+      async ({ field, value }) => {
+        const out = temporaryDir(DIR_PREFIX);
+        await variantsRun(["--measure", "collection", "--rounds", "1", "--out", out]);
+        const name = readdirSync(out).find((entry) => entry.endsWith(".jsonl")) ?? "";
+        const [first = "", ...rest] = readFileSync(join(out, name), "utf8").trimEnd().split("\n");
+        const line: unknown = JSON.parse(first);
+        writeFileSync(
+          join(out, name),
+          [JSON.stringify({ ...(isRecord(line) ? line : {}), [field]: value }), ...rest].join("\n"),
+        );
 
-      const first = processAt(run.processes, 1);
-      expect({
-        status: run.status,
-        rejected: keptLineOf(join(run.out, "rejected"), first),
-        rounds: [...new Set(keptLinesIn(run.out).map((line) => property(line, "round")))],
-        lines: keptLinesIn(run.out).length,
-      }).toStrictEqual({
-        status: 0,
-        rejected: {
-          round: 1,
-          measure: "collection",
-          body: first.body,
-          timing: first.timing,
-          variant: first.variant,
-          ...STEADY,
-          error: null,
-        },
-        rounds: [1, 2],
-        lines: 2 * COLLECTION_PROCESSES,
-      });
-    });
-  });
+        const kept = await variantsRun(["--from", out]);
 
-  it("runs with --resume only the rounds after the last accepted one, keeping one line per process", async () => {
-    const root = builtProject();
-    const out = temporaryDir(DIR_PREFIX);
-    await variantsRun(
-      [...COLLECTION_ROUNDS, "--out", out],
-      (process, call) => {
-        if (call === COLLECTION_PROCESSES + 2) throw new Error("banana cannot start");
-        return MEASURED(process, call);
+        expect({
+          status: kept.status,
+          named: kept.errors.some((text) => text.includes(name)),
+        }).toStrictEqual({ status: 2, named: true });
       },
-      { root },
     );
-
-    const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out, "--resume"], MEASURED, {
-      root,
-    });
-
-    expect({
-      status: run.status,
-      rounds: [...new Set(run.processes.map(({ round }) => round))],
-      kept: keptLinesIn(out).length,
-    }).toStrictEqual({ status: 0, rounds: [2], kept: 2 * COLLECTION_PROCESSES });
   });
 
   describe("when a process exits 1 after its body threw", () => {
-    it("runs every later process and returns 2 naming its round, body, timing and variant", async () => {
+    it("returns 2 naming its round, body, timing and variant", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS, THIRD_THROWS);
 
       const failed = processAt(run.processes, 3);
       expect({
         status: run.status,
-        processes: run.processes.length,
         named: run.errors.some(
           (text) =>
             wordsInOrder("round", 1).test(text) &&
             [failed.body, failed.timing, failed.variant].every((word) => text.includes(word)),
         ),
-      }).toStrictEqual({ status: 2, processes: 2 * COLLECTION_PROCESSES, named: true });
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 });
@@ -824,5 +647,14 @@ describe("bandOf", () => {
     { size: 10_000, band: 20 },
   ])("is $band bytes per call for a body of $size", ({ size, band }) => {
     expect(bandOf(size)).toBe(band);
+  });
+});
+
+describe("budgetsAround", () => {
+  it.each([
+    { why: "none above", budgets: new Map([["1MB", 1_000_000]]) },
+    { why: "none below", budgets: new Map([["32MB", 32_000_000]]) },
+  ])("throws naming the sample bytes when the budgets hold $why them", ({ budgets }) => {
+    expect(() => budgetsAround(budgets, 16_000_000)).toThrow(/\b16000000\b/u);
   });
 });

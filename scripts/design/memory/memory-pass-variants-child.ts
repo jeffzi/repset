@@ -11,19 +11,22 @@
  * The variants:
  *
  * - `collection`, `repset`: repset's forced collection before each sample, a minor one then a full
- *   one, from 64 calls per sample. `no-collection`: no collection before a sample, from 64.
- * - `start`, a whole number of 1 or more: repset's forced collection, from that many calls.
+ *   one, doubling its samples up to 64 calls under repset's byte budget. `no-collection`: no
+ *   collection before a sample, doubling up to 64 alike, so a collection inside a doubling sample
+ *   lowers its start.
+ * - `start`, a whole number of 1 or more: repset's forced collection, doubling up to that many
+ *   calls.
  * - `reading`, on a body of `READING_BODIES`: repset's forced collection, then a young filler of the
- *   fill bytes, before each sample, from 64 calls. `heap-used` reads each sample as the change in
- *   `process.memoryUsage().heapUsed` and counts no allocation, so the allocation budget never
- *   lowers its start; `repset` reads repset's own count. `repset <budget>` is `repset` under a
- *   sample allocation budget of `SAMPLE_BUDGETS`; a ` 1m` suffix changes nothing here, since
- *   the script starts its process with the semi-space flag.
+ *   fill bytes, before each sample, up to 64 calls. `heap-used` reads each sample as the change in
+ *   `process.memoryUsage().heapUsed` under an infinite byte budget, so it takes no doubling sample
+ *   and starts at 64 calls on every body; `repset` reads repset's own count under repset's own
+ *   budget. `repset <budget>` is `repset` under a sample byte budget of `SAMPLE_BUDGETS`; a ` 1m`
+ *   suffix changes nothing here, since the script starts its process with the semi-space flag.
  *
  * It writes the median bytes per call of the kept pairs, `null` when no pair was clean, the calls
  * per sample the pass ended at, and the pairs it flagged on its way there:
  * `{"reading": <bytes per call> | null, "callsPerSample": <n>, "flaggedPairs": <n>}`; under
- * `reading`, also the calls per sample its first sample took, the pass's wall time and the
+ * `reading`, also the calls per sample its pairs started at, the pass's wall time and the
  * process's peak resident memory: `"startCalls": <n>, "wallMs": <ms>, "peakResidentBytes": <n>`.
  * When the run fails, or the measure, body, timing or variant is not known, it writes
  * `{"error": "<phase>: <message>"}` and exits 1.
@@ -33,18 +36,18 @@
  */
 import { writeFileSync } from "node:fs";
 
-import type { MeasuredMemory } from "../../../dist/child-protocol.js";
+import type { MeasuredBytes } from "../../../dist/child-protocol.js";
 import {
   type CollectionDetector,
   gcProfilerDetector,
   measureMemory,
+  PASS_CALLS,
   sampledHeapReading,
   type SampleReading,
 } from "../../../dist/child.js";
-import { type Case, collectGarbage, measure, MeasureError } from "../../../dist/measure/measure.js";
-import { thrownMessage } from "../../../dist/utils.js";
+import { type Case, collectGarbage, failedIn, measure } from "../../../dist/measure/measure.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
-import { REPSET_START, SAMPLE_BUDGETS, START } from "./pass-start.js";
+import { SAMPLE_BUDGETS, START } from "./pass-start.js";
 
 type Collector = NonNullable<typeof globalThis.gc>;
 
@@ -69,33 +72,35 @@ interface FlagCount {
 }
 
 /**
- * Wraps a detector builder to count the flagged pairs: the pass samples the body, then the empty
- * function, so every two samples make one pair, flagged when either sample counted a collection.
- * The wrapper allocates nothing between a sample's two readings, so it leaves them as they are.
+ * Wraps a detector builder to count the flagged pairs. A pair is a body sample and the empty sample
+ * after it, the one that runs no body call; a doubling sample, a body sample no empty sample
+ * follows, is in no pair. A pair is flagged when either of its samples counted a collection. The
+ * wrapper allocates nothing between a sample's two readings, so it leaves them as they are.
  *
  * @param build - Builds the detector to wrap.
+ * @param calls - The body calls so far, which tell a body sample from an empty one.
  * @returns The wrapping builder, whose detectors pass each count on, and the flagged pairs so far
  *   over every detector it built.
  */
-export function countingFlaggedPairs(build: () => Promise<CollectionDetector>): FlagCount {
-  let samples = 0;
+export function countingFlaggedPairs(
+  build: () => Promise<CollectionDetector>,
+  calls: () => number,
+): FlagCount {
   let flagged = 0;
-  let pairFlagged = false;
+  let atStart = 0;
+  let bodyFlagged = false;
   return {
     detector: async () => {
       const inner = await build();
       return {
         start: () => {
+          atStart = calls();
           inner.start();
         },
         stop: () => {
           const counted = inner.stop();
-          pairFlagged ||= counted > 0;
-          samples += 1;
-          if (samples % 2 === 0) {
-            if (pairFlagged) flagged += 1;
-            pairFlagged = false;
-          }
+          if (calls() > atStart) bodyFlagged = counted > 0;
+          else if (bodyFlagged || counted > 0) flagged += 1;
           return counted;
         },
       };
@@ -125,10 +130,10 @@ interface PassSettings {
  */
 export function settingsOf(measureName: string, variant: string): PassSettings {
   if (measureName === "collection" && variant === "repset") {
-    return { collect: collectGarbage, startCalls: REPSET_START };
+    return { collect: collectGarbage, startCalls: PASS_CALLS };
   }
   if (measureName === "collection" && variant === "no-collection") {
-    return { collect: noCollection, startCalls: REPSET_START };
+    return { collect: noCollection, startCalls: PASS_CALLS };
   }
   if (measureName === "start" && START.test(variant)) {
     return { collect: collectGarbage, startCalls: Number(variant) };
@@ -136,10 +141,10 @@ export function settingsOf(measureName: string, variant: string): PassSettings {
   throw new Error(`no variant ${variant} of measure ${measureName}`);
 }
 
-/** The `reading` pass's settings under a variant: also its sample reading and allocation budget. */
+/** The `reading` pass's settings under a variant: also its sample reading and byte budget. */
 interface ReadingSettings extends PassSettings {
   readonly reading: () => Promise<SampleReading>;
-  readonly sampleAllocations: number | undefined;
+  readonly sampleBytes: number | undefined;
 }
 
 /** Where the young filler before a `reading` sample stays alive until the next sample's collection. */
@@ -153,7 +158,9 @@ const ARRAY_HEADERS = 48;
 
 /**
  * Allocates about `bytes` of young arrays, each under the 128 KiB past which an array goes to the
- * large-object space and moves nothing in the young generation.
+ * large-object space and moves nothing in the young generation. Each piece is filled with `null`:
+ * `Array.from` on an array-like stores `undefined`, which on Node 26.14 and later moves a new array
+ * to a double store, a second allocation.
  *
  * @param bytes - The bytes to allocate, 0 or more.
  * @returns The arrays, which the caller keeps alive.
@@ -163,7 +170,7 @@ function youngFiller(bytes: number): unknown[][] {
   let left = bytes;
   while (left > ARRAY_HEADERS) {
     const slots = Math.min(FILLER_PIECE_SLOTS, Math.floor((left - ARRAY_HEADERS) / 8));
-    pieces.push(Array.from({ length: slots }));
+    pieces.push(Array<null>(slots).fill(null));
     left -= ARRAY_HEADERS + 8 * slots;
   }
   return pieces;
@@ -185,8 +192,7 @@ function collectThenFill(fill: number): (gc: Collector) => void {
 }
 
 /**
- * Reads each sample as the change in `heapUsed`, and counts no allocation, so the pass starts at
- * its starting calls whatever a call allocates.
+ * Reads each sample as the change in `heapUsed`, which a collection inside the sample lowers.
  *
  * @returns The reading.
  */
@@ -197,10 +203,6 @@ function heapUsedReading(): Promise<SampleReading> {
       started = process.memoryUsage().heapUsed;
     },
     stop: () => process.memoryUsage().heapUsed - started,
-    allocations: (call) => {
-      call();
-      return 0;
-    },
   });
 }
 
@@ -218,24 +220,25 @@ function fillBytesOf(fill: string): number {
 }
 
 /**
- * What a `reading` variant sets: its sample reading, and its sample allocation budget, repset's own
- * when `undefined`.
+ * What a `reading` variant sets: its sample reading, and its sample byte budget, repset's own when
+ * `undefined`.
  */
-type ReadingVariant = Pick<ReadingSettings, "reading" | "sampleAllocations">;
+type ReadingVariant = Pick<ReadingSettings, "reading" | "sampleBytes">;
 
 /**
  * The `reading` variants by name: `heap-used` and `repset`, alone or followed by ` 1m`, which the
  * script runs with a 1 MiB semi-space and the child reads alike, and `repset <budget>` for each
- * budget of `SAMPLE_BUDGETS`.
+ * budget of `SAMPLE_BUDGETS`. `heap-used` takes an infinite byte budget, which takes no doubling
+ * sample, so it starts at 64 calls on every body.
  */
 const READING_VARIANT_SETTINGS: ReadonlyMap<string, ReadingVariant> = new Map([
   ...["", " 1m"].flatMap((suffix): [string, ReadingVariant][] => [
-    [`heap-used${suffix}`, { reading: heapUsedReading, sampleAllocations: undefined }],
-    [`repset${suffix}`, { reading: sampledHeapReading, sampleAllocations: undefined }],
+    [`heap-used${suffix}`, { reading: heapUsedReading, sampleBytes: Number.POSITIVE_INFINITY }],
+    [`repset${suffix}`, { reading: sampledHeapReading, sampleBytes: undefined }],
   ]),
   ...[...SAMPLE_BUDGETS].map(([label, budget]): [string, ReadingVariant] => [
     `repset ${label}`,
-    { reading: sampledHeapReading, sampleAllocations: budget },
+    { reading: sampledHeapReading, sampleBytes: budget },
   ]),
 ]);
 
@@ -243,7 +246,7 @@ const READING_VARIANT_SETTINGS: ReadonlyMap<string, ReadingVariant> = new Map([
  * Reads a `reading` variant (see {@link READING_VARIANT_SETTINGS}).
  *
  * @param variant - The variant's name.
- * @returns Its sample reading and sample allocation budget.
+ * @returns Its sample reading and sample byte budget.
  * @throws Error naming the variant when it is not known.
  */
 function readingVariantOf(variant: string): ReadingVariant {
@@ -258,13 +261,13 @@ function readingVariantOf(variant: string): ReadingVariant {
  * @param variant - The variant (see {@link readingVariantOf}).
  * @param fill - The young filler's bytes before each sample, as the script passes it.
  * @returns The collection and filler before each sample, the calls per sample the pass starts at,
- *   the sample reading, and the sample allocation budget, repset's own when `undefined`.
+ *   the sample reading, and the sample byte budget, repset's own when `undefined`.
  * @throws Error naming the variant when it is not known, or the fill when it is not a whole number
  *   of 0 or more.
  */
 export function readingSettingsOf(variant: string, fill: string): ReadingSettings {
   const collect = collectThenFill(fillBytesOf(fill));
-  return { collect, startCalls: REPSET_START, ...readingVariantOf(variant) };
+  return { collect, startCalls: PASS_CALLS, ...readingVariantOf(variant) };
 }
 
 /**
@@ -331,25 +334,17 @@ async function timeFirst(benchmark: Case<unknown>, timing: string): Promise<void
 }
 
 /**
- * A case whose body counts its calls, and a sample reading that keeps the most calls any one sample
- * took: the calls per sample the pass started at, since the pass only ever halves them. The
- * counting stores a small integer and allocates nothing, so it leaves every reading as it is.
+ * A case whose body counts its calls. The counting stores a small integer and allocates nothing,
+ * so it leaves every reading as it is.
  *
  * @param benchmark - The case to count the calls of.
- * @param build - Builds the sample reading to wrap.
- * @returns The counting case, the wrapping reading's builder, and the most calls so far.
+ * @returns The counting case and its body calls so far.
  */
-function countingSampleCalls(
-  benchmark: Case<unknown>,
-  build: () => Promise<SampleReading>,
-): {
+function countingCalls(benchmark: Case<unknown>): {
   readonly benchmark: Case<unknown>;
-  readonly reading: () => Promise<SampleReading>;
-  readonly most: () => number;
+  readonly calls: () => number;
 } {
   let calls = 0;
-  let atStart = 0;
-  let most = 0;
   const { fn } = benchmark;
   return {
     benchmark: {
@@ -359,23 +354,50 @@ function countingSampleCalls(
         return fn(state);
       },
     },
+    calls: () => calls,
+  };
+}
+
+/**
+ * A sample reading that keeps the calls of the first pair's body sample: the calls per sample the
+ * pairs started at. The doubling samples before the pairs are body samples alone, so the first
+ * pair's body sample is the one an empty sample, of no body call, follows first. The wrapper stores
+ * small integers and allocates nothing, so it leaves every reading as it is.
+ *
+ * @param calls - The body calls so far.
+ * @param build - Builds the sample reading to wrap.
+ * @returns The wrapping reading's builder, and the calls the pairs started at, 0 before the first
+ *   pair's empty sample.
+ */
+function pairsStartReading(
+  calls: () => number,
+  build: () => Promise<SampleReading>,
+): {
+  readonly reading: () => Promise<SampleReading>;
+  readonly pairsStart: () => number;
+} {
+  let atStart = 0;
+  let lastSampleCalls = 0;
+  let pairsStart = 0;
+  return {
     reading: async () => {
       const inner = await build();
       return {
         start: () => {
-          atStart = calls;
+          atStart = calls();
           inner.start();
         },
         stop: () => {
           const bytes = inner.stop();
-          most = Math.max(most, calls - atStart);
+          const sampleCalls = calls() - atStart;
+          if (sampleCalls === 0 && pairsStart === 0) pairsStart = lastSampleCalls;
+          lastSampleCalls = sampleCalls;
           return bytes;
         },
-        allocations: (call) => inner.allocations(call),
         end: () => inner.end?.(),
       };
     },
-    most: () => most,
+    pairsStart: () => pairsStart,
   };
 }
 
@@ -385,43 +407,44 @@ function countingSampleCalls(
  *
  * @param benchmark - The case to read.
  * @param timing - `after-timing`, repset's timing of the case first, or `alone`.
- * @param settings - The collection and filler before each sample, the calls per sample the pass
- *   starts at, the sample reading and the sample allocation budget.
- * @returns What the pass read, the calls per sample it started at, its wall time in milliseconds,
- *   and the process's peak resident memory in bytes.
+ * @param settings - The collection and filler before each sample, the most calls per sample the
+ *   pass starts at, the sample reading and the sample byte budget.
+ * @returns What the pass read, the calls per sample its pairs started at, its wall time in
+ *   milliseconds, and the process's peak resident memory in bytes.
  * @throws Error naming the timing when it is not known.
  * @throws MeasureError from the timing or the pass, as `measure` and `measureMemory` throw it.
  */
-async function readingPassOf(
+export async function readingPassOf(
   benchmark: Case<unknown>,
   timing: string,
   settings: ReadingSettings,
 ): Promise<ReadingWritten> {
   await timeFirst(benchmark, timing);
-  const counting = countingFlaggedPairs(gcProfilerDetector);
-  const calls = countingSampleCalls(benchmark, settings.reading);
+  const callCount = countingCalls(benchmark);
+  const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
+  const pairsStart = pairsStartReading(callCount.calls, settings.reading);
   const began = performance.now();
   const memory = await measureMemory(
-    calls.benchmark,
+    callCount.benchmark,
     {
-      reading: calls.reading,
-      detector: counting.detector,
-      sampleAllocations: settings.sampleAllocations,
+      reading: pairsStart.reading,
+      detector: flagCount.detector,
+      sampleBytes: settings.sampleBytes,
     },
     settings.collect,
     settings.startCalls,
   );
   const wallMs = performance.now() - began;
   return {
-    ...writtenOf(memory, counting),
-    startCalls: calls.most(),
+    ...writtenOf(memory, flagCount),
+    startCalls: pairsStart.pairsStart(),
     wallMs,
     peakResidentBytes: process.resourceUsage().maxRSS * 1024,
   };
 }
 
 /** What a pass read: the median of the kept pairs, the calls it ended at and the pairs it flagged. */
-function writtenOf(memory: MeasuredMemory, counting: FlagCount): Written {
+function writtenOf(memory: MeasuredBytes, counting: FlagCount): Written {
   return {
     reading: memory.stats?.median ?? null,
     callsPerSample: memory.sampling.callsPerSample,
@@ -445,23 +468,31 @@ export async function passReadingOf(
   { collect, startCalls }: PassSettings,
 ): Promise<Written> {
   await timeFirst(benchmark, timing);
-  const counting = countingFlaggedPairs(gcProfilerDetector);
+  const callCount = countingCalls(benchmark);
+  const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
   const memory = await measureMemory(
-    benchmark,
-    { detector: counting.detector },
+    callCount.benchmark,
+    { detector: flagCount.detector },
     collect,
     startCalls,
   );
-  return writtenOf(memory, counting);
+  return writtenOf(memory, flagCount);
 }
 
-/** Names what failed: a run's phase and message, or the message of anything else thrown. */
-function failureOf(error: unknown): string {
-  return error instanceof MeasureError
-    ? `${error.phase}: ${error.message}`
-    : `child: ${thrownMessage(error)}`;
+/**
+ * Names what failed in the phase `measure` would file it under: a run's own phase, `calibration`
+ * for a sampler's refusal, `child` for anything else thrown.
+ *
+ * @param error - The value thrown.
+ * @returns The phase and the message, as `<phase>: <message>`.
+ */
+export function failureOf(error: unknown): string {
+  const failure = failedIn("child", error);
+  return `${failure.phase}: ${failure.message}`;
 }
 
+/* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
+   cannot see it. tests/scripts/design-memory-pass-variants.test.ts runs this script that way. */
 if (import.meta.main) {
   const [measureName = "", body = "", timing = "", variant = "", fill = "", readingPath = ""] =
     process.argv.slice(2);

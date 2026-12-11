@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
 import { readResult } from "../src/child-result.js";
-import { errorOf } from "./helpers/error-of.js";
+import { errorOf } from "./error-of.js";
 import {
   failureLine,
   FN_KIWI,
   MELON,
+  MEMORY_ONLY,
   type MeasureKinds,
+  measureRequest,
+  TIME_AND_RETAINED,
   TIME_ONLY,
-} from "./helpers/fake-children.js";
+} from "./fake-children.js";
 
 /** A list request; `readResult` reads only its mode. */
 const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };
@@ -17,18 +20,9 @@ const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };
 /** A once request; `readResult` reads only its mode. */
 const ONCE: ChildRequest = { mode: "once", file: "fruit.bench.ts", id: "apple" };
 
-const MEMORY_ONLY: MeasureKinds = { time: false, memory: true };
-
 /** A measure request asking for `asked`. */
 function measuring(asked: MeasureKinds = TIME_ONLY): MeasureRequest {
-  return {
-    mode: "measure",
-    file: "fruit.bench.ts",
-    id: "apple",
-    minTime: 5,
-    minSamples: 8,
-    ...asked,
-  };
+  return measureRequest("fruit.bench.ts", "apple", asked);
 }
 
 /** Listed cases as the parent accepts them: `contender` is `null` for a plain benchmark and the key for a contender. */
@@ -87,7 +81,7 @@ const MEMORY_STATS = {
 } as const;
 
 /** A `memory` block, complete in every field, with the given `stats`. */
-function memoryBlock(stats: object | null): object {
+function bytesBlock(stats: object | null): object {
   return { stats, sampling: { callsPerSample: 64 }, rawSamples: null };
 }
 
@@ -135,28 +129,38 @@ describe("readResult", () => {
     it.each([
       {
         why: "a time block holding its collections and a null memory for a request asking time alone",
-        fields: { time: timeBlock(NODE_GC), memory: null },
+        fields: { time: timeBlock(NODE_GC), memory: null, retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "time and memory blocks for a request asking both",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS) },
-        asked: { time: true, memory: true },
+        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
+        asked: { time: true, memory: true, retained: false },
       },
       {
         why: "a null time and a memory block for a request asking memory alone",
-        fields: { time: null, memory: memoryBlock(MEMORY_STATS) },
+        fields: { time: null, memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block whose statistics are null, no pair having been clean",
-        fields: { time: null, memory: memoryBlock(null) },
+        fields: { time: null, memory: bytesBlock(null), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a null time and a null memory for a request asking memory alone, as on Bun",
-        fields: { time: null, memory: null },
+        fields: { time: null, memory: null, retained: null },
         asked: MEMORY_ONLY,
+      },
+      {
+        why: "a time block and a retained block for a request asking time and retained",
+        fields: { time: timeBlock(null), memory: null, retained: bytesBlock(MEMORY_STATS) },
+        asked: TIME_AND_RETAINED,
+      },
+      {
+        why: "a time block and a null retained for a request asking time and retained, as on Bun",
+        fields: { time: timeBlock(null), memory: null, retained: null },
+        asked: TIME_AND_RETAINED,
       },
     ])("returns a measurement with $why", ({ fields, asked }) => {
       const result = readResult(measuredLine("ok", fields), measuring(asked));
@@ -199,6 +203,7 @@ describe("readResult", () => {
         written: measuredLine("ok", {
           time: timeBlock({ ...NODE_GC, nodeMajorCollectionCount: undefined }),
           memory: null,
+          retained: null,
         }),
         request: measuring(),
       },
@@ -216,43 +221,65 @@ describe("readResult", () => {
     it.each([
       {
         why: "a null time for a request asking time",
-        fields: { time: null, memory: null },
+        fields: { time: null, memory: null, retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "a time block for a request not asking time",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS) },
+        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block for a request not asking memory",
-        fields: { time: timeBlock(null), memory: memoryBlock(MEMORY_STATS) },
+        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "no memory at all",
-        fields: { time: timeBlock(null), memory: undefined },
+        fields: { time: timeBlock(null), memory: undefined, retained: null },
         asked: TIME_ONLY,
       },
       {
         why: "no memory at all for a request asking memory",
-        fields: { time: null, memory: undefined },
+        fields: { time: null, memory: undefined, retained: null },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block holding raw samples",
-        fields: { time: null, memory: { ...memoryBlock(MEMORY_STATS), rawSamples: [] } },
+        fields: {
+          time: null,
+          memory: { ...bytesBlock(MEMORY_STATS), rawSamples: [] },
+          retained: null,
+        },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block with no calls per sample",
-        fields: { time: null, memory: { stats: MEMORY_STATS, sampling: {}, rawSamples: null } },
+        fields: {
+          time: null,
+          memory: { stats: MEMORY_STATS, sampling: {}, rawSamples: null },
+          retained: null,
+        },
         asked: MEMORY_ONLY,
       },
       {
         why: "a memory block whose statistics lack the sample count",
-        fields: { time: null, memory: memoryBlock({ ...MEMORY_STATS, sampleCount: undefined }) },
+        fields: {
+          time: null,
+          memory: bytesBlock({ ...MEMORY_STATS, sampleCount: undefined }),
+          retained: null,
+        },
         asked: MEMORY_ONLY,
+      },
+      {
+        why: "a retained block for a request not asking it",
+        fields: { time: timeBlock(null), memory: null, retained: bytesBlock(MEMORY_STATS) },
+        asked: TIME_ONLY,
+      },
+      {
+        why: "a retained block whose statistics are null",
+        fields: { time: timeBlock(null), memory: null, retained: bytesBlock(null) },
+        asked: TIME_AND_RETAINED,
       },
     ])("returns what is wrong for $why", ({ fields, asked }) => {
       const result = readResult(measuredLine("ok", fields), measuring(asked));

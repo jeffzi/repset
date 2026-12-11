@@ -11,8 +11,9 @@ import {
   failsLoopInRepetitionTwo,
   measuredOutcome,
   measuringStarter,
-} from "./helpers/fake-children.js";
-import { HERE, JOIN, LOOP, PLUS, SEED } from "./helpers/run-here.js";
+  TIME_ONLY,
+} from "./fake-children.js";
+import { HERE, JOIN, LOOP, PLUS, SEED } from "./run-here.js";
 
 /** One child `startEach` started: its runtime, case id, repetition and order in it. */
 interface Started {
@@ -60,8 +61,7 @@ async function schedule(
       id: selected.id,
       minTime: 0,
       minSamples: 1,
-      time: true,
-      memory: false,
+      ...TIME_ONLY,
     }),
     {
       passed: (_options, planned, formed) => {

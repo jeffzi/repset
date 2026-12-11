@@ -1,0 +1,174 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  checkRounds,
+  childRunner,
+  distinctListOf,
+  keptLinesIn,
+  markRound,
+  parsedKeptLine,
+  spawnedChild,
+  runtimesOf,
+  setAsideUnaccepted,
+} from "../../scripts/design/timing/process-rounds.js";
+import { property } from "../../src/utils.js";
+import { errorOf } from "../error-of.js";
+import type { FindRuntime } from "../fake-children.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
+
+const DIR_PREFIX = "design-process-rounds-";
+
+/** Reads the line's `name` as its identity, `undefined` when it holds no string `name`. */
+function nameOf(value: unknown): { name: string } | undefined {
+  const name = property(value, "name");
+  return typeof name === "string" ? { name } : undefined;
+}
+
+/** Reads the line's `count` as its outcome, `undefined` when it holds no number `count`. */
+function countOf(value: unknown): { count: number } | undefined {
+  const count = property(value, "count");
+  return typeof count === "number" ? { count } : undefined;
+}
+
+describe("parsedKeptLine", () => {
+  it("joins what the line names with what it holds", () => {
+    const line = parsedKeptLine('{"name":"banana","count":3}', nameOf, countOf);
+
+    expect(line).toStrictEqual({ name: "banana", count: 3 });
+  });
+
+  it.each([
+    { problem: "is not JSON", text: "banana" },
+    { problem: "names nothing", text: '{"count":3}' },
+    { problem: "holds nothing", text: '{"name":"banana"}' },
+  ])("returns undefined for a line that $problem", ({ text }) => {
+    const line = parsedKeptLine(text, nameOf, countOf);
+
+    expect(line).toBeUndefined();
+  });
+});
+
+describe("runtimesOf", () => {
+  it.each([
+    { problem: "an unknown runtime", text: "node,banana" },
+    { problem: "a runtime named twice", text: "node,node" },
+  ])("throws naming --runtime for $problem", ({ text }) => {
+    expect(() => runtimesOf(text)).toThrow(wordsInOrder("runtime"));
+  });
+});
+
+describe("keptLinesIn", () => {
+  describe("when the directory holds no matching file", () => {
+    it("throws naming the directory", () => {
+      const dir = temporaryDir(DIR_PREFIX);
+      writeFileSync(join(dir, "banana.txt"), "kiwi\n");
+
+      const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({}), "kept"));
+
+      expect(error.message).toContain(dir);
+    });
+  });
+
+  describe("when a round has no marker", () => {
+    it("reads only the lines of marked rounds", () => {
+      const dir = temporaryDir(DIR_PREFIX);
+      writeFileSync(
+        join(dir, "banana.jsonl"),
+        '{"round":1,"name":"apple"}\n{"round":2,"name":"kiwi"}\n',
+      );
+      markRound(dir, 1, 1);
+
+      const lines = keptLinesIn(dir, /\.jsonl$/u, (text) => nameOf(JSON.parse(text)), "kept");
+
+      expect(lines).toStrictEqual([{ name: "apple" }]);
+    });
+  });
+});
+
+describe("distinctListOf", () => {
+  describe("when an entry repeats", () => {
+    it("throws naming the option", () => {
+      expect(() => distinctListOf("kiwi", "a,a", /^[a-z]$/u, "letters")).toThrow(
+        wordsInOrder("kiwi"),
+      );
+    });
+  });
+});
+
+describe("checkRounds", () => {
+  it("accepts no --rounds", () => {
+    expect(() => {
+      checkRounds(undefined);
+    }).not.toThrow();
+  });
+});
+
+describe("setAsideUnaccepted", () => {
+  it("leaves a directory that does not exist uncreated", () => {
+    const dir = join(temporaryDir(DIR_PREFIX), "banana");
+
+    setAsideUnaccepted(dir);
+
+    expect(existsSync(dir)).toBe(false);
+  });
+});
+
+/** A script under a fresh directory that exits 0. */
+function exitingScript(): string {
+  const script = join(temporaryDir(DIR_PREFIX), "exits.mjs");
+  writeFileSync(script, "process.exit(0);\n");
+  return script;
+}
+
+/** A runtime lookup that finds the runtime at `executable` on its first call and throws on any later one. */
+function lookupOnce(executable: string): FindRuntime {
+  let looked = false;
+  return async (runtime) => {
+    if (looked) throw new Error("looked up twice");
+    looked = true;
+    return { runtime, executable, version: "1.0.0" };
+  };
+}
+
+describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  it("runs a bun child on the bun executable", async () => {
+    const script = join(temporaryDir(DIR_PREFIX), "runtime.mjs");
+    writeFileSync(script, 'process.exit(typeof Bun === "undefined" ? 1 : 0);\n');
+
+    const end = await childRunner()("bun", [script], "banana");
+
+    expect(end).toStrictEqual({ status: 0, signal: null });
+  });
+
+  it("runs a node child on the executable the lookup finds, not on the current process's", async () => {
+    const missing = join(temporaryDir(DIR_PREFIX), "kiwi");
+    const run = childRunner(lookupOnce(missing));
+
+    const end = run("node", [exitingScript()], "banana");
+
+    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
+  });
+
+  it("looks a runtime up once for every child it runs", async () => {
+    const run = childRunner(lookupOnce(process.execPath));
+    const script = exitingScript();
+    await run("node", [script], "apple");
+
+    const end = await run("node", [script], "banana");
+
+    expect(end).toStrictEqual({ status: 0, signal: null });
+  });
+});
+
+describe("spawnedChild", () => {
+  it("rejects naming the process and the spawn error when the program cannot start", async () => {
+    const run = spawnedChild(join(temporaryDir(DIR_PREFIX), "kiwi"), [], "banana");
+
+    await expect(run).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
+  });
+});

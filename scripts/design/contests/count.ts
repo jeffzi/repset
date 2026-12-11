@@ -59,6 +59,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { isRuntime } from "../../../src/options.js";
 import { quotedList } from "../../../src/utils.js";
 import {
   CLI,
@@ -67,7 +68,7 @@ import {
   type RunEnd,
   throwSpawnError,
   TS_LOADER,
-} from "../../check-timing-accuracy.js";
+} from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT, countOption } from "./command.js";
 import {
   type KeptComparison,
@@ -79,7 +80,7 @@ import {
 } from "./count-tables.js";
 import {
   type RoundScript,
-  roundFile,
+  valueReportFile,
   roundsIn,
   runRounds,
   type RoundsInput,
@@ -101,10 +102,8 @@ const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as con
 
 const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
-const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
-
 /**
- * A kept report's file name (see `roundFile`): its round, then its count; `.json.gz` once the set
+ * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the set
  * is prepared for publishing.
  */
 const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
@@ -139,12 +138,8 @@ interface Measurement {
   readonly caseName: string;
 }
 
-function isRuntime(name: string): name is Runtime {
-  return RUNTIME_NAMES.has(name);
-}
-
 function reportFile(round: number, count: number): string {
-  return roundFile(round, "count", count);
+  return valueReportFile(round, "count", count);
 }
 
 function processName(round: number, count: number): string {

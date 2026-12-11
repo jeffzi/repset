@@ -17,8 +17,9 @@ import { loadavg } from "node:os";
 import { basename, extname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { howRunEnded, type RunEnd } from "../../check-timing-accuracy.js";
+import { howRunEnded, type RunEnd } from "../../timing-checks/accuracy.js";
 import { type Build, buildMarks, buildOf } from "./build-state.js";
+import { MARKDOWN_WIDTH } from "./command.js";
 
 /** How a series names its units and keeps their files in its output directory. */
 export interface SeriesLayout {
@@ -30,7 +31,7 @@ export interface SeriesLayout {
   readonly setHeader: string;
   /**
    * Whether each start record gives the arguments, joined by spaces, lines of their own under
-   * {@link HEADER_WIDTH} characters, rather than as JSON at the end of its first line.
+   * {@link MARKDOWN_WIDTH} characters, rather than as JSON at the end of its first line.
    */
   readonly wrapsArguments: boolean;
   /** Names unit `index` in the series' messages. */
@@ -58,6 +59,31 @@ export interface SeriesPlan {
   /** The arguments without `--out` and its value or `--resume`, which a resumed start must repeat. */
   readonly startArgs: readonly string[];
   readonly layout: SeriesLayout;
+}
+
+/**
+ * The arguments a resumed start must repeat: `args` without `--resume`, and without each option
+ * `startOnly` names together with its value.
+ *
+ * @param args - The command's arguments.
+ * @param startOnly - The options a resumed start need not repeat, each followed by its value.
+ * @param inlineValues - Whether the command also reads an option's value from `--option=value`,
+ *   which is then dropped too when `startOnly` names the option.
+ * @returns The kept arguments, in order.
+ */
+export function startArgsOf(
+  args: readonly string[],
+  startOnly: ReadonlySet<string>,
+  inlineValues: boolean,
+): string[] {
+  const kept: string[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index] ?? "";
+    const inline = inlineValues && startOnly.has(arg.split("=")[0] ?? arg);
+    if (startOnly.has(arg)) index++;
+    else if (!inline && arg !== "--resume") kept.push(arg);
+  }
+  return kept;
 }
 
 /** The one-minute load under which the machine counts as quiet before a unit starts. */
@@ -88,9 +114,6 @@ export const TRIES_PER_RUN = 3;
 
 /** The subdirectory of `--out` that keeps each rejected try's files. */
 export const REJECTED_DIR = "rejected";
-
-/** The widest line a header written with {@link SeriesLayout.wrapsArguments} holds. */
-const HEADER_WIDTH = 100;
 
 /** The start of the first line of a start record's wrapped arguments. */
 const ARGUMENTS_LABEL = "# arguments:";
@@ -186,7 +209,7 @@ interface QuietWait {
  * @param clock - Where the load and the time come from, and how a poll waits.
  * @returns How the wait ended.
  */
-export async function waitForQuiet(
+async function waitForQuiet(
   print: (text: string) => void,
   clock: QuietClock = SYSTEM_CLOCK,
 ): Promise<QuietWait> {
@@ -224,7 +247,7 @@ export interface SeriesStart {
 
 /**
  * Lays `words` out after {@link ARGUMENTS_LABEL}, a space before each, starting a line after
- * {@link ARGUMENTS_CONTINUED} before a word that would take a line past {@link HEADER_WIDTH}.
+ * {@link ARGUMENTS_CONTINUED} before a word that would take a line past {@link MARKDOWN_WIDTH}.
  *
  * @param words - The arguments.
  * @returns The lines; a word longer than a line has a line of its own.
@@ -234,7 +257,7 @@ function wrappedArguments(words: readonly string[]): string[] {
   let line = ARGUMENTS_LABEL;
   for (const word of words) {
     const fresh = line === ARGUMENTS_LABEL || line === ARGUMENTS_CONTINUED;
-    if (!fresh && line.length + 1 + word.length > HEADER_WIDTH) {
+    if (!fresh && line.length + 1 + word.length > MARKDOWN_WIDTH) {
       lines.push(line);
       line = ARGUMENTS_CONTINUED;
     }

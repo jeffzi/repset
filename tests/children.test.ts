@@ -12,18 +12,13 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
-import { expectConfigError } from "./helpers/config-error.js";
-import { errorOf } from "./helpers/error-of.js";
-import { failureLine, FN_KIWI, MELON, TIME_ONLY } from "./helpers/fake-children.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import { requiresRealBunHere } from "./helpers/real-bun.js";
-import {
-  KILL_AFTER_MS,
-  POSIX,
-  RETURN_MARGIN_MS,
-  SPAWN_TIMEOUT_MS,
-} from "./helpers/spawn-limits.js";
-import { suiteTemporaryDir, temporaryDir } from "./helpers/temporary-dir.js";
+import { expectConfigError } from "./config-error.js";
+import { errorOf } from "./error-of.js";
+import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
+import { fixturePath } from "./fixture-path.js";
+import { requiresRealBunHere } from "./real-bun.js";
+import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+import { suiteTemporaryDir, temporaryDir } from "./temporary-dir.js";
 
 const FIXTURES = fixturePath("children");
 
@@ -403,18 +398,10 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("from the source child entry", () => {
     it("returns the measurement of one case", async () => {
-      const outcome = await startChild(
-        NODE,
-        {
-          mode: "measure",
-          file: benchFile("lifecycle.ts"),
-          id: "steady",
-          minTime: 5,
-          minSamples: 8,
-          ...TIME_ONLY,
-        },
-        { timeout: KILL_AFTER_MS, nodeImport: "tsx" },
-      );
+      const outcome = await startChild(NODE, measureRequest(benchFile("lifecycle.ts"), "steady"), {
+        timeout: KILL_AFTER_MS,
+        nodeImport: "tsx",
+      });
 
       expect(outcome).toMatchObject({
         status: "ok",

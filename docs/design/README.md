@@ -4,11 +4,11 @@ Why repset measures the way it does, decision by decision. Each document walks t
 repset and states each decision with its reason. Some records also name what was tried instead, and
 some say when to measure the choice again.
 
-| Document                | What it covers                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest |
-| [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults    |
-| [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates, and what it promises |
+| Document                | What it covers                                                                                                                                        |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest                                                                  |
+| [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults                                                                     |
+| [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates and what it promises, and how `--measure retained` reads the bytes a call leaves alive |
 
 When you change a constant or rule a record describes, update the record in the same commit, with
 the measurement behind the change.
@@ -87,8 +87,8 @@ The figures come from measurements run while repset was built, mostly on one App
 26 and Bun 1.4. The `Timing gate calibration` workflow calibrated the timing gate on GitHub's AMD
 EPYC runners.
 
-The contest records, and the timing records that embed a table, read report sets committed under
-`scripts/design/reports/`. A set holds the runs of one command line at one commit.
+The contest records, and the timing and memory records that embed a table, read report sets
+committed under `scripts/design/reports/`. A set holds the runs of one command line at one commit.
 [The sets' README](../../scripts/design/reports/README.md) gives each set's script, arguments,
 machine and load, and each set's header gives every run's one-minute load. `task design-tables` runs
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
@@ -110,6 +110,16 @@ Two limits apply throughout:
   bytes and the small-integer range are Node 26's. A Node release that changes them can move every
   memory figure.
 
+### The A/A sets
+
+Five report sets recur across the timing and contest records. Each holds one run of `aa.bench.ts`:
+seven bodies, each an [A/A contest](#aa-contest) of two identical contenders, on Node and on Bun, at
+100 repetitions. A set's name says where it ran:
+
+- `aa-m2-light-1` and `aa-m2-light-2` ran on the M2 Max, lightly loaded.
+- `aa-m2-load8` and `aa-m2-load16` ran on the M2 Max, under 8 and under 16 busy workers.
+- `aa-runner` ran on a GitHub-hosted runner with an AMD EPYC 9V45.
+
 ## Glossary
 
 The records use these terms without defining them. Engine terms are written for a reader who knows
@@ -118,6 +128,12 @@ no compiler internals.
 ### A/A contest
 
 An A/A contest pits two copies of one function against each other.
+
+### Allocation removal
+
+The optimizer proves that no code outside a function can reach an object the function creates: the
+function neither returns it nor stores it anywhere outside. The optimizer then stops allocating that
+object.
 
 ### Band
 
@@ -180,6 +196,12 @@ Copying a called function's body into its caller, so the call itself disappears.
 to save the cost of a call. When the engine copies the body into the timing loop, the reading no
 longer separates the body from the loop.
 
+### Joint level
+
+The level each interval of a group is set at so that all of them hold together at 95 %:
+`1 − 0.05 / k` for a group of k intervals. A table's header names its joint level, such as
+`1 − 0.05/14` for the 14 cells of `aa-m2-light-1`, which is 99.64 %.
+
 ### Log median
 
 The natural logarithm of a process's median time per call. A repetition's log ratio is the
@@ -213,6 +235,10 @@ counting those patterns.
 An exponentially weighted average of the number of runnable threads, with a time constant of one
 minute, as the operating system reports it. The load at the end of a run longer than a minute
 describes mostly its last minute.
+
+### On-stack replacement
+
+The engine swaps a running loop's code for optimized code partway through a call.
 
 ### P value and two-sided test
 
@@ -251,6 +277,11 @@ one step more or less is a large share of it, and the reading jumps between a fe
 
 The memory the operating system holds for a process: the engine's heap and everything else the
 process uses.
+
+### Robust standard deviation
+
+1.4826 times the median distance of a cell's log ratios from their median. A few far log ratios
+barely move it, where they would inflate an ordinary standard deviation.
 
 ### Shared-state and per-call case
 
@@ -368,11 +399,17 @@ until a measurement backs it or replaces it.
   and 1000, but no process read a sample with no clock change, so the factor never acted. On Bun's 1
   µs case, the count sweep read +0.00 % at every count, with intervals reaching +1.40 %, so a shift
   under 1.40 % is not ruled out at 200 clock steps.
+- [Timing #5](timing.md#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples): the
+  warmup's floors of 250 ms and 16 samples. The record compares the warmup only with a longer one,
+  of 1250 ms. No recorded measurement compares it with a shorter one, or sets the 16 samples.
 - [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
   does to the median, and to the mean of a body that allocates.
 - [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
-  at 1.42, for shared-state cases and fixed counts, comes from pmndrs/labs. The decision set found
-  nothing that separates a removed shared-state body from a real one, so no table places it.
+  at 1.42, for shared-state cases on Bun and fixed counts, comes from pmndrs/labs. The decision set
+  found nothing that separates a removed shared-state body on Bun from a real one, and no set
+  measured a fixed count, so no table places it. Under 16 busy workers every Node ratio of medians
+  read about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
+  measures why.
 - [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
   module code that never runs moves a Bun reading.
 - [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`
@@ -384,16 +421,22 @@ until a measurement backs it or replaces it.
 - [Contests #7](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied): the floor's factor of
   1.25 is gymrat's. `floor-m2` found no wrong verdict at any factor from 1 to 2, and its gaps did
   not separate neighboring factors.
-- [Memory #4](memory.md#4-a-forced-collection-before-every-sample): no recorded measurement shows
-  the pass halving its calls twice, from 64 to 16, without the collection.
 - [Memory #2](memory.md#2-the-reading-is-an-allocation-count): no recorded measurement compares the
   allocation count with `heapUsed`: none shows the count reading each body at its size, or
   `heapUsed` moving with where a sample starts on its page.
-- [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no sweep has started the pass
-  under 64 calls since the empty-body subtraction was added, and none sets the budget of 1 000 000
-  allocations per sample from the profiler's time and native memory per allocation.
+- [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls): no measurement sets the budget
+  of 16 000 000 bytes per sample from the profiler's time and resident memory per profile entry. No
+  recorded measurement shows what the doubling start costs on a cold body.
 - [Memory #8](memory.md#8-a-gcprofiler-per-sample-detects-a-collection-inside-it): no recorded
   measurement shows whether a collection inside a sample still moves the allocation count, which
   counts the objects a collection frees.
+- [Memory #10](memory.md#10-per-call-states-are-built-before-the-first-mark): no recorded
+  measurement gives the profiler's resident memory per profile entry, or a process's peak at the
+  byte budget.
 - [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
-  measurement reads the allocation count against the band.
+  measurement reads the allocation count against the band. In
+  [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls)'s start sweep, the array body
+  read 8344.0 to 8455.1 bytes per call across starts, and no measurement gives its true size.
+- [Memory #17](memory.md#17-retained-bytes-are-read-at-two-call-counts): no recorded measurement
+  shows the retained figure's exactness, sets its 21 readings, compares a cold body's figure with
+  the one read after timing, or gives the resident memory a retained sample costs.

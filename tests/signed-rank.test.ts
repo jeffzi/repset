@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { hodgesLehmann, holm, signedRankInterval, signedRankP } from "../src/judge.js";
 import { isRecord } from "../src/utils.js";
-import { errorOf } from "./helpers/error-of.js";
-import { fixturePath } from "./helpers/fixture-path.js";
-import { wordsInOrder } from "./helpers/words-in-order.js";
+import { errorOf } from "./error-of.js";
+import { fixturePath } from "./fixture-path.js";
+import { wordsInOrder } from "./words-in-order.js";
 
 interface FixtureInterval {
   readonly level: number;
@@ -14,7 +14,7 @@ interface FixtureInterval {
   readonly high: number;
 }
 
-/** One fixture case: its differences beside scipy's p and the Walsh-average estimate and intervals. */
+/** One fixture case: its differences beside the exact p and the Walsh-average estimate and intervals. */
 interface FixtureCase {
   readonly name: string;
   readonly differences: readonly number[];

@@ -1,16 +1,13 @@
 import json
 import math
-import re
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
-
-import pytest
 
 import estimate
 import noise
 import pairing
-from conftest import ContenderResult, ReportFile
+import pytest
+from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
 from reports import Pair, Process
 
 type BodiesReport = Callable[[dict[str, tuple[list[float], list[float]]]], Path]
@@ -26,8 +23,6 @@ CLOCK_STEP_NS = 40.0
 # Nine paired log ratios around 0 whose median absolute deviation is 0.01, with one far at 0.3.
 FAR_CELL = [-0.02, -0.01, -0.01, 0.0, 0.0, 0.01, 0.01, 0.02, 0.3]
 
-NOISE_TABLES = ["gaps", "spread", "size", "slowest", "slow-shape", "settled", "floor"]
-
 
 def _pair(a: float, b: float, *, b_first: bool = False) -> Pair:
     """A repetition whose contender a read `a` and b read `b`, a running first unless `b_first`."""
@@ -39,14 +34,11 @@ def _ratios(log_ratios: list[float]) -> list[Pair]:
     return [_pair(1.0, math.exp(x)) for x in log_ratios]
 
 
-def _rows(out: str, runtime: str = "node") -> list[list[str]]:
-    """The columns, which two or more spaces separate, of every row of `out` that starts with `runtime`."""
-    return [re.split(r"\s{2,}", line.strip()) for line in out.splitlines() if line.startswith(f"{runtime} ")]
-
-
 def _bodies_of_ratios(ratios: dict[str, list[float]]) -> dict[str, tuple[list[float], list[float]]]:
-    """Per body, a's process medians, all 100, and b's, 100 × exp(log ratio) for each log ratio."""
-    return {body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()}
+    """Per body, a's process medians, all 100, and b's, 100 x exp(log ratio) for each log ratio."""
+    return {
+        body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()
+    }
 
 
 @pytest.fixture
@@ -55,7 +47,9 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 
     def write(bodies: dict[str, tuple[list[float], list[float]]]) -> Path:
         results = [
-            contender_result(body, side, [(index + 1, order, median) for index, median in enumerate(medians)])
+            contender_result(
+                body, side, [(index + 1, order, median) for index, median in enumerate(medians)]
+            )
             for body, (a, b) in bodies.items()
             for side, order, medians in (("a", 1, a), ("b", 2, b))
         ]
@@ -65,34 +59,34 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 
 
 @pytest.fixture
-def sampled_report(tmp_path: Path) -> SampledReport:
+def sampled_report(named_report_file: NamedReportFile) -> SampledReport:
     """Writes a report of one A/A contest per body on Node from a's (median, calls per sample) per repetition.
 
-    Contender b settles the same counts, reading a's median times exp(0.002 × (repetition index mod 3)).
+    Contender b settles the same counts, reading a's median times exp(0.002 x (repetition index mod 3)).
     """
 
     def measurement(index: int, order: int, median: float, calls: int) -> dict[str, object]:
         sampling = {"timerResolutionNs": CLOCK_STEP_NS, "callsPerSample": calls}
-        return {"repetition": index + 1, "orderInRepetition": order, "time": {"stats": {"median": median}, "sampling": sampling}}
+        return {
+            "repetition": index + 1,
+            "orderInRepetition": order,
+            "time": {"stats": {"median": median}, "sampling": sampling},
+        }
 
     def write(bodies: dict[str, list[tuple[float, int]]]) -> Path:
         results = [
-            {
-                "name": body,
-                "contender": side,
-                "params": {},
-                "runtime": {"name": "node", "version": "24.1.0"},
-                "measurements": [
+            result_of(
+                body,
+                [
                     measurement(index, order, median * math.exp(shift * (index % 3)), calls)
                     for index, (median, calls) in enumerate(readings)
                 ],
-            }
+                contender=side,
+            )
             for body, readings in bodies.items()
             for side, order, shift in (("a", 1, 0.0), ("b", 2, 0.002))
         ]
-        path = tmp_path / "sampled.json"
-        path.write_text(json.dumps({"schema": 1, "results": results, "contests": []}), encoding="utf8")
-        return path
+        return named_report_file("sampled.json", results)
 
     return write
 
@@ -118,22 +112,6 @@ def test_body_spreads_when_body_has_repetitions_does_return_sd_of_log_ratios():
     assert spreads == {"apple": pytest.approx(0.1)}
 
 
-def test_main_when_bodies_differ_does_print_each_body_spread(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
-):
-    ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": [0.0, 0.1]}
-    path = bodies_report(_bodies_of_ratios(ratios))
-
-    noise.main([str(path), "--table", "spread"])
-
-    rows = [line.split() for line in capsys.readouterr().out.splitlines() if line.startswith("node ")]
-    assert [row[:4] for row in rows] == [
-        ["node", "apple", "2", "14.1"],
-        ["node", "kiwi", "2", "28.3"],
-        ["node", "pear", "2", "7.1"],
-    ]
-
-
 def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
@@ -142,25 +120,30 @@ def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
 
     noise.main([str(path), "--table", "gaps"])
 
-    [row] = _rows(capsys.readouterr().out)
+    [row] = find_rows(capsys.readouterr().out, "node")
     assert row[3].split()[0] == "pear"
 
 
-def test_main_when_seven_bodies_ran_does_print_their_count_and_critical_correlation(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("pear", "expected"),
+    [
+        pytest.param([0.0, 0.1], "4x", id="finite"),
+        pytest.param([0.0, 0.0], "∞", id="quietest-has-no-spread"),
+    ],
+)
+def test_main_when_gaps_table_prints_does_show_noisiest_over_quietest_ratio(
+    pear: list[float],
+    expected: str,
+    bodies_report: BodiesReport,
+    capsys: pytest.CaptureFixture[str],
 ):
-    fruits = ["apple", "date", "fig", "kiwi", "lime", "pear", "plum"]
-    path = bodies_report(
-        {
-            body: ([100.0 * (k + 1)] * 2, [100.0 * (k + 1), 100.0 * (k + 1) * math.exp(0.01 * (k + 1))])
-            for k, body in enumerate(fruits)
-        }
-    )
+    ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": pear}
+    path = bodies_report(_bodies_of_ratios(ratios))
 
-    noise.main([str(path), "--table", "size"])
+    noise.main([str(path), "--table", "gaps"])
 
-    [row] = _rows(capsys.readouterr().out)
-    assert (row[1], row[3]) == ("7", "0.786")
+    [row] = find_rows(capsys.readouterr().out, "node")
+    assert row[5] == expected
 
 
 def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
@@ -175,7 +158,7 @@ def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
 
     noise.main([str(path), "--table", "size"])
 
-    [row] = _rows(capsys.readouterr().out)
+    [row] = find_rows(capsys.readouterr().out, "node")
     assert (row[1], row[3]) == ("7", "0.786")
 
 
@@ -189,20 +172,30 @@ def test_main_when_contenders_differ_does_measure_slowest_against_its_own_conten
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
     # Against b's own median, 200, b's slowest reads ln 1.4158; pooled with a's processes the center drops to about 141.
-    path = bodies_report({"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 200.0 * math.exp(0.3477)])})
+    path = bodies_report(
+        {"apple": ([100.0, 100.0, 100.0], [200.0, 200.0, 200.0 * math.exp(0.3477)])}
+    )
 
     noise.main([str(path), "--table", "slowest"])
 
-    [row] = _rows(capsys.readouterr().out)
+    [row] = find_rows(capsys.readouterr().out, "node")
     assert row == ["node", "6", "34.77 %", "42 %"]
 
 
-def test_spread_ratio_when_bodies_differ_does_divide_largest_by_smallest():
-    spreads = {"apple": 0.01, "kiwi": 0.3, "pear": 0.05}
+def test_spread_ratio_when_smallest_spread_is_float_error_does_return_infinity():
+    spreads = {"apple": 1e-15, "kiwi": 0.3}
 
     ratio = noise.spread_ratio(spreads)
 
-    assert ratio == pytest.approx(30.0)
+    assert ratio == math.inf
+
+
+def test_spread_ratio_when_smallest_spread_is_no_spread_does_return_finite_ratio():
+    spreads = {"apple": noise.NO_SPREAD, "kiwi": 0.3}
+
+    ratio = noise.spread_ratio(spreads)
+
+    assert ratio == pytest.approx(0.3 / noise.NO_SPREAD)
 
 
 def test_size_order_when_larger_bodies_are_quieter_does_return_negative_one():
@@ -215,6 +208,18 @@ def test_size_order_when_larger_bodies_are_quieter_does_return_negative_one():
     rho = noise.size_order(bodies)
 
     assert rho == pytest.approx(-1.0)
+
+
+def test_size_order_when_every_body_is_the_same_size_does_return_nan():
+    bodies = {
+        "apple": [_pair(100.0, 100.0), _pair(100.0, 110.0)],
+        "kiwi": [_pair(100.0, 100.0), _pair(100.0, 130.0)],
+        "pear": [_pair(100.0, 100.0), _pair(100.0, 150.0)],
+    }
+
+    rho = noise.size_order(bodies)
+
+    assert math.isnan(rho)
 
 
 def test_slowest_when_cells_differ_does_return_largest_log_excess_over_cell_median():
@@ -232,20 +237,6 @@ def test_slow_shape_when_one_repetition_is_far_does_measure_it_in_robust_deviati
 
     assert shape is not None
     assert tuple(shape) == pytest.approx((robust_sd, 1 / 9, 0.3 / robust_sd))
-
-
-@pytest.mark.parametrize(
-    ("threshold", "share"),
-    [
-        pytest.param(3.0, 1 / 9, id="near-ratios-under-threshold"),
-        pytest.param(1.0, 3 / 9, id="near-ratios-beyond-threshold"),
-    ],
-)
-def test_slow_shape_when_threshold_varies_does_count_only_repetitions_beyond_it(threshold: float, share: float):
-    shape = noise.slow_shape(FAR_CELL, threshold)
-
-    assert shape is not None
-    assert shape.share == pytest.approx(share)
 
 
 def test_slow_shape_when_a_repetition_sits_at_the_threshold_does_not_count_it_far():
@@ -289,7 +280,7 @@ def test_main_when_a_cell_has_no_robust_spread_does_print_its_slow_shape_as_na(
 
     code = noise.main([str(path), "--table", "slow-shape"])
 
-    [row] = _rows(capsys.readouterr().out)
+    [row] = find_rows(capsys.readouterr().out, "node")
     assert code == 0
     assert row[3:] == ["n/a"] * 5
 
@@ -302,7 +293,7 @@ def test_main_when_a_cell_is_far_more_often_than_not_does_print_its_one_process_
 
     code = noise.main([str(path), "--table", "slow-shape", "--slow-threshold", "0.5"])
 
-    [row] = _rows(capsys.readouterr().out)
+    [row] = find_rows(capsys.readouterr().out, "node")
     assert code == 0
     assert (row[4], row[-2:]) == ("77.8 %", ["n/a", "n/a"])
 
@@ -317,7 +308,7 @@ def test_main_when_counts_settle_does_print_each_count_enough_processes_settled(
 
     noise.main([str(path), "--table", "settled"])
 
-    rows = [row for row in _rows(capsys.readouterr().out) if row[2] == "a"]
+    rows = [row for row in find_rows(capsys.readouterr().out, "node") if row[2] == "a"]
     assert [row[3:] for row in rows] == [
         ["100", "5", "10", "25", "12.5 %"],
         ["120", "5", "8", "24", "12.5 %"],
@@ -334,7 +325,7 @@ def test_main_when_settled_counts_span_a_quarter_apart_does_compare_them(
 
     noise.main([str(path), "--table", "settled"])
 
-    rows = [row for row in _rows(capsys.readouterr().out) if row[2] == "a"]
+    rows = [row for row in find_rows(capsys.readouterr().out, "node") if row[2] == "a"]
     assert [row[-1] for row in rows] == ["100.0 %", "100.0 %"]
 
 
@@ -367,7 +358,7 @@ def test_main_when_settled_counts_span_alike_does_print_no_gap(
 
     noise.main([str(path), "--table", "settled"])
 
-    rows = [row for row in _rows(capsys.readouterr().out) if row[2] == "a"]
+    rows = [row for row in find_rows(capsys.readouterr().out, "node") if row[2] == "a"]
     assert [row[-1] for row in rows] == ["-", "-"]
 
 
@@ -377,6 +368,18 @@ def test_one_run_floor_when_cells_differ_does_center_each_on_its_median_ratio():
     floor = noise.one_run_floor(cells)
 
     assert floor == pytest.approx(0.75 * (math.exp(0.3) - 1))
+
+
+def test_main_when_floor_table_is_named_does_print_one_row_per_runtime(
+    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
+):
+    path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 3, ("bun", "kiwi"): 3})
+
+    code = noise.main([str(path), "--table", "floor"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert [len(find_rows(out, runtime)) for runtime in ("bun", "node")] == [1, 1]
 
 
 # ---------------------------------------------------------------------------
@@ -414,7 +417,10 @@ def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) 
                 **contender_result(
                     body,
                     side,
-                    [(index + 1, order, 100.0 * math.exp(0.1 * index * (order - 1))) for index in range(count)],
+                    [
+                        (index + 1, order, 100.0 * math.exp(0.1 * index * (order - 1)))
+                        for index in range(count)
+                    ],
                 ),
                 "runtime": {"name": runtime, "version": "1.0.0"},
             }
@@ -446,40 +452,56 @@ def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each
 
     code = pairing.main([str(path)])
 
-    rows = [line.split()[:2] for line in capsys.readouterr().out.splitlines() if line.startswith(("node ", "bun "))]
+    rows = [
+        line.split()[:2]
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith(("node ", "bun "))
+    ]
     assert code == 0
     assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
 
 @pytest.fixture
-def runs_reports(contender_result: ContenderResult, tmp_path: Path) -> Callable[[list[list[Pair]]], list[str]]:
+def runs_reports(
+    contender_result: ContenderResult, named_report_file: NamedReportFile
+) -> Callable[[list[list[Pair]]], list[str]]:
     """Writes one report per run of body apple on Node, from that run's pairs, and returns their paths."""
 
     def write(runs: list[list[Pair]]) -> list[str]:
         paths = []
         for number, pairs in enumerate(runs, start=1):
-            a = contender_result("apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)])
-            b = contender_result("apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)])
-            path = tmp_path / f"report-{number}.json"
-            path.write_text(json.dumps({"schema": 1, "results": [a, b], "contests": []}), encoding="utf8")
-            paths.append(str(path))
+            a = contender_result(
+                "apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)]
+            )
+            b = contender_result(
+                "apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)]
+            )
+            paths.append(str(named_report_file(f"report-{number}.json", [a, b])))
         return paths
 
     return write
 
 
-def test_main_when_two_reports_ran_a_body_does_print_a_row_per_report_and_the_pooled_row(
+def test_main_when_two_reports_ran_a_body_does_print_the_variance_ratio_of_each_pair_set(
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
-        [_pair(math.exp(0.0), math.exp(1.0)), _pair(math.exp(1.0), math.exp(1.0)), _pair(math.exp(2.0), math.exp(3.0))],
-        [_pair(math.exp(0.0), math.exp(0.5)), _pair(math.exp(1.0), math.exp(0.5)), _pair(math.exp(2.0), math.exp(2.2))],
+        [
+            _pair(math.exp(0.0), math.exp(1.0)),
+            _pair(math.exp(1.0), math.exp(1.0)),
+            _pair(math.exp(2.0), math.exp(3.0)),
+        ],
+        [
+            _pair(math.exp(0.0), math.exp(0.5)),
+            _pair(math.exp(1.0), math.exp(0.5)),
+            _pair(math.exp(2.0), math.exp(2.2)),
+        ],
     ]
     paths = runs_reports(runs)
 
     pairing.main(paths)
 
-    rows = _rows(capsys.readouterr().out)
+    rows = find_rows(capsys.readouterr().out, "node")
     ratios = [pairing.variance_ratio(pairs) for pairs in (runs[0], runs[1], runs[0] + runs[1])]
     assert [row[:5] for row in rows] == [
         ["node", "apple", "1", "3", f"{ratios[0]:.2f}"],
@@ -492,14 +514,18 @@ def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
-        [_pair(math.exp(0.0), math.exp(1.0)), _pair(math.exp(1.0), math.exp(1.0)), _pair(math.exp(2.0), math.exp(3.0))],
+        [
+            _pair(math.exp(0.0), math.exp(1.0)),
+            _pair(math.exp(1.0), math.exp(1.0)),
+            _pair(math.exp(2.0), math.exp(3.0)),
+        ],
         [_pair(math.exp(0.0), math.exp(0.5))],
     ]
     paths = runs_reports(runs)
 
     code = pairing.main(paths)
 
-    rows = _rows(capsys.readouterr().out)
+    rows = find_rows(capsys.readouterr().out, "node")
     assert code == 0
     assert [row[2] for row in rows] == ["1", "all"]
 
@@ -529,7 +555,7 @@ def test_signed_rank_statistic_when_a_ratio_is_zero_does_rank_only_the_nonzero_r
         ),
     ],
 )
-def test_count_against_when_window_is_whole_does_count_disagreement_over_all_and_passing_windows(
+def test_count_against_when_window_is_whole_does_count_each_window_class(
     log_ratios: list[float], expected: tuple[int, int, int, int]
 ):
     cells = [_ratios(log_ratios)]
@@ -555,7 +581,7 @@ def test_main_when_one_window_of_two_disagrees_does_print_the_disagreements_besi
 
     estimate.main([str(path), "--window", "0"])
 
-    [row] = _rows(capsys.readouterr().out)
+    [row] = find_rows(capsys.readouterr().out, "node")
     assert row[:3] == ["node", "2", "1"]
 
 
@@ -570,7 +596,9 @@ def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
     }
     results = [
         {
-            **contender_result(body, side, [(index + 1, order, median) for index, median in enumerate(medians)]),
+            **contender_result(
+                body, side, [(index + 1, order, median) for index, median in enumerate(medians)]
+            ),
             "runtime": {"name": runtime, "version": "1.0.0"},
         }
         for (runtime, body), log_ratios in cells.items()
@@ -583,37 +611,5 @@ def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
 
     estimate.main([str(path), "--window", "0"])
 
-    [row] = _rows(capsys.readouterr().out, "all")
+    [row] = find_rows(capsys.readouterr().out, "all")
     assert row == ["all", "3", "1", "2", "0"]
-
-
-# ---------------------------------------------------------------------------
-# tables
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("script", "name"),
-    [
-        *(pytest.param(noise, name, id=f"noise-{name}") for name in NOISE_TABLES),
-        pytest.param(pairing, "variance", id="pairing-variance"),
-        pytest.param(estimate, "disagreement", id="estimate-disagreement"),
-    ],
-)
-def test_main_when_a_table_is_named_does_print_it_alone_within_100_characters(
-    sampled_report: SampledReport, capsys: pytest.CaptureFixture[str], script: ModuleType, name: str
-):
-    bodies = ["aa-setup-per-call", "aa-allocating", "aa-inlined"]
-    path = sampled_report(
-        {
-            body: [(100.0 * (k + 1) * math.exp(0.3 if index == 6 else 0.01 * index), 100) for index in range(7)]
-            for k, body in enumerate(bodies)
-        }
-    )
-
-    code = script.main([str(path), "--table", name])
-
-    lines = capsys.readouterr().out.strip("\n").splitlines()
-    assert code == 0
-    assert "" not in lines
-    assert max(len(line) for line in lines) <= 100

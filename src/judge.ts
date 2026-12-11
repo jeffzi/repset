@@ -375,13 +375,14 @@ function pairOf(verdict: Verdict, order: readonly TimedResult[], level: number):
   };
 }
 
-/** The entry of a contender, its `time` and `memory` its result's. */
+/** The entry of a contender, its `time`, `memory` and `retained` its result's. */
 function contenderOf(
   result: Result,
   ratio: number | null = null,
   rank: number | null = null,
 ): ContestContender {
-  return { id: result.id, time: result.time, memory: result.memory, ratio, rank };
+  const { id, time, memory, retained } = result;
+  return { id, time, memory, retained, ratio, rank };
 }
 
 /**
@@ -390,8 +391,8 @@ function contenderOf(
  * `2 / 2ⁿ ≤ 0.05 / pairs`, is not judged.
  *
  * @param results - The contest's results on one runtime, in the order they were emitted.
- * @returns The contest's entry; when it is not judged, its contenders hold their times and memory
- *   with a `null` rank and ratio, and its `pairs` is empty.
+ * @returns The contest's entry; when it is not judged, its contenders hold their times, memory and
+ *   retained bytes with a `null` rank and ratio, and its `pairs` is empty.
  * @throws RangeError When two timed contenders of a judged contest ran different repetitions, the
  *   message naming both and the repetitions each ran alone, or when a broken invariant leaves a
  *   judged pair too few repetitions for its interval's level.

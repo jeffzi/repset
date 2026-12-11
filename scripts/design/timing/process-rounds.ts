@@ -18,13 +18,14 @@ import {
 } from "node:fs";
 import { join, sep } from "node:path";
 
-import { childRuntimeFlags } from "../../../src/children.js";
+import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/children.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { DEFAULT_TIMEOUT, isRuntime } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, TS_LOADER } from "../../check-timing-accuracy.js";
+import { howRunEnded, type RunEnd, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
 import { countOption } from "../contests/command.js";
-import { roundsIn } from "../contests/round-series.js";
+import { roundName, roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
 export const ROUND_FILE = /^round-(\d+)\.json$/u;
@@ -35,16 +36,11 @@ export const READING_FILE = "reading.json";
 /** A file of kept lines, by its extension: rejected rounds' lines leave every file that matches. */
 const LINES_FILE = /\.jsonl$/u;
 
-const RUNTIME_NAMES: ReadonlySet<string> = new Set(RUNTIMES);
-
 /** The `--rounds` text a series uses when the option is absent. */
 export const DEFAULT_ROUNDS = "12";
 
-/**
- * The most rounds a series takes. `ROUNDS_CAP` in `variant-analysis.ts` is twice this, so a rounds
- * count the series cannot reach still reads as out of reach.
- */
-const MOST_ROUNDS = 100;
+/** The most rounds a series takes. */
+export const MOST_ROUNDS = 100;
 
 /** The repository and the directory, each absolute, whose paths an error loses. */
 export interface Places {
@@ -52,14 +48,9 @@ export interface Places {
   readonly dir: string;
 }
 
-/** Whether `name` is a runtime repset runs on. */
-export function isRuntime(name: string): name is Runtime {
-  return RUNTIME_NAMES.has(name);
-}
-
 /** The marker file of an accepted round. */
-export function roundFile(round: number): string {
-  return `round-${String(round).padStart(2, "0")}.json`;
+export function roundMarkerFile(round: number): string {
+  return `${roundName(round)}.json`;
 }
 
 /** The items in round `round`'s order: as given in an odd round, reversed in an even one. */
@@ -173,7 +164,7 @@ export function errorOf(written: unknown, end: RunEnd, places: Places): string {
  * @param text - The line.
  * @returns The parsed value, or `undefined` when `text` is not JSON.
  */
-export function parsedLine(text: string): unknown {
+function parsedLine(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -223,7 +214,8 @@ export function nonEmptyLines(path: string): string[] {
 }
 
 /**
- * Reads every kept line in `dir`.
+ * Reads the kept lines of the rounds `dir` keeps as accepted, by their marker files; a line whose
+ * round keeps no marker is left out.
  *
  * @param dir - The directory `--out` kept them in.
  * @param pattern - The names of the kept files.
@@ -243,13 +235,38 @@ export function keptLinesIn<Line>(
 ): Line[] {
   const names = readdirSync(dir).filter((name) => pattern.test(name));
   if (names.length === 0) throw new Error(`${dir} keeps no ${fileName} file`);
+  const accepted = acceptedRounds(dir);
   return names.flatMap((name) =>
-    nonEmptyLines(join(dir, name)).map((text, at) => {
+    nonEmptyLines(join(dir, name)).flatMap((text, at) => {
       const line = lineFrom(text, name);
       if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
-      return line;
+      return accepted.has(Number(property(parsedLine(text), "round"))) ? [line] : [];
     }),
   );
+}
+
+/**
+ * Runs one process and keeps its line: clears the reading file, runs the process, turns what it
+ * left into its kept line, clears the reading file again, and appends the line to `keptPath`.
+ *
+ * @param process - The process, with the path it writes its reading to.
+ * @param runProcess - Runs the process.
+ * @param lineOf - Turns the process and how it ended into its kept line.
+ * @param keptPath - The file the line goes to.
+ * @throws Error from `runProcess` when the process cannot start.
+ * @throws The filesystem error from clearing the reading or appending the line.
+ */
+export async function keepProcess<Process extends { readonly readingPath: string }>(
+  process: Process,
+  runProcess: (process: Process) => RunEnd | Promise<RunEnd>,
+  lineOf: (process: Process, end: RunEnd) => object,
+  keptPath: string,
+): Promise<void> {
+  rmSync(process.readingPath, { force: true });
+  const end = await runProcess(process);
+  const line = lineOf(process, end);
+  rmSync(process.readingPath, { force: true });
+  appendFileSync(keptPath, `${JSON.stringify(line)}\n`);
 }
 
 /**
@@ -284,7 +301,7 @@ export function acceptedRounds(dir: string): Set<number> {
  * @throws The filesystem error from writing the marker.
  */
 export function markRound(dir: string, round: number, processes: number): void {
-  writeFileSync(join(dir, roundFile(round)), `${JSON.stringify({ round, processes })}\n`);
+  writeFileSync(join(dir, roundMarkerFile(round)), `${JSON.stringify({ round, processes })}\n`);
 }
 
 /**
@@ -316,20 +333,60 @@ export function setAsideUnaccepted(dir: string): void {
 }
 
 /**
- * Runs a child on the runtime's executable, with the flags repset's children start with, and `tsx`
- * as the module a Node child imports first.
+ * Runs a child on a runtime without blocking the event loop, so a signal that stops the series is
+ * heard while it runs.
  *
  * @param runtime - The runtime the child runs on.
- * @param args - The script the child runs, then its arguments.
+ * @param args - The script it runs, then its arguments.
  * @param name - The process's name, which an error that it cannot start carries.
- * @returns How the child ended, once it ends; the event loop runs meanwhile, so a signal is heard.
+ * @returns How the child ended, once it ends.
+ * @throws Error naming the process when it cannot start, and the error the runtime lookup throws
+ *   when it cannot resolve `runtime`, for every child of that runtime.
+ */
+type RunChild = (runtime: Runtime, args: readonly string[], name: string) => Promise<RunEnd>;
+
+/**
+ * A series' child runner: it starts each child on the executable `find` resolves for its runtime,
+ * as repset's own children start, with the flags they start with and `tsx` as the module a Node
+ * child imports first. Each runtime is looked up once, at its first child, and every later child of
+ * that runtime starts on the same executable.
+ *
+ * @param find - Resolves a runtime to the executable its children start on, with the probe timeout
+ *   a repset run gets by default.
+ * @returns The runner.
+ */
+export function childRunner(find: typeof findRuntime = findRuntime): RunChild {
+  const lookups = new Map<Runtime, Promise<FoundRuntime>>();
+  return async (runtime, args, name) => {
+    let lookup = lookups.get(runtime);
+    if (lookup === undefined) {
+      lookup = find(runtime, { timeout: DEFAULT_TIMEOUT });
+      lookups.set(runtime, lookup);
+    }
+    const { executable } = await lookup;
+    return spawnedChild(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], name);
+  };
+}
+
+/**
+ * Runs `executable` as a child that ignores its input and output and writes its errors to this
+ * process's, without blocking the event loop, so a signal that stops the series is heard while it
+ * runs.
+ *
+ * @param executable - The program the child runs.
+ * @param args - The program's arguments.
+ * @param name - The process's name, which an error that it cannot start carries.
+ * @param env - The child's environment.
+ * @returns How the child ended, once it ends.
  * @throws Error naming the process when it cannot start.
  */
-export function runChild(runtime: Runtime, args: readonly string[], name: string): Promise<RunEnd> {
-  const executable = runtime === "node" ? process.execPath : runtime;
-  const child = spawn(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], {
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+export function spawnedChild(
+  executable: string,
+  args: readonly string[],
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<RunEnd> {
+  const child = spawn(executable, args, { env, stdio: ["ignore", "ignore", "inherit"] });
   return new Promise((resolveEnd, reject) => {
     child.once("error", (error) => {
       reject(new Error(`${name} cannot start: ${error.message}`, { cause: error }));

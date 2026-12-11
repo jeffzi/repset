@@ -2,8 +2,14 @@
  * Runs the contest scripts as commands: reads their counts, prints their lines and reports their
  * errors in one shape.
  */
-import { countFrom } from "../../../src/command-line.js";
-import { thrownMessage } from "../../../src/utils.js";
+import { countFrom } from "../../../src/cli/command-line.js";
+import { quotedList, thrownMessage } from "../../../src/utils.js";
+
+/**
+ * The longest line the design records' Markdown holds in a code block: the line length
+ * `.markdownlint-cli2.jsonc` gives MD013.
+ */
+export const MARKDOWN_WIDTH = 100;
 
 /**
  * Reads a command-line option's count of `least` or more.
@@ -21,6 +27,36 @@ export function countOption(option: string, text: string, least = 1): number {
     throw new Error(`${option} needs a whole number of ${String(least)} or more, got ${text}`);
   }
   return count;
+}
+
+/**
+ * Reads `--table`.
+ *
+ * @param text - The name given.
+ * @param names - The script's table names.
+ * @returns The name, as one of `names`.
+ * @throws Error listing `names` and naming `text` when `text` is none of them.
+ */
+export function tableOption<Name extends string>(text: string, names: readonly Name[]): Name {
+  const found = names.find((name) => name === text);
+  if (found === undefined) throw new Error(`--table needs ${quotedList(names, "or")}, got ${text}`);
+  return found;
+}
+
+/**
+ * Checks the options that wait for a quiet machine against `--load`.
+ *
+ * @param waitQuiet - Whether `--wait-quiet` is given.
+ * @param allowLoaded - Whether `--allow-loaded` is given.
+ * @param load - The busy workers `--load` asks for.
+ * @throws Error naming the options when `--allow-loaded` comes without `--wait-quiet`, or
+ *   `--wait-quiet` with a `--load` above 0.
+ */
+export function checkQuietOptions(waitQuiet: boolean, allowLoaded: boolean, load: number): void {
+  if (allowLoaded && !waitQuiet) throw new Error("--allow-loaded needs --wait-quiet");
+  if (load > 0 && waitQuiet) {
+    throw new Error("--load above 0 refuses --wait-quiet, whose wait would read the workers' load");
+  }
 }
 
 /** A command that prints lines, as {@link runCommand} runs it. */

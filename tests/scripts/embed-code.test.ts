@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 
 import { embedCode } from "../../scripts/embed-code.js";
-import { temporaryProject } from "../helpers/temporary-dir.js";
+import { temporaryProject } from "../temporary-dir.js";
 
 const FENCE = "```";
 
@@ -196,12 +196,11 @@ describe("embedCode", () => {
         "README.md": `${opener}\nstale\n<!-- /docs -->\n`,
       });
 
-      const changed = await embedCode([join(dir, "README.md")]);
+      await embedCode([join(dir, "README.md")]);
 
-      expect({ changed, markdown: read(dir, "README.md") }).toStrictEqual({
-        changed: [join(dir, "README.md")],
-        markdown: `${opener}\n${FENCE}ts\nexport const x = 1;\n${FENCE}\n<!-- /docs -->\n`,
-      });
+      expect(read(dir, "README.md")).toBe(
+        `${opener}\n${FENCE}ts\nexport const x = 1;\n${FENCE}\n<!-- /docs -->\n`,
+      );
     });
   });
 

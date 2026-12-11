@@ -18,19 +18,16 @@ This document groups the records by topic:
   - [9. Each process settles its own calls per sample](#9-each-process-settles-its-own-calls-per-sample)
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
-and some say when to measure the choice again. A record that embeds tables puts them last, under
-**Evidence.** Terms such as body, cell, sweep, p value, null distribution, family error rate, clock
-step, A/A contest, window of repetitions and spread are defined in the
-[glossary](README.md#glossary).
+and some say when to measure the choice again. A record that embeds tables puts them last, in a
+folded block under **Evidence.** Terms such as body, cell, sweep, p value, null distribution, family
+error rate, joint level, clock step, A/A contest, window of repetitions, spread and robust standard
+deviation are defined in the [glossary](README.md#glossary).
 
 The measured figures come from the report sets under `scripts/design/reports/`, listed with their
 machine, commit and load in [their README](../../scripts/design/reports/README.md). Each record
 names the scripts that read them and embeds the tables those scripts print, which
-`task design-tables` writes to `scripts/design/tables/`. Five A/A sets recur: `aa-m2-light-1` and
-`aa-m2-light-2` ran on the M2 Max lightly loaded, `aa-m2-load8` and `aa-m2-load16` under 8 and under
-16 busy workers, and `aa-runner` on a GitHub-hosted runner with an AMD EPYC 9V45. Each holds one run
-of `aa.bench.ts`: seven bodies, each a contest of two identical contenders, on Node and on Bun, at
-100 repetitions.
+`task design-tables` writes to `scripts/design/tables/`. Five A/A sets recur, from `aa-m2-light-1`
+to `aa-runner`. [The A/A sets](README.md#the-aa-sets) says what each set holds and where it ran.
 
 ## Scheduling
 
@@ -76,9 +73,9 @@ so repset keeps it for the cells where shared state does move both processes.
   No floor works for both quiet and noisy benchmarks. In the simulation of
   [record 4](#4-an-exact-signed-rank-test), at Bun's 1.9 % floor, one run ranks identical code 53 to
   55 % of the time at a 3 % normal spread. At Node's 6.2 %, it ranks identical code 5 to 13 % of the
-  time at 3 %, and 49 to 54 % at 8.9 %. At 8.9 % it finds 69 to 71 % of real 10 % gaps, and calls
-  3.5 to 8.9 % of them the wrong way. Each range spans the normal and contaminated models of
-  record 4.
+  time at 3 %, and 49 to 54 % at 8.9 %. At 8.9 % it calls a rank in 69 to 71 % of contests with a
+  real 10 % gap, and in 3.5 to 8.9 % of them it calls the rank the wrong way. Each range spans the
+  normal and contaminated models of record 4.
 - **Verdicts in a comparison tool such as gymrat.** Its unit is a revision, and it has no way to
   compare two contenders of one revision. Only repset starts the processes and knows which cases
   contend.
@@ -87,6 +84,9 @@ so repset keeps it for the cells where shared state does move both processes.
 
 **Evidence.** The figures in this record come from `uv run scripts/design/contests/noise.py` and
 `pairing.py`, run on each A/A set alone, and from `simulate.py` at its defaults.
+
+<details>
+<summary>Tables for record 1</summary>
 
 Two processes of identical code, per run:
 
@@ -126,7 +126,7 @@ node     700    59.7 %       aa-1us 0.2 %      aa-inlined 10.1 %  65x
 ```text
 Record 1: two processes of identical code
 runtime  pairs  largest gap  quietest body   noisiest body         noisiest/quietest
-bun      700    223.3 %      aa-each 0.0 %   aa-allocating 33.5 %  262183513067x
+bun      700    223.3 %      aa-each 0.0 %   aa-allocating 33.5 %  ∞
 node     700    56.1 %       aa-100us 0.1 %  aa-inlined 10.4 %     146x
 ```
 
@@ -532,6 +532,8 @@ contaminated  6.2 %  8.9 %          13.2 %        10 %  71 %    8.9 %
 
 <!-- /docs -->
 
+</details>
+
 ### 2. A random order per repetition, from a recorded seed
 
 Each repetition runs its contenders in a random order, drawn from a seeded generator. The report
@@ -573,6 +575,9 @@ from 1×.
 **Evidence.** The figures in this record come from
 `node --import tsx scripts/design/contests/analyze-aa.ts`, run on each A/A set alone; its `position`
 table, per run:
+
+<details>
+<summary>Tables for record 2</summary>
 
 <!-- docs CODE
   src="../../scripts/design/tables/analyze-aa-aa-m2-light-1-position.txt"
@@ -729,6 +734,8 @@ report  cell                    second/first  low      high     level    p      
 
 <!-- /docs -->
 
+</details>
+
 ## Judging
 
 ### 3. The statistic: the log ratio of two processes' medians
@@ -788,12 +795,12 @@ standard errors:
 
 Six find more in cells where slow processes are many or readings are quantized. Bun's `aa-1us` and
 `aa-50ns` in `aa-m2-light-1` are such cells, at both gaps, and so is Node's `aa-each` at 1 %, where
-6 find 5.65 ± 0.52 points more. Seven repetitions allow one dissent only at the smallest rank. A
-slow process that reads against the gap outranks every other repetition, so in such a cell the test
-passes only when all repetitions agree, and seven agree less often than six. Over each set's cells,
-the summary line's mean difference favors 7 in every set and at both gaps. Its interval holds zero
-on the M2 Max. On the runner it lies wholly below zero, from −12.24 % to −2.91 % at 1 % and from
-−15.90 % to −1.93 % at 5 %.
+6 find 5.65 ± 0.52 points more. Seven repetitions allow one dissent only at one of the two smallest
+ranks. A slow process that reads against the gap outranks every other repetition, so in such a cell
+the test passes only when all repetitions agree, and seven agree less often than six. Over each
+set's cells, the summary line's mean difference favors 7 in every set and at both gaps. Its interval
+holds zero on the M2 Max. On the runner it lies wholly below zero, from −12.24 % to −2.91 % at 1 %
+and from −15.90 % to −1.93 % at 5 %.
 
 The sign test never finds more than the signed rank at 7, in any cell of the five sets.
 
@@ -817,6 +824,9 @@ Exactness costs time as repetitions grow. On the M2 Max, lightly loaded, judging
 **Evidence.** The figures in this record come from `uv run scripts/design/contests/noise.py` on each
 lightly loaded A/A set, `simulate.py` at its defaults and on each A/A set, and
 `node --import tsx scripts/design/contests/judge-cost.ts` on the `judge-cost-m2` set.
+
+<details>
+<summary>Tables for record 4</summary>
 
 The slowest process, per lightly loaded run:
 
@@ -876,7 +886,7 @@ The resampled table, per run:
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  11.70 ± 0.72   28.70 ± 1.01   8.15 ± 0.61    -17.00 ± 0.88
 aa-100us           bun      5 %  100.00 ± 0.00  100.00 ± 0.00  100.00 ± 0.00  0.00 ± 0.00
@@ -918,7 +928,7 @@ gap 5 %: mean -1.22 % ± 0.98 %, 97.5 % interval -3.70 % to 1.25 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  16.25 ± 0.83   38.80 ± 1.09   11.70 ± 0.72   -22.55 ± 0.95
 aa-100us           bun      5 %  100.00 ± 0.00  100.00 ± 0.00  100.00 ± 0.00  0.00 ± 0.00
@@ -960,7 +970,7 @@ gap 5 %: mean -2.51 % ± 1.21 %, 97.5 % interval -5.57 % to 0.54 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  12.05 ± 0.73   22.00 ± 0.93   8.80 ± 0.63    -9.95 ± 0.77
 aa-100us           bun      5 %  38.20 ± 1.09   32.90 ± 1.05   32.70 ± 1.05   5.30 ± 0.52
@@ -1002,7 +1012,7 @@ gap 5 %: mean -0.85 % ± 1.11 %, 97.5 % interval -3.67 % to 1.97 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  10.55 ± 0.69   20.85 ± 0.91   6.80 ± 0.56    -10.30 ± 0.77
 aa-100us           bun      5 %  52.05 ± 1.12   46.30 ± 1.12   46.30 ± 1.12   5.75 ± 0.52
@@ -1044,7 +1054,7 @@ gap 5 %: mean -1.16 % ± 1.35 %, 97.5 % interval -4.57 % to 2.26 %
 -->
 
 ```text
-Record 8, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
+Record 4, resampled from A/A reports: slowdowns found in 2000 contests, in % ± standard error
 body               runtime  gap  rank 6         rank 7         sign 7         6 less 7
 aa-100us           bun      1 %  17.60 ± 0.85   25.65 ± 0.98   13.10 ± 0.75   -8.05 ± 0.80
 aa-100us           bun      5 %  83.60 ± 0.83   85.60 ± 0.79   81.00 ± 0.88   -2.00 ± 0.53
@@ -1094,6 +1104,8 @@ repetitions  timings  median s per pair
 
 <!-- /docs -->
 
+</details>
+
 ### 5. Holm over every pair of a contest
 
 repset corrects the p values of every pair of a contest with Holm's method, at a family error rate
@@ -1105,22 +1117,28 @@ differ, and assumes nothing about how the tests depend on each other. Each conte
 question, so repset does not correct across contests.
 
 The simulation of [record 4](#4-an-exact-signed-rank-test) runs 4 contenders at 8 repetitions on a
-grid of measured noise. Each grid point has a normal part, a share of slow processes and their
-shift, in standard deviations of the normal part. The points come from the slow-shape tables of
-`aa-m2-light-1` and `aa-runner`, over the cells that print no `n/a`. In each set they are the cells
-with the lowest, the median and the highest robust standard deviation, and the cell with the largest
-far share. A cell's far share is the share of its repetitions whose log ratio lies more than 3
-robust standard deviations from the median. Each point gives the cell's robust standard deviation,
-then its slow share and shift: the table's `robust SD`, `1-proc share` and `1-proc dist`, the far
-repetitions read as one slow process each. The first bullet gives the three tied cells' spread once:
+grid of measured noise. Each grid point has three parts: a normal part, a share of slow processes,
+and their shift in standard deviations of the normal part. The points come from the slow-shape
+tables of `aa-m2-light-1` and `aa-runner`, over the cells that print no `n/a`. In each set they are
+the cells with the lowest, the median and the highest robust standard deviation, and the cell with
+the largest far share. A cell's far share is the share of its repetitions whose log ratio lies more
+than 3 robust standard deviations from the median. A point's three parts are the table's
+`robust SD`, `1-proc share` and `1-proc dist`, which read the far repetitions as one slow process
+each:
 
-- From `aa-m2-light-1`: three cells tie at the lowest, 0.02 %, and the median falls among them. They
-  are Bun's `aa-setup-per-call` (21.7 % slow, 39.4 deviations), Node's `aa-50ns` (22.6 %, 117.5) and
-  Node's `aa-each` (31.3 %, 598.0), which also has the largest far share. The highest is Node's
-  `aa-inlined` (0.71 %, 22.6 %, 20.3).
-- From `aa-runner`: Node's `aa-1us` is the lowest (0.75 %, 3.6 %, 5.7), Node's `aa-setup-per-call`
-  the median (1.72 %, 0.5 %, 4.4) and Node's `aa-each` the highest (7.93 %, 0.5 %, 4.4). Node's
-  `aa-allocating` has the largest far share (0.91 %, 16.1 %, 12.4).
+| Set             | Cell                     | Chosen as                       | Normal part | Slow share | Shift |
+| --------------- | ------------------------ | ------------------------------- | ----------: | ---------: | ----: |
+| `aa-m2-light-1` | Bun `aa-setup-per-call`  | Lowest, tied                    |      0.02 % |     21.7 % |  39.4 |
+| `aa-m2-light-1` | Node `aa-50ns`           | Lowest, tied                    |      0.02 % |     22.6 % | 117.5 |
+| `aa-m2-light-1` | Node `aa-each`           | Lowest, tied; largest far share |      0.02 % |     31.3 % | 598.0 |
+| `aa-m2-light-1` | Node `aa-inlined`        | Highest                         |      0.71 % |     22.6 % |  20.3 |
+| `aa-runner`     | Node `aa-1us`            | Lowest                          |      0.75 % |      3.6 % |   5.7 |
+| `aa-runner`     | Node `aa-setup-per-call` | Median                          |      1.72 % |      0.5 % |   4.4 |
+| `aa-runner`     | Node `aa-each`           | Highest                         |      7.93 % |      0.5 % |   4.4 |
+| `aa-runner`     | Node `aa-allocating`     | Largest far share               |      0.91 % |     16.1 % |  12.4 |
+
+In `aa-m2-light-1`, three cells tie at the lowest robust standard deviation, and the median falls
+among them.
 
 Each point runs under a contaminated model with those slow processes, and under a normal model with
 the same normal part. Over the grid, Holm over every pair made a false claim 3.8 to 5.0 % of the
@@ -1128,7 +1146,7 @@ time under the normal model and 3.7 to 4.8 % under the contaminated one. At 2000
 near 5 % has a standard error of √(0.05 × 0.95 / 2000) ≈ 0.49 points. No figure sits above 5 %, and
 the lowest sits 1.3 points under it. Without a correction, a false claim came 16.9 to 19.7 % of the
 time. With contenders 1 %, 2 % and 3 % slower than the first, Holm over every pair found 2 to 100 %
-of the real gaps, depending on the point; at 5 %, 10 % and 15 %, it found 31 to 100 %.
+of the real gaps, depending on the point. At 5 %, 10 % and 15 %, it found 31 to 100 %.
 
 **Tried instead.**
 
@@ -1141,8 +1159,10 @@ of the real gaps, depending on the point; at 5 %, 10 % and 15 %, it found 31 to 
   claims made. It allows false rank claims, and with a few pairs it adds little power.
 - **Testing only neighbors after sorting.** It tests 3 of a contest's 6 pairs, so it can find at
   most half of all real gaps. On the pairs it does test, it found 1 to 100 % of 1 % gaps and 15 to
-  100 % of 5 % gaps. At no grid point and under neither model did it find more there than Holm over
-  every pair. It never tests first against last, so its ranks rest on claims no test made.
+  100 % of 5 % gaps. It corrects over 3 pairs where Holm over every pair corrects over 6, so on
+  those 3 pairs it rejects everything Holm over every pair does, and sometimes more. The table does
+  not show that comparison: its `tested` column for Holm over every pair covers all 6 pairs, the
+  wider gaps included. It never tests first against last, so its ranks rest on claims no test made.
 - **A Friedman test with rank-based follow-up tests**, which ranks the contenders within each
   repetition and compares those ranks. Each pair's result depends on which other contenders are in
   the contest.
@@ -1152,6 +1172,9 @@ of the real gaps, depending on the point; at 5 %, 10 % and 15 %, it found 31 to 
 **Evidence.** The simulated figures in this record come from
 `uv run scripts/design/contests/simulate.py` at its defaults: seed 7 and 2000 contests per figure.
 Its docstring names the file each grid point was read from.
+
+<details>
+<summary>Tables for record 5</summary>
 
 <!-- docs CODE
   src="../../scripts/design/tables/noise-aa-m2-light-1-slow-shape.txt"
@@ -1272,6 +1295,8 @@ normal        0.91 %        Holm, neighbors   1.0 %   29 %     58 %        50 % 
 
 <!-- /docs -->
 
+</details>
+
 ### 6. The effect: a Hodges–Lehmann ratio with an exact interval
 
 The ratio a contest shows for a pair, such as `1.08×`, is e raised to the Hodges–Lehmann estimate of
@@ -1309,6 +1334,9 @@ because it agrees with the test by construction, not only in these windows.
 
 **Evidence.** The figures in this record come from `uv run scripts/design/contests/estimate.py`, run
 on each A/A set alone:
+
+<details>
+<summary>Tables for record 6</summary>
 
 <!-- docs CODE
   src="../../scripts/design/tables/estimate-aa-m2-light-1-disagreement.txt"
@@ -1385,6 +1413,8 @@ all      182           14                          7            0
 
 <!-- /docs -->
 
+</details>
+
 ### A worked example: one proven pair
 
 The contest in `examples/compare.bench.ts` removes duplicates from 2000 words three ways. One run on
@@ -1453,6 +1483,9 @@ So the measurement backs a floor, since every factor kept every verdict right, b
 **Evidence.** The figures in this record come from
 `node --import tsx scripts/design/contests/analyze-aa.ts` on `aa-m2-light-1`, and `analyze-gaps.ts`
 on `floor-m2`:
+
+<details>
+<summary>Tables for record 7</summary>
 
 <!-- docs CODE
   src="../../scripts/design/tables/analyze-aa-aa-m2-light-1-timer.txt"
@@ -1539,8 +1572,8 @@ node floor-over-2       2×      70       70        0 of 70  4.19 %
 node floor-under-1: base called faster 4/5 (80 %), slow 0, tie 1, failed 0
   slow/base: +0.66 %, interval +0.66 % to +0.66 % (95.00 %), p 4.22e-113, n 500
   per-repetition sd 0.82 %, scaled MAD 0.00 %
-  6 repetitions more than 5 % from the estimate: +7.54 %, +7.39 %, +7.89 %, +7.00 %, -6.08 %,
-    -6.55 %
+  6 repetitions more than a factor of 1.05 from the estimate: +7.54 %, +7.39 %, +7.89 %, +7.00 %,
+    -6.08 %, -6.55 %
   tie in run 1: p 3.19e-13, repetitions +0.42 %, +0.83 %, +0.49 %, +0.49 %, +0.83 %, +0.83 %,
     +0.83 %, +0.83 %, +0.83 %, +0.83 %, +0.83 %, +0.49 %, +0.83 %, +0.49 %, +0.42 %, +0.83 %,
     +0.83 %, +0.49 %, +0.83 %, +0.49 %, +0.49 %, +0.83 %, +0.83 %, +0.42 %, +0.83 %, +0.51 %,
@@ -1555,23 +1588,25 @@ node floor-under-1: base called faster 4/5 (80 %), slow 0, tie 1, failed 0
 node floor-1-to-1.25: base called faster 5/5 (100 %), slow 0, tie 0, failed 0
   slow/base: +0.66 %, interval +0.66 % to +0.66 % (95.00 %), p 3.92e-103, n 500
   per-repetition sd 0.63 %, scaled MAD 0.02 %
-  2 repetitions more than 5 % from the estimate: -6.53 %, -6.55 %
+  2 repetitions more than a factor of 1.05 from the estimate: -6.53 %, -6.55 %
 node floor-1.25-to-1.5: base called faster 5/5 (100 %), slow 0, tie 0, failed 0
   slow/base: +0.68 %, interval +0.68 % to +0.68 % (95.00 %), p 3.00e-108, n 500
   per-repetition sd 0.82 %, scaled MAD 0.00 %
-  6 repetitions more than 5 % from the estimate: -6.07 %, +6.96 %, +6.95 %, -4.29 %, -6.52 %,
-    -5.66 %
+  6 repetitions more than a factor of 1.05 from the estimate: -6.07 %, +6.96 %, +6.95 %, -4.29 %,
+    -6.52 %, -5.66 %
 node floor-1.5-to-2: base called faster 5/5 (100 %), slow 0, tie 0, failed 0
   slow/base: +1.17 %, interval +1.17 % to +1.17 % (95.00 %), p 6.11e-151, n 500
   per-repetition sd 0.17 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 node floor-over-2: base called faster 5/5 (100 %), slow 0, tie 0, failed 0
   slow/base: +1.34 %, interval +1.34 % to +1.38 % (95.00 %), p 6.11e-151, n 500
   per-repetition sd 0.28 %, scaled MAD 0.23 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 ```
 
 <!-- /docs -->
+
+</details>
 
 ## How many repetitions
 
@@ -1586,9 +1621,11 @@ agreeing, and only the smallest rank dissenting. So the smallest two-sided p one
 / 2ⁿ. Holm's strictest step is 0.05 / pairs, and the default count is the smallest n where 4 / 2ⁿ
 passes it.
 
-That gives 7 repetitions for two contenders, 8 for three and 12 for eight. The argument covers a
-dissent at the smallest rank only: a dissenting repetition at a larger rank still blocks the test. A
-slow process is a normal event, so one must not veto a real gap. The default is the fewest a verdict
+That gives 7 repetitions for two contenders, 8 for three and 12 for eight. The argument counts a
+dissent at the smallest rank. A dissent at the second-smallest rank allows 6 / 2ⁿ. That also passes
+the strictest step for two contenders at 7, at 0.047, and for eight at 12, but not for three at 8. A
+dissenting repetition at any larger rank blocks the strictest step at all three counts. A slow
+process is a normal event, so one must not veto a real gap. The default is the fewest a verdict
 needs, not the count that settles noisy benchmarks. When the test leaves a pair tied, the table
 suggests twice as many repetitions, through `--contest-repetition-count`. A pair tied on the timer
 gets no such suggestion, since more repetitions do not help.
@@ -1627,6 +1664,9 @@ cells.
 `gaps-m2`, and `uv run scripts/design/contests/simulate.py` at its defaults. Each set came from
 `node --import tsx scripts/design/contests/run.ts`, which records the machine, the runtimes, the
 repset commit and the load in the set's header.
+
+<details>
+<summary>Tables for record 8</summary>
 
 The cells, per run:
 
@@ -1983,15 +2023,15 @@ The known gaps, and the simulated 6 and 7:
 node gap-2: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
   slow/base: +1.94 %, interval +1.94 % to +1.94 % (95.00 %), p 1.43e-42, n 140
   per-repetition sd 0.23 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 node gap-5: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
   slow/base: +5.07 %, interval +5.07 % to +5.07 % (95.00 %), p 1.43e-42, n 140
   per-repetition sd 0.27 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 node gap-15: base called faster 20/20 (100 %), slow 0, tie 0, failed 0
   slow/base: +15.21 %, interval +14.95 % to +15.21 % (95.00 %), p 1.43e-42, n 140
   per-repetition sd 0.31 %, scaled MAD 0.00 %
-  0 repetitions more than 5 % from the estimate: none
+  0 repetitions more than a factor of 1.05 from the estimate: none
 ```
 
 <!-- /docs -->
@@ -2012,11 +2052,14 @@ contaminated  3.0 %          4.4 %         7            5 %  70 %         51 %
 
 <!-- /docs -->
 
+</details>
+
 ### 9. Each process settles its own calls per sample
 
 No calls-per-sample count carries across repetitions: each process settles its own. A count fixed
 with the `REPSET_CALLS_PER_SAMPLE` environment variable is the exception: every process runs it, and
-the verdict then holds only at that count.
+the verdict then holds only at that count. Each process also keeps the full timing budget (see
+[each process keeps the full budget](timing.md#17-each-process-keeps-the-full-budget)).
 
 **Why.** A verdict must replicate everything that is not the contender, and processes settle
 different counts. In `aa-m2-light-1`, the processes of Bun's allocating body settled counts from
@@ -2039,15 +2082,15 @@ Bun.
 
 **Tried instead.** A count frozen from the first repetition.
 
-Each process also keeps the full timing budget (see
-[each process keeps the full budget](timing.md#17-each-process-keeps-the-full-budget)).
-
 **Revisit when** Node or Bun is bumped: rerun the count pairs and the count sweep, and read both
 again.
 
 **Evidence.** The figures in this record come from `uv run scripts/design/contests/noise.py` on
 `aa-m2-light-1`, and from `node --import tsx scripts/design/contests/count.ts` on the
 `count-sweep-*` and `count-pair-*` sets.
+
+<details>
+<summary>Tables for record 9</summary>
 
 Settled counts in `aa-m2-light-1`:
 
@@ -2122,12 +2165,12 @@ The sweep, per case and runtime:
 
 ```text
 # each count over 688: Hodges–Lehmann ratio, exact interval, signed-rank p
-count  ratio to 688      low     high   level         p
-   22       +4.44 %  +4.37 %  +4.50 %  99.0 %  0.000488
-   43       +0.93 %  +0.86 %  +0.99 %  99.0 %  0.000488
-   86       +0.93 %  +0.86 %  +0.99 %  99.0 %  0.000488
-  172       +0.43 %  +0.19 %  +0.49 %  99.0 %  0.000977
-  344       +0.19 %  +0.12 %  +0.31 %  99.0 %  0.000488
+count  ratio to 688      low     high   level        p
+   22       +4.44 %  +4.37 %  +4.50 %  99.0 %  4.88e-4
+   43       +0.93 %  +0.86 %  +0.99 %  99.0 %  4.88e-4
+   86       +0.93 %  +0.86 %  +0.99 %  99.0 %  4.88e-4
+  172       +0.43 %  +0.19 %  +0.49 %  99.0 %  9.77e-4
+  344       +0.19 %  +0.12 %  +0.31 %  99.0 %  4.88e-4
 ```
 
 <!-- /docs -->
@@ -2139,12 +2182,12 @@ count  ratio to 688      low     high   level         p
 
 ```text
 # each count over 292: Hodges–Lehmann ratio, exact interval, signed-rank p
-count  ratio to 292      low      high   level         p
-    9       +4.24 %  +2.25 %   +4.24 %  99.0 %  0.000488
-   18       +1.28 %  +0.29 %   +2.27 %  99.0 %  0.000488
-   37       +0.49 %  +0.42 %  +10.25 %  99.0 %  0.000488
-   73       +0.37 %  +0.31 %   +0.37 %  99.0 %  0.000488
-  146       +0.12 %  +0.00 %   +0.12 %  99.0 %   0.00146
+count  ratio to 292      low      high   level        p
+    9       +4.24 %  +2.25 %   +4.24 %  99.0 %  4.88e-4
+   18       +1.28 %  +0.29 %   +2.27 %  99.0 %  4.88e-4
+   37       +0.49 %  +0.42 %  +10.25 %  99.0 %  4.88e-4
+   73       +0.37 %  +0.31 %   +0.37 %  99.0 %  4.88e-4
+  146       +0.12 %  +0.00 %   +0.12 %  99.0 %  0.00146
 ```
 
 <!-- /docs -->
@@ -2156,12 +2199,12 @@ count  ratio to 292      low      high   level         p
 
 ```text
 # each count over 36: Hodges–Lehmann ratio, exact interval, signed-rank p
-count  ratio to 36      low     high   level         p
-    1      +0.26 %  +0.08 %  +2.43 %  99.0 %  0.000488
-    2      +0.14 %  +0.08 %  +0.26 %  99.0 %  0.000488
-    5      +0.16 %  +0.07 %  +0.56 %  99.0 %  0.000488
-    9      +0.12 %  +0.06 %  +0.24 %  99.0 %   0.00244
-   18      +0.06 %  -0.12 %  +0.24 %  99.0 %     0.146
+count  ratio to 36      low     high   level        p
+    1      +0.26 %  +0.08 %  +2.43 %  99.0 %  4.88e-4
+    2      +0.14 %  +0.08 %  +0.26 %  99.0 %  4.88e-4
+    5      +0.16 %  +0.07 %  +0.56 %  99.0 %  4.88e-4
+    9      +0.12 %  +0.06 %  +0.24 %  99.0 %  0.00244
+   18      +0.06 %  -0.12 %  +0.24 %  99.0 %    0.146
 ```
 
 <!-- /docs -->
@@ -2173,12 +2216,12 @@ count  ratio to 36      low     high   level         p
 
 ```text
 # each count over 28: Hodges–Lehmann ratio, exact interval, signed-rank p
-count  ratio to 28      low     high   level         p
-    1      +0.00 %  +0.00 %  +1.40 %  99.0 %    0.0151
-    2      +0.00 %  +0.00 %  +0.82 %  99.0 %  0.000488
-    4      +0.00 %  -1.26 %  +1.40 %  99.0 %    0.0781
-    7      +0.00 %  +0.00 %  +1.40 %  99.0 %  0.000488
-   14      +0.00 %  +0.00 %  +0.18 %  99.0 %  0.000488
+count  ratio to 28      low     high   level        p
+    1      +0.00 %  +0.00 %  +1.40 %  99.0 %   0.0151
+    2      +0.00 %  +0.00 %  +0.82 %  99.0 %  4.88e-4
+    4      +0.00 %  -1.26 %  +1.40 %  99.0 %   0.0781
+    7      +0.00 %  +0.00 %  +1.40 %  99.0 %  4.88e-4
+   14      +0.00 %  +0.00 %  +0.18 %  99.0 %  4.88e-4
 ```
 
 <!-- /docs -->
@@ -2328,3 +2371,5 @@ count  ratio to 4      low     high   level      p
 ```
 
 <!-- /docs -->
+
+</details>

@@ -9,24 +9,32 @@ import {
   gapOf,
   hodgesLehmann,
   isTimed,
-  logRatios as judgedLogRatios,
   signedRankInterval,
   signedRankP,
   type TimedResult,
 } from "../../../src/judge.js";
 import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
+import { medianOf } from "../../../src/run.js";
 import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
+import { pText } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
-import { CONSOLE_OUTPUT, runCommand } from "./command.js";
+import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 
 /**
- * The fewest repetitions a window can hold for an interval at level `1 − ALPHA` to exist, and the
- * fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
+ * The fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
  */
 export const MIN_WINDOW = fewestRepetitions(1);
 
 /** The repetitions repset runs for a two-contender contest that measures time and sets no count. */
 export const DEFAULT_WINDOW = repetitionsOf(2, { measure: ["time"] });
+
+/** What a table prints where a statistic has no value. */
+export const NOT_AVAILABLE = "n/a";
+
+/** The median of `values` with `digits` decimals, or {@link NOT_AVAILABLE} when there is none. */
+export function medianText(values: readonly number[], digits: number): string {
+  return values.length === 0 ? NOT_AVAILABLE : medianOf(values).toFixed(digits);
+}
 
 /** The timer resolutions per call a window's gap is held to when `--floor-factors` is not given. */
 export const DEFAULT_FLOOR_FACTORS = "1,1.25,1.5,2";
@@ -34,8 +42,6 @@ export const DEFAULT_FLOOR_FACTORS = "1,1.25,1.5,2";
 /** One window of a contest's log ratios, read as a contest of its own would be. */
 export interface Window {
   readonly estimate: number;
-  /** Half the width of its 95 % interval, in log ratio. */
-  readonly halfWidth: number;
   /** Whether it holds enough nonzero log ratios to reach `p ≤ ALPHA` at all. */
   readonly passable: boolean;
   readonly passing: boolean;
@@ -109,26 +115,6 @@ export function timedContender(
 }
 
 /**
- * Reads the per-repetition `ln(median_b / median_a)` of two contenders' process medians, as the
- * contest judges them.
- *
- * @param report - The report holding the contest's results.
- * @param contest - The contest, on one runtime.
- * @param a - The case id of the denominator's contender.
- * @param b - The case id of the numerator's contender.
- * @returns The log ratios, one per repetition in repetition order, or `null` when either
- *   contender failed, was not timed or is absent.
- * @throws RangeError When one contender timed a repetition the other did not; the message names
- *   both contenders and the repetitions each ran alone.
- */
-export function logRatios(report: Report, contest: Contest, a: string, b: string): number[] | null {
-  const denominator = timedContender(report, contest, a);
-  const numerator = timedContender(report, contest, b);
-  if (denominator === undefined || numerator === undefined) return null;
-  return judgedLogRatios(denominator, numerator);
-}
-
-/**
  * Reads the per-repetition `ln(second / first)` of a contest: the median of the process that ran
  * second in a repetition over the median of the one that ran first, whichever contenders they are.
  *
@@ -171,19 +157,14 @@ function windowsOf(ratios: readonly number[], window: number): number[][] {
  * @param ratios - The per-repetition log ratios, in repetition order.
  * @param window - The repetitions in one window; the ratios left over after the last full window
  *   are dropped.
- * @returns Each window's estimate, 95 % half-width, and whether it can pass and passes `p ≤ ALPHA`.
- * @throws RangeError When `window` is too few for an interval at 95 %.
+ * @returns Each window's estimate, and whether it can pass and passes `p ≤ ALPHA`.
  */
 export function readWindows(ratios: readonly number[], window: number): Window[] {
-  return windowsOf(ratios, window).map((slice) => {
-    const [low, high] = signedRankInterval(slice, 1 - ALPHA);
-    return {
-      estimate: hodgesLehmann(slice),
-      halfWidth: (high - low) / 2,
-      passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
-      passing: signedRankP(slice) <= ALPHA,
-    };
-  });
+  return windowsOf(ratios, window).map((slice) => ({
+    estimate: hodgesLehmann(slice),
+    passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
+    passing: signedRankP(slice) <= ALPHA,
+  }));
 }
 
 /** Whether a window passes and its gap exceeds `factor` timer resolutions per call. */
@@ -199,27 +180,11 @@ export function clearsFloor(window: Window, factor: number, resolution: number):
  * @throws Error naming `text` when a factor is not a number above 0.
  */
 function floorFactorsOption(text: string): number[] {
-  const factors = text.split(",").map((part) => (part.trim() === "" ? Number.NaN : Number(part)));
+  const factors = text.split(",").map(Number);
   if (factors.some((factor) => !Number.isFinite(factor) || factor <= 0)) {
     throw new Error(`--floor-factors needs numbers above 0, separated by commas, got ${text}`);
   }
   return factors;
-}
-
-/**
- * Reads `--table`.
- *
- * @param text - The name given.
- * @param names - The script's table names.
- * @returns The name, as one of `names`.
- * @throws RangeError listing `names` when `text` is none of them.
- */
-function tableOption<Name extends string>(text: string, names: readonly Name[]): Name {
-  const found = names.find((name) => name === text);
-  if (found === undefined) {
-    throw new RangeError(`--table names one of ${names.join(", ")}, got ${text}`);
-  }
-  return found;
 }
 
 /**
@@ -230,7 +195,7 @@ function tableOption<Name extends string>(text: string, names: readonly Name[]):
  * @returns The report paths, the floor factors and the table.
  * @throws Error naming `--floor-factors`' text when a factor is not a number above 0, or saying no
  *   report is named when there is no path.
- * @throws RangeError listing `tables` when `--table` names none of them.
+ * @throws Error listing `tables` when `--table` names none of them.
  */
 export function analysisOptions(
   tables: readonly string[],
@@ -252,7 +217,7 @@ export function analysisOptions(
  * @param names - The script's table names.
  * @param table - The one table asked for, `undefined` for all of them.
  * @returns `names`, or the one name asked for.
- * @throws RangeError listing `names` when `table` is none of them.
+ * @throws Error listing `names` when `table` is none of them.
  */
 export function tableNames<Name extends string>(
   names: readonly Name[],
@@ -330,7 +295,7 @@ export function estimateLine(ratios: readonly number[], level: number): string {
   const [low, high] = signedRankInterval(ratios, level);
   return (
     `${percent(hodgesLehmann(ratios))}, interval ${percent(low)} to ${percent(high)}` +
-    ` (${percentOf(level, 2)}), p ${signedRankP(ratios).toPrecision(3)}, n ${ratios.length}`
+    ` (${percentOf(level, 2)}), p ${pText(signedRankP(ratios))}, n ${ratios.length}`
   );
 }
 

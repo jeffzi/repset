@@ -15,6 +15,13 @@ const REPSET = "repset";
 const VARIANT = "unrolled";
 const BODY = "loop";
 
+/**
+ * The first `roundsForPower` call that reaches `ROUNDS_CAP` fills its power cache for every round count,
+ * about a second on its own and over 5 s on a busy CI runner under coverage. Every describe that
+ * can make that call first carries this timeout.
+ */
+const POWER_CACHE_TIMEOUT_MS = 15_000;
+
 /** Where a variant's readings were taken. */
 interface Place {
   readonly body?: string;
@@ -103,7 +110,7 @@ describe("fisherPower", () => {
   );
 });
 
-describe("roundsForPower", () => {
+describe("roundsForPower", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
   // Expected values from the scipy power above, run once: the smallest n from 1 whose power is at
   // least 0.8.
   it.each([{ shares: [0.2, 0.7], level: 0.025, rounds: 20 }])(
@@ -124,7 +131,7 @@ describe("roundsForPower", () => {
   });
 });
 
-describe("analysisLines' processes table", () => {
+describe("analysisLines' processes table", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
   const readings = [
     ...readingsOf(REPSET, [10, 10.5, 11.5, 12, 9.95]),
     ...readingsOf(VARIANT, [9, null, 9.5, 9.8, 9.85]),
@@ -167,7 +174,7 @@ describe("analysisLines' processes table", () => {
   });
 });
 
-describe("analysisLines' comparison tables", () => {
+describe("analysisLines' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
   it("reads the ratio over the rounds both read, its interval at 1 less 0.05 over the comparisons", () => {
     const logs = [0.01, 0.03, 0.02, 0.05, 0.04, 0.07, 0.06, 0.08];
     const repset = Array.from({ length: 9 }, (_, index) => 100 + index);

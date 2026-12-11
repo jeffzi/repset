@@ -6,10 +6,15 @@
 // `fn` fills the list from the pool, and `teardown` returns the vectors to the pool after the
 // call, off the clock.
 //
-// repset may set up several calls before it runs any of them, so their states are alive together,
-// and it may tear a state down without running `fn` on it. Reserving in `setup` grows the pool, off
-// the clock, until it holds a vector for every reservation not yet taken, and `teardown` cancels
-// what its call did not take: the pool never assumes one call at a time.
+// A pool's payoff is the bytes it saves, so measure memory as well as time:
+//
+//   npx repset pool.bench.ts --measure time,memory
+//
+// To read `memory` or `retained`, repset sets up every call of a sample before it runs the first,
+// so their states are alive together, and it tears down states it never passes to `fn`. Reserving
+// in `setup` grows the pool, off the clock, until it holds a vector for every reservation not yet
+// taken, and `teardown` cancels what its call did not take: the pool never assumes one call at a
+// time.
 import { bench } from "repset";
 
 const VECTORS_PER_CALL = 100;

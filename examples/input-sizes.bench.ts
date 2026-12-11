@@ -1,10 +1,10 @@
 // Scenario: see how each implementation scales with the size of its input.
 //
-// Register one benchmark per size in a loop, with the size as the last segment of the name. `setup`
-// builds each input off the clock, once, and every call of `fn` reads it. A shared state fits here
-// because a search leaves its input as it found it.
+// Register one contest per size in a loop, with the size as the last segment of the name. Both
+// contenders share `setup`, which builds each input off the clock, once, and every call of `fn`
+// reads it. A shared state fits here because a search leaves its input as it found it.
 //
-//   npx repset input-sizes.bench.ts --filter '/10000$'
+//   npx repset input-sizes.bench.ts --filter '^search/10000/'
 import { bench } from "repset";
 
 const SIZES = [100, 10_000];
@@ -16,11 +16,8 @@ interface SearchInput {
 
 function sortedInput(size: number): SearchInput {
   const values = Array.from({ length: size }, (_, index) => index * 2);
-  // Searching for a value near the end makes the linear search walk most of the array.
-  const target = values.at(-2);
-  if (target === undefined) {
-    throw new RangeError(`a search input needs at least 2 values, got ${String(size)}`);
-  }
+  // The second-to-last value, so the linear search walks most of the array.
+  const target = (size - 2) * 2;
   return { values, target };
 }
 
@@ -42,6 +39,8 @@ function binarySearch({ values, target }: SearchInput): number {
 }
 
 for (const size of SIZES) {
-  bench(`search/linear/${String(size)}`, { setup: () => sortedInput(size), fn: linearSearch });
-  bench(`search/binary/${String(size)}`, { setup: () => sortedInput(size), fn: binarySearch });
+  bench(`search/${String(size)}`, {
+    setup: () => sortedInput(size),
+    fn: { linear: linearSearch, binary: binarySearch },
+  });
 }

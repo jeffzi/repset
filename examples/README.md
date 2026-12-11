@@ -9,9 +9,9 @@ New to repset? The [main README](../README.md) explains `bench()`, `setup` and `
 | File                   | Scenario                                                      | Shows                                 |
 | ---------------------- | ------------------------------------------------------------- | ------------------------------------- |
 | [compare.bench.ts]     | Compare implementations of the same task                      | a contest: `fn` as a record           |
-| [input-sizes.bench.ts] | See how each implementation scales with the size of its input | `setup`, one benchmark per size       |
+| [input-sizes.bench.ts] | See how each implementation scales with the size of its input | a contest per size, sharing `setup`   |
 | [in-place.bench.ts]    | Time a function that changes its input                        | `setupPerCall`                        |
-| [pool.bench.ts]        | Give back what a call took from a pool                        | `teardown` with `setupPerCall`        |
+| [pool.bench.ts]        | Give back what a call took from a pool                        | `teardown`, `--measure time,memory`   |
 | [repset.config.ts]     | Keep a project's options in one file                          | `defineConfig`, `include`, `runtimes` |
 
 ## Run the examples
@@ -50,8 +50,9 @@ the `mise exec --` prefix: add it unless mise is active in your shell.
 | `node ../dist/cli.js compare.bench.ts`              | Run only the cases in that file                                          |
 | `node ../dist/cli.js --filter '^dedupe/'`           | Run the cases whose id starts with `dedupe/`                             |
 | `node ../dist/cli.js --contest-repetition-count 14` | Run each contest in 14 repetitions instead of the default                |
-| `node ../dist/cli.js --filter '/10000$'`            | Run the cases whose id ends with `/10000`                                |
+| `node ../dist/cli.js --filter '^search/10000/'`     | Run the contenders of the `search/10000` contest                         |
 | `node ../dist/cli.js --runtime node`                | Run on Node alone, overriding the config's `runtimes`                    |
+| `node ../dist/cli.js --measure time,memory`         | Measure each case's time and the heap bytes one call allocates           |
 | `node ../dist/cli.js -o report.json`                | Also write the JSON (JavaScript Object Notation) report to `report.json` |
 
 [compare.bench.ts]: compare.bench.ts

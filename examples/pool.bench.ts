@@ -1,20 +1,16 @@
 // Scenario: give back what a call took, with `teardown`.
 //
-// A game loop often takes objects from a pool instead of allocating them. A pool drains as calls
-// take from it, so without `teardown` the first calls would empty it, and every later call would
-// time allocation instead. Here `setup` hands each call an empty list and reserves its vectors,
-// `fn` fills the list from the pool, and `teardown` returns the vectors to the pool after the
-// call, off the clock.
+// A game loop often takes objects from a pool instead of allocating them. This contest compares the
+// two. A pool drains as calls take from it, so without `teardown` every later call would find it
+// empty and time allocation instead. Here `setup` hands each call empty lists, `fn` fills one, and
+// `teardown` returns the vectors `pool` took, off the clock. `allocate` takes none, so after its
+// calls `teardown` has nothing to return.
 //
-// A pool's payoff is the bytes it saves, so measure memory as well as time:
+// A pool's payoff is the bytes it saves, so measure memory as well as time. repset reads memory on
+// Node only. `repset.config.ts` here already asks for both measures; in a project whose config does
+// not, add the flag:
 //
 //   npx repset pool.bench.ts --measure time,memory
-//
-// To read `memory` or `retained`, repset sets up every call of a sample before it runs the first,
-// so their states are alive together, and it tears down states it never passes to `fn`. Reserving
-// in `setup` grows the pool, off the clock, until it holds a vector for every reservation not yet
-// taken, and `teardown` cancels what its call did not take: the pool never assumes one call at a
-// time.
 import { bench } from "repset";
 
 const VECTORS_PER_CALL = 100;
@@ -24,56 +20,41 @@ interface Vector {
   y: number;
 }
 
-class VectorPool {
-  readonly #free: Vector[] = [];
-  /** Vectors reserved by calls that have not taken them yet. */
-  #reserved = 0;
-
-  /** Reserves `count` vectors for a call, growing the pool so every reserved vector is free. */
-  reserve(count: number): void {
-    this.#reserved += count;
-    while (this.#free.length < this.#reserved) this.#free.push({ x: 0, y: 0 });
-  }
-
-  /** Gives back `count` reservations a call did not take. */
-  cancel(count: number): void {
-    this.#reserved -= count;
-  }
-
-  /** A reserved vector set to `(x, y)`, taken from the pool, or allocated when the pool is empty. */
-  acquire(x: number, y: number): Vector {
-    const vector = this.#free.pop() ?? { x: 0, y: 0 };
-    this.#reserved -= 1;
-    vector.x = x;
-    vector.y = y;
-    return vector;
-  }
-
-  release(vector: Vector): void {
-    this.#free.push(vector);
-  }
+/** The empty lists a call starts from: each contender fills its own. */
+interface VectorLists {
+  readonly allocated: Vector[];
+  readonly taken: Vector[];
 }
 
-const pool = new VectorPool();
+/** The pool: the vectors no call is using. */
+const free: Vector[] = [];
 
-bench("vectors/allocate", () => {
-  const vectors: Vector[] = [];
-  for (let index = 0; index < VECTORS_PER_CALL; index++) vectors.push({ x: index, y: -index });
-  return vectors;
-});
+/** A vector set to `(x, y)`, taken from the pool, or allocated when the pool is empty. */
+function acquire(x: number, y: number): Vector {
+  const vector = free.pop() ?? { x: 0, y: 0 };
+  vector.x = x;
+  vector.y = y;
+  return vector;
+}
 
-bench("vectors/pool", {
-  setup: (): Vector[] => {
-    pool.reserve(VECTORS_PER_CALL);
-    return [];
+bench("vectors", {
+  setup: (): VectorLists => ({ allocated: [], taken: [] }),
+  fn: {
+    allocate: ({ allocated }) => {
+      for (let index = 0; index < VECTORS_PER_CALL; index++) {
+        allocated.push({ x: index, y: -index });
+      }
+      return allocated;
+    },
+    pool: ({ taken }) => {
+      for (let index = 0; index < VECTORS_PER_CALL; index++) {
+        taken.push(acquire(index, -index));
+      }
+      return taken;
+    },
   },
-  fn: (taken) => {
-    for (let index = 0; index < VECTORS_PER_CALL; index++) taken.push(pool.acquire(index, -index));
-    return taken;
-  },
-  teardown: (taken) => {
-    for (const vector of taken) pool.release(vector);
-    pool.cancel(VECTORS_PER_CALL - taken.length);
+  teardown: ({ taken }) => {
+    free.push(...taken);
   },
   setupPerCall: true,
 });

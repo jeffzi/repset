@@ -3,10 +3,11 @@
 """Writes tests/fixtures/signed-rank.json, the expected values tests/signed-rank.test.ts checks.
 
 Each case holds its differences beside `p`, the two-sided exact signed-rank p value with zeros
-dropped (scipy's exact `wilcoxon`, or an exact `permutation_test` when magnitudes tie), `estimate`,
-the Hodges-Lehmann estimate, and `intervals`, the exact interval at level 0.95. scipy has no
-Hodges-Lehmann estimate or interval, so both are computed here from the Walsh averages, with the
-critical value from the untied null checked against scipy.
+dropped (the untied null rounded once and checked against scipy's exact `wilcoxon`, or an exact
+`permutation_test` when magnitudes tie), `estimate`, the Hodges-Lehmann estimate, and `intervals`,
+the exact interval at level 0.95. scipy has no Hodges-Lehmann estimate or interval, so both are
+computed here from the Walsh averages, with the critical value from the untied null checked
+against scipy.
 
 There is one case per path the TypeScript code takes: untied, tied, with zeros, and past 53
 differences. scipy's exact `wilcoxon` returns 0.0 for p values under about 1e-16 once n passes 53,
@@ -134,7 +135,9 @@ def critical(n: int, level: float) -> int:
 def p_value(d: list[float]) -> float:
     """Returns the two-sided exact signed-rank p value with zeros dropped.
 
-    Distinct magnitudes use scipy's exact `wilcoxon`; tied magnitudes use an exact
+    Distinct magnitudes use the untied null, summed as a fraction and rounded once, so the value
+    is the correctly rounded p, checked against scipy's exact `wilcoxon`. scipy sums its tail in
+    floats and can land one unit in the last place away. Tied magnitudes use an exact
     `permutation_test`.
 
     Args:
@@ -145,19 +148,26 @@ def p_value(d: list[float]) -> float:
 
     Raises:
         RuntimeError: When n is past `SCIPY_EXACT_MAX_N` and scipy's p is not above
-            `MIN_P_PAST_EXACT_MAX_N`.
+            `MIN_P_PAST_EXACT_MAX_N`, or when the untied p disagrees with scipy's.
     """
     nonzero = np.array([x for x in d if x != 0])
     if len(nonzero) == 0:
         return 1.0
     magnitudes = np.abs(nonzero)
-    if len(np.unique(magnitudes)) == len(magnitudes):
-        p = float(stats.wilcoxon(nonzero, method="exact").pvalue)
-        if len(nonzero) > SCIPY_EXACT_MAX_N and p <= MIN_P_PAST_EXACT_MAX_N:
-            msg = f"scipy's exact p {p} at n = {len(nonzero)} is too small to trust"
-            raise RuntimeError(msg)
-        return p
     ranks = stats.rankdata(magnitudes)
+    if len(np.unique(magnitudes)) == len(magnitudes):
+        n = len(nonzero)
+        theirs = float(stats.wilcoxon(nonzero, method="exact").pvalue)
+        if n > SCIPY_EXACT_MAX_N and theirs <= MIN_P_PAST_EXACT_MAX_N:
+            msg = f"scipy's exact p {theirs} at n = {n} is too small to trust"
+            raise RuntimeError(msg)
+        positive = int(ranks[nonzero > 0].sum())
+        tail = untied_cdf(n, min(positive, n * (n + 1) // 2 - positive))
+        ours = float(min(Fraction(1), 2 * tail))
+        if abs(ours - theirs) > SCIPY_AGREEMENT_RTOL * theirs:
+            msg = f"n = {n}: the untied p {ours} disagrees with scipy's {theirs}"
+            raise RuntimeError(msg)
+        return ours
 
     def statistic(x: np.ndarray, axis: int) -> np.ndarray:
         return np.sum(np.where(x > 0, ranks, 0), axis=axis)
@@ -210,8 +220,11 @@ def main() -> None:
     # The fixed seed keeps the fixture cases the same from one run to the next.
     rng = random.Random(20261119)  # noqa: S311 - fixture data, not a secret
 
+    # Each draw is the sum of 12 uniforms less 6, near normal with variance 1. It takes only
+    # additions and multiplications, which round alike everywhere: `rng.gauss` calls the C
+    # library's sin, cos and log, whose last bit differs between macOS and glibc.
     def draws(n: int, mean: float, sd: float = 0.05) -> list[float]:
-        return [rng.gauss(mean, sd) for _ in range(n)]
+        return [mean + sd * (sum(rng.random() for _ in range(12)) - 6) for _ in range(n)]
 
     def on_grid(values: list[float]) -> list[float]:
         return [round(round(v / 0.01) * 0.01, 2) for v in values]

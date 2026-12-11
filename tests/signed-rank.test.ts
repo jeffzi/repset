@@ -14,7 +14,7 @@ interface FixtureInterval {
   readonly high: number;
 }
 
-/** One fixture case: its differences beside scipy's p and the Walsh-average estimate and intervals. */
+/** One fixture case: its differences beside the exact p and the Walsh-average estimate and intervals. */
 interface FixtureCase {
   readonly name: string;
   readonly differences: readonly number[];

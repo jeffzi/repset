@@ -66,25 +66,30 @@ describe("main", () => {
         stdout: formatTable(ended.report.results, ended.report.contests, {
           color,
           contested: new Set<string>(),
+          cpu: ended.report.host.cpu,
           measure: ["time"],
+          runtimes: ended.report.options.runtimes,
         }),
       });
     });
 
     it("colors the table on a terminal stderr under --output -, even when stdout is not a terminal", async () => {
-      const { results, stderr } = await runToStdout({
+      const { report, stderr } = await runToStdout({
         startChild: failsParse,
         stdout: captured(),
         stderr: terminal(),
       });
 
+      const { results, host, options } = report;
       expect({
         results: results.length,
         tableEnd: stderr.endsWith(
           formatTable(results, [], {
             color: true,
             contested: new Set<string>(),
+            cpu: host.cpu,
             measure: ["time"],
+            runtimes: options.runtimes,
           }),
         ),
       }).toStrictEqual({ results: 2, tableEnd: true });

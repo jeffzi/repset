@@ -350,7 +350,9 @@ async function measure(command: Command, context: Context): Promise<number> {
     formatTable(report.results, report.contests, {
       color: context.colors[tableTo],
       contested,
+      cpu: report.host.cpu,
       measure: report.options.measure,
+      runtimes: report.options.runtimes,
     }),
   );
   if (toStdout) stdout.write(reportText(report));

@@ -849,7 +849,9 @@ describe("main", () => {
         stdout: formatTable(report.results, report.contests, {
           color: false,
           contested: new Set<string>(),
+          cpu: report.host.cpu,
           measure: ["time"],
+          runtimes: report.options.runtimes,
         }),
       });
     });

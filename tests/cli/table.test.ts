@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import type { ChildPhase } from "../../src/child-protocol.js";
-import { failureLines, formatTable, paint, visibleWidth } from "../../src/cli/table.js";
+import { failureLines, paint, visibleWidth } from "../../src/cli/table.js";
 import type {
   Contest,
   ContestPair,
@@ -13,6 +13,7 @@ import type {
 } from "../../src/report.js";
 import { found, runtimeOf } from "../fake-children.js";
 import {
+  bytesPerCall,
   cellsOf,
   contender,
   contenderResult,
@@ -26,8 +27,11 @@ import {
   tableLines,
 } from "../report-results.js";
 
-/** Statistics whose max and sample count print wider than the rest. */
-const WIDE_STATS: Stats = { ...flatStats(4656), max: 2_340_000, sampleCount: 1200 };
+/** Statistics whose times and sample count print wider than those of `flatStats(812)`. */
+const WIDE_STATS: Stats = { ...flatStats(4656), p75: 2_340_000, sampleCount: 1200 };
+
+/** Matches the line that says how to get functions ranked. */
+const RANK_LINE: unknown = expect.stringMatching(/^To rank functions\b/u);
 
 /** A result of the contender whose case id is `id` (`<contest>/<key>`) that failed on Node in `phase`. */
 function failedContender(id: string, phase: ChildPhase, message: string): FailedResult {
@@ -115,6 +119,11 @@ function notJudgedContest(repetitions: number): { results: Result[]; entry: Cont
   };
 }
 
+/** The results of plain cases apple and cherry measured on Node. */
+function twoPlainResults(): MeasuredResult[] {
+  return ["apple", "cherry"].map((id) => measured(id, "node", flatStats(812)));
+}
+
 /** The keys of the contenders of `threeWayContest`, fastest first. */
 const THREE_WAY = ["regex", "split", "scan"] as const;
 
@@ -175,11 +184,7 @@ function notePattern(
 
 /** The lines of the table of `results` with no finished contest, `contested` scheduled in a contest. */
 function contestedTableLines(results: readonly Result[], contested: readonly string[]): string[] {
-  return formatTable(results, [], {
-    color: false,
-    contested: new Set(contested),
-    measure: ["time"],
-  }).split("\n");
+  return tableLines(results, [], { contested: new Set(contested) });
 }
 
 /** The footer of `lines`: its lines after the last blank line before the closing one. */
@@ -204,22 +209,49 @@ function barColumns(line: string): number[] {
   return [...line.matchAll(/[│┬┼]/gu)].map((bar) => visibleWidth(line.slice(0, bar.index)));
 }
 
-/** Whether the padded `cell` of column `column` has none on its flush side: the left of the first column, the right of the others. */
-function isFlush(cell: string, column: number): boolean {
-  return cell === (column === 0 ? cell.trimStart() : cell.trimEnd());
+/** The distinct terminal columns at which `lines` draw `sign`. */
+function signColumns(lines: readonly string[], sign: string): number[] {
+  const columns = lines
+    .filter((line) => line.includes(sign))
+    .map((line) => visibleWidth(line.slice(0, line.indexOf(sign))));
+  return [...new Set(columns)];
 }
 
-/** Asserts `box` (top rule, header, middle rule, measured rows) is aligned and each column as wide as its widest cell, `failedLabels` included. */
+/**
+ * Whether a cell is flush on the side its column aligns to. The blank a ratio without a `±N %`
+ * leaves on its right is no misalignment: its `×` has its own check.
+ *
+ * @param cell - The cell, its padding included.
+ * @param column - Its column's index.
+ * @returns Whether it has no padding on its flush side: the left of the first column and of the
+ *   `ratio` header, the right of the others.
+ */
+function isFlush(cell: string, column: number): boolean {
+  if (column === 0 || cell.trim() === "ratio") return cell === cell.trimStart();
+  return cell.trimEnd().endsWith("×") || cell === cell.trimEnd();
+}
+
+/** The width of the column of `cells` lined up on their `×`, cells without one ending there. */
+function columnWidth(cells: readonly string[]): number {
+  const halves = cells.map((cell) => {
+    const end = cell.includes("×") ? cell.indexOf("×") + 1 : cell.length;
+    return [visibleWidth(cell.slice(0, end)), visibleWidth(cell.slice(end))] as const;
+  });
+  return Math.max(...halves.map(([left]) => left)) + Math.max(...halves.map(([, right]) => right));
+}
+
+/**
+ * Asserts `box` (top rule, header, middle rule, measured rows) is aligned, each column as wide as
+ * its widest cell, `failedLabels` included, and both rules one character longer than the rows.
+ */
 function expectBox(box: readonly string[], failedLabels: readonly string[] = []): void {
   const [top = "", header = "", middle = "", ...rows] = box;
   const lines = [header, ...rows];
   const cells = lines.map(cellsOf);
   const widest = cellsOf(header).map((_, column) =>
-    Math.max(
-      ...cells.map((row) => visibleWidth(row[column] ?? "")),
-      ...(column === 0 ? failedLabels.map(visibleWidth) : []),
-    ),
+    columnWidth([...cells.map((row) => row[column] ?? ""), ...(column === 0 ? failedLabels : [])]),
   );
+  const rowWidth = visibleWidth(header);
   const flush = lines.every((line) => line.split(" │ ").every(isFlush));
 
   expect({
@@ -228,12 +260,14 @@ function expectBox(box: readonly string[], failedLabels: readonly string[] = [])
     bars: box.map(barColumns),
     columns: header.split(" │ ").map(visibleWidth),
     flush,
+    signs: ["×", "%"].map((sign) => signColumns(rows, sign).length <= 1),
   }).toStrictEqual({
     rules: [true, true],
-    widths: box.map(() => visibleWidth(top)),
+    widths: [rowWidth + 1, rowWidth, rowWidth + 1, ...rows.map(() => rowWidth)],
     bars: box.map(() => barColumns(top)),
     columns: widest,
     flush: true,
+    signs: [true, true],
   });
 }
 
@@ -256,18 +290,25 @@ function rowTexts(results: readonly Result[], id: string): string[] {
 describe("formatTable", () => {
   describe("when there is no result", () => {
     it("returns the empty string", () => {
-      const table = formatTable([], [], {
-        color: false,
-        contested: new Set<string>(),
-        measure: ["time"],
-      });
+      const lines = tableLines([]);
 
-      expect(table).toBe("");
+      expect(lines).toStrictEqual([""]);
+    });
+  });
+
+  describe("when a runtime's section opens", () => {
+    it.each([
+      { cpu: "Apple M4", heading: "node 24.1.0 · Apple M4" },
+      { cpu: null, heading: "node 24.1.0" },
+    ])("heads it with $heading when the host's CPU is $cpu", ({ cpu, heading }) => {
+      const lines = tableLines([measured("apple", "node", flatStats(812))], [], { cpu });
+
+      expect(lines[0]).toBe(heading);
     });
   });
 
   describe("when a case was measured", () => {
-    it("rows its id, median, mean, min, max and sample count", () => {
+    it("rows its id, median, p25, p75 and sample count under their headers", () => {
       const stats: Stats = {
         min: 700,
         p25: 750,
@@ -279,9 +320,12 @@ describe("formatTable", () => {
         sampleCount: 1200,
       };
 
-      const row = rowTexts([measured("apple", "node", stats)], "apple");
+      const lines = tableLines([measured("apple", "node", stats)]);
 
-      expect(row).toStrictEqual(["apple", "812 ns", "4.66 µs", "700 ns", "2.34 ms", "1200"]);
+      expect([lines[2], lines[4]].map(cellsOf)).toStrictEqual([
+        ["case", "median", "p25", "p75", "samples"],
+        ["apple", "812 ns", "750 ns", "900 ns", "1200"],
+      ]);
     });
   });
 
@@ -309,14 +353,14 @@ describe("formatTable", () => {
 
       expectBox(lines.slice(1, 6), ["watermelons", "fig"]);
       expect(lines.slice(4, 6).map(cellsOf)).toStrictEqual([
-        ["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64"],
-        ["elderberry", "4.66 µs", "4.66 µs", "4.66 µs", "2.34 ms", "1200"],
+        ["apple", "812 ns", "812 ns", "812 ns", "64"],
+        ["elderberry", "4.66 µs", "4.66 µs", "2.34 ms", "1200"],
       ]);
       expect(lines.slice(6)).toStrictEqual([
         expect.stringMatching(/^watermelons │ \S.* plum exploded$/u),
         expect.stringMatching(/^fig {9}│ \S.* kiwi$/u),
         "",
-        expect.any(String),
+        RANK_LINE,
         "",
       ]);
     });
@@ -332,19 +376,19 @@ describe("formatTable", () => {
       const lines = tableLines(results);
 
       expect(lines).toStrictEqual([
-        "node 24.1.0",
+        expect.stringMatching(/^node\b/u),
         expect.any(String),
         expect.any(String),
         expect.any(String),
         expect.any(String),
         "",
-        "bun 1.3.2",
+        expect.stringMatching(/^bun\b/u),
         expect.any(String),
         expect.any(String),
         expect.any(String),
         expect.any(String),
         "",
-        expect.any(String),
+        RANK_LINE,
         "",
       ]);
     });
@@ -449,14 +493,71 @@ describe("formatTable", () => {
       expectBox(lines.slice(1, 5));
       expectBox(lines.slice(7, 13));
       expectBox(lines.slice(14, 18));
-      expect([lines[0], lines[5], lines[13], lines[18]]).toStrictEqual(["node 24.1.0", "", "", ""]);
-      const rows = [lines[4], ...lines.slice(10, 13), lines[17]];
+      expect([lines[5], lines[13], lines[18]]).toStrictEqual(["", "", ""]);
+      const rows = [lines[4], lines[8], ...lines.slice(10, 13), lines[17]];
       expect(rows.map((row) => cellsOf(row ?? ""))).toStrictEqual([
-        ["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64"],
-        ["join", "812 ns", "1.00×", "1"],
-        ["array-push", "941 ns", "1.16×", "2"],
-        ["loop", "81.2 µs", "100.00×", "3"],
-        ["cherry", "812 ns", "812 ns", "812 ns", "812 ns", "64"],
+        ["apple", "812 ns", "812 ns", "812 ns", "64"],
+        ["contender", "rank", "ratio", "median"],
+        ["join", "1", "1.00×", "812 ns"],
+        ["array-push", "2", "1.16× ±4 %", "941 ns"],
+        ["loop", "3", "100× ±2 %", "81.2 µs"],
+        ["cherry", "812 ns", "812 ns", "812 ns", "64"],
+      ]);
+    });
+  });
+
+  describe("when a contender is slower than the first of its contest", () => {
+    it.each<{ interval: readonly [number, number]; text: string; why: string }>([
+      { interval: [1.956, 2.01], text: "2.00× ±3 %", why: "2.2 % below, the wider side" },
+      { interval: [1.99, 2.064], text: "2.00× ±4 %", why: "3.2 % above, the wider side" },
+      { interval: [1.9, 2.1], text: "2.00× ±5 %", why: "exactly 5 % on both sides" },
+      { interval: [2, 2], text: "2.00× ±0 %", why: "no width" },
+    ])("prints its ratio of 2 within $interval as $text: $why", ({ interval, text }) => {
+      const entry = contest(
+        "concat",
+        8,
+        [contender("concat/join", 100, 1, 1), contender("concat/loop", 200, 2, 2)],
+        [pair("concat", ["join", "loop"], [2, interval], { faster: "join" })],
+      );
+
+      const lines = tableLines(judgedResults("concat", ["join", "loop"]), [entry]);
+
+      expect(cellsOf(lines[rowIndex(lines, "loop")])[2]).toBe(text);
+    });
+  });
+
+  describe("when a contest's ratios and percents differ in width", () => {
+    it("lines up the × signs and the % signs, the header starting where the column does", () => {
+      const results = [
+        contenderResult("concat", "join", 100),
+        contenderResult("concat", "array-push", 135),
+        contenderResult("concat", "loop", 1_230_000),
+      ];
+      const entry = contest(
+        "concat",
+        8,
+        [
+          contender("concat/join", 100, 1, 1),
+          contender("concat/array-push", 135, 1.35, 2),
+          contender("concat/loop", 1_230_000, 12_300, 3),
+        ],
+        [
+          pair("concat", ["join", "array-push"], [1.35, [1.2, 1.4]], { faster: "join" }),
+          pair("concat", ["join", "loop"], [12_300, [12_000, 12_400]], { faster: "join" }),
+          pair("concat", ["array-push", "loop"], [9110, [9000, 9200]], { faster: "array-push" }),
+        ],
+      );
+
+      const lines = tableLines(results, [entry]);
+
+      const join = rowIndex(lines, "join");
+      expectBox(lines.slice(join - 3, join + 3));
+      const rows = [lines[join - 2], ...lines.slice(join, join + 3)];
+      expect(rows.map((row) => row?.split(" │ ")[2])).toStrictEqual([
+        "ratio       ",
+        " 1.00×      ",
+        " 1.35× ±12 %",
+        "12300×  ±3 %",
       ]);
     });
   });
@@ -467,7 +568,7 @@ describe("formatTable", () => {
 
       const row = rowTexts(results, "concat/join");
 
-      expect(row).toStrictEqual(["concat/join", "812 ns", "812 ns", "812 ns", "812 ns", "64"]);
+      expect(row).toStrictEqual(["concat/join", "812 ns", "812 ns", "812 ns", "64"]);
     });
   });
 
@@ -506,14 +607,15 @@ describe("formatTable", () => {
       }).toStrictEqual({ headings: 2, concatRows: [true, true], parseRow: true });
     });
 
-    it("does not end with the footer of a run of plain cases alone", () => {
-      const plainRun = footer([measured("apple", "node", flatStats(812))], []);
-      const results = [failedContender("concat/loop", "fn", "kiwi")];
+    it("does not say how to get functions ranked, its contenders being no plain cases", () => {
+      const results = [
+        failedContender("concat/join", "fn", "kiwi"),
+        failedContender("concat/loop", "fn", "kiwi"),
+      ];
 
-      const footerOf = footerLines(contestedTableLines(results, stoppedContest));
+      const lines = contestedTableLines(results, stoppedContest);
 
-      expect(plainRun).toMatch(/\S/u);
-      expect(footerOf).not.toContain(plainRun);
+      expect(lines).not.toContainEqual(RANK_LINE);
     });
   });
 
@@ -543,8 +645,9 @@ describe("formatTable", () => {
       const lines = tableLines(results, [entry]);
 
       expectBox(lines.slice(3, 8));
-      expect(lines.slice(0, 2)).toStrictEqual(["node 24.1.0", ""]);
-      expect(lines.slice(6, 8).map(cellsOf)).toStrictEqual([
+      expect(lines[1]).toBe("");
+      expect([lines[4], lines[6], lines[7]].map(cellsOf)).toStrictEqual([
+        ["contender", "median"],
         ["join", "806 ns"],
         ["loop", "1.88 µs"],
       ]);
@@ -636,22 +739,23 @@ describe("formatTable", () => {
         });
       });
 
-      describe("when a plain case ran", () => {
-        it("adds one line to the footer of the same run without the plain case", () => {
+      describe("when two plain cases ran", () => {
+        it("says how to get functions ranked after the footer of the same run without them", () => {
           const { results: contestResults, entry } = notJudgedContest(3);
           const contestFooter = footerLines(tableLines(contestResults, [entry]));
 
           const withPlain = footerLines(
-            tableLines([measured("apple", "node", flatStats(812)), ...contestResults], [entry]),
+            tableLines([...twoPlainResults(), ...contestResults], [entry]),
           );
 
-          expect(withPlain).toStrictEqual([...contestFooter, expect.stringMatching(/\S/u)]);
+          expect(contestFooter).toStrictEqual([expect.stringMatching(/\S/u)]);
+          expect(withPlain).toStrictEqual([...contestFooter, RANK_LINE]);
         });
       });
     });
 
     describe("when every contest was judged with no tie", () => {
-      it("ends after the last table when no plain case ran", () => {
+      it("ends after the last table when only contests ran", () => {
         const results = [
           ...judgedResults("concat", ["join", "loop"]),
           ...judgedResults("parse", ["regex", "split"]),
@@ -666,21 +770,13 @@ describe("formatTable", () => {
         expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^split /u), ""]);
       });
 
-      it("ends with the plain-case sentence alone when a plain case ran", () => {
-        const apple = measured("apple", "node", flatStats(812));
-        const notJudged = tableLines(
-          [apple, contenderResult("sort", "quick", 100), contenderResult("sort", "merge", 200)],
-          [contest("sort", 3, [contender("sort/quick", 100), contender("sort/merge", 200)], [])],
-        );
-        const plainSentence = footerLines(notJudged).at(-1);
-
+      it("ends with how to get functions ranked alone when two plain cases ran", () => {
         const lines = tableLines(
-          [apple, ...judgedResults("concat", ["join", "loop"])],
+          [...twoPlainResults(), ...judgedResults("concat", ["join", "loop"])],
           [judgedContest("concat", 7, ["join", "loop"])],
         );
 
-        expect(plainSentence).toMatch(/\S/u);
-        expect(lines.slice(rowIndex(lines, "loop") + 1)).toStrictEqual(["", plainSentence, ""]);
+        expect(lines.slice(rowIndex(lines, "loop") + 1)).toStrictEqual(["", RANK_LINE, ""]);
       });
     });
 
@@ -731,9 +827,40 @@ describe("formatTable", () => {
     });
   });
 
+  describe("when only plain cases ran", () => {
+    it("ends with how to get functions ranked when two ran, one of them failed", () => {
+      const results = [measured("apple", "node", flatStats(812)), failed("fig", "fn", "kiwi")];
+
+      const lines = tableLines(results);
+
+      expect(lines.slice(rowIndex(lines, "fig") + 1)).toStrictEqual(["", RANK_LINE, ""]);
+    });
+
+    it("ends after the last table when one case ran on two runtimes", () => {
+      const results = [
+        measured("apple", "node", flatStats(812)),
+        measured("apple", "bun", flatStats(812)),
+      ];
+
+      const lines = tableLines(results, [], { runtimes: ["node", "bun"] });
+
+      expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^apple /u), ""]);
+    });
+
+    it("ends after the last table when two ran without time", () => {
+      const results = [
+        measured("apple", "node", null, bytesPerCall(40)),
+        measured("cherry", "node", null, bytesPerCall(40)),
+      ];
+
+      const lines = tableLines(results, [], { measure: ["memory"] });
+
+      expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^cherry /u), ""]);
+    });
+  });
+
   describe("when colored", () => {
     const notJudged = notJudgedContest(3);
-    const apple = measured("apple", "node", flatStats(812));
 
     it.each([
       {
@@ -743,8 +870,8 @@ describe("formatTable", () => {
         select: (lines: readonly string[]) => notesUnder(lines, "loop"),
       },
       {
-        lines: "the footer when no contest was judged and a plain case ran",
-        results: [apple, ...notJudged.results],
+        lines: "the footer when no contest was judged and two plain cases ran",
+        results: [...twoPlainResults(), ...notJudged.results],
         contests: [notJudged.entry],
         select: footerLines,
       },

@@ -1324,6 +1324,12 @@ so the levels cannot set the verdict and the interval apart. The
 [timer floor](#7-a-pair-within-125-clock-steps-per-call-is-tied) still can: it withholds the verdict
 of a pair whose interval excludes 1×.
 
+The printed table shows the interval beside the ratio as `±N %`. `N` is the relative distance from
+the ratio to the farther bound, rounded up to a whole percent. The ratio 1.354× with its interval
+from 1.319× to 1.368× prints as `1.35× ±3 %`: the low bound is 2.6 % away, the high one 1.0 %. One
+number for both sides can overstate the interval but never understate it, counted from the ratio
+before the table rounds it. The JSON report keeps both bounds in `contests[].pairs[].interval`.
+
 **Tried instead.** The median of the per-repetition ratios. `estimate.py` reads it in windows of 7
 repetitions over the five A/A sets. It pointed against the signed-rank estimate in 10, 5, 11, 8 and
 14 windows, of 196, 196, 196, 196 and 182. In the windows where the test passed, 5, 3, 2, 6 and 7 of

@@ -11,7 +11,7 @@ import type { ChildError, MeasureRequest } from "./child-protocol.js";
 import type { FoundRuntime } from "./children.js";
 import { contestOf } from "./judge.js";
 import { HEAP_READING_RUNTIMES, hasHeapReading, type Runtime } from "./measure/runtime.js";
-import { type ByteMeasure, ConfigError, type ResolvedOptions } from "./options.js";
+import { type ByteMeasure, ConfigError, type Measure, type ResolvedOptions } from "./options.js";
 import type {
   CaseMeasurement,
   Contest,
@@ -368,6 +368,19 @@ function measureRequest(
 }
 
 /**
+ * Whether a measuring child on `runtime` can read anything `measure` holds. A run starts none on a
+ * runtime that cannot, so its report lists that runtime in its options but holds no result on it.
+ *
+ * @param runtime - The runtime the child would run on.
+ * @param measure - What the run measures of each case.
+ * @returns `true` when `runtime` reads the heap or `measure` holds `time`, which every runtime
+ *   reads.
+ */
+export function canRead(runtime: Runtime, measure: readonly Measure[]): boolean {
+  return hasHeapReading(runtime) || measure.includes("time");
+}
+
+/**
  * Refuses a run that would read nothing: `measure` holds no `time`, so only heap readings, while no
  * runtime has a heap reading.
  *
@@ -375,8 +388,7 @@ function measureRequest(
  * @throws `ConfigError` Naming the measures and the runtimes, when the run would read nothing.
  */
 function requireReading(options: ResolvedOptions): void {
-  if (options.measure.includes("time")) return;
-  if (options.runtimes.some(hasHeapReading)) return;
+  if (options.runtimes.some((runtime) => canRead(runtime, options.measure))) return;
   throw new ConfigError(
     `measure holds only ${quotedList(options.measure, "and")}, and no runtime in runtimes (${options.runtimes.join(", ")}) has a heap reading: add ${quotedList(HEAP_READING_RUNTIMES, "or")} to runtimes or "time" to measure`,
   );
@@ -385,7 +397,8 @@ function requireReading(options: ResolvedOptions): void {
 /**
  * Runs a benchmark run: resolves the options, selects the cases, then measures each selected case
  * on each runtime in its own child, one at a time, and each contest in repetitions of one child per
- * contender. It never prints.
+ * contender. A runtime that can read nothing of what `measure` holds starts no measuring child and
+ * gets no result. It never prints.
  *
  * A failed case is a result with an `error`, never a throw, and does not stop the run. A plain
  * case's result is emitted when its child ends, a failed contender's when its failing child ends,
@@ -434,6 +447,7 @@ export async function run(input: RunInput): Promise<Report> {
     (resolved, selected, repetition) =>
       measureRequest(resolved, selected, repetition, input.callsPerSample),
     {
+      startsOn: (resolved, runtime) => canRead(runtime, resolved.measure),
       passed: (resolved, total, formed) => {
         requireReading(resolved);
         contested = formed.length > 0;

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { RepsetRun } from "../../scripts/design/contests/run.js";
+import type { Report } from "../../src/report.js";
 import {
   builtProject,
   DISCARD_OUTPUT,
@@ -49,6 +50,26 @@ bench("banana", () => {
 function setAsideIn(out: string): boolean {
   const rejected = join(out, "rejected");
   return existsSync(rejected) && readdirSync(rejected).length > 0;
+}
+
+/**
+ * A repset run like `repsetReportingOne`'s on Node and Bun, exiting 1, whose report says it
+ * measured `measure`.
+ */
+function repsetMeasuring(
+  measure: Report["options"]["measure"],
+  results: Parameters<typeof repsetReportingOne>[1],
+): (args: readonly string[]) => RepsetRun {
+  const reporting = repsetReportingOne(["node", "bun"], results);
+  return (args) => {
+    const run = reporting(args);
+    if (args.includes("--list")) return run;
+    const path = args.at(-1) ?? "";
+    const written = JSON.parse(readFileSync(path, "utf8")) as Pick<Report, "options">;
+    const options = { ...written.options, measure };
+    writeFileSync(path, JSON.stringify({ ...written, options }));
+    return run;
+  };
 }
 
 /** Whether any text printed to each stream matches `pattern`. */
@@ -662,6 +683,25 @@ describe("runSeries", () => {
     });
   });
 
+  describe("when a run measuring memory alone on Node and Bun exits 1 with every listed case failed on Node", () => {
+    it("keeps the run in the set as a failed run", async () => {
+      const args = seriesArgs("--runs", "1");
+      const out = args[args.indexOf("--out") + 1] ?? "";
+
+      const series = await seriesStreams(args, repsetMeasuring(["memory"], ["banana@node:failed"]));
+
+      expect({
+        status: series.status,
+        files: runFilesIn(out),
+        setAside: setAsideIn(out),
+      }).toStrictEqual({
+        status: 2,
+        files: ["banana-01.json", "banana-01.txt"],
+        setAside: false,
+      });
+    });
+  });
+
   describe("when a run's report cannot be kept", () => {
     it.each([
       { how: "exits 1 without its report", repset: repsetExitingWithoutReport(1) },
@@ -676,7 +716,11 @@ describe("runSeries", () => {
       },
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
-        repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"]),
+        repset: repsetMeasuring(["time", "memory"], ["banana@node:failed"]),
+      },
+      {
+        how: "exits 1 with a failed case but no result on Node for a listed case, having measured memory alone on Node and Bun",
+        repset: repsetMeasuring(["memory"], ["kiwi@node:failed"]),
       },
     ])("sets aside a run that $how, keeping none of its files in the set", async ({ repset }) => {
       const args = seriesArgs("--runs", "1");

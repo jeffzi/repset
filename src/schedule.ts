@@ -4,6 +4,7 @@
  */
 import type { ChildError, ChildRequest } from "./child-protocol.js";
 import type { FoundRuntime, Outcome, StartOptions } from "./children.js";
+import type { Runtime } from "./measure/runtime.js";
 import { type OptionsInput, resolveOptions, type ResolvedOptions } from "./options.js";
 import { type ChildFunctions, type SelectedCase, selectCases, startOptions } from "./select.js";
 import { pairsOf, valueAt } from "./utils.js";
@@ -16,7 +17,8 @@ export interface OnceInput extends OptionsInput, ChildFunctions {
   /**
    * Receives the number of children each phase will start, before that phase's first child starts:
    * the benchmark files to list, then one child per case and runtime to measure or run once, and
-   * one per contender in each repetition of a contest.
+   * one per contender in each repetition of a contest. A runtime that can read nothing of what
+   * `measure` holds starts no measuring child, so it adds none to the number.
    */
   readonly onPlanned?: ((total: number) => void) | undefined;
   /**
@@ -44,12 +46,14 @@ interface Step<M extends ChildRequest["mode"]> {
   readonly orderInRepetition: number | null;
 }
 
-/** What the children's outcomes are passed to while a run starts them. */
+/** Which runtimes start children, and what those children's outcomes are passed to. */
 export interface StartHandlers<M extends ChildRequest["mode"]> {
+  /** Whether the cases start their children on `runtime`; they do on every runtime when absent. */
+  readonly startsOn?: ((options: ResolvedOptions, runtime: Runtime) => boolean) | undefined;
   /**
    * Called once the selection passed, before the first child of a case starts, with the number of
-   * children the cases will start, repetitions included, and the cases of each contest that
-   * formed, the same on every runtime.
+   * children the cases will start on the runtimes `startsOn` accepts, repetitions included, and
+   * the cases of each contest that formed, the same on every runtime.
    */
   readonly passed: (
     options: ResolvedOptions,
@@ -281,12 +285,14 @@ async function startGroup<R extends ChildRequest>(
  * Resolves the caller's options, selects the cases, then starts their children one at a time,
  * runtime by runtime in the selection's order, cases in selection order. With a seed, the selected
  * contenders of one benchmark form a contest, which runs all its repetitions at the place of its
- * first contender; without one, every case runs once.
+ * first contender; without one, every case runs once. A runtime `handlers.startsOn` refuses is
+ * still looked up, and lists the files when it comes first, but starts no case's child.
  *
  * @param input - The caller's options, the positional files, the stop signal, the plan callback
  *   and the child functions.
  * @param request - The request of one case's child, from the resolved options and its repetition.
- * @param handlers - What the selection and each child's outcome are passed to.
+ * @param handlers - Which runtimes start the cases' children, and what the selection and each
+ *   child's outcome are passed to.
  * @param seed - The seed of the repetition orders, or `undefined` to form no contest.
  * @returns The resolved options, and whether the stop signal ended the run before every child ran:
  *   during listing, before the next child, or by stopping the running one.
@@ -313,6 +319,9 @@ export async function startEach<R extends ChildRequest>(
     onPlanned: input.onPlanned,
   });
   if (selection.status === "stopped") return { options, interrupted: true };
+  const runtimes = selection.runtimes.filter(
+    ({ runtime }) => handlers.startsOn?.(options, runtime) ?? true,
+  );
   const groups =
     seed === undefined ? selection.cases.map((selected) => [selected]) : groupsOf(selection.cases);
   const childrenPerRuntime = groups.reduce(
@@ -320,7 +329,7 @@ export async function startEach<R extends ChildRequest>(
     0,
   );
   const contests = groups.filter(isContest);
-  handlers.passed(options, selection.runtimes.length * childrenPerRuntime, contests);
+  handlers.passed(options, runtimes.length * childrenPerRuntime, contests);
   const childOptions = startOptions(options, signal);
   const start = {
     options,
@@ -331,7 +340,7 @@ export async function startEach<R extends ChildRequest>(
     random: seeded(seed ?? 0),
     onDebugFailure: input.onDebugFailure,
   };
-  for (const runtime of selection.runtimes) {
+  for (const runtime of runtimes) {
     for (const group of groups) {
       if (await startGroup(start, runtime, group)) return { options, interrupted: true };
       handlers.ended?.(runtime, group);

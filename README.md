@@ -148,22 +148,27 @@ Node. A config file changes which files and runtimes it uses (see
 npx repset
 ```
 
-repset prints a table with one section per runtime. Each row gives a case's median, mean, minimum
-and maximum time per call, each with its own unit, and the number of samples:
+repset prints a table with one section per runtime, headed by the runtime's version and the
+machine's CPU. Each row gives a case's median time per call, its `p25` and `p75`, each with its own
+unit, and the number of samples. A quarter of the samples took less than `p25` and a quarter took
+more than `p75`, so half of them lie between the two:
 
 ```text
-node 26.13.1
-──────────────┬─────────┬─────────┬─────────┬─────────┬────────
-case          │  median │    mean │     min │     max │ samples
-──────────────┼─────────┼─────────┼─────────┼─────────┼────────
-search/binary │ 10.5 ns │ 10.8 ns │ 10.3 ns │ 73.2 ns │  114940
-sort/in-place │ 77.7 µs │ 79.6 µs │ 74.5 µs │  171 µs │    9304
-sort/copy     │ 75.6 µs │ 76.9 µs │ 72.8 µs │  162 µs │   12985
+node 26.15.0 · Apple M2 Max
+──────────────┬─────────┬─────────┬─────────┬─────────
+case          │  median │     p25 │     p75 │ samples
+──────────────┼─────────┼─────────┼─────────┼─────────
+search/binary │ 10.8 ns │ 10.8 ns │ 10.8 ns │  115120
+sort/in-place │ 77.4 µs │ 77.1 µs │ 81.3 µs │    9290
+sort/copy     │ 75.0 µs │ 74.7 µs │ 78.4 µs │   12896
 
-Each case was measured once, in its own process. Another process of the same code can read
-several percent apart; a contest repeats each case in fresh processes. A verdict between
-revisions takes a comparison tool.
+To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })
 ```
+
+repset measures each plain case once, in its own process. Another process of the same code can read
+several percent apart, so a small gap between two rows proves nothing. To rank functions, put them
+in [a contest](#compare-functions-in-a-contest), which repeats each one in fresh processes. A
+verdict between two revisions of your code takes a comparison tool.
 
 Common options:
 
@@ -214,10 +219,12 @@ Some readings need care when you compare them:
 - **On Node, the readings of a body that walks thousands of objects depend on which modules its
   process loaded.** repset's own code can change those between versions, so compare such readings
   only with the same repset version on the same runtime.
-- **A body that allocates reads a lower mean in a process that timed it twice.** repset sometimes
-  discards a timing attempt and times again; `measurements[].time.sampling.timingAttemptCount` in
-  [the JSON report](#read-the-json-report) records how many attempts a process took. Compare such
-  bodies by their median, or compare means only between results with the same `timingAttemptCount`.
+- **A body that allocates reads a lower mean in a process that timed it twice.** The table does not
+  show the mean; [the JSON report](#read-the-json-report) holds it at
+  `measurements[].time.stats.mean`. repset sometimes discards a timing attempt and times again;
+  `measurements[].time.sampling.timingAttemptCount` records how many attempts a process took.
+  Compare such bodies by their median, or compare means only between results with the same
+  `timingAttemptCount`.
 - **Under Bun, a benchmark file's imports can move its readings**, even when their code never runs.
   Keep each benchmark file to the imports its cases need.
 
@@ -235,25 +242,24 @@ npx repset --measure time,memory
 ```
 
 ```text
-node 26.13.1
-──────────────┬─────────┬─────────┬─────────┬────────┬─────────┬────────
-case          │  median │    mean │     min │    max │ samples │  memory
-──────────────┼─────────┼─────────┼─────────┼────────┼─────────┼────────
-search/binary │ 10.8 ns │ 11.0 ns │ 10.4 ns │ 250 ns │  113348 │  0.00 B
-sort/in-place │ 77.3 µs │ 78.3 µs │ 75.0 µs │ 204 µs │    9451 │ 17.5 kB
-sort/copy     │ 75.1 µs │ 76.4 µs │ 72.7 µs │ 151 µs │   13071 │ 26.2 kB
+node 26.15.0 · Apple M2 Max
+──────────────┬─────────┬─────────┬─────────┬─────────┬─────────
+case          │  median │     p25 │     p75 │ samples │  memory
+──────────────┼─────────┼─────────┼─────────┼─────────┼─────────
+search/binary │ 10.8 ns │ 10.8 ns │ 10.8 ns │  111430 │     0 B
+sort/in-place │ 77.3 µs │ 77.1 µs │ 81.0 µs │    9296 │ 17.4 kB
+sort/copy     │ 75.1 µs │ 74.9 µs │ 78.8 µs │   12874 │ 25.4 kB
 
-Each case was measured once, in its own process. Another process of the same code can read
-several percent apart; a contest repeats each case in fresh processes. A verdict between
-revisions takes a comparison tool.
+To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })
 ```
 
 - **What it counts.** On Node, the bytes a call allocates on the JavaScript heap, counted by V8's
   sampling heap profiler, objects a collection frees before the sample ends included. An
   `ArrayBuffer`'s backing store lives outside the heap, so a `Uint8Array` reads only its object on
   the heap. The count goes through the inspector: under Node's `--permission`, allow it with
-  `--allow-inspector`, or each case fails in phase `child`. Bun has no heap reading, so its rows
-  show `n/a`, and `--measure memory` on Bun alone exits with an error.
+  `--allow-inspector`, or each case fails in phase `child`. Bun has no heap reading, so its tables
+  have no `memory` column, and a line under its heading says that memory is measured on Node only.
+  `--measure memory` skips Bun, and exits with an error when Bun is the only runtime.
 - **How exact it is.** repset subtracts the bytes of an empty function measured the same way, so a
   body that allocates nothing reads 0. A reading is held to the larger of 8 bytes per call and 0.2 %
   of what the body allocates. repset reports the bytes and never judges them against a budget.
@@ -300,8 +306,8 @@ heap. Combine it with `time`, `memory` or both, for example `--measure time,memo
   body allocates. Timings are read before it and are unaffected.
 - **Without `time`.** Without `time`, repset reads the body cold, before V8 has optimized it, so its
   figure can differ from the one read after timing.
-- **On Bun.** Bun has no heap reading, so its rows show `n/a`, as for `memory`, and
-  `--measure retained` on Bun alone exits with an error.
+- **On Bun.** Bun has no heap reading, so its tables have no `retained` column. As for `memory`, a
+  run that does not measure `time` skips Bun, and exits with an error when Bun is the only runtime.
 - **Under `--permission`.** Under Node's `--permission`, reading retained bytes also needs
   `--allow-inspector`.
 - **In a contest.** repset reads each contender's retained bytes once, in its first repetition.
@@ -352,26 +358,27 @@ contest's pairs. Holm's correction raises the bar each pair must clear, so testi
 not add false verdicts:
 
 ```text
-node 26.13.1
+node 26.15.0 · Apple M2 Max
 
 concat · 7 repetitions
-──────────┬─────────┬───────┬─────
-contender │  median │ ratio │ rank
-──────────┼─────────┼───────┼─────
-loop      │ 2.73 µs │ 1.00× │    1
-join      │ 8.46 µs │ 3.10× │    2
+──────────┬──────┬────────────┬─────────
+contender │ rank │ ratio      │  median
+──────────┼──────┼────────────┼─────────
+loop      │    1 │ 1.00×      │ 2.55 µs
+join      │    2 │ 3.31× ±1 % │ 8.46 µs
 ```
 
-- **Ratio** is how many times longer each contender takes than the first row, estimated from the
-  paired repetitions, so it can differ from the ratio of the two medians. The JSON report holds each
-  pair's 95 % confidence interval. With more than two contenders the level rises to cover every
-  pair, so each interval widens.
 - **Rank** is 1 plus the number of contenders proven faster. Two contenders share a rank when the
   repetitions did not tell them apart. A pair is also tied when its gap is within 1.25 times the
   timer's resolution per call. When the repetitions leave pairs tied, a line under the contest's
   table names those pairs and suggests twice as many repetitions:
   `npx repset --contest-repetition-count 14`. Pairs whose gap is too small for the timer get no such
   suggestion, since more repetitions do not help.
+- **Ratio** is how many times longer each contender takes than the first row, estimated from the
+  paired repetitions, so it can differ from the ratio of the two medians. `±N %` is the ratio's 95 %
+  confidence interval: the distance to its farther bound, as a percentage of the ratio, rounded up.
+  The JSON report holds both bounds for every pair. With more than two contenders the level rises to
+  cover every pair, so each interval widens.
 - **Repetitions** default to the fewest at which one repetition may disagree and repset can still
   judge the pair: 7 for two contenders, 8 for three, 12 for eight. `--contest-repetition-count` sets
   another count.
@@ -384,7 +391,8 @@ Each process runs `setup` on its own, so `setup` must build the same state every
 needs a fixed seed.
 
 repset judges only contests. Two plain cases under one prefix, such as `sort/copy` and
-`sort/in-place`, each run once with no verdict between them.
+`sort/in-place`, each run once with no verdict between them. When a run times two or more plain
+cases, the table ends in a line that shows how to rank functions with a contest.
 
 ## Configure a project
 
@@ -432,6 +440,9 @@ to stderr. Every key is always present, with `null` where a value does not apply
 | `host`        | The host's `os`, `arch`, `cpu` and `coreCount`                                  |
 | `results`     | One entry per case and runtime, in run order                                    |
 | `contests`    | One entry per contest and runtime, in run order                                 |
+
+A run on Node and Bun that does not measure `time` skips Bun: `options.runtimes` lists both, and
+`results` and `contests` hold no Bun entry.
 
 Each entry of `results` holds:
 

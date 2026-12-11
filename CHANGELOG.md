@@ -15,6 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`memory`) or leaves alive (`retained`).
 - Add `time.resolution` to each result and contender in the JSON report, the timer's resolution per
   call.
+- Add each contest ratio's confidence interval to the table, as `±N %`.
 
 ### Changed
 
@@ -36,6 +37,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   incremental-marking steps or weak-callback processing, and write it only with `--debug`. Read it
   from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
   `nodeMajorCollectionCount`.
+- Show each plain case's `p25` and `p75` in the table instead of its mean, min and max, which stay
+  in the JSON report.
 
 ### Fixed
 

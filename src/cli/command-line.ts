@@ -72,7 +72,7 @@ const OPTIONS: readonly (readonly [flags: string, help: string, conflicts?: read
       "Fail a case that takes longer than this many milliseconds on one runtime " +
         `(default: ${DEFAULT_TIMEOUT})`,
     ],
-    ["--node-import <module>", "Load this module before each benchmark file on Node, such as tsx"],
+    ["--node-import <module>", "Load this module before each benchmark file on Node"],
     [
       "-o, --output <file>",
       `Write the JSON report to <file>; "${OUTPUT_STDOUT}" writes it to stdout and the table to stderr`,

@@ -202,8 +202,12 @@ Under Bun, repset keeps the engine from inlining `fn`, so every call is a real c
 against Bun by that much.
 
 Node runs TypeScript files by stripping their types, but it does not map an import of `./foo.js` to
-`foo.ts`. If your benchmarks import TypeScript files that way, give Node a loader such as
-[tsx](https://github.com/privatenumber/tsx): `npx repset --node-import tsx`. Bun needs none.
+`foo.ts`. Import TypeScript files with their real extension, `./foo.ts`, or compile your benchmarks
+and run repset on the output. Bun needs neither.
+
+Avoid [tsx](https://github.com/privatenumber/tsx) as the `--node-import` module. It wraps every
+named function in a helper call, so code that creates functions while it is timed reads far too
+slow: one such benchmark read 20,500 ns with tsx and 380 ns without it.
 
 ## Read a timing, or fix a failed case
 

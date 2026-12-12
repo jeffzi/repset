@@ -8,7 +8,7 @@ const startingVersion = process.versions[starting] ?? "";
 if (versionStanding(starting, startingVersion) === "older") {
   const message = unsupportedVersion(starting, startingVersion, process.execPath);
   process.stderr.write(`repset: ${message}\n`);
-  // The code of every run that ends before a case runs.
+  // The code of a run refused for a setup the person can fix, such as a wrong option or config.
   process.exitCode = 2;
 } else {
   await runCommand();
@@ -16,10 +16,9 @@ if (versionStanding(starting, startingVersion) === "older") {
 
 /** Runs the command on this process's arguments and sets its exit code, reporting a crash on stderr. */
 async function runCommand(): Promise<void> {
-  const [{ release }, command, { runningRuntime }, { packageVersion }] = await Promise.all([
+  const [{ release }, command, { packageVersion }] = await Promise.all([
     import("node:os"),
     import("./cli/command.js"),
-    import("./measure/runtime.js"),
     import("./run.js"),
   ]);
   const args = process.argv.slice(2);
@@ -31,7 +30,7 @@ async function runCommand(): Promise<void> {
     const report = command.crashReport(error, {
       version,
       os: `${process.platform} ${release()} ${process.arch}`,
-      runtime: command.runtimeLabel(runningRuntime(), process.versions),
+      runtime: command.runtimeLabel(starting, process.versions),
       color: command.streamColors(args, process.stdout, process.stderr).stderr,
     });
     process.stderr.write(report);

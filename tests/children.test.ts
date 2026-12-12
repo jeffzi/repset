@@ -131,6 +131,25 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       expect(found).toStrictEqual(NODE);
     });
+
+    describe("when its version is a newer major", () => {
+      const original = Object.getOwnPropertyDescriptor(process, "versions");
+
+      afterEach(() => {
+        if (original !== undefined) Object.defineProperty(process, "versions", original);
+      });
+
+      it("throws a ConfigError naming the runtime, its version and the parent's executable", async () => {
+        Object.defineProperty(process, "versions", {
+          value: { ...process.versions, node: "99.0.0" },
+        });
+        vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
+
+        const found = findRuntime("node", LOOKUP);
+
+        await expectConfigError(found, ["node 99.0.0", process.execPath]);
+      });
+    });
   });
 
   describe("when the runtime is the other one", () => {

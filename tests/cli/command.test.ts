@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Outcome } from "../../src/children.js";
 import { countFrom } from "../../src/cli/command-line.js";
-import { formatTable } from "../../src/cli/table.js";
 import {
   blockWrites,
   captured,
@@ -24,6 +23,7 @@ import {
   startsNoCase,
   stubColorTerminalEnv,
   clearShellEnv,
+  tableOf,
   terminal,
   unblockWrites,
   workspace,
@@ -846,13 +846,7 @@ describe("main", () => {
         started: ["sort/fast", "parse/fast"],
         ran: ["sort/fast"],
         interrupted: true,
-        stdout: formatTable(report.results, report.contests, {
-          color: false,
-          contested: new Set<string>(),
-          cpu: report.host.cpu,
-          measure: ["time"],
-          runtimes: report.options.runtimes,
-        }),
+        stdout: tableOf(report, false),
       });
     });
 

@@ -275,15 +275,15 @@ function runFilesIn(name: string, out: string): string[] {
 const REPSET_CASE_FAILED = 1;
 
 /**
- * Tells whether a run that exited as `ended` stays in the set as a failed run: it exited 1 because
- * a case failed, and its report is repset's last write, holding a failed case and a result for every
- * listed case on every runtime it measured on. The report's options also name a runtime that could
- * read nothing of what the run measured, where no child started.
+ * Tells whether a run that did not exit 0 stays in the set as a failed run. The report's options
+ * also name a runtime that could read nothing of what the run measured, where no child started.
  *
  * @param path - The run's report.
  * @param ended - How the run ended.
  * @param listed - Lists the cases the series' runs select.
- * @returns Whether the run stays in the set, once the cases are listed when they need to be.
+ * @returns `true` when the run exited 1 and its report holds a failed case and a result for every
+ *   listed case on every runtime it measured on; `false` otherwise, also when the report is missing
+ *   or unreadable. The cases are listed only when the earlier checks pass.
  * @throws Error from `listed`, when the cases cannot be listed.
  */
 async function keptAsFailed(

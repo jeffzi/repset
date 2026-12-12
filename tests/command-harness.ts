@@ -8,6 +8,7 @@ import { expect, vi } from "vitest";
 
 import type { StrictOmit } from "../src/cli/command-line.js";
 import { main } from "../src/cli/command.js";
+import { formatTable } from "../src/cli/table.js";
 import type { Report } from "../src/report.js";
 import {
   failedOutcome,
@@ -202,6 +203,17 @@ export async function runWithReport(
   const dir = workspace();
   const ended = await command(dir, [...FILES, ...args, "--output", REPORT_FILE], io);
   return { ...ended, report: reportAt(join(dir, REPORT_FILE)) };
+}
+
+/** The table the command prints for `report` when no case is contested, colored or plain. */
+export function tableOf(report: Report, color: boolean): string {
+  return formatTable(report.results, report.contests, {
+    color,
+    contested: new Set<string>(),
+    cpu: report.host.cpu,
+    measure: ["time"],
+    runtimes: report.options.runtimes,
+  });
 }
 
 /** Runs the two workspace files with `--output -`, returning what ended and the report stdout holds. */

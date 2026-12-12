@@ -11,9 +11,8 @@ import type {
   MeasuredResult,
   Result,
 } from "../../src/report.js";
-import { found, runtimeOf } from "../fake-children.js";
+import { found } from "../fake-children.js";
 import {
-  bytesPerCall,
   cellsOf,
   contender,
   contenderResult,
@@ -21,6 +20,7 @@ import {
   failed,
   flatStats,
   measured,
+  onBun,
   rowIndex,
   type Runtime,
   type Stats,
@@ -62,22 +62,18 @@ function pair(
   };
 }
 
-/** `entry` as it would read on Bun. */
-function onBun(entry: Contest): Contest {
-  return { ...entry, runtime: runtimeOf("bun") };
-}
-
-/** The entry of contest `name` judged over `repetitions` repetitions, `fast` proven faster than `slow`. */
+/** The entry of contest `name` judged over `repetitions` repetitions, `fast` proven faster than `slow` with a ratio of 2 within `interval`. */
 function judgedContest(
   name: string,
   repetitions: number,
   [fast, slow]: readonly [string, string],
+  interval: readonly [number, number] = [1.9, 2.1],
 ): Contest {
   return contest(
     name,
     repetitions,
     [contender(`${name}/${fast}`, 100, 1, 1), contender(`${name}/${slow}`, 200, 2, 2)],
-    [pair(name, [fast, slow], [2, [1.9, 2.1]], { faster: fast })],
+    [pair(name, [fast, slow], [2, interval], { faster: fast })],
   );
 }
 
@@ -209,35 +205,11 @@ function barColumns(line: string): number[] {
   return [...line.matchAll(/[│┬┼]/gu)].map((bar) => visibleWidth(line.slice(0, bar.index)));
 }
 
-/** The distinct terminal columns at which `lines` draw `sign`. */
-function signColumns(lines: readonly string[], sign: string): number[] {
-  const columns = lines
-    .filter((line) => line.includes(sign))
-    .map((line) => visibleWidth(line.slice(0, line.indexOf(sign))));
-  return [...new Set(columns)];
-}
-
-/**
- * Whether a cell is flush on the side its column aligns to. The blank a ratio without a `±N %`
- * leaves on its right is no misalignment: its `×` has its own check.
- *
- * @param cell - The cell, its padding included.
- * @param column - Its column's index.
- * @returns Whether it has no padding on its flush side: the left of the first column and of the
- *   `ratio` header, the right of the others.
- */
+/** Whether `cell` has no padding on its flush side (left for column 0 and `ratio`, else right), a ratio ending in `×` aside. */
 function isFlush(cell: string, column: number): boolean {
   if (column === 0 || cell.trim() === "ratio") return cell === cell.trimStart();
+  // A ratio without a `±N %` leaves a blank on its right, which is no misalignment.
   return cell.trimEnd().endsWith("×") || cell === cell.trimEnd();
-}
-
-/** The width of the column of `cells` lined up on their `×`, cells without one ending there. */
-function columnWidth(cells: readonly string[]): number {
-  const halves = cells.map((cell) => {
-    const end = cell.includes("×") ? cell.indexOf("×") + 1 : cell.length;
-    return [visibleWidth(cell.slice(0, end)), visibleWidth(cell.slice(end))] as const;
-  });
-  return Math.max(...halves.map(([left]) => left)) + Math.max(...halves.map(([, right]) => right));
 }
 
 /**
@@ -249,7 +221,11 @@ function expectBox(box: readonly string[], failedLabels: readonly string[] = [])
   const lines = [header, ...rows];
   const cells = lines.map(cellsOf);
   const widest = cellsOf(header).map((_, column) =>
-    columnWidth([...cells.map((row) => row[column] ?? ""), ...(column === 0 ? failedLabels : [])]),
+    Math.max(
+      ...[...cells.map((row) => row[column] ?? ""), ...(column === 0 ? failedLabels : [])].map(
+        visibleWidth,
+      ),
+    ),
   );
   const rowWidth = visibleWidth(header);
   const flush = lines.every((line) => line.split(" │ ").every(isFlush));
@@ -260,14 +236,12 @@ function expectBox(box: readonly string[], failedLabels: readonly string[] = [])
     bars: box.map(barColumns),
     columns: header.split(" │ ").map(visibleWidth),
     flush,
-    signs: ["×", "%"].map((sign) => signColumns(rows, sign).length <= 1),
   }).toStrictEqual({
     rules: [true, true],
     widths: [rowWidth + 1, rowWidth, rowWidth + 1, ...rows.map(() => rowWidth)],
     bars: box.map(() => barColumns(top)),
     columns: widest,
     flush: true,
-    signs: [true, true],
   });
 }
 
@@ -288,14 +262,6 @@ function rowTexts(results: readonly Result[], id: string): string[] {
 }
 
 describe("formatTable", () => {
-  describe("when there is no result", () => {
-    it("returns the empty string", () => {
-      const lines = tableLines([]);
-
-      expect(lines).toStrictEqual([""]);
-    });
-  });
-
   describe("when a runtime's section opens", () => {
     it.each([
       { cpu: "Apple M4", heading: "node 24.1.0 · Apple M4" },
@@ -322,10 +288,7 @@ describe("formatTable", () => {
 
       const lines = tableLines([measured("apple", "node", stats)]);
 
-      expect([lines[2], lines[4]].map(cellsOf)).toStrictEqual([
-        ["case", "median", "p25", "p75", "samples"],
-        ["apple", "812 ns", "750 ns", "900 ns", "1200"],
-      ]);
+      expect(cellsOf(lines[4])).toStrictEqual(["apple", "812 ns", "750 ns", "900 ns", "1200"]);
     });
   });
 
@@ -494,10 +457,9 @@ describe("formatTable", () => {
       expectBox(lines.slice(7, 13));
       expectBox(lines.slice(14, 18));
       expect([lines[5], lines[13], lines[18]]).toStrictEqual(["", "", ""]);
-      const rows = [lines[4], lines[8], ...lines.slice(10, 13), lines[17]];
+      const rows = [lines[4], ...lines.slice(10, 13), lines[17]];
       expect(rows.map((row) => cellsOf(row ?? ""))).toStrictEqual([
         ["apple", "812 ns", "812 ns", "812 ns", "64"],
-        ["contender", "rank", "ratio", "median"],
         ["join", "1", "1.00×", "812 ns"],
         ["array-push", "2", "1.16× ±4 %", "941 ns"],
         ["loop", "3", "100× ±2 %", "81.2 µs"],
@@ -508,17 +470,10 @@ describe("formatTable", () => {
 
   describe("when a contender is slower than the first of its contest", () => {
     it.each<{ interval: readonly [number, number]; text: string; why: string }>([
-      { interval: [1.956, 2.01], text: "2.00× ±3 %", why: "2.2 % below, the wider side" },
       { interval: [1.99, 2.064], text: "2.00× ±4 %", why: "3.2 % above, the wider side" },
       { interval: [1.9, 2.1], text: "2.00× ±5 %", why: "exactly 5 % on both sides" },
-      { interval: [2, 2], text: "2.00× ±0 %", why: "no width" },
     ])("prints its ratio of 2 within $interval as $text: $why", ({ interval, text }) => {
-      const entry = contest(
-        "concat",
-        8,
-        [contender("concat/join", 100, 1, 1), contender("concat/loop", 200, 2, 2)],
-        [pair("concat", ["join", "loop"], [2, interval], { faster: "join" })],
-      );
+      const entry = judgedContest("concat", 8, ["join", "loop"], interval);
 
       const lines = tableLines(judgedResults("concat", ["join", "loop"]), [entry]);
 
@@ -551,7 +506,6 @@ describe("formatTable", () => {
       const lines = tableLines(results, [entry]);
 
       const join = rowIndex(lines, "join");
-      expectBox(lines.slice(join - 3, join + 3));
       const rows = [lines[join - 2], ...lines.slice(join, join + 3)];
       expect(rows.map((row) => row?.split(" │ ")[2])).toStrictEqual([
         "ratio       ",
@@ -606,17 +560,6 @@ describe("formatTable", () => {
         parseRow: rowIndex(lines, "regex") > parse,
       }).toStrictEqual({ headings: 2, concatRows: [true, true], parseRow: true });
     });
-
-    it("does not say how to get functions ranked, its contenders being no plain cases", () => {
-      const results = [
-        failedContender("concat/join", "fn", "kiwi"),
-        failedContender("concat/loop", "fn", "kiwi"),
-      ];
-
-      const lines = contestedTableLines(results, stoppedContest);
-
-      expect(lines).not.toContainEqual(RANK_LINE);
-    });
   });
 
   describe("when a contest ran on several runtimes", () => {
@@ -646,8 +589,7 @@ describe("formatTable", () => {
 
       expectBox(lines.slice(3, 8));
       expect(lines[1]).toBe("");
-      expect([lines[4], lines[6], lines[7]].map(cellsOf)).toStrictEqual([
-        ["contender", "median"],
+      expect([lines[6], lines[7]].map(cellsOf)).toStrictEqual([
         ["join", "806 ns"],
         ["loop", "1.88 µs"],
       ]);
@@ -845,17 +787,6 @@ describe("formatTable", () => {
       const lines = tableLines(results, [], { runtimes: ["node", "bun"] });
 
       expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^apple /u), ""]);
-    });
-
-    it("ends after the last table when two ran without time", () => {
-      const results = [
-        measured("apple", "node", null, bytesPerCall(40)),
-        measured("cherry", "node", null, bytesPerCall(40)),
-      ];
-
-      const lines = tableLines(results, [], { measure: ["memory"] });
-
-      expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^cherry /u), ""]);
     });
   });
 

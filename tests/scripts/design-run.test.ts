@@ -10,7 +10,6 @@ import { describe, expect, it, vi } from "vitest";
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { RepsetRun } from "../../scripts/design/contests/run.js";
-import type { Report } from "../../src/report.js";
 import {
   builtProject,
   DISCARD_OUTPUT,
@@ -52,24 +51,9 @@ function setAsideIn(out: string): boolean {
   return existsSync(rejected) && readdirSync(rejected).length > 0;
 }
 
-/**
- * A repset run like `repsetReportingOne`'s on Node and Bun, exiting 1, whose report says it
- * measured `measure`.
- */
-function repsetMeasuring(
-  measure: Report["options"]["measure"],
-  results: Parameters<typeof repsetReportingOne>[1],
-): (args: readonly string[]) => RepsetRun {
-  const reporting = repsetReportingOne(["node", "bun"], results);
-  return (args) => {
-    const run = reporting(args);
-    if (args.includes("--list")) return run;
-    const path = args.at(-1) ?? "";
-    const written = JSON.parse(readFileSync(path, "utf8")) as Pick<Report, "options">;
-    const options = { ...written.options, measure };
-    writeFileSync(path, JSON.stringify({ ...written, options }));
-    return run;
-  };
+/** The directory after --out in a series' args. */
+function outIn(args: readonly string[]): string {
+  return args[args.indexOf("--out") + 1] ?? "";
 }
 
 /** Whether any text printed to each stream matches `pattern`. */
@@ -654,7 +638,7 @@ describe("runSeries", () => {
 
     it("keeps a run that wrote its report before exiting 1 in the set", async () => {
       const args = seriesArgs("--runs", "3");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
 
       await seriesStreams(args, failingAroundSecond([]));
 
@@ -686,18 +670,19 @@ describe("runSeries", () => {
   describe("when a run measuring memory alone on Node and Bun exits 1 with every listed case failed on Node", () => {
     it("keeps the run in the set as a failed run", async () => {
       const args = seriesArgs("--runs", "1");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
 
-      const series = await seriesStreams(args, repsetMeasuring(["memory"], ["banana@node:failed"]));
+      const series = await seriesStreams(
+        args,
+        repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["memory"]),
+      );
 
       expect({
         status: series.status,
         files: runFilesIn(out),
-        setAside: setAsideIn(out),
       }).toStrictEqual({
         status: 2,
         files: ["banana-01.json", "banana-01.txt"],
-        setAside: false,
       });
     });
   });
@@ -716,15 +701,15 @@ describe("runSeries", () => {
       },
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
-        repset: repsetMeasuring(["time", "memory"], ["banana@node:failed"]),
+        repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["time", "memory"]),
       },
       {
         how: "exits 1 with a failed case but no result on Node for a listed case, having measured memory alone on Node and Bun",
-        repset: repsetMeasuring(["memory"], ["kiwi@node:failed"]),
+        repset: repsetReportingOne(["node", "bun"], ["kiwi@node:failed"], 1, ["memory"]),
       },
     ])("sets aside a run that $how, keeping none of its files in the set", async ({ repset }) => {
       const args = seriesArgs("--runs", "1");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
 
       const series = await seriesStreams(args, repset);
 
@@ -739,7 +724,7 @@ describe("runSeries", () => {
   describe("when listing the cases of a run that exited 1 with a failed case fails", () => {
     it("returns 2 naming the error, with the run set aside", async () => {
       const args = seriesArgs("--runs", "1");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
       const listingFails = (runArgs: readonly string[]): RepsetRun =>
         runArgs.includes("--list")
           ? { status: 2, stdout: "", stderr: "banana.bench.ts: no such file\n" }

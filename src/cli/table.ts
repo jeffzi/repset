@@ -7,9 +7,15 @@ import { stripVTControlCharacters, styleText } from "node:util";
 
 import type { ChildError } from "../child-protocol.js";
 import { contestOf } from "../judge.js";
-import { hasHeapReading, type Runtime } from "../measure/runtime.js";
+import {
+  HEAP_READING_RUNTIMES,
+  hasHeapReading,
+  RUNTIME_NAMES,
+  type Runtime,
+} from "../measure/runtime.js";
 import { BYTE_MEASURES, type ByteMeasure, type Measure } from "../options.js";
 import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../report.js";
+import { canRead } from "../run.js";
 import { contestKey } from "../schedule.js";
 import { GRAPHEMES, valueAt } from "../utils.js";
 
@@ -68,7 +74,7 @@ interface TableOptions {
    * case otherwise.
    */
   readonly contested: ReadonlySet<string>;
-  /** The host's CPU model, or `null` when the host lists none. */
+  /** The host's CPU model, or `null` when the host names none. */
   readonly cpu: string | null;
   /**
    * What the run measured: without time, the time columns and the lines on contest verdicts are
@@ -94,6 +100,11 @@ interface TableOptions {
  */
 export function paint(style: Style, text: string, color: boolean): string {
   return color ? styleText(style, text, { validateStream: false }) : text;
+}
+
+/** A heading: `title` bold, then ` · detail` dim. */
+function headingText(title: string, detail: string, color: boolean): string {
+  return `${paint("bold", title, color)}${paint("dim", ` · ${detail}`, color)}`;
 }
 
 /** The characters a terminal draws two columns wide: East Asian wide and full-width ones, and emoji. */
@@ -202,7 +213,8 @@ function alignRow(row: readonly string[], widths: readonly number[]): string {
  * @returns The rule, one character longer than a row whose every cell fills its column.
  */
 function rule(junction: string, widths: readonly number[]): string {
-  // A separator pads its bar with a space each side, so a column's run spans both pads.
+  // An inner column's run spans the pad on each side of it. The last column has no separator after
+  // it, yet its run gets the same extra character, so the rule ends one past the row.
   return widths.map((width, column) => "─".repeat(width + (column === 0 ? 1 : 2))).join(junction);
 }
 
@@ -357,9 +369,10 @@ function byteCells(result: MeasuredResult, measure: readonly Measure[]): string[
   });
 }
 
-/** Says that `names`, the byte measures a run asked for, are read on Node alone. */
-function nodeOnlyText(names: readonly ByteMeasure[]): string {
-  return `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} measured on Node only`;
+/** Says that `names`, the byte measures a run asked for, are read on the heap runtimes only. */
+function heapOnlyText(names: readonly ByteMeasure[]): string {
+  const runtimes = HEAP_READING_RUNTIMES.map((runtime) => RUNTIME_NAMES[runtime]).join(" and ");
+  return `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} measured on ${runtimes} only`;
 }
 
 /** The columns of a run of plain cases under `measure`. */
@@ -442,10 +455,7 @@ function medianCells({ time }: MeasuredResult): string[] {
  *   first contender when the contest was judged, then its median; no cell when it was not timed.
  * @throws RangeError when `contest` was judged and lists no contender.
  */
-function contestTimeColumns(contest: Contest): {
-  readonly header: readonly string[];
-  readonly cellsOf: (result: MeasuredResult) => string[];
-} {
+function contestTimeColumns(contest: Contest): Pick<Columns, "header" | "cellsOf"> {
   if (contest.pairs.length === 0) return { header: ["median"], cellsOf: medianCells };
   const ratios = ratioColumn(contest);
   const ranks = new Map(contest.contenders.map(({ id, rank }) => [id, String(rank ?? "")]));
@@ -536,7 +546,7 @@ function contestLines(
   const repetitions = `${String(repetitionCount)} repetition${repetitionCount === 1 ? "" : "s"}`;
   const verdict = measure.includes("time") ? verdictLines(contest, results, repetitions) : [];
   return [
-    `${paint("bold", contest.name, color)}${paint("dim", ` · ${repetitions}`, color)}`,
+    headingText(contest.name, repetitions, color),
     ...boxLines(
       {
         ...columnsOf("contender", timeColumns.header, measure),
@@ -604,12 +614,13 @@ function sectionLines(
   { color, cpu, measure }: Pick<TableOptions, "color" | "cpu" | "measure">,
 ): string[] {
   const { runtime } = valueAt(valueAt(blocks, 0).results, 0);
-  const name = paint("bold", `${runtime.name} ${runtime.version}`, color);
-  const unread = hasHeapReading(runtime.name) ? [] : byteMeasuresOf(measure);
-  const read = measure.filter((asked) => !unread.some((missing) => missing === asked));
+  const title = `${runtime.name} ${runtime.version}`;
+  const readsHeap = hasHeapReading(runtime.name);
+  const unread = readsHeap ? [] : byteMeasuresOf(measure);
+  const read = measure.filter((asked) => readsHeap || asked === "time");
   return [
-    cpu === null ? name : `${name}${paint("dim", ` · ${cpu}`, color)}`,
-    ...(unread.length > 0 ? [paint("dim", nodeOnlyText(unread), color)] : []),
+    cpu === null ? paint("bold", title, color) : headingText(title, cpu, color),
+    ...(unread.length > 0 ? [paint("dim", heapOnlyText(unread), color)] : []),
     ...blocks.flatMap((block, index) => {
       const lines =
         block.contest === null
@@ -649,9 +660,9 @@ function footerLines(
   { measure, runtimes }: Pick<TableOptions, "measure" | "runtimes">,
 ): string[] {
   if (!measure.includes("time")) {
-    const note = nodeOnlyText(byteMeasuresOf(measure));
+    const note = heapOnlyText(byteMeasuresOf(measure));
     return runtimes
-      .filter((runtime) => !hasHeapReading(runtime))
+      .filter((runtime) => !canRead(runtime, measure))
       .map((runtime) => `${runtime} skipped: ${note}`);
   }
   const plainIds = new Set(
@@ -713,8 +724,8 @@ export function formatTable(
   const sections = ran.map(({ blocks }) => blocks);
   const shown = [...contests, ...ran.flatMap(({ stopped }) => stopped)];
   const footer = footerLines(shown, sections.flat(), options);
-  const lines = sections.map((blocks) => sectionLines(blocks, options).join("\n"));
+  const sectionTexts = sections.map((blocks) => sectionLines(blocks, options).join("\n"));
   const footerBlock = footer.map((line) => paint("dim", line, options.color)).join("\n");
-  const blocks = footer.length > 0 ? [...lines, footerBlock] : lines;
-  return `${blocks.join("\n\n")}\n`;
+  const parts = footer.length > 0 ? [...sectionTexts, footerBlock] : sectionTexts;
+  return `${parts.join("\n\n")}\n`;
 }

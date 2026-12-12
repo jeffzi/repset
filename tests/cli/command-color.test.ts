@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { formatTable } from "../../src/cli/table.js";
 import {
   captured,
   clearShellEnv,
@@ -14,6 +13,7 @@ import {
   runWithReport,
   stubColorTerminalEnv,
   styled,
+  tableOf,
   terminal,
   workspace,
 } from "../command-harness.js";
@@ -63,13 +63,7 @@ describe("main", () => {
 
       expect({ styled: styled(ended.stdout), stdout: ended.stdout }).toStrictEqual({
         styled: color,
-        stdout: formatTable(ended.report.results, ended.report.contests, {
-          color,
-          contested: new Set<string>(),
-          cpu: ended.report.host.cpu,
-          measure: ["time"],
-          runtimes: ended.report.options.runtimes,
-        }),
+        stdout: tableOf(ended.report, color),
       });
     });
 
@@ -80,18 +74,9 @@ describe("main", () => {
         stderr: terminal(),
       });
 
-      const { results, host, options } = report;
       expect({
-        results: results.length,
-        tableEnd: stderr.endsWith(
-          formatTable(results, [], {
-            color: true,
-            contested: new Set<string>(),
-            cpu: host.cpu,
-            measure: ["time"],
-            runtimes: options.runtimes,
-          }),
-        ),
+        results: report.results.length,
+        tableEnd: stderr.endsWith(tableOf(report, true)),
       }).toStrictEqual({ results: 2, tableEnd: true });
     });
 

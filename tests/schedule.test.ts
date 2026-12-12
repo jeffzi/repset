@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { MeasureRequest } from "../src/child-protocol.js";
 import type { Outcome } from "../src/children.js";
-import { type OnceInput, startEach } from "../src/schedule.js";
+import { type OnceInput, type StartHandlers, startEach } from "../src/schedule.js";
 import {
   APPLE,
   BANANA,
@@ -33,17 +33,21 @@ interface Schedule {
   readonly dropped: number[];
 }
 
-/** What a test changes about a schedule: the caller's options, the seed, and each child's answer. */
+/**
+ * What a test changes about a schedule: the caller's options, the seed, each child's answer, and
+ * the runtimes that start children.
+ */
 interface Plan {
   readonly input?: Partial<OnceInput>;
   readonly seed?: number;
   readonly answer?: (request: MeasureRequest) => Outcome;
+  readonly startsOn?: StartHandlers<"measure">["startsOn"];
 }
 
 /** Starts the children of `cases`, all listed in one file, seeded with {@link SEED} unless `plan` says. */
 async function schedule(
   cases: readonly CaseToList[],
-  { input = {}, seed = SEED, answer = () => measuredOutcome(4656) }: Plan = {},
+  { input = {}, seed = SEED, answer = () => measuredOutcome(4656), startsOn }: Plan = {},
 ): Promise<Schedule> {
   let total = 0;
   let contests = 0;
@@ -64,6 +68,7 @@ async function schedule(
       ...TIME_ONLY,
     }),
     {
+      startsOn,
       passed: (_options, planned, formed) => {
         total = planned;
         contests = formed.length;
@@ -135,6 +140,17 @@ describe("startEach", () => {
       const { started } = await schedule(cases);
 
       expect(cases.map(({ id }) => startsOf(started, id))).toStrictEqual(Array<number>(8).fill(12));
+    });
+  });
+
+  describe("when a runtime starts no children", () => {
+    it("plans only the children of the runtimes startsOn accepts", async () => {
+      const { total } = await schedule([APPLE, JOIN, LOOP], {
+        input: { runtimes: ["node", "bun"], measure: ["memory"] },
+        startsOn: (_options, runtime) => runtime === "node",
+      });
+
+      expect(total).toBe(3);
     });
   });
 

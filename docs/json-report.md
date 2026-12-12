@@ -16,7 +16,7 @@ holds. Every number is the run's.
 ```json
 {
   "schema": 1,
-  "repset": "0.3.0",
+  "repset": "0.4.0",
   "startedAt": "2026-12-12T09:15:53.397Z",
   "interrupted": false,
   "options": {

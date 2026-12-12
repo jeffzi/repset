@@ -7,8 +7,15 @@ import { stripVTControlCharacters, styleText } from "node:util";
 
 import type { ChildError } from "../child-protocol.js";
 import { contestOf } from "../judge.js";
+import {
+  HEAP_READING_RUNTIMES,
+  hasHeapReading,
+  RUNTIME_NAMES,
+  type Runtime,
+} from "../measure/runtime.js";
 import { BYTE_MEASURES, type ByteMeasure, type Measure } from "../options.js";
 import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../report.js";
+import { canRead } from "../run.js";
 import { contestKey } from "../schedule.js";
 import { GRAPHEMES, valueAt } from "../utils.js";
 
@@ -25,24 +32,19 @@ const SIGNIFICANT_DIGITS = 3;
 
 const COLUMN_SEPARATOR = " │ ";
 
-const TIME_HEADER = ["median", "mean", "min", "max", "samples"] as const;
+const TIME_HEADER = ["median", "p25", "p75", "samples"] as const;
 
-const CONTEST_TIME_HEADER = ["median", "ratio", "rank"] as const;
-
-/** What a row on a runtime with no heap reading shows in a byte column. */
-const NO_HEAP_READING = "n/a";
+/**
+ * What a row with no byte reading shows in its column. Node reads the heap, yet a Node row gets it
+ * when the benchmark file defines `globalThis.Bun`, which its process then takes itself for.
+ */
+const NO_READING = "n/a";
 
 /** What a row whose byte reading kept no pair free of a collection shows in its column. */
 const NO_CLEAN_PAIR = "no clean pair";
 
-const COMPARISON_TOOL = "A verdict between revisions takes a comparison tool.";
-
-const PROCESS_SPREAD =
-  "Another process of the same code can read several percent apart; a contest repeats each case in fresh processes.";
-
-const FOOTER = `Each case was measured once, in its own process. ${PROCESS_SPREAD} ${COMPARISON_TOOL}`;
-
-const PLAIN_FOOTER = `Each plain case was measured once, in its own process. ${PROCESS_SPREAD} ${COMPARISON_TOOL}`;
+const RANK_ADVICE =
+  'To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })';
 
 const NONE_JUDGED_FOOTER =
   "No contest was judged: a verdict needs more repetitions than these contests ran. Without a verdict, these medians do not order the contenders.";
@@ -62,6 +64,27 @@ interface Block {
   readonly results: Result[];
 }
 
+/** What shapes the table beside the results. */
+interface TableOptions {
+  /** Whether the stream the table goes to shows color. */
+  readonly color: boolean;
+  /**
+   * The case ids of the contenders scheduled in a contest: a contender's result that no finished
+   * contest lists shows in its stopped contest's sub-table when its id is among them, and as a plain
+   * case otherwise.
+   */
+  readonly contested: ReadonlySet<string>;
+  /** The host's CPU model, or `null` when the host names none. */
+  readonly cpu: string | null;
+  /**
+   * What the run measured: without time, the time columns and the lines on contest verdicts are
+   * absent; each measured row ends in a column per byte measure, memory then retained.
+   */
+  readonly measure: readonly Measure[];
+  /** The runtimes the run was asked for, those it skipped included. */
+  readonly runtimes: readonly Runtime[];
+}
+
 // ---------------------------------------------------------------------------
 // Text primitives
 // ---------------------------------------------------------------------------
@@ -77,6 +100,11 @@ interface Block {
  */
 export function paint(style: Style, text: string, color: boolean): string {
   return color ? styleText(style, text, { validateStream: false }) : text;
+}
+
+/** A heading: `title` bold, then ` · detail` dim. */
+function headingText(title: string, detail: string, color: boolean): string {
+  return `${paint("bold", title, color)}${paint("dim", ` · ${detail}`, color)}`;
 }
 
 /** The characters a terminal draws two columns wide: East Asian wide and full-width ones, and emoji. */
@@ -136,8 +164,8 @@ function formatTime(ns: number): string {
  * statistics from its one measurement.
  *
  * @param result - The measured result.
- * @returns Its median, mean, min, max and sample count, the times per call; none when it was not
- *   timed.
+ * @returns Its median, 25th and 75th percentiles and sample count, the times per call; none when it
+ *   was not timed.
  */
 function timeCells(result: MeasuredResult): string[] {
   const { time } = result.measurements[0];
@@ -145,9 +173,8 @@ function timeCells(result: MeasuredResult): string[] {
   const { stats } = time;
   return [
     formatTime(result.time.median),
-    formatTime(stats.mean),
-    formatTime(stats.min),
-    formatTime(stats.max),
+    formatTime(stats.p25),
+    formatTime(stats.p75),
     String(stats.sampleCount),
   ];
 }
@@ -183,14 +210,12 @@ function alignRow(row: readonly string[], widths: readonly number[]): string {
  *
  * @param junction - The character drawn under each separator's bar.
  * @param widths - The width of each column.
- * @returns The rule, as wide as a row whose every cell fills its column.
+ * @returns The rule, one character longer than a row whose every cell fills its column.
  */
 function rule(junction: string, widths: readonly number[]): string {
-  const last = widths.length - 1;
-  // A separator pads its bar with a space each side, so an inner column's run spans both pads.
-  return widths
-    .map((width, column) => "─".repeat(width + (column === 0 || column === last ? 1 : 2)))
-    .join(junction);
+  // An inner column's run spans the pad on each side of it. The last column has no separator after
+  // it, yet its run gets the same extra character, so the rule ends one past the row.
+  return widths.map((width, column) => "─".repeat(width + (column === 0 ? 1 : 2))).join(junction);
 }
 
 /**
@@ -331,16 +356,23 @@ function byteMeasuresOf(measure: readonly Measure[]): ByteMeasure[] {
  * @param result - The measured result.
  * @param measure - What the run measured.
  * @returns A cell for each of memory and retained that `measure` holds: its bytes per call in the
- *   unit that keeps three significant digits, up to megabytes, `n/a` when its runtime has no heap
- *   reading, or `no clean pair` when no pair of samples was free of a collection.
+ *   unit that keeps three significant digits, up to megabytes, `0 B` when it is exactly zero, `n/a`
+ *   when it has no reading, or `no clean pair` when no pair of samples was free of a collection.
  */
 function byteCells(result: MeasuredResult, measure: readonly Measure[]): string[] {
   return byteMeasuresOf(measure).map((name) => {
     const reading = result[name];
-    if (reading === null) return NO_HEAP_READING;
+    if (reading === null) return NO_READING;
     if (reading.median === null) return NO_CLEAN_PAIR;
+    if (reading.median === 0) return `0 ${MEMORY_UNITS[0]}`;
     return formatIn(reading.median, MEMORY_UNITS);
   });
+}
+
+/** Says that `names`, the byte measures a run asked for, are read on the heap runtimes only. */
+function heapOnlyText(names: readonly ByteMeasure[]): string {
+  const runtimes = HEAP_READING_RUNTIMES.map((runtime) => RUNTIME_NAMES[runtime]).join(" and ");
+  return `${names.join(" and ")} ${names.length === 1 ? "is" : "are"} measured on ${runtimes} only`;
 }
 
 /** The columns of a run of plain cases under `measure`. */
@@ -362,20 +394,79 @@ function contenderLabel(result: Result): string {
 }
 
 /**
- * The time cells of a measured contender's row.
+ * How far the interval of `pair`'s ratio reaches from the ratio.
  *
- * @param contest - Its contest's entry.
- * @param result - Its result.
- * @returns Its median, then, when the contest was judged, its ratio to the first contender and its
- *   rank; none when it was not timed.
+ * @param pair - The pair.
+ * @returns `±N %`, N the distance from the ratio to the interval's farther bound as a share of the
+ *   ratio, rounded up to a whole percent.
  */
-function contenderTimeCells(contest: Contest, result: MeasuredResult): string[] {
-  if (result.time === null) return [];
-  if (contest.pairs.length === 0) return [formatTime(result.time.median)];
-  const entry = contest.contenders.find(({ id }) => id === result.id);
-  const ratio = entry?.ratio == null ? "" : `${entry.ratio.toFixed(2)}×`;
-  const rank = entry?.rank == null ? "" : String(entry.rank);
-  return [formatTime(result.time.median), ratio, rank];
+function spreadText({ ratio, interval: [low, high] }: ContestPair): string {
+  const percent = (100 * Math.max(ratio - low, high - ratio)) / ratio;
+  // 2.1 around 2 computes as 5.000000000000004 %, so drop the floating-point error before rounding up.
+  return `±${String(Math.ceil(Number(percent.toFixed(9))))} %`;
+}
+
+/** The ratio column of a judged contest, each of its texts padded to one width. */
+interface RatioColumn {
+  readonly header: string;
+  /** The cell of each contender that never failed, by case id. */
+  readonly cells: ReadonlyMap<string, string>;
+}
+
+/**
+ * Lays out the ratio column of a judged contest, its `×` signs in one terminal column and its `%`
+ * signs in another.
+ *
+ * @param contest - The contest's entry, judged.
+ * @returns The header, then the first contender's ratio alone and every other's ratio to it with
+ *   its `±N %`.
+ * @throws RangeError when `contest` lists no contender.
+ */
+function ratioColumn(contest: Contest): RatioColumn {
+  const first = valueAt(contest.contenders, 0).id;
+  const entries = [
+    { id: first, ratio: 1, spread: "" },
+    ...contest.pairs
+      .filter(({ a }) => a === first)
+      .map((pair) => ({ id: pair.b, ratio: pair.ratio, spread: spreadText(pair) })),
+  ].map(({ id, ratio, spread }) => ({ id, ratio: `${significant(ratio)}×`, spread }));
+  const ratioWidth = Math.max(...entries.map(({ ratio }) => visibleWidth(ratio)));
+  const spreadWidth = Math.max(...entries.map(({ spread }) => visibleWidth(spread)));
+  const cells = entries.map(({ id, ratio, spread }) => {
+    const cell = `${padTo(ratio, ratioWidth, "right")} ${padTo(spread, spreadWidth, "right")}`;
+    return [id, cell] as const;
+  });
+  return {
+    header: padTo("ratio", ratioWidth + 1 + spreadWidth, "left"),
+    cells: new Map(cells),
+  };
+}
+
+/** The median cell of a measured contender's row, none when it was not timed. */
+function medianCells({ time }: MeasuredResult): string[] {
+  return time === null ? [] : [formatTime(time.median)];
+}
+
+/**
+ * The columns time adds to a contest's sub-table.
+ *
+ * @param contest - The contest's entry.
+ * @returns The headers, and the cells of a measured contender's row: its rank and its ratio to the
+ *   first contender when the contest was judged, then its median; no cell when it was not timed.
+ * @throws RangeError when `contest` was judged and lists no contender.
+ */
+function contestTimeColumns(contest: Contest): Pick<Columns, "header" | "cellsOf"> {
+  if (contest.pairs.length === 0) return { header: ["median"], cellsOf: medianCells };
+  const ratios = ratioColumn(contest);
+  const ranks = new Map(contest.contenders.map(({ id, rank }) => [id, String(rank ?? "")]));
+  return {
+    header: ["rank", ratios.header, "median"],
+    cellsOf: (result) => [
+      ranks.get(result.id) ?? "",
+      ratios.cells.get(result.id) ?? "",
+      ...medianCells(result),
+    ],
+  };
 }
 
 /**
@@ -438,6 +529,7 @@ function verdictLines(contest: Contest, results: readonly Result[], repetitions:
  *   time, the memory and retained columns only with their measure.
  * @returns The contest's name and repetitions, a rule, the column header, a rule, a row per
  *   contender in the entry's order, then, with time, the lines on its verdict.
+ * @throws RangeError when `contest` was judged and lists no contender.
  */
 function contestLines(
   contest: Contest,
@@ -449,19 +541,18 @@ function contestLines(
   const results = contestResults.toSorted(
     (left, right) => order.indexOf(left.id) - order.indexOf(right.id),
   );
-  const timeHeader =
-    contest.pairs.length > 0 ? CONTEST_TIME_HEADER : CONTEST_TIME_HEADER.slice(0, 1);
+  const timeColumns = contestTimeColumns(contest);
   const { repetitionCount } = contest;
   const repetitions = `${String(repetitionCount)} repetition${repetitionCount === 1 ? "" : "s"}`;
   const verdict = measure.includes("time") ? verdictLines(contest, results, repetitions) : [];
   return [
-    `${paint("bold", contest.name, color)}${paint("dim", ` · ${repetitions}`, color)}`,
+    headingText(contest.name, repetitions, color),
     ...boxLines(
       {
-        ...columnsOf("contender", timeHeader, measure),
+        ...columnsOf("contender", timeColumns.header, measure),
         cellsOf: (result) => [
           contenderLabel(result),
-          ...contenderTimeCells(contest, result),
+          ...timeColumns.cellsOf(result),
           ...byteCells(result, measure),
         ],
         labelOf: contenderLabel,
@@ -510,27 +601,31 @@ function blocksOf(results: readonly Result[], contestById: ReadonlyMap<string, C
  * Lays out one runtime's section.
  *
  * @param blocks - The section's blocks, in run order.
- * @param color - Whether to show the heading bold, the column headers dim and each
- *   failure in red.
- * @param measure - What the run measured, which sets each table's columns.
- * @returns Its heading, then each block, a contest's or one after another block opened by a blank
- *   line.
- * @throws RangeError when `blocks` or its first block holds nothing: a section has a result.
+ * @param options - The table's options: with color, the runtime and version show bold, the CPU, the
+ *   note and the column headers dim, and each failure in red.
+ * @returns Its heading, the runtime, its version and the host's CPU; a note on the byte measures the
+ *   run asked for when the runtime has no heap reading, whose tables then have no byte column; then
+ *   each block, a contest's or one after another block opened by a blank line.
+ * @throws RangeError when `blocks` or its first block holds nothing, as a section has a result, or
+ *   when a judged contest lists no contender.
  */
 function sectionLines(
   blocks: readonly Block[],
-  color: boolean,
-  measure: readonly Measure[],
+  { color, cpu, measure }: Pick<TableOptions, "color" | "cpu" | "measure">,
 ): string[] {
   const { runtime } = valueAt(valueAt(blocks, 0).results, 0);
-  const heading = `${runtime.name} ${runtime.version}`;
+  const title = `${runtime.name} ${runtime.version}`;
+  const readsHeap = hasHeapReading(runtime.name);
+  const unread = readsHeap ? [] : byteMeasuresOf(measure);
+  const read = measure.filter((asked) => readsHeap || asked === "time");
   return [
-    paint("bold", heading, color),
+    cpu === null ? paint("bold", title, color) : headingText(title, cpu, color),
+    ...(unread.length > 0 ? [paint("dim", heapOnlyText(unread), color)] : []),
     ...blocks.flatMap((block, index) => {
       const lines =
         block.contest === null
-          ? boxLines(plainColumns(measure), block.results, color)
-          : contestLines(block.contest, block.results, color, measure);
+          ? boxLines(plainColumns(read), block.results, color)
+          : contestLines(block.contest, block.results, color, read);
       return block.contest === null && index === 0 ? lines : ["", ...lines];
     }),
   ];
@@ -539,13 +634,41 @@ function sectionLines(
 /**
  * The footer lines that say why no contest was judged, none when some contest was.
  *
- * @param contests - The contests that ran, at least one.
- * @returns Nothing when some contest was judged; otherwise that none was, blaming the repetitions
- *   when some contest had two contenders that finished and the failed contenders otherwise.
+ * @param contests - The contests that ran.
+ * @returns Nothing when no contest ran or some contest was judged; otherwise that none was, blaming
+ *   the repetitions when some contest had two contenders that finished and the failed contenders
+ *   otherwise.
  */
 function contestFooter(contests: readonly Contest[]): string[] {
-  if (contests.some(({ pairs }) => pairs.length > 0)) return [];
+  if (contests.length === 0 || contests.some(({ pairs }) => pairs.length > 0)) return [];
   return [contests.some(twoFinished) ? NONE_JUDGED_FOOTER : NONE_FINISHED_FOOTER];
+}
+
+/**
+ * The lines after the last table.
+ *
+ * @param contests - The contests that ran.
+ * @param blocks - The blocks of every runtime's section.
+ * @param options - What the run measured, and the runtimes it was asked for.
+ * @returns With time, why no contest was judged, then how to get functions ranked when two different
+ *   plain cases ran, failed ones included; without time, a line per runtime skipped for having no
+ *   heap reading.
+ */
+function footerLines(
+  contests: readonly Contest[],
+  blocks: readonly Block[],
+  { measure, runtimes }: Pick<TableOptions, "measure" | "runtimes">,
+): string[] {
+  if (!measure.includes("time")) {
+    const note = heapOnlyText(byteMeasuresOf(measure));
+    return runtimes
+      .filter((runtime) => !canRead(runtime, measure))
+      .map((runtime) => `${runtime} skipped: ${note}`);
+  }
+  const plainIds = new Set(
+    blocks.flatMap(({ contest, results }) => (contest === null ? results.map(({ id }) => id) : [])),
+  );
+  return [...contestFooter(contests), ...(plainIds.size >= 2 ? [RANK_ADVICE] : [])];
 }
 
 /**
@@ -576,30 +699,21 @@ function stoppedContests(
  *
  * @param results - The results that finished, in run order.
  * @param contests - The contests that finished; their contenders' results show in a sub-table each.
- * @param options - Whether the stream the table goes to shows color; the footer's lines show dim.
- *   `contested` holds the case ids of the contenders scheduled in a contest: a contender's result
- *   that no finished contest lists shows in its stopped contest's sub-table when its id is among
- *   them, and as a plain case otherwise. `measure` holds what the run measured: without time, the
- *   time columns and the lines on contest verdicts are absent; with memory, each measured row ends
- *   in a memory column, and with retained in a retained column after it.
+ * @param options - What shapes the table beside the results; with color, the footer's lines show dim.
  * @returns The table, then the footer after a blank line when it has anything to say, ending in a
  *   newline, or the empty string when there is no result.
+ * @throws RangeError when a judged contest lists no contender.
  */
 export function formatTable(
   results: readonly Result[],
   contests: readonly Contest[],
-  options: {
-    readonly color: boolean;
-    readonly contested: ReadonlySet<string>;
-    readonly measure: readonly Measure[];
-  },
+  options: TableOptions,
 ): string {
   if (results.length === 0) return "";
-  const { color, contested, measure } = options;
   const byRuntime = Map.groupBy(results, (result) => result.runtime.name);
   const ran = [...byRuntime].map(([runtime, section]) => {
     const finished = contests.filter((contest) => contest.runtime.name === runtime);
-    const stopped = stoppedContests(section, finished, contested);
+    const stopped = stoppedContests(section, finished, options.contested);
     const contestById = new Map(
       [...finished, ...stopped].flatMap((contest) =>
         contest.contenders.map(({ id }) => [id, contest] as const),
@@ -609,11 +723,9 @@ export function formatTable(
   });
   const sections = ran.map(({ blocks }) => blocks);
   const shown = [...contests, ...ran.flatMap(({ stopped }) => stopped)];
-  const plainRan = sections.some((blocks) => blocks.some(({ contest }) => contest === null));
-  const verdicts = measure.includes("time") ? contestFooter(shown) : [];
-  const footer = shown.length === 0 ? [FOOTER] : [...verdicts, ...(plainRan ? [PLAIN_FOOTER] : [])];
-  const lines = sections.map((blocks) => sectionLines(blocks, color, measure).join("\n"));
-  const footerBlock = footer.map((line) => paint("dim", line, color)).join("\n");
-  const blocks = footer.length > 0 ? [...lines, footerBlock] : lines;
-  return `${blocks.join("\n\n")}\n`;
+  const footer = footerLines(shown, sections.flat(), options);
+  const sectionTexts = sections.map((blocks) => sectionLines(blocks, options).join("\n"));
+  const footerBlock = footer.map((line) => paint("dim", line, options.color)).join("\n");
+  const parts = footer.length > 0 ? [...sectionTexts, footerBlock] : sectionTexts;
+  return `${parts.join("\n\n")}\n`;
 }

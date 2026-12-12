@@ -303,7 +303,12 @@ export function contest(
   };
 }
 
-/** The lines of the table of `results` and `contests`, uncolored unless `options` says, the last one empty after the closing newline. */
+/** `entry` as it would read on Bun. */
+export function onBun(entry: Contest): Contest {
+  return { ...entry, runtime: runtimeOf("bun") };
+}
+
+/** The lines of the table of `results` and `contests`, for an uncolored run on Node timed on an Apple M4 unless `options` says, the last one empty after the closing newline. */
 export function tableLines(
   results: readonly Result[],
   contests: readonly Contest[] = [],
@@ -312,7 +317,9 @@ export function tableLines(
   return formatTable(results, contests, {
     color: false,
     contested: new Set(),
+    cpu: "Apple M4",
     measure: ["time"],
+    runtimes: ["node"],
     ...options,
   }).split("\n");
 }

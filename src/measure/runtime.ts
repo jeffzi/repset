@@ -2,6 +2,9 @@ export const RUNTIMES = ["node", "bun"] as const;
 
 export type Runtime = (typeof RUNTIMES)[number];
 
+/** How each runtime's name reads in a message. */
+export const RUNTIME_NAMES: Readonly<Record<Runtime, string>> = { node: "Node", bun: "Bun" };
+
 /** The runtimes whose measuring child reads the heap; any other returns `memory: null`. */
 export const HEAP_READING_RUNTIMES: readonly Runtime[] = ["node"];
 

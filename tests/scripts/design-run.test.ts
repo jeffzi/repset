@@ -51,6 +51,11 @@ function setAsideIn(out: string): boolean {
   return existsSync(rejected) && readdirSync(rejected).length > 0;
 }
 
+/** The directory after --out in a series' args. */
+function outIn(args: readonly string[]): string {
+  return args[args.indexOf("--out") + 1] ?? "";
+}
+
 /** Whether any text printed to each stream matches `pattern`. */
 function mentionedOn(
   series: { stdout: string[]; stderr: string[] },
@@ -633,7 +638,7 @@ describe("runSeries", () => {
 
     it("keeps a run that wrote its report before exiting 1 in the set", async () => {
       const args = seriesArgs("--runs", "3");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
 
       await seriesStreams(args, failingAroundSecond([]));
 
@@ -662,6 +667,26 @@ describe("runSeries", () => {
     });
   });
 
+  describe("when a run measuring memory alone on Node and Bun exits 1 with every listed case failed on Node", () => {
+    it("keeps the run in the set as a failed run", async () => {
+      const args = seriesArgs("--runs", "1");
+      const out = outIn(args);
+
+      const series = await seriesStreams(
+        args,
+        repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["memory"]),
+      );
+
+      expect({
+        status: series.status,
+        files: runFilesIn(out),
+      }).toStrictEqual({
+        status: 2,
+        files: ["banana-01.json", "banana-01.txt"],
+      });
+    });
+  });
+
   describe("when a run's report cannot be kept", () => {
     it.each([
       { how: "exits 1 without its report", repset: repsetExitingWithoutReport(1) },
@@ -676,11 +701,15 @@ describe("runSeries", () => {
       },
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
-        repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"]),
+        repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["time", "memory"]),
+      },
+      {
+        how: "exits 1 with a failed case but no result on Node for a listed case, having measured memory alone on Node and Bun",
+        repset: repsetReportingOne(["node", "bun"], ["kiwi@node:failed"], 1, ["memory"]),
       },
     ])("sets aside a run that $how, keeping none of its files in the set", async ({ repset }) => {
       const args = seriesArgs("--runs", "1");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
 
       const series = await seriesStreams(args, repset);
 
@@ -695,7 +724,7 @@ describe("runSeries", () => {
   describe("when listing the cases of a run that exited 1 with a failed case fails", () => {
     it("returns 2 naming the error, with the run set aside", async () => {
       const args = seriesArgs("--runs", "1");
-      const out = args[args.indexOf("--out") + 1] ?? "";
+      const out = outIn(args);
       const listingFails = (runArgs: readonly string[]): RepsetRun =>
         runArgs.includes("--list")
           ? { status: 2, stdout: "", stderr: "banana.bench.ts: no such file\n" }

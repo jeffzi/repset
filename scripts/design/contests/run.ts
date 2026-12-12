@@ -31,13 +31,14 @@
  * whatever its exit status: its report and header move to `<dir>/rejected/<name>-NN-stoppedS`,
  * where they count as no try, and `--resume` runs it again. A run that exited 1 with a complete
  * report holding a failed case stays in the set as a failed run, complete meaning a result for every
- * case `repset --list` selects with the same options, on every runtime the report names: the set's
- * figures count its failed cases, and `--resume` counts it in its slot. Any other run that does not exit 0 is not kept: its
- * report and header move to `<dir>/rejected/<name>-NN-failedF`, where they count as no try, and
- * `--resume` runs it again. `--keep-going` runs the rest of the series after a run that does not
- * exit 0. `--resume` continues the directory after its last accepted run, when the commit
- * and the arguments are those of the first start, the tree is clean and `dist/` is current. Every
- * other option goes to repset, after the bench file and `--node-import tsx`.
+ * case `repset --list` selects with the same options, on every runtime the run measured on, which
+ * leaves Bun out when it measured no time: the set's figures count its failed cases, and `--resume`
+ * counts it in its slot. Any other run that does not exit 0 is not kept: its report and header move
+ * to `<dir>/rejected/<name>-NN-failedF`, where they count as no try, and `--resume` runs it again.
+ * `--keep-going` runs the rest of the series after a run that does not exit 0. `--resume` continues
+ * the directory after its last accepted run, when the commit and the arguments are those of the
+ * first start, the tree is clean and `dist/` is current. Every other option goes to repset, after
+ * the bench file and `--node-import tsx`.
  *
  * Run it from the repository root, after a build: it runs `dist/cli.js`. It exits 0 when the series
  * holds its runs and every run exited 0, and 2 on bad arguments, on a directory it may not use, at
@@ -50,6 +51,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { firstFailedResult, type Report } from "../../../src/report.js";
+import { canRead } from "../../../src/run.js";
 import { thrownMessage } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
@@ -273,14 +275,15 @@ function runFilesIn(name: string, out: string): string[] {
 const REPSET_CASE_FAILED = 1;
 
 /**
- * Tells whether a run that exited as `ended` stays in the set as a failed run: it exited 1 because
- * a case failed, and its report is repset's last write, holding a failed case and a result for every
- * listed case on every runtime it ran on.
+ * Tells whether a run that did not exit 0 stays in the set as a failed run. The report's options
+ * also name a runtime that could read nothing of what the run measured, where no child started.
  *
  * @param path - The run's report.
  * @param ended - How the run ended.
  * @param listed - Lists the cases the series' runs select.
- * @returns Whether the run stays in the set, once the cases are listed when they need to be.
+ * @returns `true` when the run exited 1 and its report holds a failed case and a result for every
+ *   listed case on every runtime it measured on; `false` otherwise, also when the report is missing
+ *   or unreadable. The cases are listed only when the earlier checks pass.
  * @throws Error from `listed`, when the cases cannot be listed.
  */
 async function keptAsFailed(
@@ -298,7 +301,9 @@ async function keptAsFailed(
   }
   if (firstFailedResult(report) === undefined) return false;
   const ids = await listed();
-  return report.options.runtimes.every((runtime) =>
+  const { runtimes, measure } = report.options;
+  const measuredOn = runtimes.filter((runtime) => canRead(runtime, measure));
+  return measuredOn.every((runtime) =>
     ids.every((id) =>
       report.results.some((result) => result.id === id && result.runtime.name === runtime),
     ),

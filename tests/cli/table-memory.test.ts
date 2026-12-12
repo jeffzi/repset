@@ -7,10 +7,11 @@ import {
   contender,
   contenderResult,
   contest,
+  failed,
   flatStats,
   measured,
+  onBun,
   rowIndex,
-  type Runtime,
   tableLines,
 } from "../report-results.js";
 
@@ -26,20 +27,17 @@ function rowAndHeader(lines: readonly string[], id: string): { row: string[]; he
 }
 
 /**
- * The cells of the row of plain case `apple` on `runtime` measured under `measure`, reading
- * `memory` and `retained`.
+ * The cells of the row of plain case `apple` on Node measured under `measure`, reading `memory` and
+ * `retained`.
  */
 function appleRow(
   measure: Measure,
   memory: HeadlineMemory | null,
-  {
-    runtime = "node",
-    retained = null,
-  }: { runtime?: Runtime; retained?: HeadlineMemory | null } = {},
+  { retained = null }: { retained?: HeadlineMemory | null } = {},
 ) {
   const stats = measure.includes("time") ? flatStats(812) : null;
   return rowAndHeader(
-    tableLines([{ ...measured("apple", runtime, stats, memory), retained }], [], { measure }),
+    tableLines([{ ...measured("apple", "node", stats, memory), retained }], [], { measure }),
     "apple",
   );
 }
@@ -62,34 +60,34 @@ function memoryAloneContestLines(): string[] {
   return tableLines(results, [entry], { measure: ["memory"] });
 }
 
+/** The table lines of case `apple` measured on Node (40 B) and on Bun, time and memory measured. */
+function nodeAndBunLines(): string[] {
+  const results = [
+    measured("apple", "node", flatStats(812), bytesPerCall(40)),
+    measured("apple", "bun", flatStats(812)),
+  ];
+
+  return tableLines(results, [], { measure: BOTH, runtimes: ["node", "bun"] });
+}
+
 describe("formatTable", () => {
   describe("when time and memory were measured", () => {
-    it("ends a plain case's row in a memory column after the time columns", () => {
-      const { row, header } = appleRow(BOTH, bytesPerCall(40));
+    it.each<{ memory: HeadlineMemory | null; text: string; why: string }>([
+      { memory: bytesPerCall(0), text: "0 B", why: "a reading of zero bytes" },
+      {
+        memory: bytesPerCall(-4656),
+        text: "-4.66 kB",
+        why: "a negative reading, keeping the sign and stepping on the size",
+      },
+      { memory: null, text: "n/a", why: "a Node row with no reading" },
+      { memory: bytesPerCall(null), text: "no clean pair", why: "a reading with no median" },
+    ])("shows $text for $why", ({ memory, text }) => {
+      const { row } = appleRow(BOTH, memory);
 
-      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64", "40.0 B"]);
-      expect(header).toHaveLength(row.length);
+      expect(row.at(-1)).toBe(text);
     });
 
-    it("prints -4656 bytes as -4.66 kB, keeping the sign, stepping on the size", () => {
-      const { row } = appleRow(BOTH, bytesPerCall(-4656));
-
-      expect(row.at(-1)).toBe("-4.66 kB");
-    });
-
-    it("shows n/a on a Bun row, which has no heap reading", () => {
-      const { row } = appleRow(BOTH, null, { runtime: "bun" });
-
-      expect(row.at(-1)).toBe("n/a");
-    });
-
-    it("shows no clean pair on a Node row whose reading has no median", () => {
-      const { row } = appleRow(BOTH, bytesPerCall(null));
-
-      expect(row.at(-1)).toBe("no clean pair");
-    });
-
-    it("ends each contender's row in the memory column after its rank", () => {
+    it("ends each contender's row in the memory column after its median", () => {
       const results = [
         contenderResult("concat", "join", 100, { memory: bytesPerCall(40) }),
         contenderResult("concat", "loop", 200, { memory: bytesPerCall(1200) }),
@@ -117,13 +115,86 @@ describe("formatTable", () => {
 
       const lines = tableLines(results, [entry], { measure: BOTH });
 
-      expect([
-        cellsOf(lines[rowIndex(lines, "join")]),
-        cellsOf(lines[rowIndex(lines, "loop")]),
-      ]).toStrictEqual([
-        ["join", "100 ns", "1.00×", "1", "40.0 B"],
-        ["loop", "200 ns", "2.00×", "2", "1.20 kB"],
+      const { row, header } = rowAndHeader(lines, "join");
+      expect([header.at(-1), row]).toStrictEqual([
+        "memory",
+        ["join", "1", "1.00×", "100 ns", "40.0 B"],
       ]);
+    });
+  });
+
+  describe("when a run that measured time and bytes ran on Bun", () => {
+    it.each<{ measure: Measure; note: RegExp }>([
+      { measure: BOTH, note: /\bmemory is\b.*\bon Node only$/u },
+      {
+        measure: ["time", "retained", "memory"],
+        note: /\bmemory and retained are\b.*\bon Node only$/u,
+      },
+    ])("says $note under the heading, with no byte column, for $measure", ({ measure, note }) => {
+      const lines = tableLines([measured("apple", "bun", flatStats(812))], [], {
+        measure,
+        runtimes: ["bun"],
+      });
+
+      const { row, header } = rowAndHeader(lines, "apple");
+      expect(lines.slice(0, 2)).toStrictEqual([
+        expect.stringMatching(/^bun\b/u),
+        expect.stringMatching(note),
+      ]);
+      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64"]);
+      expect(header).toHaveLength(row.length);
+    });
+
+    it("keeps Node's byte column with no note", () => {
+      const lines = nodeAndBunLines();
+
+      const { row } = rowAndHeader(lines, "apple");
+      expect(row.at(-1)).toBe("40.0 B");
+      expect(lines[1]).toMatch(/^[─┬]+$/u);
+    });
+
+    it("does not say Bun was skipped when time was measured", () => {
+      const lines = nodeAndBunLines();
+
+      expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^apple /u), ""]);
+    });
+
+    it("shows a contest with no byte column", () => {
+      const results = [
+        contenderResult("concat", "join", 100, { runtime: "bun" }),
+        contenderResult("concat", "loop", 200, { runtime: "bun" }),
+      ];
+      const entry = onBun(
+        contest("concat", 3, [contender("concat/join", 100), contender("concat/loop", 200)], []),
+      );
+
+      const lines = tableLines(results, [entry], { measure: BOTH, runtimes: ["bun"] });
+
+      const { row, header } = rowAndHeader(lines, "join");
+      expect([header, row]).toStrictEqual([
+        ["contender", "median"],
+        ["join", "100 ns"],
+      ]);
+    });
+  });
+
+  describe("when a run without time skipped Bun", () => {
+    it("says so after the failed rows when every Node case failed", () => {
+      const results = [failed("apple", "fn", "kiwi"), failed("fig", "fn", "kiwi")];
+
+      const lines = tableLines(results, [], { measure: ["memory"], runtimes: ["node", "bun"] });
+
+      expect(lines.slice(rowIndex(lines, "fig") + 1)).toStrictEqual([
+        "",
+        expect.stringMatching(/^bun skipped: memory is\b/u),
+        "",
+      ]);
+    });
+
+    it("returns the empty string when there is no result", () => {
+      const lines = tableLines([], [], { measure: ["memory"], runtimes: ["node", "bun"] });
+
+      expect(lines).toStrictEqual([""]);
     });
   });
 
@@ -167,16 +238,7 @@ describe("formatTable", () => {
         retained: bytesPerCall(1200),
       });
 
-      expect(row).toStrictEqual([
-        "apple",
-        "812 ns",
-        "812 ns",
-        "812 ns",
-        "812 ns",
-        "64",
-        "40.0 B",
-        "1.20 kB",
-      ]);
+      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64", "40.0 B", "1.20 kB"]);
       expect(header).toHaveLength(row.length);
     });
   });
@@ -185,7 +247,7 @@ describe("formatTable", () => {
     it("ends a plain case's row at the memory column though the result holds a retained reading", () => {
       const { row } = appleRow(BOTH, bytesPerCall(40), { retained: bytesPerCall(1200) });
 
-      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "812 ns", "64", "40.0 B"]);
+      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64", "40.0 B"]);
     });
   });
 });

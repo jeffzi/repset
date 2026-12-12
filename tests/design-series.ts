@@ -10,6 +10,7 @@ import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../scripts/design/contests/run.js";
 import type { RepsetRun } from "../scripts/design/contests/run.js";
+import type { Report } from "../src/report.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
 
 /** What `runSeries` runs and where it prints. */
@@ -41,13 +42,15 @@ export function repsetExiting(status: number): (args: readonly string[]) => Reps
 type FakeResult = `${string}@${string}:${"failed" | "ok"}`;
 
 /**
- * A repset run that writes a report run on `runtimes` holding `results` to the path after `-o`,
- * and exits with `exitStatus`, 1 unless given; given `--list`, it lists the one case `banana`.
+ * A repset run that writes a report run on `runtimes`, which measured `measure` (`time` unless
+ * given), holding `results` to the path after `-o`, and exits with `exitStatus`, 1 unless given;
+ * given `--list`, it lists the one case `banana`.
  */
 export function repsetReportingOne(
   runtimes: readonly string[],
   results: readonly FakeResult[],
   exitStatus = 1,
+  measure: Report["options"]["measure"] = ["time"],
 ): (args: readonly string[]) => RepsetRun {
   return (args) => {
     if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
@@ -56,7 +59,7 @@ export function repsetReportingOne(
       const [, id, runtime, status] = /^(.+)@(.+):(.+)$/u.exec(result) ?? [];
       return { id, runtime: { name: runtime, version: "1" }, status };
     });
-    const options = { runtimes };
+    const options = { runtimes, measure };
     writeFileSync(report, JSON.stringify({ schema: 1, options, results: written, contests: [] }));
     return { status: exitStatus, stdout: "", stderr: "" };
   };

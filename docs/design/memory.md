@@ -78,8 +78,10 @@ that compare the two readings are on the list of figures
 
 ### 3. Node only
 
-repset reads memory on Node only. A Bun child returns `memory: null`, and a run that asks for memory
-alone on runtimes that cannot read it exits with an error.
+repset reads memory on Node only. A Bun child returns `memory: null` and `retained: null`. When a
+run measures `memory` or `retained` without `time`, a Bun child would have nothing to read, so
+repset starts none to measure. The run measures on Node alone, and its report holds no Bun result.
+When no runtime of such a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body.

@@ -15,11 +15,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`memory`) or leaves alive (`retained`).
 - Add `time.resolution` to each result and contender in the JSON report, the timer's resolution per
   call.
+- Add each contest ratio's confidence interval to the table.
 
 ### Changed
 
-- **Breaking:** Judge a per-call case whose calls per sample were calibrated by medians instead of
-  means, in the `optimized-away` check and in `checks.ratioToEmptyBody`.
+- **Breaking:** Compare medians instead of means in the `optimized-away` check and
+  `checks.ratioToEmptyBody`, so that fewer benchmarks that do real work fail on a busy Node machine.
+  Cases without `setupPerCall` on Bun, and runs that set `REPSET_CALLS_PER_SAMPLE`, still compare
+  means.
 - **Breaking:** Rename `--min-samples` and `minSamples` to `--min-sample-count` and
   `minSampleCount`, and `--rounds` and `rounds` to `--contest-repetition-count` and
   `contestRepetitionCount`; update your config files and scripts.
@@ -30,29 +33,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `null`, and each contest's `rounds` to `repetitionCount`. Rename `machine` to `host`, `cores` to
   `coreCount`, `options.minSamples` and `options.rounds` to `options.minSampleCount` and
   `options.contestRepetitionCount`, and `warmupSamples` and `timingAttempts` to `warmupSampleCount`
-  and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. Update any script
-  that reads the report.
-- **Breaking:** Count only minor and major garbage collections in `time.gc`, no longer
-  incremental-marking steps or weak-callback processing, and write it only with `--debug`. Read it
-  from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
-  `nodeMajorCollectionCount`.
+  and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. `schema` stays
+  `1`: update any script that reads the report, and tell the two formats apart by the report's
+  `repset` version.
+- **Breaking:** Count only minor and major garbage collections in `time.gc`, and keep it `null`
+  without `--debug`. Read it from `collectionCount`, `durationMs`, `maxDurationMs`,
+  `nodeMinorCollectionCount` and `nodeMajorCollectionCount`.
+- Show each plain case's `p25` and `p75` in the table instead of its mean, min and max, which stay
+  in the JSON report.
 
 ### Fixed
 
-- **Breaking:** Stop failing real shared-state bodies in `optimized-away` on a loaded Node machine:
-  a case whose calls per sample were calibrated now compares medians, in the check and in
-  `checks.ratioToEmptyBody`.
+- Strip extra whitespace from the CPU model in the JSON report's `host.cpu`, and write `null` when
+  the model is blank.
 
 ## [0.3.0] - 2026-11-21
 
 ### Added
 
-- Add contests: pass `bench()` a record of functions as `fn` to rank them against each other, over
-  the number of rounds `--rounds` or the `rounds` option sets.
+- Add contests: pass `bench()` a record of functions as `fn` to rank them against each other in the
+  table and the JSON report, over the number of rounds `--rounds` or the `rounds` option sets.
 
 ### Changed
 
-- Fill the report's contest fields, which 0.2.0 left empty or as placeholders.
 - Refuse to run a benchmark file that loads repset 0.2 beside this version, instead of misreading
   its cases.
 

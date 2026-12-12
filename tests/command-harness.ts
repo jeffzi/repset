@@ -8,7 +8,8 @@ import { expect, vi } from "vitest";
 
 import type { StrictOmit } from "../src/cli/command-line.js";
 import { main } from "../src/cli/command.js";
-import type { Report, Result } from "../src/report.js";
+import { formatTable } from "../src/cli/table.js";
+import type { Report } from "../src/report.js";
 import {
   failedOutcome,
   findAny,
@@ -194,10 +195,6 @@ interface EndedWithReport extends Ended {
   readonly report: Report;
 }
 
-interface EndedWithResults extends Ended {
-  readonly results: readonly Result[];
-}
-
 /** Runs the two workspace files with `args` and `--output report.json`, returning what ended and the report. */
 export async function runWithReport(
   args: readonly string[],
@@ -208,10 +205,21 @@ export async function runWithReport(
   return { ...ended, report: reportAt(join(dir, REPORT_FILE)) };
 }
 
-/** Runs the two workspace files with `--output -`, returning what ended and the results stdout holds. */
-export async function runToStdout(io: CommandIo = {}): Promise<EndedWithResults> {
+/** The table the command prints for `report` when no case is contested, colored or plain. */
+export function tableOf(report: Report, color: boolean): string {
+  return formatTable(report.results, report.contests, {
+    color,
+    contested: new Set<string>(),
+    cpu: report.host.cpu,
+    measure: ["time"],
+    runtimes: report.options.runtimes,
+  });
+}
+
+/** Runs the two workspace files with `--output -`, returning what ended and the report stdout holds. */
+export async function runToStdout(io: CommandIo = {}): Promise<EndedWithReport> {
   const ended = await command(workspace(), [...FILES, "--output", "-"], io);
-  return { ...ended, results: parseReport(ended.stdout, "stdout").results };
+  return { ...ended, report: parseReport(ended.stdout, "stdout") };
 }
 
 /** Puts a non-empty directory at `path`, so renaming a file over it fails. */

@@ -90,6 +90,50 @@ gaps smaller than a shared runner's noise. Both of those checks judge each round
 paired differences, so a slowdown that hits only some processes can pass: one slow process on the
 other side of a pair cancels it.
 
+## Supported versions
+
+`src/supported-versions.ts` holds each runtime's oldest supported version and newest supported
+major. The command's entry, `src/cli.ts`, refuses a Node or Bun older than its minimum before it
+loads any other module, so keep `src/supported-versions.ts` its only static import, and keep that
+module free of runtime imports. `findRuntime` in `src/children.ts` checks every runtime a run
+selects, and also refuses a newer major.
+
+`REPSET_ALLOW_NEWER_MAJOR`, when set to any value, lets a newer major run. It is internal: the
+weekly job sets it to test the next Node major. Keep it out of the README, the help text and the
+error messages.
+
+The `Update dependencies` workflow runs every week. After it opens or updates the dependency pull
+request, it runs the test suite on:
+
+- the oldest supported Node with the oldest supported Bun;
+- the Node and Bun that `mise.lock` pins after the update;
+- the newest prerelease of the next Node major, when there is one, with the pinned Bun.
+
+It comments the results on the pull request. It never merges: approve the pull request's CI run,
+review it, then merge. A manual run on another branch only tests that branch.
+
+The workflow keeps at most one issue open, titled "repset needs a change for a Node or Bun version",
+replaces its text every week, and closes it when nothing needs a change. Read its text by line:
+
+- A version marked `failed` links its job. When the line says it does not block the pull request,
+  the next Node major broke something: fix it before that major is stable.
+- `Released, but not supported by repset yet` names a stable major to add.
+- A line about the dependency update, or about versions that could not be listed, links the workflow
+  run: fix the job that failed there.
+
+To add a Node or Bun major:
+
+1. Raise `newestMajor` in `src/supported-versions.ts`.
+2. For Node, change `engines.node` and `@types/node` in `package.json`.
+3. Change the tool's range in `mise.toml`, then lock it as [Tools (mise)](#tools-mise) says.
+4. Run the `Timing gate calibration` workflow.
+5. Measure again what each design record whose "Revisit when" names a major of that runtime covers,
+   and update the record.
+6. Update the versions in the README's "Install" section.
+
+Drop a Node major when Node stops supporting it: raise `oldest` in `src/supported-versions.ts`, and
+change `engines.node` and the README with it.
+
 ## Design records
 
 `docs/design/` explains why repset times, judges contests and reads memory the way it does, one

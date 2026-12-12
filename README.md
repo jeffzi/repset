@@ -32,8 +32,11 @@ the harness around it. That choice sets its limits:
 
 ## Install
 
-repset needs Node 26. Bun 1 is optional, as a second runtime to time the same cases on. Node cases
-run on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
+repset needs Node 26. Bun is optional, as a second runtime to time the same cases on. Node cases run
+on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
+
+The oldest supported versions are Node 26.0 and Bun 1.4. repset refuses older versions, and newer
+majors such as Node 27 and Bun 2.
 
 ```sh
 npm install --save-dev repset
@@ -187,15 +190,15 @@ Common options:
 
 repset's exit code tells a script how the run ended:
 
-| Code  | Meaning                                                                                          |
-| ----- | ------------------------------------------------------------------------------------------------ |
-| `0`   | Every case ran without failing                                                                   |
-| `1`   | A case failed, repset could not finish writing its output, or repset crashed                     |
-| `2`   | No case ran: a wrong option, config or file, a missing runtime, or a report file it cannot write |
-| `129` | `SIGHUP` stopped the run                                                                         |
-| `130` | `SIGINT` stopped the run, as Ctrl+C does                                                         |
-| `141` | The reader of stdout or stderr closed it before the run ended                                    |
-| `143` | `SIGTERM` stopped the run                                                                        |
+| Code  | Meaning                                                                                                                              |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `0`   | Every case ran without failing                                                                                                       |
+| `1`   | A case failed, repset could not finish writing its output, or repset crashed                                                         |
+| `2`   | No case ran: a wrong option, config or file, a missing runtime, an unsupported Node or Bun version, or a report file it cannot write |
+| `129` | `SIGHUP` stopped the run                                                                                                             |
+| `130` | `SIGINT` stopped the run, as Ctrl+C does                                                                                             |
+| `141` | The reader of stdout or stderr closed it before the run ended                                                                        |
+| `143` | `SIGTERM` stopped the run                                                                                                            |
 
 Under Bun, repset keeps the engine from inlining `fn`, so every call is a real call that costs about
 1 to 2 ns. Node has no such cost, so comparing a short body across the two runtimes is skewed

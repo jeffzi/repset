@@ -2,7 +2,6 @@
  * Fakes and fixtures for tests that run a contest series through `runSeries`, and the
  * committed-project and clock fixtures the round-script tests share.
  */
-import { spawnSync } from "node:child_process";
 import { readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -11,6 +10,7 @@ import type { Workers } from "../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../scripts/design/contests/run.js";
 import type { RepsetRun } from "../scripts/design/contests/run.js";
 import type { Report } from "../src/report.js";
+import { runToEnd } from "./run-to-end.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
 
 /** What `runSeries` runs and where it prints. */
@@ -159,10 +159,10 @@ export function idleWorkers(): Promise<Workers> {
 export function git(dir: string, ...args: string[]): void {
   const globalConfig = join(temporaryDir(RUN_DIR_PREFIX), "gitconfig");
   writeFileSync(globalConfig, "");
-  const run = spawnSync(
+  const run = runToEnd(
     "git",
     ["-c", "user.name=banana", "-c", "user.email=banana@example.com", ...args],
-    { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig } },
+    { cwd: dir, env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig } },
   );
   if (run.status !== 0)
     throw new Error(`git ${args.join(" ")} exited ${run.status}: ${run.stderr}`);

@@ -20,6 +20,7 @@ import {
 } from "./fake-children.js";
 import { parseReport, reportAt } from "./report-file.js";
 import { temporaryProject } from "./temporary-dir.js";
+import { escapedPattern } from "./words-in-order.js";
 
 type Io = NonNullable<Parameters<typeof main>[1]>;
 
@@ -235,9 +236,7 @@ export function unblockWrites(path: string): void {
 
 /** Matches a line that holds each of `words` as a whole word, in any order. */
 export function naming(...words: string[]): unknown {
-  const ahead = words
-    .map((word) => `(?=.*\\b${word.replaceAll(/[.*+?^${}()|[\]\\/]/g, "\\$&")}\\b)`)
-    .join("");
+  const ahead = words.map((word) => `(?=.*\\b${escapedPattern(word)}\\b)`).join("");
   return expect.stringMatching(new RegExp(`^${ahead}`));
 }
 

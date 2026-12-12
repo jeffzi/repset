@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
@@ -15,6 +14,8 @@ import { ROOT } from "../fixture-path.js";
 import { requiresRealBunHere } from "../real-bun.js";
 import { parseReport } from "../report-file.js";
 import { failed, flatStats, measured, reportOf } from "../report-results.js";
+import { runToEnd } from "../run-to-end.js";
+import { RETURN_MARGIN_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -207,15 +208,18 @@ describe("spawnChild", () => {
 /** The bench command, as the gate runs it inside a revision's checkout. */
 const RUN_SCRIPT = join(ROOT, "scripts/timing-gate/run.ts");
 
+/** How long the bench command may time every scenario on both runtimes. */
+const BENCH_TIMEOUT_MS = 300_000;
+
 describe("the bench command", () => {
   it.runIf(requiresRealBunHere())(
     "prints one report on stdout holding every scenario of this checkout's build",
-    { timeout: 300_000 },
+    { timeout: BENCH_TIMEOUT_MS },
     () => {
-      const run = spawnSync(process.execPath, ["--import", "tsx", RUN_SCRIPT], {
+      const run = runToEnd(process.execPath, ["--import", "tsx", RUN_SCRIPT], {
         cwd: ROOT,
         env: { ...process.env, [HEAD_CHECKOUT_VAR]: ROOT },
-        encoding: "utf8",
+        timeout: BENCH_TIMEOUT_MS - RETURN_MARGIN_MS,
       });
 
       expect(run.status).toBe(0);

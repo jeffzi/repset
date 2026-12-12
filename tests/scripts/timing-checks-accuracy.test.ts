@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
@@ -38,6 +37,7 @@ import { ROOT } from "../fixture-path.js";
 import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { READING } from "../repset-reading.js";
 import { cpu } from "../run-here.js";
+import { runToEnd } from "../run-to-end.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -213,12 +213,11 @@ describe("baselineMedian", () => {
 /** Runs the inlined baseline case once in the built child, as the check does, with `env` over its own. */
 function runBaseline(env: NodeJS.ProcessEnv): BaselineRun {
   const spawned = baselineSpawn("inlined", { callsPerSample: 1, sampleCount: 1 });
-  const run = spawnSync(
+  const run = runToEnd(
     process.execPath,
     ["--expose-gc", "--import", "tsx", join(ROOT, "dist", "child.js"), JSON.stringify(REQUEST)],
     {
       cwd: ROOT,
-      encoding: "utf8",
       env: { ...spawned.env, ...env },
       stdio: ["ignore", ...Array.from({ length: RESULT_FD }, () => "pipe" as const)],
     },

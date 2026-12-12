@@ -1,18 +1,19 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { join } from "node:path";
 
 import type { ReadReport } from "../scripts/design/contests/report.js";
 import { signedPercent } from "../scripts/design/contests/report.js";
 import type { ContestPair, Report } from "../src/report.js";
 import { ROOT } from "./fixture-path.js";
+import { runToEnd } from "./run-to-end.js";
 import { temporaryProject } from "./temporary-dir.js";
 
 /** Runs the contest script `script` with `args` from the repository root. */
 export function runScript(script: string, args: readonly string[]): SpawnSyncReturns<string> {
-  return spawnSync(
+  return runToEnd(
     process.execPath,
     ["--import", "tsx", `scripts/design/contests/${script}`, ...args],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT },
   );
 }
 

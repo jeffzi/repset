@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
 
+import { KILL_AFTER_MS } from "./spawn-limits.js";
+
 /** `CI` values that mean "not a CI runner", compared lowercased. */
 const NOT_CI: ReadonlySet<string> = new Set(["", "false", "0"]);
 
@@ -35,6 +37,8 @@ export function bunExecutableFound(spawnResult: { error?: Error | undefined }): 
  * @returns `true` when a `bun` executable was found or `CI` marks a CI runner.
  */
 export function requiresRealBunHere(): boolean {
-  const bunInstalled = bunExecutableFound(spawnSync("bun", ["--version"]));
+  const bunInstalled = bunExecutableFound(
+    spawnSync("bun", ["--version"], { timeout: KILL_AFTER_MS, killSignal: "SIGKILL" }),
+  );
   return requiresRealBun(bunInstalled, process.env["CI"]);
 }

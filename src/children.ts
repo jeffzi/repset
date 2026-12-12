@@ -12,6 +12,8 @@ import { isFailed, type Mode, readResult, type ResultByMode } from "./child-resu
 import { type Runtime, runningRuntime } from "./measure/runtime.js";
 import { ConfigError, failedWith } from "./options.js";
 import { RESULT_FD } from "./result-fd.js";
+import { unsupportedVersion, versionStanding } from "./supported-versions.js";
+import { describe } from "./utils.js";
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 
@@ -89,6 +91,12 @@ type Ended = Ending | { readonly kind: "error"; readonly error: Error };
 // Runtime discovery
 // ---------------------------------------------------------------------------
 
+/**
+ * The environment variable that, when set, lets a runtime of a newer major than the supported ones
+ * run. It is internal, so no message names it.
+ */
+const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
+
 /** How long a runtime lookup's version probe may run, and the stop signal that ends it. */
 export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
 
@@ -97,14 +105,16 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  *
  * The runtime the parent runs on is its own executable, with the version from `process.versions`.
  * The other one is looked up by name on `PATH` and probed with `--version`, which is killed at
- * `timeout` or when `signal` fires.
+ * `timeout` or when `signal` fires. Either one is refused when repset does not support its version,
+ * except a newer major while {@link ALLOW_NEWER_MAJOR} is set.
  *
  * @param runtime - The runtime to find.
  * @param options - How long the version probe may run, and the stop signal that kills it.
  * @returns The executable and the version it reports, without a leading `v`, or `undefined` when
  *   the stop signal killed the probe; a lookup with no stop signal always finds one.
  * @throws {@link ConfigError} When no executable for `runtime` is on `PATH`, or its probe exits
- *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing.
+ *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing, or when
+ *   the version is not supported or does not start with three numbers.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on.
  */
 export function findRuntime(
@@ -122,12 +132,34 @@ export async function findRuntime(
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
     if (version === undefined) throw new Error(`process.versions holds no ${runtime} version`);
-    return { runtime, executable: process.execPath, version };
+    return supported({ runtime, executable: process.execPath, version });
   }
   const executable = onPath(runtime);
   if (executable === undefined) throw new ConfigError(`no ${runtime} executable on PATH`);
   const version = await probeVersion(executable, options);
-  return version === undefined ? undefined : { runtime, executable, version };
+  return version === undefined ? undefined : supported({ runtime, executable, version });
+}
+
+/**
+ * Refuses a runtime whose version repset does not support.
+ *
+ * @param found - The runtime found.
+ * @returns `found`, when its version is supported, or is a newer major and
+ *   {@link ALLOW_NEWER_MAJOR} is set.
+ * @throws {@link ConfigError} When the version is older than the oldest supported one, is a newer
+ *   major while the variable is unset, or does not start with three numbers.
+ */
+function supported(found: FoundRuntime): FoundRuntime {
+  const { runtime, executable, version } = found;
+  const standing = versionStanding(runtime, version);
+  if (standing === "unreadable") {
+    throw new ConfigError(
+      `cannot read a ${runtime} version from what ${executable} reports: ${describe(version)}`,
+    );
+  }
+  const allowed = standing === "newer-major" && process.env[ALLOW_NEWER_MAJOR] !== undefined;
+  if (standing === "supported" || allowed) return found;
+  throw new ConfigError(unsupportedVersion(runtime, version, executable));
 }
 
 /**
@@ -164,8 +196,8 @@ function isExecutableFile(path: string): boolean {
  *
  * @param executable - The executable to probe.
  * @param options - How long the probe may run, and the stop signal that kills it.
- * @returns What it printed on stdout, trimmed and without a leading `v`, or `undefined` when the
- *   stop signal killed it.
+ * @returns What it printed on stdout, trimmed, without the `v` a version starts with, or
+ *   `undefined` when the stop signal killed it.
  * @throws {@link ConfigError} When the probe cannot be started, exits non-zero, dies on a signal,
  *   runs past `timeout` or prints nothing.
  */
@@ -187,7 +219,7 @@ async function probeVersion(
   if (ended.kind === "timeout" || ended.signal !== null || ended.code !== 0) {
     throw new ConfigError(howItEnded(`${executable} --version`, ended));
   }
-  const version = printed.trim().replace(/^v/, "");
+  const version = printed.trim().replace(/^v(?=\d+\.\d+\.\d+)/, "");
   if (version === "") throw new ConfigError(`${executable} --version printed nothing`);
   return version;
 }

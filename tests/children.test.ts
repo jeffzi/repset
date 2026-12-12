@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js"
 import { fixturePath } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-import { suiteTemporaryDir, temporaryDir } from "./temporary-dir.js";
+import { suiteTemporaryDir, temporaryDir, temporaryProject } from "./temporary-dir.js";
 
 const FIXTURES = fixturePath("children");
 
@@ -103,6 +103,17 @@ async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
   return [outcome, performance.now() - started];
 }
 
+const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
+
+/** Puts alone on `PATH` a `bun` shell script that prints `printed`, and returns its path. */
+function printingBun(printed: string): string {
+  const dir = temporaryProject("repset-bun-", { bun: `#!/bin/sh\necho '${printed}'\n` });
+  const bun = join(dir, "bun");
+  chmodSync(bun, 0o755);
+  vi.stubEnv("PATH", dir);
+  return bun;
+}
+
 /** The failure of a child that left no usable result line. */
 const NO_RESULT = { status: "failed", error: { phase: "child", stack: null } };
 
@@ -135,6 +146,8 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       it("returns that executable and its version without a leading v", async () => {
         vi.stubEnv("PATH", dir.path);
+        // The copy reports Node's version, a newer major than any supported Bun.
+        vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
 
         const found = await findRuntime("bun", LOOKUP);
 
@@ -143,6 +156,59 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
           executable: bun,
           version: process.versions.node,
         });
+      });
+
+      it("throws a ConfigError naming the runtime, its version, its executable and the supported versions when it is a newer major", async () => {
+        vi.stubEnv("PATH", dir.path);
+        vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
+
+        const found = findRuntime("bun", LOOKUP);
+
+        await expectConfigError(found, [`bun ${process.versions.node}`, bun, "1.4.0", "2.0.0"]);
+      });
+
+      describe.runIf(POSIX)("when its version is supported", () => {
+        it.each([
+          { why: "the minimum", version: "1.4.0" },
+          { why: "a two-digit minor above the minimum's", version: "1.10.0" },
+          { why: "a prerelease of the minimum", version: "1.4.0-canary.1" },
+        ])("returns it for $why, $version", async ({ version }) => {
+          vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
+          const executable = printingBun(version);
+
+          const found = await findRuntime("bun", LOOKUP);
+
+          expect(found).toStrictEqual({ runtime: "bun", executable, version });
+        });
+      });
+
+      describe.runIf(POSIX)("when its version is not supported", () => {
+        it.each([
+          { why: "an older minor", version: "1.3.14", allow: undefined },
+          { why: "an older major with a higher minor", version: "0.10.0", allow: undefined },
+          { why: "a prerelease of the next major", version: "2.0.0-canary.1", allow: undefined },
+          { why: "an older minor with newer majors allowed", version: "1.3.14", allow: "1" },
+        ])("throws a ConfigError for $why, $version", async ({ version, allow }) => {
+          vi.stubEnv(ALLOW_NEWER_MAJOR, allow);
+          const executable = printingBun(version);
+
+          const found = findRuntime("bun", LOOKUP);
+
+          await expectConfigError(found, [executable, "1.4.0"]);
+        });
+      });
+
+      describe.runIf(POSIX)("when what it prints does not start with three numbers", () => {
+        it.each(["banana 1.4.5", "1.4", "v1.4"])(
+          "throws a ConfigError naming the executable and quoting %s",
+          async (printed) => {
+            const executable = printingBun(printed);
+
+            const found = findRuntime("bun", LOOKUP);
+
+            await expectConfigError(found, [executable, `"${printed}"`]);
+          },
+        );
       });
 
       describe("when its probe fails", () => {

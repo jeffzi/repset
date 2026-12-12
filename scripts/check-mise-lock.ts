@@ -4,7 +4,7 @@ import { parse } from "smol-toml";
 
 import { isRecord } from "../src/utils.js";
 
-const LOCKFILE = "mise.lock";
+export const LOCKFILE = "mise.lock";
 const PLATFORMS = ["macos-arm64", "linux-x64", "windows-x64"] as const;
 
 function isNonEmptyString(value: unknown): boolean {

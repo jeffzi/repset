@@ -18,11 +18,10 @@ import { parse } from "smol-toml";
 
 import type { Runtime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
-import { isCount, isRecord, property } from "../src/utils.js";
+import { isCount, isRecord, property, thrownMessage } from "../src/utils.js";
+import { LOCKFILE } from "./check-mise-lock.js";
 import { howRunEnded } from "./timing-checks/accuracy.js";
 import { spawnChild } from "./timing-gate/run.js";
-
-const LOCKFILE = "mise.lock";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
 const ISSUE_TITLE = "repset needs a change for a Node or Bun version";
@@ -65,16 +64,25 @@ interface Release {
   readonly stable: boolean;
 }
 
-/** Every release of `runtime` that mise lists, oldest first. */
+/**
+ * Lists every release of `runtime` that mise knows.
+ *
+ * @param runtime - The runtime to list.
+ * @param cwd - The directory mise runs in.
+ * @param run - Runs mise.
+ * @returns The releases, oldest first.
+ * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
+ *   fails, or lists no release.
+ */
 function releasesOf(runtime: Runtime, cwd: string, run: RunCommand): Release[] {
   const args = ["ls-remote", runtime];
   const command = `mise ${args.join(" ")}`;
   const listing = run(command, "mise", args, { cwd, env: process.env });
   if (listing.status !== 0) throw new Error(howRunEnded(command, listing));
 
-  const releases = [...listing.stdout.matchAll(/^(\d+)\.\d+\.\d+(-\S+)?\r?$/gmu)].map(
+  const releases = [...listing.stdout.matchAll(/^(\d+)\.\d+\.\d+(-\S+)?$/gmu)].map(
     ([line, major, prerelease]) => ({
-      version: line.trimEnd(),
+      version: line,
       major: Number(major),
       stable: prerelease === undefined,
     }),
@@ -92,7 +100,14 @@ function newMajorsOf(runtime: Runtime, releases: readonly Release[]): string[] {
   return [...newest.values()].map((version) => `${runtime} ${version}`);
 }
 
-/** The version of `runtime` that `lock`, a parsed `mise.lock`, pins. */
+/**
+ * Reads the version of `runtime` that a lock file pins.
+ *
+ * @param lock - A parsed `mise.lock`.
+ * @param runtime - The runtime whose pin to read.
+ * @returns The pinned version.
+ * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
+ */
 function pinnedVersion(lock: unknown, runtime: Runtime): string {
   const firstEntry = property(property(property(lock, "tools"), runtime), 0);
   const version = property(firstEntry, "version");
@@ -153,24 +168,60 @@ function isPlan(value: unknown): value is Plan {
   );
 }
 
-/** Reads the plan `list` printed, or `undefined` from the empty text a failed listing leaves. */
+/**
+ * Parses one of the inputs of `report`.
+ *
+ * @param text - The input's text.
+ * @param name - The input's flag or path.
+ * @returns The parsed value.
+ * @throws Error naming `name`, with the JSON parser's error as its cause, when `text` is not JSON.
+ */
+function parsedInput(text: string, name: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${name} is not JSON: ${thrownMessage(error)}`, { cause: error });
+  }
+}
+
+/**
+ * Reads the plan `list` printed.
+ *
+ * @param text - The value of --plan.
+ * @returns The plan, or `undefined` when `text` is empty, as a failed listing leaves it.
+ * @throws Error naming --plan when `text` is not JSON, or not what the list command prints.
+ */
 function readPlan(text: string): Plan | undefined {
   if (text === "") return undefined;
-  const plan: unknown = JSON.parse(text);
+  const plan = parsedInput(text, "--plan");
   if (!isPlan(plan)) throw new Error("--plan is not what the list command prints");
   return plan;
 }
 
-/** Reads the JSON array of objects in the file at `path`. */
+/**
+ * Reads the JSON array of objects in a file.
+ *
+ * @param path - The file to read.
+ * @returns The array's objects.
+ * @throws Error from the filesystem when the file cannot be read.
+ * @throws Error naming `path` when the file is not JSON, or not an array of objects.
+ */
 function readObjects(path: string): Record<string, unknown>[] {
-  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const parsed = parsedInput(readFileSync(path, "utf8"), path);
   if (!Array.isArray(parsed) || !parsed.every(isRecord)) {
     throw new Error(`${path} does not hold a JSON array of objects`);
   }
   return parsed;
 }
 
-/** The flags of `report`, every one required. */
+/**
+ * Reads the flags of `report`, every one required.
+ *
+ * @param args - The arguments after `report`.
+ * @returns The value of each flag.
+ * @throws TypeError from `parseArgs` on an unknown flag or a flag without its value.
+ * @throws Error naming the flag when one is missing.
+ */
 function reportFlags(
   args: readonly string[],
 ): Record<"plan" | "updateResult" | "runUrl" | "jobs" | "issues", string> {
@@ -198,7 +249,14 @@ function reportFlags(
   };
 }
 
-/** What to do with the one issue this script keeps open while `due`. */
+/**
+ * Decides what to do with the one issue this script keeps open while `due`.
+ *
+ * @param due - Whether the issue should be open.
+ * @param openIssues - The open issues, as GitHub's API returns them.
+ * @returns The action to take on the issue.
+ * @throws Error naming the issue's title when the issue has no number.
+ */
 function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[]): IssueAction {
   // GitHub's API lists pull requests among the issues.
   const own = openIssues.find(
@@ -216,16 +274,18 @@ function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[
  * @param args - The arguments after `report`.
  * @returns The summary and the issue's action.
  * @throws TypeError from `parseArgs` on an unknown flag or a flag without its value.
- * @throws Error naming the flag when one is missing, or the input when it has the wrong shape.
- * @throws Error from the filesystem or the JSON parser when an input cannot be read.
+ * @throws Error naming the flag when one is missing, or the input when it is not JSON or has
+ *   the wrong shape.
+ * @throws Error from the filesystem when a file cannot be read.
  */
 export function reportResults(args: readonly string[]): Report {
   const flags = reportFlags(args);
   const plan = readPlan(flags.plan);
   const jobs = readObjects(flags.jobs);
+  const { versions, newMajors }: Plan = plan ?? { versions: [], newMajors: [] };
   const runLink = `[workflow run](${flags.runUrl})`;
 
-  const results = (plan?.versions ?? []).map(({ name, allowNewerMajor }) => {
+  const results = versions.map(({ name, allowNewerMajor }) => {
     const job = jobs.find((candidate) => candidate["name"] === name);
     const passed = job?.["conclusion"] === "success";
     const jobUrl = job?.["html_url"];
@@ -244,8 +304,8 @@ export function reportResults(args: readonly string[]): Report {
       `The dependency update did not succeed: its job ended as ${flags.updateResult}. See the ${runLink}.`,
     );
   }
-  if (plan !== undefined && plan.newMajors.length > 0) {
-    problems.push(`Released, but not supported by repset yet: ${plan.newMajors.join(", ")}.`);
+  if (newMajors.length > 0) {
+    problems.push(`Released, but not supported by repset yet: ${newMajors.join(", ")}.`);
   }
 
   const listed =

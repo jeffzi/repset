@@ -127,8 +127,9 @@ To add a Node or Bun major:
 2. For Node, change `engines.node` and `@types/node` in `package.json`.
 3. Change the tool's range in `mise.toml`, then lock it as [Tools (mise)](#tools-mise) says.
 4. Run the `Timing gate calibration` workflow.
-5. Measure again what each design record whose "Revisit when" names a major of that runtime covers,
-   and update the record.
+5. Read every "Revisit when" line in `docs/design/` that names that runtime, or a runtime in
+   general: a bump, a release and a major all count. Measure again what each one the new major
+   triggers covers, and update the record.
 6. Update the versions in the README's "Install" section.
 
 Drop a Node major when Node stops supporting it: raise `oldest` in `src/supported-versions.ts`, and

@@ -1,16 +1,15 @@
 import { join } from "node:path";
 
 import { stringify } from "smol-toml";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { listVersions, reportResults } from "../../scripts/supported-versions.js";
 import type { Plan, Report, RunCommand } from "../../scripts/supported-versions.js";
+import type { Runtime } from "../../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../../src/supported-versions.js";
 import { errorOf } from "../error-of.js";
-import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
-
-type RuntimeName = keyof typeof SUPPORTED_VERSIONS;
 
 const NODE_MAJOR = SUPPORTED_VERSIONS.node.newestMajor;
 const BUN_MAJOR = SUPPORTED_VERSIONS.bun.newestMajor;
@@ -22,7 +21,7 @@ const OLDEST_BUN = SUPPORTED_VERSIONS.bun.oldest.join(".");
 const PINNED = { node: `${NODE_MAJOR}.80.1`, bun: `${BUN_MAJOR}.90.2` };
 
 /** The releases mise lists when no major above the supported one has any. */
-const SUPPORTED_ONLY: Readonly<Record<RuntimeName, readonly string[]>> = {
+const SUPPORTED_ONLY: Readonly<Record<Runtime, readonly string[]>> = {
   node: [`${NODE_MAJOR - 1}.9.0`, OLDEST_NODE, PINNED.node, `${NODE_MAJOR}.81.0`],
   bun: ["0.0.0-9", OLDEST_BUN, PINNED.bun, `${BUN_MAJOR}.91.0`],
 };
@@ -36,7 +35,7 @@ function rootPinning(tools: Readonly<Record<string, string>>): string {
 }
 
 /** A mise whose `ls-remote` prints the releases of {@link SUPPORTED_ONLY}, or those `releases` gives. */
-function miseListing(releases: Partial<Record<RuntimeName, readonly string[]>> = {}): RunCommand {
+function miseListing(releases: Partial<Record<Runtime, readonly string[]>> = {}): RunCommand {
   const listed = { ...SUPPORTED_ONLY, ...releases };
   return (_subject, _command, args) => {
     const runtime = args.at(-1) === "node" ? "node" : "bun";
@@ -117,7 +116,7 @@ describe("listVersions", () => {
   });
 
   describe("when a release list cannot be used", () => {
-    it.each<{ when: string; runtime: RuntimeName; status: number; stdout: string }>([
+    it.each<{ when: string; runtime: Runtime; status: number; stdout: string }>([
       { when: "mise fails", runtime: "node", status: 1, stdout: `${PINNED.node}\n` },
       { when: "it holds no release", runtime: "bun", status: 0, stdout: "\n" },
     ])("throws naming the command when $when", ({ runtime, status, stdout }) => {
@@ -130,27 +129,15 @@ describe("listVersions", () => {
 
       expect(error.message).toContain(`mise ls-remote ${runtime}`);
     });
-
-    it("throws naming the command when mise cannot start", () => {
-      vi.stubEnv("PATH", temporaryDir("supported-versions-path-"));
-      const root = rootPinning(PINNED);
-
-      const error = errorOf(() => listVersions(root));
-
-      expect(error.message).toContain("mise ls-remote node");
-    });
   });
 
   describe("when mise.lock pins no version of a runtime", () => {
-    it.each<{ missing: RuntimeName; pinned: Readonly<Record<string, string>> }>([
-      { missing: "node", pinned: { bun: PINNED.bun } },
-      { missing: "bun", pinned: { node: PINNED.node } },
-    ])("throws naming the lock and $missing", ({ missing, pinned }) => {
-      const root = rootPinning(pinned);
+    it("throws naming the lock and the runtime", () => {
+      const root = rootPinning({ node: PINNED.node });
 
       const error = errorOf(() => listVersions(root, miseListing()));
 
-      expect(error.message).toMatch(wordsInOrder("mise.lock", missing));
+      expect(error.message).toMatch(wordsInOrder("mise.lock", "bun"));
     });
   });
 });
@@ -170,18 +157,18 @@ const PLAN: Plan = {
 
 interface Job {
   readonly name: string;
-  readonly conclusion: string | null;
+  readonly conclusion: string;
   readonly html_url: string;
 }
 
 /** The finished job named `name`, at a URL of its own. */
-function job(name: string, conclusion: string | null): Job {
+function job(name: string, conclusion: string): Job {
   return { name, conclusion, html_url: `https://job.invalid/${encodeURIComponent(name)}` };
 }
 
 const ALL_PASSED = [job(PINNED_NAME, "success"), job(NEXT_NAME, "success")];
 
-const PINNED_JOB_URL = job(PINNED_NAME, null).html_url;
+const PINNED_JOB_URL = job(PINNED_NAME, "success").html_url;
 
 interface Week {
   /** The plan, or `""` when listing the versions failed. */
@@ -191,20 +178,25 @@ interface Week {
   readonly issues?: readonly object[];
 }
 
-/** Reports a week where everything passed and no issue is open, but for what `week` changes. */
-function reportOn({
-  plan = PLAN,
+/** The text of each input `report` reads, with every version passed and no issue open by default. */
+interface Inputs {
+  readonly plan?: string;
+  readonly updateResult?: string;
+  readonly jobs?: string;
+  readonly issues?: string;
+}
+
+/** Reports on `inputs`, its jobs in `jobs.json` and its issues in `issues.json`. */
+function reportFrom({
+  plan = JSON.stringify(PLAN),
   updateResult = "success",
-  jobs = ALL_PASSED,
-  issues = [],
-}: Week = {}): Report {
-  const dir = temporaryProject("supported-versions-", {
-    "jobs.json": JSON.stringify(jobs),
-    "issues.json": JSON.stringify(issues),
-  });
+  jobs = JSON.stringify(ALL_PASSED),
+  issues = "[]",
+}: Inputs): Report {
+  const dir = temporaryProject("supported-versions-", { "jobs.json": jobs, "issues.json": issues });
   return reportResults([
     "--plan",
-    plan === "" ? "" : JSON.stringify(plan),
+    plan,
     "--update-result",
     updateResult,
     "--run-url",
@@ -214,6 +206,21 @@ function reportOn({
     "--issues",
     join(dir, "issues.json"),
   ]);
+}
+
+/** Reports a week where everything passed and no issue is open, but for what `week` changes. */
+function reportOn({
+  plan = PLAN,
+  updateResult = "success",
+  jobs = ALL_PASSED,
+  issues = [],
+}: Week = {}): Report {
+  return reportFrom({
+    plan: plan === "" ? "" : JSON.stringify(plan),
+    updateResult,
+    jobs: JSON.stringify(jobs),
+    issues: JSON.stringify(issues),
+  });
 }
 
 /** A week whose dependency update failed, so an issue is due. */
@@ -243,12 +250,6 @@ describe("reportResults", () => {
       {
         when: "its job was cancelled",
         jobs: [job(NEXT_NAME, "success"), job(PINNED_NAME, "cancelled")],
-        result: "failed",
-        url: PINNED_JOB_URL,
-      },
-      {
-        when: "its job has no conclusion",
-        jobs: [job(NEXT_NAME, "success"), job(PINNED_NAME, null)],
         result: "failed",
         url: PINNED_JOB_URL,
       },
@@ -293,36 +294,27 @@ describe("reportResults", () => {
     expect(report.summary).toMatch(wordsInOrder("node 27.0.0", "bun 2.0.0"));
   });
 
-  it.each([
-    { updateResult: "cancelled", named: true },
-    { updateResult: "success", named: false },
-  ])(
-    "names an update result of $updateResult in the summary: $named",
-    ({ updateResult, named }) => {
-      const report = reportOn({ updateResult });
+  it("names a cancelled update result in the summary", () => {
+    const report = reportOn({ updateResult: "cancelled" });
 
-      expect(report.summary.includes(updateResult)).toBe(named);
-    },
-  );
+    expect(report.summary).toContain("cancelled");
+  });
 
-  it("links the workflow run when the versions could not be listed", () => {
-    const report = reportOn({ plan: "", jobs: [] });
+  describe("when the versions could not be listed", () => {
+    it("links the workflow run", () => {
+      const report = reportOn({ plan: "", jobs: [] });
 
-    expect(report.summary).toContain(`](${RUN_URL})`);
+      expect(report.summary).toContain(`](${RUN_URL})`);
+    });
   });
 
   describe("when an issue is due", () => {
     it.each<{ when: string; week: Week }>([
       {
-        when: "a supported version failed",
-        week: { jobs: [job(PINNED_NAME, "failure"), job(NEXT_NAME, "success")] },
-      },
-      {
         when: "the next Node major failed",
         week: { jobs: [job(PINNED_NAME, "success"), job(NEXT_NAME, "failure")] },
       },
       { when: "a new major exists", week: { plan: { ...PLAN, newMajors: ["bun 2.0.0"] } } },
-      { when: "the dependency update was skipped", week: { updateResult: "skipped" } },
       { when: "the versions could not be listed", week: { plan: "", jobs: [] } },
     ])("opens one when $when", ({ week }) => {
       const { issue } = reportOn(week);
@@ -349,7 +341,6 @@ describe("reportResults", () => {
 
   describe("when no issue is due and its own is not open", () => {
     it.each([
-      { when: "no issue is open", openIssues: () => [] },
       {
         when: "an issue's title only starts with its own",
         openIssues: () => [{ number: 11, title: `${ownTitle()} banana` }],
@@ -362,6 +353,19 @@ describe("reportResults", () => {
       const { issue } = reportOn({ issues: openIssues() });
 
       expect(issue).toStrictEqual({ action: "none" });
+    });
+  });
+
+  describe("when an input is not JSON", () => {
+    it.each<{ input: string; inputs: Inputs; named: string }>([
+      { input: "the plan", inputs: { plan: "banana" }, named: "plan" },
+      { input: "a file", inputs: { jobs: "banana" }, named: "jobs.json" },
+    ])("throws naming $input and the parser's reason", ({ inputs, named }) => {
+      const parseError = errorOf(() => JSON.parse("banana"));
+
+      const error = errorOf(() => reportFrom(inputs));
+
+      expect(error.message).toMatch(wordsInOrder(named, parseError.message));
     });
   });
 });

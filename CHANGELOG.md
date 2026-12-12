@@ -19,8 +19,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking:** Judge a per-call case whose calls per sample were calibrated by medians instead of
-  means, in the `optimized-away` check and in `checks.ratioToEmptyBody`.
+- **Breaking:** Compare medians instead of means in the `optimized-away` check and in
+  `checks.ratioToEmptyBody`, on Node for every case and on Bun for `setupPerCall` cases, so that a
+  loaded Node machine no longer fails real bodies without `setupPerCall`. Runs that set
+  `REPSET_CALLS_PER_SAMPLE` still compare means.
 - **Breaking:** Rename `--min-samples` and `minSamples` to `--min-sample-count` and
   `minSampleCount`, and `--rounds` and `rounds` to `--contest-repetition-count` and
   `contestRepetitionCount`; update your config files and scripts.
@@ -31,20 +33,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `null`, and each contest's `rounds` to `repetitionCount`. Rename `machine` to `host`, `cores` to
   `coreCount`, `options.minSamples` and `options.rounds` to `options.minSampleCount` and
   `options.contestRepetitionCount`, and `warmupSamples` and `timingAttempts` to `warmupSampleCount`
-  and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. Update any script
-  that reads the report.
+  and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. `schema` stays
+  `1`: update any script that reads the report, and tell the two formats apart by the report's
+  `repset` version.
 - **Breaking:** Count only minor and major garbage collections in `time.gc`, no longer
-  incremental-marking steps or weak-callback processing, and write it only with `--debug`. Read it
-  from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
+  incremental-marking steps or weak-callback processing, and keep it `null` without `--debug`. Read
+  it from `collectionCount`, `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and
   `nodeMajorCollectionCount`.
 - Show each plain case's `p25` and `p75` in the table instead of its mean, min and max, which stay
   in the JSON report.
-
-### Fixed
-
-- **Breaking:** Stop failing real shared-state bodies in `optimized-away` on a loaded Node machine:
-  a case whose calls per sample were calibrated now compares medians, in the check and in
-  `checks.ratioToEmptyBody`.
 
 ## [0.3.0] - 2026-11-21
 

@@ -291,18 +291,30 @@ function resultHandlers(
 // ---------------------------------------------------------------------------
 
 /**
+ * Names the host's CPU.
+ *
+ * @param listed - The host's logical CPUs.
+ * @returns The first CPU's model, trimmed with each run of whitespace collapsed to one space, or
+ *   `null` when `listed` is empty or that model is blank.
+ */
+export function cpuModel(listed: readonly { readonly model: string }[]): string | null {
+  const model = listed[0]?.model.trim().replaceAll(/\s+/gu, " ") ?? "";
+  return model === "" ? null : model;
+}
+
+/**
  * Describes the host.
  *
  * @param cpus - Lists the host's logical CPUs.
- * @returns The OS, the architecture, the first CPU's model and the CPU count; `cpu` and
- *   `coreCount` are `null` when `cpus` lists none.
+ * @returns The OS, the architecture, the first CPU's model and the CPU count; `cpu` is `null` when
+ *   `cpus` lists none or that model is blank, `coreCount` when `cpus` lists none.
  */
 function hostOf(cpus: () => readonly { readonly model: string }[]): Host {
   const listed = cpus();
   return {
     os: process.platform,
     arch: process.arch,
-    cpu: listed[0]?.model ?? null,
+    cpu: cpuModel(listed),
     coreCount: listed.length === 0 ? null : listed.length,
   };
 }

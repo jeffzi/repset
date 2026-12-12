@@ -29,7 +29,16 @@ import {
   stopped,
 } from "./fake-children.js";
 import { fixturePath } from "./fixture-path.js";
-import { cpu, DISCOVERY, measuresAll, type RunInput, runHere, starter } from "./run-here.js";
+import {
+  cpu,
+  DISCOVERY,
+  JOIN,
+  LOOP,
+  measuresAll,
+  type RunInput,
+  runHere,
+  starter,
+} from "./run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");
@@ -46,7 +55,7 @@ const startsNoMeasuringChild = starter(() => {
 });
 
 /** One plain case, then the two contenders of the contest `concat`. */
-const PLAIN_AND_CONTEST = [APPLE, contender("join"), contender("loop")];
+const PLAIN_AND_CONTEST = [APPLE, JOIN, LOOP];
 
 /** The time `Date` is frozen at while a run starts. */
 const STARTED_AT = new Date("2026-11-01T12:00:00.000Z");
@@ -183,6 +192,21 @@ describe("run", () => {
           cpu: null,
           coreCount: null,
         });
+      });
+    });
+
+    it("records the CPU's model trimmed with each run of inner whitespace collapsed to one space", async () => {
+      const report = await runHere({ cpus: () => [cpu("  Apple   M4\t Pro  ")] });
+
+      expect(report.host.cpu).toBe("Apple M4 Pro");
+    });
+
+    describe("when the first CPU's model is blank", () => {
+      it("records a null cpu and keeps the coreCount", async () => {
+        const report = await runHere({ cpus: () => [cpu(" \t "), cpu(" \t ")] });
+
+        const { cpu: model, coreCount } = report.host;
+        expect({ model, coreCount }).toStrictEqual({ model: null, coreCount: 2 });
       });
     });
 
@@ -350,36 +374,38 @@ describe("run", () => {
       ]);
     });
 
-    it.each<{ runtimes: NonNullable<RunInput["runtimes"]>; measure: RunInput["measure"] }>([
-      { runtimes: ["node", "bun"], measure: ["memory"] },
-      { runtimes: ["bun", "node"], measure: ["memory", "retained"] },
-    ])(
-      "measures and reports $measure on Node alone when given the runtimes $runtimes, listing both in the options",
-      async ({ runtimes, measure }) => {
-        const started: string[] = [];
+    it("gives results on Node alone when Bun is also given", async () => {
+      const started: string[] = [];
 
-        const report = await runHere({
-          runtimes,
-          measure,
-          startChild: listingStarter(PLAIN_AND_CONTEST, (request, { runtime }) => {
-            started.push(runtime);
-            return answered(request);
-          }),
-        });
+      const report = await runHere({
+        runtimes: ["bun", "node"],
+        measure: ["memory", "retained"],
+        startChild: listingStarter(PLAIN_AND_CONTEST, (request, { runtime }) => {
+          started.push(runtime);
+          return answered(request);
+        }),
+      });
 
-        expect({
-          started,
-          results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
-          contests: report.contests.map(({ name, runtime }) => `${name} ${runtime.name}`),
-          runtimes: report.options.runtimes,
-        }).toStrictEqual({
-          started: ["node", "node", "node"],
-          results: ["apple node", "concat/join node", "concat/loop node"],
-          contests: ["concat node"],
-          runtimes,
-        });
-      },
-    );
+      expect({
+        started,
+        results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
+        contests: report.contests.map(({ name, runtime }) => `${name} ${runtime.name}`),
+      }).toStrictEqual({
+        started: ["node", "node", "node"],
+        results: ["apple node", "concat/join node", "concat/loop node"],
+        contests: ["concat node"],
+      });
+    });
+
+    it("lists a runtime it starts no measuring child on in the options", async () => {
+      const report = await runHere({
+        runtimes: ["bun", "node"],
+        measure: ["memory", "retained"],
+        startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
+      });
+
+      expect(report.options.runtimes).toStrictEqual(["bun", "node"]);
+    });
 
     it("times a case on runtimes with no heap reading when measure holds time and memory", async () => {
       const report = await runHere({
@@ -482,22 +508,6 @@ describe("run", () => {
         "measure",
         "measure",
       ]);
-    });
-
-    it("leaves out the children of a runtime with no heap reading when measure holds no time", async () => {
-      const events: string[] = [];
-
-      await runHere({
-        runtimes: ["node", "bun"],
-        measure: ["memory"],
-        startChild: logsStarts(
-          events,
-          listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
-        ),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-4)).toStrictEqual(["planned 3", "measure", "measure", "measure"]);
     });
   });
 

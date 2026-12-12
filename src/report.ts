@@ -42,7 +42,10 @@ export interface ReportOptions {
 export interface Host {
   readonly os: string;
   readonly arch: string;
-  /** The first listed CPU's model, or `null` when the OS lists no CPU. */
+  /**
+   * The first listed CPU's model, its whitespace tidied, or `null` when the OS lists no CPU or that
+   * model is blank.
+   */
   readonly cpu: string | null;
   /** The number of logical CPUs, or `null` when the OS lists none. */
   readonly coreCount: number | null;

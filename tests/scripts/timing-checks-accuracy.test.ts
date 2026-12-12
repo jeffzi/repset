@@ -556,20 +556,11 @@ describe("runCheck", () => {
 
       expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4  FAIL`));
     });
-
-    it("prints the CPU's model trimmed with each run of inner whitespace collapsed to one space", () => {
-      const { names, lastLines } = outcomesOn(READERS, () => [cpu("  Apple   M4\t Pro  ")]);
-
-      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4 Pro  pass`));
-    });
   });
 
-  describe("when the host lists no usable CPU", () => {
-    it.each([
-      { host: "lists no CPU", cpus: [] },
-      { host: "lists a CPU whose model is whitespace only", cpus: [cpu(" \t ")] },
-    ])("names the CPU unknown when the OS $host", ({ cpus }) => {
-      const { names, lastLines } = outcomesOn(READERS, () => cpus);
+  describe("when the host lists no CPU", () => {
+    it("names the CPU unknown", () => {
+      const { names, lastLines } = outcomesOn(READERS, () => []);
 
       expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
     });

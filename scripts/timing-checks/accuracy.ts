@@ -56,6 +56,7 @@ import {
   type Report,
 } from "../../src/report.js";
 import { RESULT_FD } from "../../src/result-fd.js";
+import { cpuModel } from "../../src/run.js";
 import { property } from "../../src/utils.js";
 import { readReport } from "../read-report.js";
 import {
@@ -653,8 +654,7 @@ type CpuLister = () => readonly { readonly model: string }[];
  * @throws Whatever `cpus` throws.
  */
 export function cpuName(cpus: CpuLister): string {
-  const model = cpus()[0]?.model.trim().replaceAll(/\s+/gu, " ") ?? "";
-  return model === "" ? "unknown" : model;
+  return cpuModel(cpus()) ?? "unknown";
 }
 
 /**

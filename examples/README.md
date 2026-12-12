@@ -9,7 +9,7 @@ New to repset? The [main README](../README.md) explains `bench()`, `setup` and `
 | File                   | Scenario                                                      | Shows                                            |
 | ---------------------- | ------------------------------------------------------------- | ------------------------------------------------ |
 | [compare.bench.ts]     | Compare implementations of the same task                      | a contest: `fn` as a record                      |
-| [input-sizes.bench.ts] | See how each implementation scales with the size of its input | a contest per size, sharing `setup`              |
+| [input-sizes.bench.ts] | See how each implementation scales with the size of its input | a contest per size; contenders share `setup`     |
 | [in-place.bench.ts]    | Compare functions that change their input                     | a contest with `setupPerCall`                    |
 | [pool.bench.ts]        | Compare allocating objects with taking them from a pool       | a contest with `teardown`, time and memory       |
 | [repset.config.ts]     | Keep a project's options in one file                          | `defineConfig`, `include`, `runtimes`, `measure` |
@@ -29,9 +29,9 @@ cd examples
 mise exec -- node ../dist/cli.js
 ```
 
-The config runs every case on Node, then on the Bun that mise installs. To run on Node alone, add
-`--runtime node`. It measures each case's time and the heap bytes one call allocates. repset reads
-memory on Node only, so the Bun tables show times alone.
+The config runs every case on Node, then on the Bun that mise installs. It measures each case's time
+and the heap bytes one call allocates. repset reads memory on Node only, so the Bun tables show
+times alone. To run on Node alone, add `--runtime node`.
 
 In your own project, after `npm install --save-dev repset`, skip `task build` and write `npx repset`
 wherever this page writes `mise exec -- node ../dist/cli.js` or `node ../dist/cli.js`. The example

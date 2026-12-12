@@ -21,13 +21,13 @@ what it costs. To start measuring, see [Measure memory](../README.md#measure-mem
 `--measure` takes any of `time`, `memory` and `retained`, separated by commas. The table shows the
 columns of what you name, with `memory` then `retained` last:
 
-| Flag                             | What the table shows                |
-| -------------------------------- | ----------------------------------- |
-| `--measure time`, the default    | The timing columns                  |
-| `--measure time,memory`          | The timing columns, then `memory`   |
-| `--measure time,memory,retained` | The timing columns, then both bytes |
-| `--measure memory`               | `memory` alone, without timing      |
-| `--measure retained`             | `retained` alone, without timing    |
+| Flag                             | What the table shows                             |
+| -------------------------------- | ------------------------------------------------ |
+| `--measure time`, the default    | The timing columns                               |
+| `--measure time,memory`          | The timing columns, then `memory`                |
+| `--measure time,memory,retained` | The timing columns, then `memory` and `retained` |
+| `--measure memory`               | `memory` alone, without timing                   |
+| `--measure retained`             | `retained` alone, without timing                 |
 
 repset reports the bytes and never judges them against a budget.
 
@@ -41,8 +41,8 @@ An `ArrayBuffer`'s backing store lives outside the heap, so a `Uint8Array` reads
 the heap.
 
 A number kept across calls allocates once it outgrows a small integer: on Node, every add past 2³¹ −
-1 allocates 16 bytes. If `fn` adds into a module-level sink that is never reset, its bytes per call
-then depend on how many calls ran before. Keep such a sink small, for example
+1 allocates 16 bytes. If `fn` adds into a module-level variable that is never reset (a sink), its
+bytes per call then depend on how many calls ran before. Keep such a sink small, for example
 `sink = (sink + x) & 0x3fffffff`.
 
 ## What `retained` counts
@@ -52,8 +52,8 @@ allocated that are still reachable once the sample ends and a full collection ha
 this at two call counts, so state the body replaces cancels out. It does not subtract older objects
 a call releases, so `retained` is not the growth of the heap.
 
-- **A reading of 0.** The body leaves nothing more alive with each call. It may still allocate:
-  `memory` shows that.
+- **A reading of 0.** A typical call leaves nothing more alive. The body may still allocate, which
+  `memory` shows, or grow by rare reallocation, described next.
 - **Growth by rare reallocation.** Some bodies grow only the backing store of an array or a `Map`,
   such as by pushing numbers. They read 0 at the median, because most readings fall between two
   reallocations. The growth shows in `measurements[].retained.stats.max` in
@@ -100,12 +100,13 @@ When Bun is its only runtime, the run stops with exit code 2.
 ## Under `--permission`
 
 repset reads both counts through Node's inspector. Under Node's `--permission`, allow it with
-`--allow-inspector`, or each case fails in phase `child`.
+`--allow-inspector`, or each case fails in [phase `child`](json-report.md#results).
 
 ## What it costs
 
-- **Time.** Each `retained` reading forces a full collection, so the run takes longer the more the
-  body allocates. repset reads both counts after it has timed the case, so timings are unaffected.
+- **Time.** Both counts force full collections around every sample, and the profiler records every
+  allocation, so a run takes longer the more the body allocates. repset reads both counts after it
+  has timed the case, so timings are unaffected.
 - **Resident memory.** The profiler uses resident memory in proportion to what a sample allocates.
   repset keeps a sample under 16 MB of allocations by taking fewer calls per sample for a heavier
   body. A sample takes at least one call, so a body that allocates more than 16 MB in one call costs

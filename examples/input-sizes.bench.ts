@@ -9,15 +9,18 @@ import { bench } from "repset";
 
 const SIZES = [100, 10_000];
 
+/** The gap between neighboring values in a search input. */
+const VALUE_GAP = 2;
+
 interface SearchInput {
   readonly values: readonly number[];
   readonly target: number;
 }
 
 function sortedInput(size: number): SearchInput {
-  const values = Array.from({ length: size }, (_, index) => index * 2);
+  const values = Array.from({ length: size }, (_, index) => index * VALUE_GAP);
   // The second-to-last value, so the linear search walks most of the array.
-  const target = (size - 2) * 2;
+  const target = (size - 2) * VALUE_GAP;
   return { values, target };
 }
 

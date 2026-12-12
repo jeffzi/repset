@@ -220,7 +220,8 @@ A case can fail before it gives a reading. Two failures have a fix in how you wr
 - **`failed in optimized-away`.** The body took little more time than an empty function, so the
   engine most likely removed its work. Without `setupPerCall`, return the body's result. With
   `setupPerCall`, repset discards what the body returns, so make the work depend on the state it
-  receives, or write to that state.
+  receives, or write to that state. A body that costs only about a nanosecond, such as an increment
+  or a small allocation, can fail even though its work ran. Give it more work per call.
 - **`failed in calibration`.** repset could not settle the calls per sample. Either the body kept
   getting faster through three timing attempts, or the calls per sample passed the cap set for the
   shortest body repset can time. Give the body more work per call.
@@ -407,13 +408,13 @@ A flag on the command line overrides the file: `npx repset --runtime node` runs 
 ## Read the JSON report
 
 `-o report.json` writes the JSON report to `report.json`. `-o -` writes it to stdout and the table
-to stderr. The report holds every number the table shows, and more:
+to stderr. The report holds the readings behind the table, and more:
 
 - `results[]` has one entry per case and runtime. Its `status` is `"ok"` or `"failed"`, and its
   `time.median` is in nanoseconds per call.
 - `results[].measurements[]` has one entry per process, with its full statistics.
 - `contests[]` has one entry per contest and runtime, with each contender's `rank` and `ratio` and a
-  verdict per pair.
+  verdict per pair, with the ratio's confidence interval as two bounds.
 
 Every key is always present, with `null` where a value does not apply, so a script checks `schema`
 rather than each key. The keys changed after 0.3.0 while `schema` stayed `1`, so also check

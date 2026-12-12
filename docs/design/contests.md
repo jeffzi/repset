@@ -1325,10 +1325,11 @@ so the levels cannot set the verdict and the interval apart. The
 of a pair whose interval excludes 1×.
 
 The printed table shows the interval beside the ratio as `±N %`. `N` is the relative distance from
-the ratio to the farther bound, rounded up to a whole percent. The ratio 1.354× with its interval
-from 1.319× to 1.368× prints as `1.35× ±3 %`: the low bound is 2.6 % away, the high one 1.0 %. One
-number for both sides can overstate the interval but never understate it, counted from the ratio
-before the table rounds it. The JSON report keeps both bounds in `contests[].pairs[].interval`.
+the ratio to the farther bound, rounded up to a whole percent. `N` is measured from the unrounded
+ratio, not the one the table prints. In the [worked example](#a-worked-example-one-proven-pair), the
+ratio 1.354× with its interval from 1.319× to 1.368× prints as `1.35× ±3 %`: the low bound is 2.6 %
+away, the high one 1.0 %. One number for both sides can overstate the interval but never understate
+it. The JSON report keeps both bounds in `contests[].pairs[].interval`.
 
 **Tried instead.** The median of the per-repetition ratios. `estimate.py` reads it in windows of 7
 repetitions over the five A/A sets. It pointed against the signed-rank estimate in 10, 5, 11, 8 and
@@ -1338,8 +1339,8 @@ because it agrees with the test by construction, not only in these windows.
 
 **Revisit when** the report gains a statistic other than each process's median.
 
-**Evidence.** The figures in this record come from `uv run scripts/design/contests/estimate.py`, run
-on each A/A set alone:
+**Evidence.** Apart from the worked example's, the figures in this record come from
+`uv run scripts/design/contests/estimate.py`, run on each A/A set alone:
 
 <details>
 <summary>Tables for record 6</summary>

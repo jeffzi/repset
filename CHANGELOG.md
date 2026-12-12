@@ -19,10 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking:** Compare medians instead of means in the `optimized-away` check and in
-  `checks.ratioToEmptyBody`, on Node for every case and on Bun for `setupPerCall` cases, so that a
-  loaded Node machine no longer fails real bodies without `setupPerCall`. Runs that set
-  `REPSET_CALLS_PER_SAMPLE` still compare means.
+- **Breaking:** Compare medians instead of means in the `optimized-away` check and
+  `checks.ratioToEmptyBody` for calibrated cases on Node and calibrated `setupPerCall` cases on Bun,
+  so that fewer real bodies fail on a loaded Node machine.
 - **Breaking:** Rename `--min-samples` and `minSamples` to `--min-sample-count` and
   `minSampleCount`, and `--rounds` and `rounds` to `--contest-repetition-count` and
   `contestRepetitionCount`; update your config files and scripts.

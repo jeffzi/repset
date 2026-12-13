@@ -35,8 +35,8 @@ the harness around it. That choice sets its limits:
 repset needs Node 26. Bun is optional, as a second runtime to time the same cases on. Node cases run
 on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
 
-The oldest supported versions are Node 26.0 and Bun 1.4. repset refuses older versions, and newer
-majors such as Node 27 and Bun 2.
+The oldest supported versions are Node 26.0 and Bun 1.4. repset does not start on an older version.
+It does not run cases on an older version, or on a newer major such as Node 27 or Bun 2.
 
 ```sh
 npm install --save-dev repset
@@ -78,8 +78,11 @@ bench("sort/copy", () => shuffled.toSorted((a, b) => a - b));
 ### Share one state across calls with `setup`
 
 When the function needs data built first, pass an object: `setup` builds the state off the clock,
-and `fn` receives it. `setup` runs once, and every call of `fn` reuses its state. Pass `teardown` to
-release the state off the clock once timing ends.
+and `fn` receives it. To time a case, a process runs `setup` once, and every timed call of `fn`
+reuses its state. Pass `teardown` to release the state off the clock once timing ends.
+
+A run that [measures memory](#measure-memory) or retained bytes beside time runs `setup` again on
+Node, after timing. `teardown` releases each state.
 
 Shared state fits a function that leaves its state as it found it, such as a search or a read. It
 also fits one that changes its state while its cost stays the same from call to call, such as a
@@ -216,7 +219,8 @@ slow: one such benchmark read 20,500 ns with tsx and 380 ns without it.
 
 When a process starts, repset probes the timer's resolution, the smallest change the clock can show.
 It then grows the calls per sample until a sample spans at least 200 times that resolution, so the
-timer's resolution is at most 0.5 % of a sample. This is calibration. To fix the calls per sample of
+timer's resolution is at most 0.5 % of a typical sample. This is calibration. A `setupPerCall` case
+is calibrated during warmup only, so its timed samples can span less. To fix the calls per sample of
 a whole run instead, set the `REPSET_CALLS_PER_SAMPLE` environment variable to a whole number of 1
 or more.
 
@@ -422,6 +426,8 @@ to stderr. The report holds the readings behind the table, and more:
 - `results[].measurements[]` has one entry per process, with its full statistics.
 - `contests[]` has one entry per contest and runtime, with each contender's `rank` and `ratio` and a
   verdict per pair, with the ratio's confidence interval as two bounds.
+
+A run that does not measure `time` skips Bun, so `results` and `contests` hold no Bun entry.
 
 Every key is always present, with `null` where a value does not apply, so a script checks `schema`
 rather than each key. The keys changed after 0.3.0 while `schema` stayed `1`, so also check

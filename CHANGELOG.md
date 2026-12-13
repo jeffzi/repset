@@ -9,8 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking:** Refuse Node and Bun versions that repset does not support, with exit code 2; run
-  repset on Node 26, and Bun cases on Bun 1.4 or a later 1.x.
+- **Breaking:** Refuse, with exit code 2, to start on a Node or Bun older than repset supports, and
+  to run cases on an older version or a newer major; run repset on Node 26, and Bun cases on Bun 1.4
+  or a later 1.x.
 
 ## [0.4.0] - 2026-12-12
 

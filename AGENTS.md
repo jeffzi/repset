@@ -15,13 +15,14 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task check` — every check; run before committing. Fixing steps rewrite files in place. The
   `design-tables` step runs first, then the `docs` step: it rewrites the code fence inside each
   `docs CODE` comment block of a Markdown file with the file its `src` names, in the language its
-  `lang` names (`ts` when it names none). The README's examples live in `docs/snippets/`. To change
-  a README example, edit its snippet file; an edit to the fence is overwritten. The types step
-  builds `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes
-  through ruff, pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a
-  coverage report older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test`
-  first. `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never
-  fail the run: verify each before reporting it.
+  `lang` names (`ts` when it names none). The README's benchmark examples live in `docs/snippets/`.
+  To change one, edit its snippet file; an edit to the fence is overwritten. The README's
+  `repset.config.ts` example has no snippet file: edit it in the README. The types step builds
+  `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes through ruff,
+  pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a coverage report
+  older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test` first.
+  `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never fail the
+  run: verify each before reporting it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
 - `task design-tables` — build, then write each table the design records embed to

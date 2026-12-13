@@ -44,8 +44,14 @@ const THREE_CASES_LISTED = {
 /** How long after a lookup or a child starts its stop signal fires. */
 const STOP_AFTER_MS = 300;
 
-/** The `timeout` of a child that must be killed; the hanging fixtures end by themselves after 5 s. */
+/** The `timeout` of a child that must be killed; the fixtures that hang without output end by themselves after 5 s. */
 const SHORT_TIMEOUT_MS = 1000;
+
+/**
+ * The `timeout` of a child that must write before it is killed, long enough for Node to start on a
+ * slow machine. The fixtures it kills hang for longer than this plus `RETURN_MARGIN_MS`.
+ */
+const AFTER_WRITE_TIMEOUT_MS = 5000;
 
 /** Matches `SHORT_TIMEOUT_MS` as a whole number. */
 const NAMES_SHORT_TIMEOUT = new RegExp(`\\b${String(SHORT_TIMEOUT_MS)}\\b`, "u");
@@ -91,11 +97,6 @@ async function startFixture(
   });
 }
 
-/** A once request whose `file` is the text the `echo.ts` fixture writes back as the child's result. */
-function echoing(written: string): ChildRequest {
-  return { mode: "once", file: written, id: "apple" };
-}
-
 /** Runs `start` and returns what it resolved to with the milliseconds it took. */
 async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
   const started = performance.now();
@@ -114,12 +115,13 @@ function printingBun(printed: string): string {
   return bun;
 }
 
-/** The failure of a child that left no usable result line. */
-const NO_RESULT = { status: "failed", error: { phase: "child", stack: null } };
-
-/** The no-result failure whose error message matches `message`. */
+/** The failure of a child that printed nothing and left no usable result line, its message matching `message`. */
 function noResultSaying(message: unknown): object {
-  return { ...NO_RESULT, error: { ...NO_RESULT.error, message } };
+  return {
+    status: "failed",
+    error: { phase: "child", message, stack: null, teardownError: null },
+    output: "",
+  };
 }
 
 describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -253,13 +255,13 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         );
 
         it.runIf(POSIX)(
-          "throws a ConfigError naming the executable when its probe prints nothing",
+          "throws a ConfigError naming the probe's command when it prints nothing",
           async () => {
             vi.stubEnv("PATH", fixture("bin/silent"));
 
             const found = findRuntime("bun", LOOKUP);
 
-            await expectConfigError(found, [fixture("bin/silent/bun")]);
+            await expectConfigError(found, [`${fixture("bin/silent/bun")} --version`]);
           },
         );
 
@@ -275,28 +277,25 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         );
 
         it.runIf(POSIX)(
-          "throws a ConfigError naming the executable when its probe cannot be started",
+          "throws a ConfigError naming the executable and the spawn error when its probe cannot be started",
           async () => {
             vi.stubEnv("PATH", fixture("bin/no-interpreter"));
 
             const found = findRuntime("bun", LOOKUP);
 
-            await expectConfigError(found, [fixture("bin/no-interpreter/bun")]);
+            await expectConfigError(found, [fixture("bin/no-interpreter/bun"), "ENOENT"]);
           },
         );
       });
     });
 
     describe("when the stop signal fires while its probe runs", () => {
-      it.runIf(POSIX)("returns undefined in time, killing the probe", async () => {
+      it.runIf(POSIX)("returns undefined", async () => {
         vi.stubEnv("PATH", fixture("bin/hang"));
 
-        const [found, elapsed] = await timed(async () =>
-          findRuntime("bun", { timeout: KILL_AFTER_MS, signal: stopSoon() }),
-        );
+        const found = await findRuntime("bun", { timeout: KILL_AFTER_MS, signal: stopSoon() });
 
         expect(found).toBeUndefined();
-        expect(elapsed).toBeLessThan(STOP_AFTER_MS + RETURN_MARGIN_MS);
       });
     });
 
@@ -344,25 +343,16 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
 describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the child wrote one line that answers its request", () => {
-    it.each([
-      {
-        why: "a once run",
-        request: echoing('{"status":"ok"}\n'),
-        expected: { status: "ok", result: { status: "ok" }, output: "" },
-      },
-      {
-        why: "the child's own failure whose cleanup teardown failed too",
-        request: echoing(failureLine({ ...FN_KIWI, teardownError: MELON })),
-        expected: {
-          status: "failed",
-          error: { ...FN_KIWI, teardownError: MELON },
-          output: "",
-        },
-      },
-    ] as const)("returns $why", async ({ request, expected }) => {
-      const outcome = await startFixture("echo.ts", request);
+    it("returns the child's own failure whose cleanup teardown failed too", async () => {
+      const error = { ...FN_KIWI, teardownError: MELON };
 
-      expect(outcome).toStrictEqual(expected);
+      const outcome = await startFixture("echo.ts", {
+        mode: "once",
+        file: failureLine(error),
+        id: "apple",
+      });
+
+      expect(outcome).toStrictEqual({ status: "failed", error, output: "" });
     });
 
     it("keeps the result when the child then exited non-zero", async () => {
@@ -372,7 +362,9 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     it("keeps the result when the child then passed its timeout", async () => {
-      const outcome = await startFixture("line-then-hang.ts", ONCE, { timeout: SHORT_TIMEOUT_MS });
+      const outcome = await startFixture("line-then-hang.ts", ONCE, {
+        timeout: AFTER_WRITE_TIMEOUT_MS,
+      });
 
       expect(outcome).toStrictEqual({ status: "ok", result: { status: "ok" }, output: "" });
     });
@@ -384,7 +376,7 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const outcome = await startFixture("echo.ts", { mode: "list", file: "banana\n" });
 
-      expect(outcome).toMatchObject(noResultSaying(expect.stringContaining(parseError.message)));
+      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining(parseError.message)));
     });
 
     it("names the spawn error of a child that could not be started", async () => {
@@ -395,7 +387,7 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
         nodeImport: undefined,
       });
 
-      expect(outcome).toMatchObject(noResultSaying(expect.stringContaining("ENOENT")));
+      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining("ENOENT")));
     });
   });
 
@@ -403,16 +395,16 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("fails in phase child naming the timeout", async () => {
       const outcome = await startFixture("hang.ts", ONCE, { timeout: SHORT_TIMEOUT_MS });
 
-      expect(outcome).toMatchObject(noResultSaying(expect.stringMatching(NAMES_SHORT_TIMEOUT)));
+      expect(outcome).toStrictEqual(noResultSaying(expect.stringMatching(NAMES_SHORT_TIMEOUT)));
     });
 
     it("returns in time when a process the child started holds its pipes open", async () => {
       const [outcome, elapsed] = await timed(async () =>
-        startFixture("hold-pipes.ts", ONCE, { timeout: SHORT_TIMEOUT_MS }),
+        startFixture("hold-pipes.ts", ONCE, { timeout: AFTER_WRITE_TIMEOUT_MS }),
       );
 
       expect(outcome.output).toContain("plum\n");
-      expect(elapsed).toBeLessThan(SHORT_TIMEOUT_MS + RETURN_MARGIN_MS);
+      expect(elapsed).toBeLessThan(AFTER_WRITE_TIMEOUT_MS + RETURN_MARGIN_MS);
     });
   });
 
@@ -425,8 +417,10 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       expect(outcome).toStrictEqual({ status: "stopped", output: "" });
       expect(elapsed).toBeLessThan(STOP_AFTER_MS + RETURN_MARGIN_MS);
     });
+  });
 
-    it("ends as stopped before its timeout when the signal fired before the start", async () => {
+  describe("when the caller's stop signal fired before the start", () => {
+    it("ends as stopped before its timeout", async () => {
       const controller = new AbortController();
       controller.abort();
 

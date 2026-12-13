@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 
-const LINGER_MS = 5000;
+const LINGER_MS = 10_000;
 
-// Starts a process that prints `plum`, then holds stdout, stderr and file descriptor 3 open for 5 s.
+// Starts a process that prints `plum`, then holds stdout, stderr and file descriptor 3 open for 10 s.
 spawn(
   process.execPath,
   ["-e", `process.stdout.write('plum\\n'); setTimeout(() => 0, ${LINGER_MS});`],

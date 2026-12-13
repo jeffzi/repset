@@ -1,6 +1,6 @@
 import { writeSync } from "node:fs";
 
-const LINGER_MS = 5000;
+const LINGER_MS = 10_000;
 
 writeSync(3, '{"status":"ok"}\n');
 

@@ -156,9 +156,9 @@ describe("thrownMessage", () => {
         }),
       },
     ])("returns a string instead of throwing for $thrown", ({ value }) => {
-      const message = (): string => thrownMessage(value);
+      const message = thrownMessage(value);
 
-      expect(message).not.toThrow();
+      expect(message).toBeTypeOf("string");
     });
   });
 

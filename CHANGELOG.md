@@ -15,10 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Exit 2 naming the executable and the reason, instead of crashing, when a selected runtime's file
-  cannot run or no file descriptor is left to start it.
-- Report a case whose process cannot start for lack of file descriptors as failed and run the next
-  case, instead of crashing.
+- Exit 2 with the reason when a selected runtime cannot start, and report a case whose process
+  cannot start as failed and run the next case, instead of crashing.
 - Find a runtime in a quoted `PATH` entry on Windows.
 - Exit when the work is done, instead of hanging, when the config file leaves a timer or a
   connection open.
@@ -38,10 +36,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- **Breaking:** Compare medians instead of means in the `optimized-away` check and
-  `checks.ratioToEmptyBody`, so that fewer benchmarks that do real work fail on a busy Node machine.
-  Cases without `setupPerCall` on Bun, and runs that set `REPSET_CALLS_PER_SAMPLE`, still compare
-  means.
+- **Breaking:** Compare medians instead of means for most cases in the `optimized-away` check and
+  `time.checks.ratioToEmptyBody`, so that fewer benchmarks that do real work fail on a busy Node
+  machine.
 - **Breaking:** Rename `--min-samples` and `minSamples` to `--min-sample-count` and
   `minSampleCount`, and `--rounds` and `rounds` to `--contest-repetition-count` and
   `contestRepetitionCount`; update your config files and scripts.
@@ -55,9 +52,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `timingAttemptCount`. Rename the `tie` value `"rounds"` to `"repetitions"`. `schema` stays
   `1`: update any script that reads the report, and tell the two formats apart by the report's
   `repset` version.
-- **Breaking:** Count only minor and major garbage collections in `time.gc`, and keep it `null`
-  without `--debug`. Read it from `collectionCount`, `durationMs`, `maxDurationMs`,
-  `nodeMinorCollectionCount` and `nodeMajorCollectionCount`.
+- **Breaking:** Count only minor and major garbage collections in `time.gc`, and write `null` there
+  unless `--debug` is on. Pass `--debug` on Node to get it, and read it from `collectionCount`,
+  `durationMs`, `maxDurationMs`, `nodeMinorCollectionCount` and `nodeMajorCollectionCount`.
 - Show each plain case's `p25` and `p75` in the table instead of its mean, min and max, which stay
   in the JSON report.
 

@@ -1395,8 +1395,8 @@ read a different heap ([vision principle 8, Diagnose loudly](../../VISION.md#pri
 
 A child process loads only what measuring needs: the measuring code, the `bench` function, the code
 that talks to the parent, a few generic helpers and Node built-ins. A benchmark file that imports
-`bench` from the package entry also loads `options.js`, since the entry exports its `defineConfig`
-(`src/index.ts:2`). `options.js` imports `node:fs`, `node:path` and `node:url`.
+`bench` from the package entry also loads the entry itself, which imports only the `bench` function
+at run time (`src/index.ts:11`). The code that reads config files stays out of the child.
 
 **Why.** Under Bun, loaded module code moves timed calls even when it never runs, in either
 direction. No report set holds that measurement, so its size is on the list of figures

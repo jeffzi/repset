@@ -2,10 +2,6 @@
  * Resolves the options a run uses from the caller's options, the config file and the defaults.
  *
  * Every failure is a {@link ConfigError}: the command exits 2 on that class and on nothing else.
- *
- * Every measuring child loads the package entry, which re-exports {@link Config} and
- * {@link defineConfig} from here, so this module imports at run time only what a measuring child
- * loads already: Node builtins, the `measure` modules and the generic helpers in `utils`.
  */
 
 import { statSync } from "node:fs";
@@ -53,11 +49,6 @@ export interface Config {
    * `retained` is the bytes each further call leaves alive.
    */
   readonly measure?: readonly Measure[] | undefined;
-}
-
-/** Returns `config` unchanged: it types a config file, and {@link resolveOptions} checks it. */
-export function defineConfig(config: Config): Config {
-  return config;
 }
 
 /**

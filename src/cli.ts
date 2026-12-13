@@ -30,7 +30,7 @@ async function runCommand(): Promise<void> {
     const report = command.crashReport(error, {
       version,
       os: `${process.platform} ${release()} ${process.arch}`,
-      runtime: command.runtimeLabel(runtime, process.versions),
+      runtime: `${runtime} ${runtimeVersion}`,
       color: command.streamColors(args, process.stdout, process.stderr).stderr,
     });
     process.stderr.write(report);

@@ -10,7 +10,6 @@ import { styleText } from "node:util";
 import { CommanderError } from "commander";
 
 import { findRuntime as realFindRuntime, startChild as realStartChild } from "../children.js";
-import type { Runtime } from "../measure/runtime.js";
 import { ConfigError, failedWith, resolveOptions } from "../options.js";
 import type { Report } from "../report.js";
 import { packageVersion, run, type RunInput, runOnce } from "../run.js";
@@ -462,24 +461,10 @@ interface CrashAbout {
   /** The package's version, or `undefined` when reading it failed. */
   readonly version: string | undefined;
   readonly os: string;
+  /** The runtime running this process and its version, such as `node 26.1.0`. */
   readonly runtime: string;
   /** Whether the stream the report goes to shows color; plain when absent. */
   readonly color?: boolean | undefined;
-}
-
-/**
- * Names a runtime with its version, as the crash report's runtime line shows it.
- *
- * @param runtime - The runtime running this process.
- * @param versions - Version numbers by component name, shaped like `process.versions`.
- * @returns `runtime`, a space, then its version from `versions`, or `unknown` when `versions` holds
- *   none for it.
- */
-export function runtimeLabel(
-  runtime: Runtime,
-  versions: Readonly<Record<string, string | undefined>>,
-): string {
-  return `${runtime} ${versions[runtime] ?? "unknown"}`;
 }
 
 /** The percent-encoded longest start of `text`, cut on a whole character, that fits in `room`. */

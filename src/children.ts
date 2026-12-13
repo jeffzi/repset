@@ -4,8 +4,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, dirname, extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { delimiter, extname, join } from "node:path";
 
 import type { ChildError, ChildRequest, Failed } from "./child-protocol.js";
 import { isFailed, type Mode, readResult, type ResultByMode } from "./child-result.js";
@@ -15,10 +14,8 @@ import { RESULT_FD } from "./result-fd.js";
 import { unsupportedVersion, versionStanding } from "./supported-versions.js";
 import { describe } from "./utils.js";
 
-const THIS_FILE = fileURLToPath(import.meta.url);
-
 /** The child entry beside this module, with its extension: `child.js` built, `child.ts` from source. */
-const CHILD_ENTRY = join(dirname(THIS_FILE), `child${extname(THIS_FILE)}`);
+const CHILD_ENTRY = join(import.meta.dirname, `child${extname(import.meta.filename)}`);
 
 /** How much of the child's stdout and stderr an outcome keeps, from the end. */
 const OUTPUT_TAIL_BYTES = 16 * 1024;
@@ -216,7 +213,7 @@ async function probeVersion(
   const ended = await processEnded(probe, options);
   if (ended.kind === "error") throw failedWith(`cannot run ${executable} --version`, ended.error);
   if (ended.kind === "stopped") return undefined;
-  if (ended.kind === "timeout" || ended.signal !== null || ended.code !== 0) {
+  if (ended.kind === "timeout" || ended.code !== 0) {
     throw new ConfigError(howItEnded(`${executable} --version`, ended));
   }
   const version = printed.trim().replace(/^v(?=\d+\.\d+\.\d+)/, "");
@@ -230,12 +227,11 @@ async function probeVersion(
 
 /** Keeps the end of what a child prints, as the text each stream decodes to. */
 class OutputTail {
-  readonly #chunks: string[] = [];
-  #bytes = 0;
+  #kept = "";
 
   /** The last {@link OUTPUT_TAIL_BYTES} bytes kept, cut forward to a character boundary. */
   text(): string {
-    const kept = Buffer.from(this.#chunks.join(""), "utf8");
+    const kept = Buffer.from(this.#kept, "utf8");
     let start = Math.max(0, kept.length - OUTPUT_TAIL_BYTES);
     // A UTF-8 continuation byte is 0b10xxxxxx; the cut moves past the rest of a split character.
     while (start > 0 && ((kept[start] ?? 0) & 0xc0) === 0x80) start += 1;
@@ -243,24 +239,16 @@ class OutputTail {
   }
 
   /**
-   * Keeps what a stream decoded, dropping the oldest chunks that leave the tail.
+   * Keeps what a stream decoded, dropping the units before the last {@link OUTPUT_TAIL_BYTES}.
    *
-   * Dropping chunks only bounds the memory a loud child holds: {@link OutputTail.text} cuts to the
-   * last {@link OUTPUT_TAIL_BYTES} bytes whether or not any chunk was dropped, so no output shows
-   * the drop.
+   * The drop only bounds the memory a loud child holds. Each UTF-16 unit of decoded text takes at
+   * least one UTF-8 byte, so the units kept hold every byte {@link OutputTail.text} returns. A
+   * surrogate pair the drop splits falls before that method's own cut.
    *
    * @param text - What the stream decoded since the last call.
    */
   add(text: string): void {
-    if (text === "") return;
-    this.#chunks.push(text);
-    this.#bytes += Buffer.byteLength(text);
-    let first = this.#chunks[0];
-    while (first !== undefined && this.#bytes - Buffer.byteLength(first) >= OUTPUT_TAIL_BYTES) {
-      this.#chunks.shift();
-      this.#bytes -= Buffer.byteLength(first);
-      first = this.#chunks[0];
-    }
+    this.#kept = (this.#kept + text).slice(-OUTPUT_TAIL_BYTES);
   }
 }
 
@@ -307,7 +295,6 @@ async function processEnded(child: ChildProcess, options: LookupOptions): Promis
   const { timeout, signal } = options;
   return new Promise((resolve) => {
     let ending: Ending | undefined;
-    let settled = false;
     const kill = (killed: Exclude<Ending, { kind: "exit" }>): void => {
       ending ??= killed;
       child.kill("SIGKILL");
@@ -325,8 +312,6 @@ async function processEnded(child: ChildProcess, options: LookupOptions): Promis
     };
 
     const settle = (ended: Ended): void => {
-      if (settled) return;
-      settled = true;
       disarm();
       for (const stream of child.stdio) stream?.destroy();
       resolve(ended);

@@ -5,7 +5,7 @@ import { KILL_AFTER_MS } from "./spawn-limits.js";
 interface RunOptions {
   readonly cwd: string;
   readonly env?: NodeJS.ProcessEnv;
-  readonly stdio?: readonly ("ignore" | "pipe")[];
+  readonly stdio?: ("ignore" | "pipe")[];
   /** How long the command may run, in milliseconds: {@link KILL_AFTER_MS} by default. */
   readonly timeout?: number;
 }
@@ -23,14 +23,12 @@ interface RunOptions {
 export function runToEnd(
   command: string,
   args: readonly string[],
-  { cwd, env = process.env, stdio = ["pipe", "pipe", "pipe"], timeout = KILL_AFTER_MS }: RunOptions,
+  options: RunOptions,
 ): SpawnSyncReturns<string> {
   const run = spawnSync(command, args, {
-    cwd,
-    env,
-    stdio: [...stdio],
+    timeout: KILL_AFTER_MS,
+    ...options,
     encoding: "utf8",
-    timeout,
     // repset handles SIGTERM, so a hung one outlives the default signal.
     killSignal: "SIGKILL",
   });

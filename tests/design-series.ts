@@ -152,9 +152,12 @@ export function idleWorkers(): Promise<Workers> {
 }
 
 /**
- * Runs git with `args` in `dir` without the user's configuration, throwing unless it exits 0. The
- * global configuration is an empty file of its own: git on Windows cannot read the null device as
- * one.
+ * Runs git with the user's configuration replaced by an empty file: git on Windows cannot read the
+ * null device as one.
+ *
+ * @param dir - The directory git runs in.
+ * @param args - Git's arguments.
+ * @throws When git exits with a status other than 0, cannot start, or runs past its timeout.
  */
 export function git(dir: string, ...args: string[]): void {
   const globalConfig = join(temporaryDir(RUN_DIR_PREFIX), "gitconfig");

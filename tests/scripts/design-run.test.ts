@@ -1,6 +1,6 @@
-import { ChildProcess, spawn, spawnSync } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -9,13 +9,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { RepsetRun } from "../../scripts/design/contests/run.js";
+import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
 import {
   builtProject,
+  changeTrackedFile,
   DISCARD_OUTPUT,
-  DIST_TIME,
   fakeClock,
   idleWorkers,
+  makeDistStale,
   recordingRepset,
   repsetExiting,
   repsetExitingOne,
@@ -29,6 +30,7 @@ import {
 } from "../design-series.js";
 import { ROOT } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
+import { runToEnd } from "../run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -254,13 +256,12 @@ describe("runSeries", () => {
         const bench = join(temporaryDir(RUN_DIR_PREFIX), "banana.bench.ts");
         writeFileSync(bench, BENCH_NEEDING_KIWI);
 
-        const series = spawnSync(
+        const series = runToEnd(
           process.execPath,
           ["--import", "tsx", RUN_SCRIPT, bench, "--out", out, "--runs", "1", ...QUICK],
           {
             cwd: ROOT,
             env: { ...process.env, REPSET_CALLS_PER_SAMPLE: "1", DESIGN_RUN_FRUIT: "kiwi" },
-            encoding: "utf8",
             timeout: SPAWN_TIMEOUT_MS,
           },
         );
@@ -282,10 +283,10 @@ describe("runSeries", () => {
       writeFileSync(bench, BENCH_NEEDING_KIWI);
       const { DESIGN_RUN_FRUIT: _fruit, ...env } = process.env;
 
-      const series = spawnSync(
+      const series = runToEnd(
         process.execPath,
         ["--import", "tsx", RUN_SCRIPT, bench, "--out", out, "--runs", "1", ...QUICK],
-        { cwd: ROOT, env, encoding: "utf8", timeout: SPAWN_TIMEOUT_MS },
+        { cwd: ROOT, env, timeout: SPAWN_TIMEOUT_MS },
       );
 
       expect({ status: series.status, files: runFilesIn(out) }).toStrictEqual({
@@ -480,9 +481,7 @@ describe("runSeries", () => {
       },
       {
         situation: "a tracked file has changed",
-        change: (root: string) => {
-          writeFileSync(join(root, "README.md"), "kiwi and banana\n");
-        },
+        change: changeTrackedFile,
         mark: ["tree", "dirty"],
       },
       {
@@ -492,9 +491,7 @@ describe("runSeries", () => {
       },
       {
         situation: "a file deep under src/ is newer than dist/",
-        change: (root: string) => {
-          utimesSync(join(root, "src/cli/args.ts"), DIST_TIME + 60, DIST_TIME + 60);
-        },
+        change: makeDistStale,
         mark: ["dist", "stale"],
       },
     ])("marks the commit $mark when $situation", async ({ change, mark }) => {
@@ -514,7 +511,7 @@ describe("runSeries", () => {
       await runSeries(["banana.bench.ts", "--out", out, "--runs", "2"], {
         runRepset: (args) => {
           runs += 1;
-          if (runs === 1) writeFileSync(join(root, "README.md"), "kiwi and banana\n");
+          if (runs === 1) changeTrackedFile(root);
           return repsetExiting(0)(args);
         },
         startWorkers: idleWorkers,
@@ -603,7 +600,7 @@ describe("runSeries", () => {
       runs: (readonly string[])[],
       listings: (readonly string[])[] = [],
     ) {
-      return (args: readonly string[]): RepsetRun => {
+      return (args: readonly string[]): CommandRun => {
         if (args.includes("--list")) {
           listings.push(args);
           return repsetExitingOne(true)(args);
@@ -725,7 +722,7 @@ describe("runSeries", () => {
     it("returns 2 naming the error, with the run set aside", async () => {
       const args = seriesArgs("--runs", "1");
       const out = outIn(args);
-      const listingFails = (runArgs: readonly string[]): RepsetRun =>
+      const listingFails = (runArgs: readonly string[]): CommandRun =>
         runArgs.includes("--list")
           ? { status: 2, stdout: "", stderr: "banana.bench.ts: no such file\n" }
           : repsetExitingOne(true)(runArgs);

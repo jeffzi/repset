@@ -10,7 +10,6 @@ import { styleText } from "node:util";
 import { CommanderError } from "commander";
 
 import { findRuntime as realFindRuntime, startChild as realStartChild } from "../children.js";
-import type { Runtime } from "../measure/runtime.js";
 import { ConfigError, failedWith, resolveOptions } from "../options.js";
 import type { Report } from "../report.js";
 import { packageVersion, run, type RunInput, runOnce } from "../run.js";
@@ -462,24 +461,10 @@ interface CrashAbout {
   /** The package's version, or `undefined` when reading it failed. */
   readonly version: string | undefined;
   readonly os: string;
+  /** The runtime running this process and its version, such as `node 26.1.0`. */
   readonly runtime: string;
   /** Whether the stream the report goes to shows color; plain when absent. */
   readonly color?: boolean | undefined;
-}
-
-/**
- * Names a runtime with its version, as the crash report's runtime line shows it.
- *
- * @param runtime - The runtime running this process.
- * @param versions - Version numbers by component name, shaped like `process.versions`.
- * @returns `runtime`, a space, then its version from `versions`, or `unknown` when `versions` holds
- *   none for it.
- */
-export function runtimeLabel(
-  runtime: Runtime,
-  versions: Readonly<Record<string, string | undefined>>,
-): string {
-  return `${runtime} ${versions[runtime] ?? "unknown"}`;
 }
 
 /** The percent-encoded longest start of `text`, cut on a whole character, that fits in `room`. */
@@ -605,9 +590,9 @@ const SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGPIPE: 13, SIGTERM: 15 } as con
 /** A shell reports a process a signal ended as this plus the signal's number. */
 const SIGNAL_EXIT_BASE = 128;
 
-/** Whether `error` says the reader of the stream went away. */
+/** Whether `error` says the reader of the stream went away, which Windows can report as `EOF`. */
 function closedPipe(error: Error): boolean {
-  return "code" in error && error.code === "EPIPE";
+  return "code" in error && (error.code === "EPIPE" || error.code === "EOF");
 }
 
 /**
@@ -663,8 +648,8 @@ async function perform(args: readonly string[], context: Context): Promise<numbe
  * @param io - The working directory, the streams, the signal source and the child functions; the
  *   process's own by default.
  * @returns 0 when every selected case ran or `--help` or `--version` printed, 1 when one failed,
- *   the last report write failed or a write to stdout or stderr failed with an error other than
- *   `EPIPE`, 2 when the command line, the config or the selection is wrong, 130, 143 or 129 when
+ *   the last report write failed or a write to stdout or stderr failed though its reader was still
+ *   there, 2 when the command line, the config or the selection is wrong, 130, 143 or 129 when
  *   `SIGINT`, `SIGTERM` or `SIGHUP` interrupted it, and 141 when stdout's or stderr's reader went
  *   away. The first of a signal, a failed write to stdout and a failed write to stderr sets the
  *   code, even when a wrong selection or config follows it.

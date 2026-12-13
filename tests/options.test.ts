@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -16,6 +15,7 @@ import {
 } from "../src/options.js";
 import { expectConfigError } from "./config-error.js";
 import { fixturePath, ROOT } from "./fixture-path.js";
+import { runToEnd } from "./run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
 const FIXTURES = fixturePath("config");
@@ -29,11 +29,12 @@ function minSampleCountInNode(config: string): string {
     `const resolved = await resolveOptions({ cwd: ${JSON.stringify(FIXTURES)}, config: ${JSON.stringify(config)} });`,
     "process.stdout.write(String(resolved.minSampleCount));",
   ].join("\n");
-  return execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
+  const run = runToEnd(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], {
     cwd: ROOT,
-    encoding: "utf8",
     timeout: SPAWN_TIMEOUT_MS,
   });
+  if (run.status !== 0) throw new Error(`resolving ${config} exited ${run.status}: ${run.stderr}`);
+  return run.stdout;
 }
 
 /** The absolute path of the config fixture `name`. */

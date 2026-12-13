@@ -20,7 +20,7 @@ import { join, relative } from "node:path";
 
 import { OUTPUT_STDOUT } from "../../src/cli/command-line.js";
 import { firstFailedResult, isReport, type Report } from "../../src/report.js";
-import { thrownMessage } from "../../src/utils.js";
+import { parsedJson } from "../../src/utils.js";
 import type { CountMode } from "../timing-checks/accuracy-bodies.js";
 import {
   CLI,
@@ -75,12 +75,7 @@ function runSubject(countMode: CountMode): string {
 function runReport(countMode: CountMode, run: ChildRun): Report {
   const name = runSubject(countMode);
   if (run.status !== 0) throw new Error(howRunEnded(name, run));
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(run.stdout);
-  } catch (error) {
-    throw new Error(`${name} printed no JSON: ${thrownMessage(error)}`, { cause: error });
-  }
+  const parsed = parsedJson(run.stdout, `the stdout of ${name}`);
   if (!isReport(parsed)) throw new Error(`${name} printed no report`);
   const failed = firstFailedResult(parsed);
   if (failed !== undefined) {

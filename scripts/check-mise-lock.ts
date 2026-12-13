@@ -4,8 +4,7 @@ import { parse } from "smol-toml";
 
 import { isRecord } from "../src/utils.js";
 
-const LOCKFILE = "mise.lock";
-const PLATFORMS = ["macos-arm64", "linux-x64", "windows-x64"] as const;
+export const LOCKFILE = "mise.lock";
 
 function isNonEmptyString(value: unknown): boolean {
   return typeof value === "string" && value.length > 0;
@@ -16,13 +15,21 @@ function isLocked(asset: unknown): boolean {
 }
 
 /**
- * Fail unless every `mise.lock` entry has a url and checksum for each platform in `PLATFORMS`.
+ * Fail unless every `mise.lock` entry has a url and checksum for each given platform.
  *
  * @param text - Contents of `mise.lock`.
+ * @param platforms - Platforms to check, named as `mise lock --platform` takes them.
+ * @throws Error when `platforms` is empty or holds an empty name.
  * @throws Error naming each gap as `tool@version on platform`, or the malformed part.
  * @throws Error from the TOML parser when `text` is not valid TOML.
  */
-export function checkMiseLock(text: string): void {
+export function checkMiseLock(text: string, platforms: readonly string[]): void {
+  if (platforms.length === 0 || platforms.includes("")) {
+    throw new Error(
+      `name each platform to check in ${LOCKFILE}, got ${JSON.stringify(platforms.join(","))}`,
+    );
+  }
+
   const lock = parse(text);
   const tools: unknown = lock["tools"];
   if (!isRecord(tools)) {
@@ -39,7 +46,7 @@ export function checkMiseLock(text: string): void {
       if (typeof version !== "string") {
         throw new Error(`${LOCKFILE}: an entry of tools."${tool}" has no string version`);
       }
-      const unlocked = PLATFORMS.filter((platform) => !isLocked(table[`platforms.${platform}`]));
+      const unlocked = platforms.filter((platform) => !isLocked(table[`platforms.${platform}`]));
       gaps.push(...unlocked.map((platform) => `${tool}@${version} on ${platform}`));
     }
   }
@@ -50,5 +57,6 @@ export function checkMiseLock(text: string): void {
 }
 
 if (import.meta.main) {
-  checkMiseLock(readFileSync(LOCKFILE, "utf8"));
+  const platforms = process.argv.slice(2).flatMap((argument) => argument.split(","));
+  checkMiseLock(readFileSync(LOCKFILE, "utf8"), platforms);
 }

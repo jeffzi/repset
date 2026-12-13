@@ -1,22 +1,33 @@
 name: Update dependencies
 
+# Every week on main: opens or updates the dependency pull request, runs the test suite on the
+# supported Node and Bun versions, writes the results on the pull request, and keeps at most one
+# issue open while something needs a change. A manual run on another branch only tests that branch.
 on:
   schedule:
     - cron: "0 7 * * 1"
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ github.ref }}
 
 permissions: {}
 
 jobs:
   update:
     name: npm update
+    if: ${{ github.ref == 'refs/heads/main' }}
     permissions:
       contents: write # push the autoupdate branch
       pull-requests: write # open the update pull request
+    timeout-minutes: 10
     runs-on: ubuntu-latest
+    outputs:
+      pull-request: ${{ steps.pull-request.outputs.pull-request-number }}
+      # The action names a head commit even when it opens no pull request.
+      head:
+        ${{ steps.pull-request.outputs.pull-request-number &&
+        steps.pull-request.outputs.pull-request-head-sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,7 +35,7 @@ jobs:
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
       - name: Upgrade the mise tools
         run: |
-          mise lock --bump --minimum-release-age 3d --platform macos-arm64,linux-x64,windows-x64
+          task lock-tools -- --bump
           mise install --locked
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -35,10 +46,143 @@ jobs:
         run: npm update --save
       - name: Auto-fix formatting and lint
         run: task fix || true
-      - uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+      - id: pull-request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with: # zizmor: ignore[superfluous-actions] -- create-pull-request also commits, pushes and updates the open pull request on later runs
           commit-message: "chore: update dependencies and dev tools"
           branch: autoupdate-tools
           title: "chore: update dependencies and dev tools"
-          body: Automated in-range update of npm dependencies and mise tools.
+          body: |
+            Automated in-range update of npm dependencies and mise tools.
+
+            The workflow that opened this pull request also tests the supported Node and Bun versions on it and comments the results.
+
+            CI waits for an approval, because a workflow opened this pull request: approve its run before you merge.
           delete-branch: true
+
+  # A job whose needed job failed or was skipped is skipped too, unless its condition says otherwise.
+  # The update job can fail, and is skipped on other branches.
+  versions:
+    name: List the versions to test
+    needs: update
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.list.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.update.outputs.head || github.sha }}
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node
+      - run: npm ci
+      - name: List the versions
+        id: list
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids GitHub's anonymous rate limit
+        run: |
+          plan=$(node --import tsx scripts/supported-versions.ts list)
+          printf 'plan=%s\n' "$plan" | tee -a "$GITHUB_OUTPUT"
+
+  tests:
+    # The summary finds each version's result by this name.
+    name: ${{ matrix.name }}
+    needs: [update, versions]
+    if: ${{ !cancelled() && needs.versions.result == 'success' }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.versions.outputs.plan).versions }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.update.outputs.head || github.sha }}
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+      # The tests start children from dist/.
+      - name: Build with the pinned Node
+        run: task build
+      - name: Let a newer major run
+        if: ${{ matrix.allowNewerMajor }}
+        run: echo "REPSET_ALLOW_NEWER_MAJOR=1" >>"$GITHUB_ENV"
+      - name: Test
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # avoids GitHub's anonymous rate limit
+          NODE_VERSION: ${{ matrix.node }}
+          BUN_VERSION: ${{ matrix.bun }}
+        run: |
+          mise install "node@$NODE_VERSION" "bun@$BUN_VERSION"
+          mise exec "node@$NODE_VERSION" "bun@$BUN_VERSION" -- node --version
+          mise exec "node@$NODE_VERSION" "bun@$BUN_VERSION" -- bun --version
+          mise exec "node@$NODE_VERSION" "bun@$BUN_VERSION" -- npx vitest run
+
+  report:
+    name: Report the results
+    needs: [update, versions, tests]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      actions: read # list the run's jobs
+      pull-requests: write # comment on the update pull request
+      issues: write # open, update or close the issue
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash # adds pipefail
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # main, not the update branch: no updated dependency runs with this job's write permissions.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node
+      - run: npm ci
+      - name: Summarize the results
+        env:
+          PLAN: ${{ needs.versions.outputs.plan }}
+          UPDATE_RESULT: ${{ needs.update.result }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh run view "$RUN_ID" --json jobs --jq .jobs >"$RUNNER_TEMP/jobs.json"
+          gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            >"$RUNNER_TEMP/issues.json"
+          node --import tsx scripts/supported-versions.ts report --plan "$PLAN" \
+            --update-result "$UPDATE_RESULT" --run-url "$RUN_URL" \
+            --jobs "$RUNNER_TEMP/jobs.json" --issues "$RUNNER_TEMP/issues.json" >"$RUNNER_TEMP/report.json"
+          jq --raw-output .summary "$RUNNER_TEMP/report.json" |
+            tee "$RUNNER_TEMP/summary.md" "$GITHUB_STEP_SUMMARY"
+      - name: Comment on the pull request
+        if: ${{ needs.update.outputs.pull-request }}
+        env:
+          PULL_REQUEST: ${{ needs.update.outputs.pull-request }}
+        run: |
+          gh pr comment "$PULL_REQUEST" --edit-last --create-if-none \
+            --body-file "$RUNNER_TEMP/summary.md"
+      # Runs when the comment failed too, so the issue never depends on the pull request.
+      - name: Open, update or close the issue
+        if: ${{ !cancelled() }}
+        run: |
+          issue() { jq --raw-output ".issue.$1" "$RUNNER_TEMP/report.json"; }
+          case "$(issue action)" in
+            open) gh issue create --title "$(issue title)" --body-file "$RUNNER_TEMP/summary.md" ;;
+            update) gh issue edit "$(issue number)" --body-file "$RUNNER_TEMP/summary.md" ;;
+            close) gh issue close "$(issue number)" --comment "The last weekly run needs no change." ;;
+            none) ;;
+            *) exit 1 ;;
+          esac

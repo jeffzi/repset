@@ -20,6 +20,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { REPORTS_DIR, TABLES_DIR } from "./check-coverage-fresh.js";
+import { type CommandRun, howRunEnded } from "./timing-checks/accuracy.js";
 
 /** The reports a set's tables read: what `task prepare-design-reports` leaves in a set. */
 const REPORT_EXTENSION = ".json.gz";
@@ -48,15 +49,8 @@ export interface DesignTable {
   readonly table: string;
 }
 
-/** What a finished command left: its exit status (`null` when a signal ended it) and output. */
-interface CommandResult {
-  readonly status: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
 /** Runs `command` with `args` from `cwd` and waits for it to end. */
-export type RunCommand = (command: string, args: readonly string[], cwd: string) => CommandResult;
+export type RunCommand = (command: string, args: readonly string[], cwd: string) => CommandRun;
 
 interface Generation {
   readonly root: string;
@@ -136,10 +130,8 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
   const { command, args } = commandOf(root, table);
   const result = run(command, args, root);
   if (result.status !== 0) {
-    printError(
-      `${table.script} on ${table.name}, table ${table.table}, exited with ` +
-        `${String(result.status ?? "a signal")}: ${result.stderr.trim()}`,
-    );
+    const subject = `${table.script} on ${table.name}, table ${table.table},`;
+    printError(`${howRunEnded(subject, result)}: ${result.stderr.trim()}`);
     return false;
   }
   mkdirSync(dirname(outputPath), { recursive: true });
@@ -153,7 +145,7 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
  * @param generation - The repository root, the tables, the command runner, and where to print a
  *   table not yet measured and each failure.
  * @returns 0 when every table was written or skipped as not yet measured; 2 when a table's set is
- *   missing while its file exists, or its command exited non-zero.
+ *   missing while its file exists, or its command did not exit 0.
  * @throws Error from the filesystem when a set's directory cannot be read or a table's file cannot
  *   be written.
  */
@@ -336,6 +328,7 @@ const runCommand: RunCommand = (command, args, cwd) => {
   });
   return {
     status: result.status,
+    signal: result.signal,
     stdout: result.stdout,
     stderr: result.error === undefined ? result.stderr : result.error.message,
   };

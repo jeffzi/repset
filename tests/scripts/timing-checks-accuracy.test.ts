@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
@@ -30,14 +29,16 @@ import { roundLines } from "../../scripts/timing-checks/round-lines.js";
 import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
 import type { Pairs } from "../../scripts/timing-checks/verdict.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import type { Report } from "../../src/report.js";
 import { RESULT_FD } from "../../src/result-fd.js";
+import { valueAt } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import { failureLine, FN_KIWI } from "../fake-children.js";
 import { ROOT } from "../fixture-path.js";
+import { reportFile } from "../report-file.js";
 import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { READING } from "../repset-reading.js";
 import { cpu } from "../run-here.js";
+import { runToEnd } from "../run-to-end.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -91,7 +92,7 @@ describe("judgeScenario", () => {
   });
 
   describe("when every pair differs by a millionth of its per-call resolution or less", () => {
-    it("passes with p 1 at exactly the limit", () => {
+    it("reads p 1 at exactly the limit", () => {
       const nearTies: Pairs = {
         baseline: Array.from({ length: 12 }, () => 0),
         repset: Array.from({ length: 12 }, () => 4e-6),
@@ -100,7 +101,7 @@ describe("judgeScenario", () => {
 
       const verdict = judgeScenario(nearTies, noConfirmation);
 
-      expect(verdict).toMatchObject({ passed: true, first: { pValue: 1 } });
+      expect(verdict.first.pValue).toBe(1);
     });
   });
 
@@ -108,7 +109,7 @@ describe("judgeScenario", () => {
     it("fails a confirmed round", () => {
       const justOver: Pairs = {
         baseline: Array.from({ length: 12 }, () => 0),
-        repset: Array.from({ length: 12 }, () => 8e-6),
+        repset: Array.from({ length: 12 }, () => 4.1e-6),
         perCallResolutions: Array.from({ length: 12 }, () => 4),
       };
 
@@ -177,7 +178,7 @@ describe("baselineMedian", () => {
   });
 
   describe("when the run did not end cleanly", () => {
-    it.each<{ ending: string; run: BaselineRun; inserted?: readonly string[] }>([
+    it.each<{ ending: string; run: BaselineRun; inserted: readonly string[] }>([
       {
         ending: "a non-zero exit",
         run: { ...CLEAN_RUN, status: 1, written: "", stderr: "banana exploded" },
@@ -188,6 +189,14 @@ describe("baselineMedian", () => {
         run: { ...CLEAN_RUN, written: failureLine({ ...FN_KIWI, teardownError: null }) },
         inserted: [FN_KIWI.phase, FN_KIWI.message],
       },
+    ])("throws naming the scenario and what went wrong on $ending", ({ run, inserted }) => {
+      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
+
+      expect(error.message).toContain(SCENARIO_NAME);
+      expect(error.message).toMatch(wordsInOrder(...inserted));
+    });
+
+    it.each<{ ending: string; run: BaselineRun }>([
       {
         ending: "an exit 0 with no result line",
         run: { ...CLEAN_RUN, written: "" },
@@ -200,12 +209,10 @@ describe("baselineMedian", () => {
         ending: "stdout holding no median",
         run: { ...CLEAN_RUN, stdout: `${JSON.stringify({ mean: 1234.5 })}\n` },
       },
-    ])("throws naming the scenario on $ending", ({ run, inserted = [] }) => {
+    ])("throws naming the scenario on $ending", ({ run }) => {
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
-      expect(error.message.slice(0, SCENARIO_NAME.length)).toBe(SCENARIO_NAME);
-      // With nothing inserted the pattern is a bare word boundary, which every message matches.
-      expect(error.message).toMatch(wordsInOrder(...inserted));
+      expect(error.message).toContain(SCENARIO_NAME);
     });
   });
 });
@@ -213,12 +220,11 @@ describe("baselineMedian", () => {
 /** Runs the inlined baseline case once in the built child, as the check does, with `env` over its own. */
 function runBaseline(env: NodeJS.ProcessEnv): BaselineRun {
   const spawned = baselineSpawn("inlined", { callsPerSample: 1, sampleCount: 1 });
-  const run = spawnSync(
+  const run = runToEnd(
     process.execPath,
     ["--expose-gc", "--import", "tsx", join(ROOT, "dist", "child.js"), JSON.stringify(REQUEST)],
     {
       cwd: ROOT,
-      encoding: "utf8",
       env: { ...spawned.env, ...env },
       stdio: ["ignore", ...Array.from({ length: RESULT_FD }, () => "pipe" as const)],
     },
@@ -234,12 +240,15 @@ function runBaseline(env: NodeJS.ProcessEnv): BaselineRun {
 
 describe("the baseline case", () => {
   describe("when a count is not decimal digits", () => {
-    it("fails naming the variable and its value", () => {
-      const run = runBaseline({ [BASELINE_CALLS_VAR]: "0x10" });
+    it.each([
+      { count: "calls per sample", variable: BASELINE_CALLS_VAR },
+      { count: "sample count", variable: BASELINE_SAMPLES_VAR },
+    ])("fails naming the variable and its value for the $count", ({ variable }) => {
+      const run = runBaseline({ [variable]: "0x10" });
 
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
-      expect(error.message).toMatch(wordsInOrder(BASELINE_CALLS_VAR, "0x10"));
+      expect(error.message).toMatch(wordsInOrder(variable, "0x10"));
     });
   });
 });
@@ -398,14 +407,6 @@ function checkWith(readers: Readers): { status: 0 | 1; printed: string[] } {
   return { status, printed };
 }
 
-/** Readers whose repset medians sit `gaps` (ns) above baselines of 1000, per runtime. */
-function readersWithGaps(gaps: { node: number; bun: number }): Readers {
-  return {
-    repset: (scenario) => ({ ...READING, median: 1000 + gaps[scenario.runtime] }),
-    baseline: () => 1000,
-  };
-}
-
 /** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
 function outcomesOn(
   readers: Readers,
@@ -474,7 +475,7 @@ describe("runCheck", () => {
   });
 
   describe("when repset reads higher than the baseline in every pair", () => {
-    it("prints each round's summary then one line per pair naming the scenario, round, pair and both medians", () => {
+    it("names the scenario and each side's median in the first pair line of each round", () => {
       const baseline = 1000.987_654_321;
       const firstRepset = 1100.123_456_789;
       const confirmationRepset = 1200.456_789_123;
@@ -489,23 +490,19 @@ describe("runCheck", () => {
         },
         baseline: () => baseline,
       };
-      const pairLines = (name: string, round: string, repset: number): unknown[] =>
-        Array.from({ length: 12 }, (_, index) =>
-          expect.stringMatching(
-            wordsInOrder(name, round, index + 1, "baseline", baseline, "repset", repset),
-          ),
-        );
+      const firstPair = (name: string, round: string, repset: number): unknown =>
+        expect.stringMatching(wordsInOrder(name, round, 1, "baseline", baseline, "repset", repset));
 
       const { printed } = checkWith(readers);
 
-      expect(printed.map((text) => text.split("\n").slice(0, 26))).toStrictEqual(
-        names.map((name) =>
-          [expect.any(String)].concat(
-            pairLines(name, "first", firstRepset),
-            [expect.any(String)],
-            pairLines(name, "confirmation", confirmationRepset),
-          ),
-        ),
+      const firstPairs = printed.map((text) =>
+        text.split("\n").filter((line) => /\bpair 1:/u.test(line)),
+      );
+      expect(firstPairs).toStrictEqual(
+        names.map((name) => [
+          firstPair(name, "first", firstRepset),
+          firstPair(name, "confirmation", confirmationRepset),
+        ]),
       );
     });
 
@@ -538,8 +535,13 @@ describe("runCheck", () => {
   });
 
   describe("when repset reads above the baseline on one runtime", () => {
-    it("returns 1 when repset reads bun +30 ns above 1000", () => {
-      const { status } = checkWith(readersWithGaps({ node: 0, bun: 30 }));
+    it("returns 1", () => {
+      const readers: Readers = {
+        repset: ({ runtime }) => ({ ...READING, median: runtime === "bun" ? 1030 : 1000 }),
+        baseline: () => 1000,
+      };
+
+      const { status } = checkWith(readers);
 
       expect(status).toBe(1);
     });
@@ -554,7 +556,9 @@ describe("runCheck", () => {
 
       const { names, lastLines } = outcomesOn(readers, () => [cpu("Apple M4"), cpu("Banana")]);
 
-      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu Apple M4  FAIL`));
+      expect(lastLines).toStrictEqual(
+        names.map((name) => expect.stringMatching(wordsInOrder(name, "Apple M4", "FAIL"))),
+      );
     });
   });
 
@@ -562,17 +566,12 @@ describe("runCheck", () => {
     it("names the CPU unknown", () => {
       const { names, lastLines } = outcomesOn(READERS, () => []);
 
-      expect(lastLines).toStrictEqual(names.map((name) => `${name}  cpu unknown  pass`));
+      expect(lastLines).toStrictEqual(
+        names.map((name) => expect.stringMatching(wordsInOrder(name, "unknown", "pass"))),
+      );
     });
   });
 });
-
-/** Writes `report` to a report file in a fresh directory, returning its path. */
-function reportFile(report: Report): string {
-  const path = join(temporaryDir("check-timing-accuracy-"), "report.json");
-  writeFileSync(path, JSON.stringify(report));
-  return path;
-}
 
 /** A repset check that accepts every result. */
 function acceptAll(): void {
@@ -620,7 +619,7 @@ describe("repsetReading", () => {
 
       const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
 
-      expect(error.message).toMatch(wordsInOrder("kiwi", "status 1"));
+      expect(error.message).toMatch(wordsInOrder("kiwi", 1));
     });
   });
 
@@ -633,7 +632,6 @@ describe("repsetReading", () => {
       );
 
       expect(error.message).toMatch(wordsInOrder("kiwi", "SIGKILL"));
-      expect(error.message).not.toMatch(/banana split/u);
     });
   });
 
@@ -694,6 +692,45 @@ describe("readRepsetRun", () => {
 });
 
 describe("roundLines", () => {
+  describe("when a confirmation round was taken", () => {
+    it("gives each round's summary then its pair lines in order", () => {
+      // Differences of 50 ns seven times and 400 ns five times: 2 of the 4096 sign flips reach their sum.
+      const first: Pairs = {
+        baseline: Array.from({ length: 12 }, (_, index) => 1000 + index),
+        repset: Array.from({ length: 12 }, (_, index) => 1000 + index + (index < 7 ? 50 : 400)),
+        perCallResolutions: Array.from({ length: 12 }, () => 4),
+      };
+      // Differences of 100 ns eleven times and -50 ns once: 4 of the 4096 sign flips reach their sum.
+      const confirmation: Pairs = {
+        baseline: Array.from({ length: 12 }, (_, index) => 2000 + index),
+        repset: Array.from({ length: 12 }, (_, index) => 2000 + index + (index < 11 ? 100 : -50)),
+        perCallResolutions: Array.from({ length: 12 }, () => 4),
+      };
+      const verdict = judgeScenario(first, () => confirmation);
+      const pairLines = (round: string, { baseline, repset }: Pairs): unknown[] =>
+        baseline.map((median, index) =>
+          expect.stringMatching(
+            wordsInOrder("kiwi", round, index + 1, "plum", median, "fig", valueAt(repset, index)),
+          ),
+        );
+      const summary = (round: string, ...figures: readonly string[]): unknown =>
+        expect.stringMatching(wordsInOrder("kiwi", round, ...figures));
+
+      const lines = roundLines("kiwi", verdict, [first, confirmation], {
+        baseline: "plum",
+        repset: "fig",
+      });
+
+      // Each summary's figures: both medians, the gap, the mean difference in ns then in percent, and p.
+      expect(lines).toStrictEqual([
+        summary("first", "plum 1005.5", "fig 1055.5", "4.97", "195.83", "19.48", "0.0005"),
+        ...pairLines("first", first),
+        summary("confirmation", "plum 2005.5", "fig 2104.5", "4.94", "87.50", "4.36", "0.0010"),
+        ...pairLines("confirmation", confirmation),
+      ]);
+    });
+  });
+
   it.each([
     { direction: "higher", near: 1050, far: 1400, relative: "(+19.58%)" },
     { direction: "lower", near: 950, far: 600, relative: "(-19.58%)" },

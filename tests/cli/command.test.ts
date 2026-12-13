@@ -743,6 +743,7 @@ describe("main", () => {
   describe("when a write to stdout fails", () => {
     it.each([
       { code: "EPIPE", exit: 141, said: [] },
+      { code: "EOF", exit: 141, said: [] },
       { code: "EIO", exit: 1, said: [naming("EIO")] },
     ])("on $code stops the run like an interrupt, exiting $exit", async ({ code, exit, said }) => {
       const { ended, started, report } = await failsInParse("stdout", code);

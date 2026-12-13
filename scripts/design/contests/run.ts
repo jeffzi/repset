@@ -56,6 +56,7 @@ import { thrownMessage } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
   CLI,
+  type CommandRun,
   howRunEnded,
   repsetEnv,
   type RunEnd,
@@ -215,12 +216,6 @@ function parseSeries(args: readonly string[]): SeriesArgs {
   };
 }
 
-/** How one repset run ended and what it printed to each stream. */
-export interface RepsetRun extends RunEnd {
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
 /**
  * Runs the built repset command once.
  *
@@ -228,7 +223,7 @@ export interface RepsetRun extends RunEnd {
  * @returns How the run ended and what it printed, at once or once the run ends.
  * @throws Error when the command cannot start or prints more than its output buffer holds.
  */
-export type RunRepset = (args: readonly string[]) => RepsetRun | Promise<RepsetRun>;
+export type RunRepset = (args: readonly string[]) => CommandRun | Promise<CommandRun>;
 
 /** What {@link runSeries} runs and where it prints. */
 interface SeriesInput extends LoadInput {
@@ -491,7 +486,7 @@ async function listedCases(
  * @throws Error when the command cannot start, or prints more than {@link MAX_OUTPUT_BYTES} and is
  *   stopped.
  */
-async function runBuiltRepset(args: readonly string[]): Promise<RepsetRun> {
+async function runBuiltRepset(args: readonly string[]): Promise<CommandRun> {
   const child = spawn(process.execPath, [CLI, ...args], {
     env: repsetEnv(),
     stdio: ["ignore", "pipe", "pipe"],

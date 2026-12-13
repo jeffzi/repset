@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { generateTables } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
+import type { RunEnd } from "../../scripts/timing-checks/accuracy.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -23,6 +24,10 @@ const WINDOWS: DesignTable = {
 /** Where {@link WINDOWS} is written, from the root. */
 const WINDOWS_OUTPUT = `${TABLES}/analyze-aa-aa-runner-windows.txt`;
 
+const EXITED_0: RunEnd = { status: 0, signal: null };
+
+const EXITED_2: RunEnd = { status: 2, signal: null };
+
 /** One command the fake runner was asked to run. */
 interface Call {
   readonly command: string;
@@ -30,12 +35,12 @@ interface Call {
   readonly cwd: string;
 }
 
-/** A runner that records each command and answers it with `status` and `stdout`. */
-function fakeRunner(status: number | null, stdout: string): { run: RunCommand; calls: Call[] } {
+/** A runner that records each command and answers it with `stdout`, ended as `end` says. */
+function fakeRunner(end: RunEnd, stdout: string): { run: RunCommand; calls: Call[] } {
   const calls: Call[] = [];
   const run: RunCommand = (command, args, cwd) => {
     calls.push({ command, args, cwd });
-    return { status, stdout, stderr: "banana failed" };
+    return { ...end, stdout, stderr: "banana failed" };
   };
   return { run, calls };
 }
@@ -71,7 +76,7 @@ describe("generateTables", () => {
   describe("when every set a table reads exists", () => {
     it("writes the command's output to <script>-<set>-<table>.txt", () => {
       const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
-      const { run } = fakeRunner(0, "the windows table\n");
+      const { run } = fakeRunner(EXITED_0, "the windows table\n");
 
       generate(root, [WINDOWS], run);
 
@@ -85,7 +90,7 @@ describe("generateTables", () => {
         [`${REPORTS}/aa-runner/a.header.txt`]: "",
         [`${REPORTS}/aa-runner/rejected/c.json.gz`]: "",
       });
-      const { run, calls } = fakeRunner(0, "");
+      const { run, calls } = fakeRunner(EXITED_0, "");
 
       generate(root, [WINDOWS], run);
 
@@ -120,7 +125,7 @@ describe("generateTables", () => {
         name: "empty-body-ratio-decision",
         table: "placement",
       };
-      const { run, calls } = fakeRunner(0, "");
+      const { run, calls } = fakeRunner(EXITED_0, "");
 
       generate(root, [table], run);
 
@@ -152,7 +157,7 @@ describe("generateTables", () => {
         name: "seed-7",
         table: "correction",
       };
-      const { run } = fakeRunner(0, "the correction table\n");
+      const { run } = fakeRunner(EXITED_0, "the correction table\n");
 
       const { status } = generate(root, [table], run);
 
@@ -167,7 +172,7 @@ describe("generateTables", () => {
     it("returns 2 naming the set, without running it", () => {
       const table: DesignTable = { ...WINDOWS, name: "kiwi" };
       const root = createProject({ [`${TABLES}/analyze-aa-kiwi-windows.txt`]: "kept\n" });
-      const { run, calls } = fakeRunner(0, "");
+      const { run, calls } = fakeRunner(EXITED_0, "");
 
       const { status, printed } = generate(root, [table], run);
 
@@ -188,7 +193,7 @@ describe("generateTables", () => {
         name: "aa-m2-light",
         table: "windows",
       };
-      const { run, calls } = fakeRunner(0, "");
+      const { run, calls } = fakeRunner(EXITED_0, "");
 
       const { status, printed } = generate(root, [table], run);
 
@@ -203,7 +208,7 @@ describe("generateTables", () => {
   describe("when a table's command exits non-zero", () => {
     it("returns 2 naming the script, the set and the table", () => {
       const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
-      const { run } = fakeRunner(2, "half a table\n");
+      const { run } = fakeRunner(EXITED_2, "half a table\n");
 
       const { status, printed } = generate(root, [WINDOWS], run);
 
@@ -218,7 +223,7 @@ describe("generateTables", () => {
         [`${REPORTS}/aa-runner/a.json.gz`]: "",
         [WINDOWS_OUTPUT]: "kept\n",
       });
-      const { run } = fakeRunner(2, "half a table\n");
+      const { run } = fakeRunner(EXITED_2, "half a table\n");
 
       generate(root, [WINDOWS], run);
 
@@ -227,15 +232,15 @@ describe("generateTables", () => {
   });
 
   describe("when a signal ends a table's command", () => {
-    it("returns 2 saying a signal ended it", () => {
+    it("returns 2 naming the table's script and the signal", () => {
       const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
-      const { run } = fakeRunner(null, "half a table\n");
+      const { run } = fakeRunner({ status: null, signal: "SIGKILL" }, "half a table\n");
 
       const { status, printed } = generate(root, [WINDOWS], run);
 
       expect({ status, printed }).toStrictEqual({
         status: 2,
-        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "signal"))],
+        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "SIGKILL"))],
       });
     });
   });

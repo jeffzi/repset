@@ -3,18 +3,14 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
+    globalSetup: ["tests/clear-git-environment.ts"],
     allowOnly: false,
     expect: { requireAssertions: true },
     restoreMocks: true,
     unstubEnvs: true,
     unstubGlobals: true,
     typecheck: { enabled: true, include: ["tests/**/*.test-d.ts"] },
-    sequence: {
-      shuffle: {
-        files: true,
-        tests: true,
-      },
-    },
+    sequence: { shuffle: true },
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.ts", "scripts/**/*.ts"],

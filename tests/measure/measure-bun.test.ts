@@ -1,4 +1,4 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { requiresRealBunHere } from "../real-bun.js";
+import { runToEnd } from "../run-to-end.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { STEP_MS } from "./stepped-clock.js";
 
@@ -29,18 +30,12 @@ const fn = (world) => { for (const value of world.values) sink += value; };
  * Runs `bun` with `args` to completion, killing it at {@link BUN_TIMEOUT_MS}.
  *
  * @param args - The arguments to `bun`.
- * @param cwd - The directory Bun starts in, this process's own when omitted.
+ * @param cwd - The directory Bun starts in.
  * @returns How Bun exited and what it printed.
  * @throws The spawn's own error, as when Bun cannot start or ran past its timeout.
  */
-function runBun(args: readonly string[], cwd?: string): SpawnSyncReturns<string> {
-  const child = spawnSync("bun", args, {
-    ...(cwd === undefined ? {} : { cwd }),
-    encoding: "utf8",
-    timeout: BUN_TIMEOUT_MS,
-  });
-  if (child.error !== undefined) throw child.error;
-  return child;
+function runBun(args: readonly string[], cwd = process.cwd()): SpawnSyncReturns<string> {
+  return runToEnd("bun", args, { cwd, timeout: BUN_TIMEOUT_MS });
 }
 
 interface BunTestRun {

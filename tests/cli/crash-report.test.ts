@@ -1,22 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crashReport, runtimeLabel } from "../../src/cli/command.js";
-
-describe("runtimeLabel", () => {
-  const VERSIONS = { node: "24.3.0", bun: "1.3.2" };
-
-  it("names the runtime with its own version", () => {
-    const label = runtimeLabel("bun", VERSIONS);
-
-    expect(label).toBe("bun 1.3.2");
-  });
-
-  it("names the version as unknown when the runtime's version is missing", () => {
-    const label = runtimeLabel("bun", { node: "24.3.0" });
-
-    expect(label).toBe("bun unknown");
-  });
-});
+import { crashReport } from "../../src/cli/command.js";
 
 describe("crashReport", () => {
   const OS = "darwin 25.6.0 arm64";

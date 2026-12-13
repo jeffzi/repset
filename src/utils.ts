@@ -103,6 +103,22 @@ export function thrownMessage(value: unknown): string {
 }
 
 /**
+ * Parses JSON, naming where the text came from when it does not parse.
+ *
+ * @param text - The text to parse.
+ * @param name - What the text is, such as its file's path, which the error names first.
+ * @returns The parsed value.
+ * @throws Error naming `name`, with the JSON parser's error as its cause, when `text` is not JSON.
+ */
+export function parsedJson(text: string, name: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${name} is not JSON: ${thrownMessage(error)}`, { cause: error });
+  }
+}
+
+/**
  * Reads the stack of a thrown value without letting the check or the read throw.
  *
  * @param value - The thrown value.

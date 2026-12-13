@@ -1,14 +1,15 @@
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { MEMORY_BODY_NAMES } from "../../scripts/timing-checks/memory-bodies.js";
 import { requireHeapReadings, runCheck } from "../../scripts/timing-checks/memory.js";
 import type { Readers } from "../../scripts/timing-checks/memory.js";
 import { ROOT } from "../fixture-path.js";
 import { measured } from "../report-results.js";
 import { READING } from "../repset-reading.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { runToEnd } from "../run-to-end.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every body: the same reading with memory measured as without. */
@@ -20,11 +21,9 @@ const READERS: Readers = {
 /** The median every body's timing alone reads in the printing tests. */
 const ALONE = 1000.123_456_789;
 
-/** Matchers for a round's 12 pair lines, the pair at `index` reading `withMemory(index)` with memory measured. */
-function pairLines(body: string, round: string, withMemory: (index: number) => number): unknown[] {
-  return Array.from({ length: 12 }, (_, index) =>
-    expect.stringMatching(wordsInOrder(body, round, index + 1, ALONE, withMemory(index))),
-  );
+/** Matches a pair line: the body, the round, the pair's number and both medians. */
+function pairLine(body: string, round: string, pair: number, withMemory: number): unknown {
+  return expect.stringMatching(wordsInOrder(body, round, pair, ALONE, withMemory));
 }
 
 /** Matches a round's summary line: the body, the round, both medians and the gap in percent. */
@@ -68,7 +67,7 @@ describe("runCheck", () => {
       expect(status).toBe(0);
     });
 
-    it("prints the round's summary then one line per pair naming the body, round, pair and both medians", () => {
+    it("prints one line per pair naming the body, round, pair and both medians, then the verdict", () => {
       const above = ALONE + 0.5;
       const below = ALONE - 0.5;
       let calls = 0;
@@ -76,11 +75,11 @@ describe("runCheck", () => {
 
       const { bodies, lines } = printedLines(() => withMemoryAt(calls++));
 
-      expect(lines).toStrictEqual(
+      expect(lines.map(([_summary, ...rest]) => rest)).toStrictEqual(
         bodies.map((body) =>
-          [summaryLine(body, "first", ALONE)].concat(pairLines(body, "first", withMemoryAt), [
-            expect.stringMatching(wordsInOrder(body, "pass")),
-          ]),
+          Array.from({ length: 12 }, (_, index) =>
+            pairLine(body, "first", index + 1, withMemoryAt(index)),
+          ).concat(expect.stringMatching(wordsInOrder(body, "pass"))),
         ),
       );
     });
@@ -98,23 +97,41 @@ describe("runCheck", () => {
       expect(status).toBe(1);
     });
 
-    it("prints both rounds' summary and pair lines, then the verdict", () => {
+    it("prints both rounds' summary and first pair line, then the verdict", () => {
       const first = 1100.987_654_321;
       const confirmation = 1200.456_789_123;
       let calls = 0;
 
       const { bodies, lines } = printedLines(() => (calls++ % 24 < 12 ? first : confirmation));
 
-      expect(lines).toStrictEqual(
-        bodies.map((body) =>
-          [summaryLine(body, "first", first)].concat(
-            pairLines(body, "first", () => first),
-            [summaryLine(body, "confirmation", confirmation)],
-            pairLines(body, "confirmation", () => confirmation),
-            [expect.stringMatching(wordsInOrder(body, "FAIL"))],
-          ),
-        ),
+      const withoutLaterPairs = lines.map((printed) =>
+        printed.filter((line) => !/\bpair (?!1:)/u.test(line)),
       );
+      expect(withoutLaterPairs).toStrictEqual(
+        bodies.map((body) => [
+          summaryLine(body, "first", first),
+          pairLine(body, "first", 1, first),
+          summaryLine(body, "confirmation", confirmation),
+          pairLine(body, "confirmation", 1, confirmation),
+          expect.stringMatching(wordsInOrder(body, "FAIL")),
+        ]),
+      );
+    });
+  });
+
+  describe("when one body fails and the later ones pass", () => {
+    it("returns 1", () => {
+      const readers: Readers = {
+        alone: () => READING,
+        withMemory: (body) => ({
+          ...READING,
+          median: body === MEMORY_BODY_NAMES[0] ? 1100 : READING.median,
+        }),
+      };
+
+      const status = runCheck(readers, () => undefined);
+
+      expect(status).toBe(1);
     });
   });
 });
@@ -124,11 +141,7 @@ describe("the memory timing check's command", () => {
     it("fails naming the argument before printing any round", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const script = join(ROOT, "scripts/timing-checks/memory.ts");
 
-      const run = spawnSync(process.execPath, ["--import", "tsx", script, "banana"], {
-        cwd: ROOT,
-        encoding: "utf8",
-        timeout: KILL_AFTER_MS,
-      });
+      const run = runToEnd(process.execPath, ["--import", "tsx", script, "banana"], { cwd: ROOT });
 
       expect({
         failed: run.status !== null && run.status !== 0,

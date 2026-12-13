@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { prepareDesignReports, realOxfmt } from "../../scripts/prepare-design-reports.js";
 import type { RunOxfmt } from "../../scripts/prepare-design-reports.js";
 import { temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const SET = "kiwi-set";
 
@@ -21,9 +22,14 @@ const MARKER = '{"round":1,"processes":4}\n';
 /** Formats JSON with two-space indents, rejecting anything else as oxfmt does. */
 const fakeOxfmt: RunOxfmt = (text) => {
   try {
-    return { status: 0, stdout: `${JSON.stringify(JSON.parse(text), null, 2)}\n`, stderr: "" };
+    return {
+      status: 0,
+      signal: null,
+      stdout: `${JSON.stringify(JSON.parse(text), null, 2)}\n`,
+      stderr: "",
+    };
   } catch {
-    return { status: 2, stdout: "", stderr: "x Unexpected token" };
+    return { status: 2, signal: null, stdout: "", stderr: "x Unexpected token" };
   }
 };
 
@@ -71,7 +77,9 @@ function onLineThree(held: string): string {
 
 /** An oxfmt that rejects REPORT and formats every other file. */
 const REJECTS_REPORT: RunOxfmt = (text, path) =>
-  path.endsWith(REPORT) ? { status: 2, stdout: "", stderr: "x banana" } : fakeOxfmt(text, path);
+  path.endsWith(REPORT)
+    ? { status: 2, signal: null, stdout: "", stderr: "x banana" }
+    : fakeOxfmt(text, path);
 
 describe("prepareDesignReports", () => {
   describe("when every file of the set is free of absolute paths", () => {
@@ -140,6 +148,13 @@ describe("prepareDesignReports", () => {
       { kind: "a file URL", held: "at f (file:///Users/kiwi/repset/dist/child.js:3:9)" },
       { kind: "a Windows path", held: "at f (C:\\Users\\kiwi\\repset\\dist\\child.js:3:9)" },
       { kind: "a Windows path with forward slashes", held: "D:/repset" },
+      { kind: "a POSIX path after a line break", held: "Error: kiwi\n/home/kiwi/repset" },
+      { kind: "a Windows path after a tab", held: "Error: kiwi\tC:\\Users\\kiwi\\repset" },
+      { kind: "a file URL after a line break", held: "Error: kiwi\nfile:///Users/kiwi/repset" },
+      {
+        kind: "a POSIX path after a word and a color code",
+        held: "kiwi\u001B[31;1m/home/kiwi/repset\u001B[0m",
+      },
     ])("returns 2 naming the file and the line, changing nothing, for $kind", ({ held }) => {
       const reportsDir = reportsWith({ [REPORT]: onLineThree(held), "apple.json": COMPACT });
       const before = textsIn(reportsDir);
@@ -157,6 +172,20 @@ describe("prepareDesignReports", () => {
       const reportsDir = reportsWith({
         [REPORT]: COMPACT,
         "README.md": "# kiwi-set\n\nRun from /Users/kiwi/repset.\n",
+      });
+
+      const { status, errors } = prepare(reportsDir);
+
+      expect({ status, named: errors.includes("README.md:3") }).toStrictEqual({
+        status: 2,
+        named: true,
+      });
+    });
+
+    it("finds a Windows path whose folder name starts like an escape, in a file that is not JSON", () => {
+      const reportsDir = reportsWith({
+        [REPORT]: COMPACT,
+        "README.md": "# kiwi-set\n\nRun from C:\\new.\n",
       });
 
       const { status, errors } = prepare(reportsDir);
@@ -204,6 +233,24 @@ describe("prepareDesignReports", () => {
     });
   });
 
+  describe("when a signal ends oxfmt", () => {
+    it("returns 2 naming the report and the signal", () => {
+      const reportsDir = reportsWith({ [REPORT]: COMPACT });
+
+      const { status, errors } = prepare(reportsDir, [SET], () => ({
+        status: null,
+        signal: "SIGKILL",
+        stdout: "",
+        stderr: "",
+      }));
+
+      expect({ status, errors }).toStrictEqual({
+        status: 2,
+        errors: expect.stringMatching(wordsInOrder("report.json", "SIGKILL")),
+      });
+    });
+  });
+
   describe("when the arguments are not one existing set", () => {
     it.each([
       { when: "no set", args: [] },
@@ -215,6 +262,30 @@ describe("prepareDesignReports", () => {
       const { status } = prepare(reportsDir, args);
 
       expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
+        status: 2,
+        unchanged: before,
+      });
+    });
+
+    it.each([
+      { when: "an empty name", set: "" },
+      { when: "the reports directory itself", set: "." },
+      { when: "the reports directory's parent", set: ".." },
+      { when: "a directory inside a set", set: `${SET}/m2-light` },
+      { when: "a name holding a backslash", set: String.raw`apple\m2-light` },
+      { when: "a plain file", set: "README.md" },
+    ])("returns 2 and changes nothing given $when", ({ set }) => {
+      const project = temporaryProject("prepare-design-reports-", {
+        "report.json": COMPACT,
+        "reports/README.md": "# reports\n",
+        [`reports/${SET}/m2-light/report.json`]: COMPACT,
+        [String.raw`reports/apple\m2-light/report.json`]: COMPACT,
+      });
+      const before = textsIn(project);
+
+      const { status } = prepare(join(project, "reports"), [set]);
+
+      expect({ status, unchanged: textsIn(project) }).toStrictEqual({
         status: 2,
         unchanged: before,
       });

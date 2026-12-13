@@ -4,6 +4,7 @@ import {
   describe as describeValue,
   errorStack,
   isRecord,
+  parsedJson,
   property,
   pText,
   quotedList,
@@ -11,6 +12,8 @@ import {
   timerResolutionMs,
   valueAt,
 } from "../src/utils.js";
+import { errorOf } from "./error-of.js";
+import { wordsInOrder } from "./words-in-order.js";
 
 const RESOLUTION = 0.125;
 
@@ -122,6 +125,18 @@ describe("isRecord", () => {
   });
 });
 
+describe("parsedJson", () => {
+  describe("when the text is not JSON", () => {
+    it("throws naming the text's source, then the parser's reason", () => {
+      const parseError = errorOf(() => JSON.parse("banana"));
+
+      const error = errorOf(() => parsedJson("banana", "kiwi.json"));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi.json", parseError.message));
+    });
+  });
+});
+
 describe("thrownMessage", () => {
   describe("when reading or converting the value throws", () => {
     it.each<{ thrown: string; value: unknown }>([
@@ -141,9 +156,9 @@ describe("thrownMessage", () => {
         }),
       },
     ])("returns a string instead of throwing for $thrown", ({ value }) => {
-      const message = (): string => thrownMessage(value);
+      const message = thrownMessage(value);
 
-      expect(message).not.toThrow();
+      expect(message).toBeTypeOf("string");
     });
   });
 

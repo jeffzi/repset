@@ -1,32 +1,23 @@
-import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { join } from "node:path";
+import type { SpawnSyncReturns } from "node:child_process";
 
 import type { ReadReport } from "../scripts/design/contests/report.js";
 import { signedPercent } from "../scripts/design/contests/report.js";
 import type { ContestPair, Report } from "../src/report.js";
 import { ROOT } from "./fixture-path.js";
-import { temporaryProject } from "./temporary-dir.js";
+import { runToEnd } from "./run-to-end.js";
 
 /** Runs the contest script `script` with `args` from the repository root. */
 export function runScript(script: string, args: readonly string[]): SpawnSyncReturns<string> {
-  return spawnSync(
+  return runToEnd(
     process.execPath,
     ["--import", "tsx", `scripts/design/contests/${script}`, ...args],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT },
   );
 }
 
 /** The first line of `text`. */
 export function firstLine(text: string): string {
   return text.split("\n", 1)[0] ?? "";
-}
-
-/** The path of a fresh file `kiwi.json` holding `report` as JSON. */
-export function reportFile(report: Report): string {
-  return join(
-    temporaryProject("design-contests-", { "kiwi.json": JSON.stringify(report) }),
-    "kiwi.json",
-  );
 }
 
 /** The contest the shared fixtures name. */
@@ -87,15 +78,20 @@ export function sortedRows(rows: readonly (readonly string[])[]): string[] {
   return rows.map((row) => row.join("\t")).toSorted((left, right) => left.localeCompare(right));
 }
 
-/** The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`. */
+/**
+ * The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`; throws
+ * when the table has no such column.
+ */
 export function cellAt(
   lines: readonly string[],
   column: string,
   ...keys: string[]
 ): string | undefined {
   const [header = []] = tableRows(lines);
+  const index = header.indexOf(column);
+  if (index === -1) throw new Error(`the table has no column ${column}`);
   const body = lines.filter((line) => line.trim() !== "" && !line.startsWith("#")).slice(1);
-  return rowAt(body, ...keys)?.[header.indexOf(column)];
+  return rowAt(body, ...keys)?.[index];
 }
 
 /** The cells, separated by two or more spaces, of the first line of `lines` whose first cells are `keys`. */

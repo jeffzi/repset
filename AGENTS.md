@@ -10,18 +10,22 @@ this file. It is gitignored for personal, machine-specific preferences and never
 `Taskfile.yml` is the only entry point (`task --list`); the git hooks only call tasks.
 
 - `task install` — install the pinned tools, the npm dependencies and the git hooks
+- `task lock-tools` — write the exact version and checksum of every tool in `mise.toml` to
+  `mise.lock`, for each platform `Taskfile.yml` lists, taking no release younger than 3 days.
+  Arguments after `--` go to `mise lock`; `--bump` raises the versions within their ranges.
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
 - `task check` — every check; run before committing. Fixing steps rewrite files in place. The
   `design-tables` step runs first, then the `docs` step: it rewrites the code fence inside each
   `docs CODE` comment block of a Markdown file with the file its `src` names, in the language its
-  `lang` names (`ts` when it names none). The README's examples live in `docs/snippets/`. To change
-  a README example, edit its snippet file; an edit to the fence is overwritten. The types step
-  builds `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes
-  through ruff, pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a
-  coverage report older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test`
-  first. `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never
-  fail the run: verify each before reporting it.
+  `lang` names (`ts` when it names none). The README's benchmark examples live in `docs/snippets/`.
+  To change one, edit its snippet file; an edit to the fence is overwritten. The README's
+  `repset.config.ts` example has no snippet file: edit it in the README. The types step builds
+  `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes through ruff,
+  pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a coverage report
+  older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test` first.
+  `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never fail the
+  run: verify each before reporting it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
 - `task design-tables` — build, then write each table the design records embed to
@@ -90,6 +94,53 @@ gaps smaller than a shared runner's noise. Both of those checks judge each round
 paired differences, so a slowdown that hits only some processes can pass: one slow process on the
 other side of a pair cancels it.
 
+## Supported versions
+
+`src/supported-versions.ts` holds each runtime's oldest supported version and newest supported
+major. The command's entry, `src/cli.ts`, refuses a Node or Bun older than its oldest supported
+version before it loads any other module. Keep `src/supported-versions.ts` its only static import,
+and keep that module free of runtime imports. `findRuntime` in `src/children.ts` checks every
+runtime a run selects, and also refuses a newer major.
+
+`REPSET_ALLOW_NEWER_MAJOR`, when set to any value, lets a newer major run. It is internal: the
+`Update dependencies` workflow sets it to test the next Node major. Keep it out of the README, the
+help text and the error messages.
+
+The `Update dependencies` workflow runs every week. After it opens or updates the dependency pull
+request, it runs the test suite on:
+
+- the oldest supported Node with the oldest supported Bun;
+- the Node and Bun that `mise.lock` pins after the update;
+- the newest prerelease of the next Node major, when there is one, with the pinned Bun.
+
+It comments the results on the pull request. It never merges: approve the pull request's CI run,
+review it, then merge. A manual run on another branch only tests that branch.
+
+The workflow keeps at most one issue open, titled "repset needs a change for a Node or Bun version".
+It replaces the issue's text every week, and closes the issue when nothing needs a change. Read its
+text by line:
+
+- A version marked `failed` links its job. Fix what failed before you merge the pull request. When
+  the line says it does not block the pull request, the next Node major broke something: fix it
+  before that major is stable.
+- `Released, but not supported by repset yet` names a stable major to add.
+- A line about the dependency update, or about versions that could not be listed, links the workflow
+  run: fix the job that failed there.
+
+To add a Node or Bun major:
+
+1. Raise `newestMajor` in `src/supported-versions.ts`.
+2. For Node, change `engines.node` and `@types/node` in `package.json`.
+3. Change the tool's range in `mise.toml`, then lock it as [Tools (mise)](#tools-mise) says.
+4. Run the `Timing gate calibration` workflow.
+5. Read every "Revisit when" line in `docs/design/` that names that runtime, or a runtime in
+   general: a bump, a release and a major all count. When the new major meets a line's condition,
+   measure again what that record covers, and update the record.
+6. Update the versions in the README's "Install" section.
+
+Drop a Node major when Node stops supporting it: raise `oldest` in `src/supported-versions.ts`, and
+change `engines.node` and the README with it.
+
 ## Design records
 
 `docs/design/` explains why repset times, judges contests and reads memory the way it does, one
@@ -105,8 +156,7 @@ against it again.
 ## Tools (mise)
 
 `mise.toml` holds tool ranges; `mise.lock` pins exact versions and checksums. To change a range,
-edit `mise.toml`, run
-`mise lock --minimum-release-age 3d --platform macos-arm64,linux-x64,windows-x64`, and commit both.
+edit `mise.toml`, run `task lock-tools`, and commit both.
 
 When `mise` is missing, ask the person to install it (<https://mise.jdx.dev/installing-mise.html>)
 and never install it yourself; once it is there, run `mise exec -- task install`.

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,11 +8,12 @@ import { runSeries } from "../../scripts/design/contests/run.js";
 import type { RepsetRun } from "../../scripts/design/contests/run.js";
 import {
   builtProject,
+  changeTrackedFile,
   DISCARD_OUTPUT,
-  DIST_TIME,
   fakeClock,
   git,
   idleWorkers,
+  makeDistStale,
   recordingRepset,
   repsetExiting,
   repsetExitingOne,
@@ -370,17 +371,13 @@ describe("runSeries", () => {
       },
       {
         difference: "tree",
-        change: (root: string) => {
-          writeFileSync(join(root, "README.md"), "kiwi and banana\n");
-        },
+        change: changeTrackedFile,
         runs: "3",
         named: wordsInOrder("dirty"),
       },
       {
         difference: "dist",
-        change: (root: string) => {
-          utimesSync(join(root, "src/cli/args.ts"), DIST_TIME + 60, DIST_TIME + 60);
-        },
+        change: makeDistStale,
         runs: "3",
         named: undefined,
       },

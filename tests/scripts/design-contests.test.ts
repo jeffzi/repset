@@ -19,13 +19,13 @@ import {
   nonEmpty,
   pairCalling,
   readReports,
-  reportFile,
   runScript,
   steadyAt,
   tableRows,
   WIDE_RATIOS,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
+import { reportFile } from "../report-file.js";
 import {
   contender,
   contenderOver,

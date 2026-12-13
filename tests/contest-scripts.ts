@@ -1,12 +1,10 @@
 import type { SpawnSyncReturns } from "node:child_process";
-import { join } from "node:path";
 
 import type { ReadReport } from "../scripts/design/contests/report.js";
 import { signedPercent } from "../scripts/design/contests/report.js";
 import type { ContestPair, Report } from "../src/report.js";
 import { ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
-import { temporaryProject } from "./temporary-dir.js";
 
 /** Runs the contest script `script` with `args` from the repository root. */
 export function runScript(script: string, args: readonly string[]): SpawnSyncReturns<string> {
@@ -20,14 +18,6 @@ export function runScript(script: string, args: readonly string[]): SpawnSyncRet
 /** The first line of `text`. */
 export function firstLine(text: string): string {
   return text.split("\n", 1)[0] ?? "";
-}
-
-/** The path of a fresh file `kiwi.json` holding `report` as JSON. */
-export function reportFile(report: Report): string {
-  return join(
-    temporaryProject("design-contests-", { "kiwi.json": JSON.stringify(report) }),
-    "kiwi.json",
-  );
 }
 
 /** The contest the shared fixtures name. */

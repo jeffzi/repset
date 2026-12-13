@@ -15,7 +15,6 @@ import {
   pairCalling,
   ratioPercent,
   readReports,
-  reportFile,
   runScript,
   sortedRows,
   steadyAt,
@@ -24,6 +23,7 @@ import {
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
 import { runtimeOf } from "../fake-children.js";
+import { reportFile } from "../report-file.js";
 import {
   contender,
   contenderOver,

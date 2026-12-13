@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { Report } from "../src/report.js";
 import { isRecord } from "../src/utils.js";
+import { temporaryProject } from "./temporary-dir.js";
 
 /** Whether `value` is a non-null object. */
 function isObject(value: unknown): value is object {
@@ -46,4 +48,10 @@ export function parseReport(text: string, source: string): Report {
  */
 export function reportAt(path: string): Report {
   return parseReport(readFileSync(path, "utf8"), path);
+}
+
+/** The path of a fresh file `report.json` holding `report` as JSON. */
+export function reportFile(report: Report): string {
+  const dir = temporaryProject("repset-report-", { "report.json": JSON.stringify(report) });
+  return join(dir, "report.json");
 }

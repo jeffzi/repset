@@ -29,12 +29,12 @@ import { roundLines } from "../../scripts/timing-checks/round-lines.js";
 import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
 import type { Pairs } from "../../scripts/timing-checks/verdict.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import type { Report } from "../../src/report.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { valueAt } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import { failureLine, FN_KIWI } from "../fake-children.js";
 import { ROOT } from "../fixture-path.js";
+import { reportFile } from "../report-file.js";
 import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { READING } from "../repset-reading.js";
 import { cpu } from "../run-here.js";
@@ -572,13 +572,6 @@ describe("runCheck", () => {
     });
   });
 });
-
-/** Writes `report` to a report file in a fresh directory, returning its path. */
-function reportFile(report: Report): string {
-  const path = join(temporaryDir("check-timing-accuracy-"), "report.json");
-  writeFileSync(path, JSON.stringify(report));
-  return path;
-}
 
 /** A repset check that accepts every result. */
 function acceptAll(): void {

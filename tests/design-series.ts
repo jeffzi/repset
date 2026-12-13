@@ -178,7 +178,7 @@ export function git(dir: string, ...args: string[]): void {
 }
 
 const SRC_TIME = 1_700_000_000;
-export const DIST_TIME = SRC_TIME + 60;
+const DIST_TIME = SRC_TIME + 60;
 
 /** A project with its files committed, whose `dist/` is newer than every file under `src/`. */
 export function builtProject(): string {
@@ -193,4 +193,14 @@ export function builtProject(): string {
   utimesSync(join(root, "src/cli/args.ts"), SRC_TIME, SRC_TIME);
   utimesSync(join(root, "dist/cli.js"), DIST_TIME, DIST_TIME);
   return root;
+}
+
+/** Makes a file deep under `src/` of the built project `root` newer than its `dist/`. */
+export function makeDistStale(root: string): void {
+  utimesSync(join(root, "src/cli/args.ts"), DIST_TIME + 60, DIST_TIME + 60);
+}
+
+/** Changes a tracked file of the built project `root` without committing it. */
+export function changeTrackedFile(root: string): void {
+  writeFileSync(join(root, "README.md"), "kiwi and banana\n");
 }

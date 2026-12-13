@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -9,7 +8,8 @@ import type { Readers } from "../../scripts/timing-checks/memory.js";
 import { ROOT } from "../fixture-path.js";
 import { measured } from "../report-results.js";
 import { READING } from "../repset-reading.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { runToEnd } from "../run-to-end.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every body: the same reading with memory measured as without. */
@@ -141,11 +141,7 @@ describe("the memory timing check's command", () => {
     it("fails naming the argument before printing any round", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const script = join(ROOT, "scripts/timing-checks/memory.ts");
 
-      const run = spawnSync(process.execPath, ["--import", "tsx", script, "banana"], {
-        cwd: ROOT,
-        encoding: "utf8",
-        timeout: KILL_AFTER_MS,
-      });
+      const run = runToEnd(process.execPath, ["--import", "tsx", script, "banana"], { cwd: ROOT });
 
       expect({
         failed: run.status !== null && run.status !== 0,

@@ -16,12 +16,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Exit 2 naming the executable and the reason, instead of crashing, when a selected runtime's file
-  cannot run or the system has no file descriptor left to start it.
+  cannot run or no file descriptor is left to start it.
 - Report a case whose process cannot start for lack of file descriptors as failed and run the next
   case, instead of crashing.
 - Find a runtime in a quoted `PATH` entry on Windows.
 - Exit when the work is done, instead of hanging, when the config file leaves a timer or a
   connection open.
+- Exit 141 on Windows when the reader of stdout or stderr closes it, instead of 1 with an error.
 
 ## [0.4.0] - 2026-12-12
 

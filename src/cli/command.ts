@@ -590,9 +590,9 @@ const SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGPIPE: 13, SIGTERM: 15 } as con
 /** A shell reports a process a signal ended as this plus the signal's number. */
 const SIGNAL_EXIT_BASE = 128;
 
-/** Whether `error` says the reader of the stream went away. */
+/** Whether `error` says the reader of the stream went away, which Windows can report as `EOF`. */
 function closedPipe(error: Error): boolean {
-  return "code" in error && error.code === "EPIPE";
+  return "code" in error && (error.code === "EPIPE" || error.code === "EOF");
 }
 
 /**
@@ -648,8 +648,8 @@ async function perform(args: readonly string[], context: Context): Promise<numbe
  * @param io - The working directory, the streams, the signal source and the child functions; the
  *   process's own by default.
  * @returns 0 when every selected case ran or `--help` or `--version` printed, 1 when one failed,
- *   the last report write failed or a write to stdout or stderr failed with an error other than
- *   `EPIPE`, 2 when the command line, the config or the selection is wrong, 130, 143 or 129 when
+ *   the last report write failed or a write to stdout or stderr failed though its reader was still
+ *   there, 2 when the command line, the config or the selection is wrong, 130, 143 or 129 when
  *   `SIGINT`, `SIGTERM` or `SIGHUP` interrupted it, and 141 when stdout's or stderr's reader went
  *   away. The first of a signal, a failed write to stdout and a failed write to stderr sets the
  *   code, even when a wrong selection or config follows it.

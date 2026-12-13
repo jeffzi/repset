@@ -13,6 +13,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to run cases on an older version or a newer major; run repset on Node 26, and Bun cases on Bun 1.4
   or a later 1.x.
 
+### Fixed
+
+- Exit 2 naming the executable and the reason, instead of crashing, when a selected runtime's file
+  cannot run or the system has no file descriptor left to start it.
+- Report a case whose process cannot start for lack of file descriptors as failed and run the next
+  case, instead of crashing.
+- Find a runtime in a quoted `PATH` entry on Windows.
+- Exit when the work is done, instead of hanging, when the config file leaves a timer or a
+  connection open.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

@@ -5,7 +5,8 @@ import { KILL_AFTER_MS } from "./spawn-limits.js";
 interface RunOptions {
   readonly cwd: string;
   readonly env?: NodeJS.ProcessEnv;
-  readonly stdio?: ("ignore" | "pipe")[];
+  /** What each standard stream is: a number is a file descriptor open in this process. */
+  readonly stdio?: (number | "ignore" | "pipe")[];
   /** How long the command may run, in milliseconds: {@link KILL_AFTER_MS} by default. */
   readonly timeout?: number;
 }

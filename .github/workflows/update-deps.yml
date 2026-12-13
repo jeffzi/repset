@@ -35,7 +35,7 @@ jobs:
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
       - name: Upgrade the mise tools
         run: |
-          mise lock --bump --minimum-release-age 3d --platform macos-arm64,linux-x64,windows-x64
+          task lock-tools -- --bump
           mise install --locked
         env:
           GITHUB_TOKEN: ${{ github.token }}

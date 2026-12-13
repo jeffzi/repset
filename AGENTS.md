@@ -10,6 +10,9 @@ this file. It is gitignored for personal, machine-specific preferences and never
 `Taskfile.yml` is the only entry point (`task --list`); the git hooks only call tasks.
 
 - `task install` — install the pinned tools, the npm dependencies and the git hooks
+- `task lock-tools` — write the exact version and checksum of every tool in `mise.toml` to
+  `mise.lock`, for each platform `Taskfile.yml` lists, taking no release younger than 3 days.
+  Arguments after `--` go to `mise lock`; `--bump` raises the versions within their ranges.
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
 - `task check` — every check; run before committing. Fixing steps rewrite files in place. The
@@ -153,8 +156,7 @@ against it again.
 ## Tools (mise)
 
 `mise.toml` holds tool ranges; `mise.lock` pins exact versions and checksums. To change a range,
-edit `mise.toml`, run
-`mise lock --minimum-release-age 3d --platform macos-arm64,linux-x64,windows-x64`, and commit both.
+edit `mise.toml`, run `task lock-tools`, and commit both.
 
 When `mise` is missing, ask the person to install it (<https://mise.jdx.dev/installing-mise.html>)
 and never install it yourself; once it is there, run `mise exec -- task install`.

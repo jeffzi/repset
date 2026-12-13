@@ -3,6 +3,8 @@ version: "3"
 
 vars:
   MISE: mise exec --
+  # The platforms mise.lock pins every tool for.
+  PLATFORMS: macos-arm64,linux-x64,windows-x64
 
 tasks:
   default:
@@ -17,6 +19,12 @@ tasks:
       - mise install --locked
       - task: _deps
       - "{{.MISE}} lefthook install"
+
+  lock-tools:
+    desc: Lock the tools in mise.toml for every platform; arguments after -- go to mise lock
+    deps: [_require-mise]
+    cmds:
+      - mise lock --minimum-release-age 3d --platform {{.PLATFORMS}} {{.CLI_ARGS}}
 
   test:
     desc:
@@ -178,7 +186,7 @@ tasks:
     internal: true
     deps: [_deps]
     cmds:
-      - "{{.MISE}} node --import tsx scripts/check-mise-lock.ts"
+      - "{{.MISE}} node --import tsx scripts/check-mise-lock.ts {{.PLATFORMS}}"
 
   _lint:
     internal: true

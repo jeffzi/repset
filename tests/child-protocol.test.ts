@@ -1,71 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { failedResult, parseRequest } from "../src/child-protocol.js";
+import { failedResult } from "../src/child-protocol.js";
 import { MeasureError } from "../src/measure/measure.js";
-import { measureRequest } from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
 import { trappedProxy } from "./thrown-values.js";
-
-const FILE = fixturePath("child", "three-cases.ts");
-
-const MEASURE_REQUEST = measureRequest(FILE, "alpha");
-
-describe("parseRequest", () => {
-  describe("when the request is complete", () => {
-    const unfixed = { ...MEASURE_REQUEST, callsPerSample: undefined };
-    const fixed = { ...MEASURE_REQUEST, callsPerSample: 200 };
-    it.each([
-      {
-        why: "a list request",
-        request: { mode: "list", file: FILE },
-        expected: { mode: "list", file: FILE },
-      },
-      {
-        why: "a once request",
-        request: { mode: "once", file: FILE, id: "alpha" },
-        expected: { mode: "once", file: FILE, id: "alpha" },
-      },
-      { why: "a measure request", request: MEASURE_REQUEST, expected: unfixed },
-      { why: "a measure request with its calls per sample", request: fixed, expected: fixed },
-    ])("returns $why", ({ request, expected }) => {
-      const parsed = parseRequest(JSON.stringify(request));
-
-      expect(parsed).toStrictEqual(expected);
-    });
-  });
-
-  describe("when the request is malformed", () => {
-    it.each([
-      { why: "not an object", error: /\b3\b/, argument: "3" },
-      { why: "null", error: /\bnull\b/, argument: "null" },
-      {
-        why: "an unknown mode",
-        error: /"walk"/,
-        argument: JSON.stringify({ mode: "walk", file: FILE }),
-      },
-      {
-        why: "a file that is not a string",
-        error: /file/,
-        argument: JSON.stringify({ mode: "list", file: 7 }),
-      },
-      {
-        why: "a relative file",
-        error: /bench\/sort\.ts/,
-        argument: JSON.stringify({ mode: "list", file: "bench/sort.ts" }),
-      },
-      {
-        why: "a callsPerSample that is a string",
-        error: /\bcallsPerSample\b.*"200"/,
-        argument: JSON.stringify({ ...MEASURE_REQUEST, callsPerSample: "200" }),
-      },
-    ])("throws a TypeError for $why", ({ argument, error }) => {
-      const parse = (): unknown => parseRequest(argument);
-
-      expect(parse).toThrow(TypeError);
-      expect(parse).toThrow(error);
-    });
-  });
-});
 
 describe("failedResult", () => {
   describe("when the thrown value is an Error", () => {

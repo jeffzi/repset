@@ -1,237 +1,114 @@
 /**
- * The child entry: a process the parent starts on Node or Bun to load one benchmark file and list
- * its cases, measure one case, or run one case once, reading the cases the file registered through
- * `bench()`.
+ * The child entry: a process the parent starts on Node or Bun to load one benchmark file and answer
+ * one request about it, as `answer` does.
  *
  * A measuring child loads this module beside the benchmark, so it imports only the `measure`
- * modules, `bench`, `child-protocol`, `result-fd`, the generic helpers in `utils` and Node builtins:
- * under Bun, module code a child loads moves the timed calls, in either direction, even when it never
- * runs.
+ * modules, `answer`, `bench`, `child-protocol`, `heap-profile`, `result-fd`, the generic helpers in
+ * `utils` and Node builtins: under Bun, module code a child loads moves the timed calls, in either
+ * direction, even when it never runs.
  */
 import { existsSync, realpathSync, writeSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { type RegisteredCase, registeredCases } from "./bench.js";
+import { answerRequest, type Host } from "./answer.js";
+import type { ChildRequest, MeasuredBytes } from "./child-protocol.js";
+import { type HeapSampling, profileBytes, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
+import { type Case, collectGarbage, exposedGc, MeasureError } from "./measure/measure.js";
 import {
-  type ChildRequest,
-  type ChildResult,
-  type Failed,
-  failedResult,
-  type Listed,
-  type Measured,
-  type MeasuredBytes,
-  type MeasuredRetained,
-  type MeasureRequest,
-  parseRequest,
-  type Ran,
-} from "./child-protocol.js";
-import {
-  type Case,
-  collectGarbage,
-  exposedGc,
-  failedIn,
-  keep,
-  measure,
-  MeasureError,
-  statisticsOfSorted,
-  withCaseState,
-} from "./measure/measure.js";
-import {
+  type CollectionDetector,
   type Collector,
+  heapPass,
+  type HeapReadings,
   lastSampleBytes,
-  PASS_PAIRS,
+  PASS_CALLS,
   type PassSampler,
   type PassWindow,
-  type PerCallRun,
-  perCallSampler,
-  sharedStateSampler,
-  takePairs,
-  tearDownStates,
+  readBlocks,
+  SAMPLE_BYTES,
+  type SampleReading,
+  type SampleRequest,
+  samplerOn,
+  type SampleSteps,
 } from "./measure/memory-pairs.js";
-import { hasHeapReading, runningRuntime } from "./measure/runtime.js";
 import { RESULT_FD } from "./result-fd.js";
-import { property, thrownMessage } from "./utils.js";
+import { describe, property, thrownMessage } from "./utils.js";
 
 // ---------------------------------------------------------------------------
-// Loading and running cases
+// Request parsing
 // ---------------------------------------------------------------------------
 
 /**
- * Lists the cases a benchmark file registers, in registration order.
+ * Reads a field of the request that must hold a value of `type`.
  *
- * The file is imported by its file URL, so a Windows path loads too, and its top-level `await`
- * finishes before the registry is read. A file imported earlier in the same process does not
- * register again.
- *
- * @param file - The benchmark file's absolute path.
- * @returns Every registered case, a twice-registered id twice, or a failure in phase `load` when the
- *   import throws or rejects or the registry cannot be read.
+ * @param request - The parsed request.
+ * @param name - The field to read.
+ * @param type - The `typeof` the field's value must have.
+ * @returns The field's value.
+ * @throws TypeError when the field is absent or its value is not of `type`.
  */
-export async function listCases(file: string): Promise<Listed | Failed> {
-  try {
-    const cases = (await loadCases(file)).map(({ id, name, contender, case: registered }) => ({
-      id,
-      setupPerCall: registered.kind === "perCall",
-      name,
-      contender,
-    }));
-    return { status: "ok", cases };
-  } catch (error) {
-    return failedResult("load", error);
+function field(request: object, name: string, type: "string"): string;
+function field(request: object, name: string, type: "number"): number;
+function field(request: object, name: string, type: "boolean"): boolean;
+function field(request: object, name: string, type: "string" | "number" | "boolean"): unknown {
+  const value: unknown = Reflect.get(request, name);
+  if (typeof value !== type) {
+    throw new TypeError(`the request's ${name} must be a ${type}, got ${describe(value)}`);
   }
+  return value;
 }
 
 /**
- * Measures the case `id` of a benchmark file; the file's other cases register but never run.
+ * Parses the child's request argument, before anything loads.
  *
- * The memory pass runs after timing, and only on Node: Bun has no heap reading. It takes its
- * doubling samples once, then the pairs when memory is asked and the retained readings when
- * retained bytes are asked.
- *
- * @param file - The benchmark file's absolute path.
- * @param id - The case to measure.
- * @param request - Whether to time the case, read its memory and read its retained bytes; for
- *   timing, the time in milliseconds and the sample count the body's timing must pass, and the
- *   calls per sample to measure at, calibrated when absent.
- * @param probe - The memory pass's sample readings and collection detector, the real ones when
- *   absent.
- * @returns The `time`, `memory` and `retained` blocks of the report's measurement entry, or a
- *   failure: in phase `load` when the file fails to load or `id` does not select exactly one case,
- *   otherwise in the phase timing or the memory pass failed in. A failed timing runs no pass.
+ * @param argument - The request as JSON: `mode` and an absolute `file` always, `id` for `measure`
+ *   and `once`, `minTime`, `minSamples`, `time`, `memory` and `retained` for `measure`, and optionally
+ *   `callsPerSample` for `measure`.
+ * @returns The request, holding only the fields its mode reads.
+ * @throws SyntaxError when `argument` is not JSON.
+ * @throws TypeError when the request is not an object, names an unknown mode, lacks a field its
+ *   mode needs, holds a field of the wrong type, or names a relative file.
  */
-export async function measureCase(
-  file: string,
-  id: string,
-  request: Pick<
-    MeasureRequest,
-    "minTime" | "minSamples" | "callsPerSample" | "time" | "memory" | "retained"
-  >,
-  probe: MemoryProbe = {},
-): Promise<Measured | Failed> {
-  return withSelectedCase(file, id, async (selected): Promise<Measured> => {
-    const time = request.time ? { ...(await measure(selected, request)), rawSamples: null } : null;
-    const readsHeap = (request.memory || request.retained) && hasHeapReading(runningRuntime());
-    if (!readsHeap) {
-      return { status: "ok", time, memory: null, retained: null };
-    }
-    const pass = { collect: collectGarbage, startCalls: PASS_CALLS, retained: request.retained };
-    return readHeap(selected, probe, pass, (readings) => ({
-      status: "ok",
-      time,
-      memory: request.memory ? readings.pairs() : null,
-      retained: readings.retained(),
-    }));
-  });
-}
-
-/**
- * Runs the case `id` of a benchmark file once: one `setup`, one `fn` call and one `teardown`, with
- * no timing and no collector, so it runs on a runtime that cannot measure.
- *
- * @param file - The benchmark file's absolute path.
- * @param id - The case to run.
- * @returns A success, or a failure: in phase `load` when the file fails to load or `id` does not
- *   select exactly one case, otherwise in the phase of the callback that failed.
- */
-export async function runOnce(file: string, id: string): Promise<Ran | Failed> {
-  return withSelectedCase(file, id, (selected): Ran => {
-    withCaseState(selected, () => undefined);
-    return { status: "ok" };
-  });
-}
-
-/**
- * Imports a benchmark file by its file URL and reads what it registered.
- *
- * @param file - The benchmark file's absolute path.
- * @returns The registered cases, once the file's top-level `await` has finished.
- * @throws The value the import threw or rejected with, or the registry's TypeError.
- */
-async function loadCases(file: string): Promise<readonly RegisteredCase[]> {
-  await import(pathToFileURL(file).href);
-  return registeredCases();
-}
-
-/**
- * Picks the case `id` of a benchmark file and runs `work` on it, encoding either failure as a result.
- *
- * @param file - The benchmark file's absolute path.
- * @param id - The case to pick.
- * @param work - Runs on the selected case; it may be asynchronous.
- * @returns What `work` returned, or a failure: in phase `load` when the file fails to load or `id`
- *   does not select exactly one case, otherwise in the phase `work` failed in.
- */
-async function withSelectedCase<T>(
-  file: string,
-  id: string,
-  work: (selected: Case<unknown>) => T | Promise<T>,
-): Promise<T | Failed> {
-  let selected: Case<unknown>;
-  try {
-    const matches = (await loadCases(file)).filter((registered) => registered.id === id);
-    const [match] = matches;
-    if (match === undefined) {
-      throw new Error(`no benchmark is registered under the id ${id}`);
-    }
-    if (matches.length > 1) {
-      throw new Error(`the id ${id} is registered ${matches.length} times`);
-    }
-    selected = match.case;
-  } catch (error) {
-    return failedResult("load", error);
+export function parseRequest(argument: string): ChildRequest {
+  const request: unknown = JSON.parse(argument);
+  if (typeof request !== "object" || request === null) {
+    throw new TypeError(`the request must be a JSON object, got ${describe(request)}`);
   }
-  try {
-    return await work(selected);
-  } catch (error) {
-    // "child" is only the fallback for a value that is not a MeasureError: `work` throws
-    // MeasureErrors alone, whose own phase the result carries.
-    return failedResult("child", error);
+  const mode: unknown = Reflect.get(request, "mode");
+  const file = field(request, "file", "string");
+  if (!isAbsolute(file)) {
+    throw new TypeError(`the request's file must be an absolute path, got ${describe(file)}`);
+  }
+  switch (mode) {
+    case "list":
+      return { mode, file };
+    case "once":
+      return { mode, file, id: field(request, "id", "string") };
+    case "measure":
+      return {
+        mode,
+        file,
+        id: field(request, "id", "string"),
+        minTime: field(request, "minTime", "number"),
+        minSamples: field(request, "minSamples", "number"),
+        callsPerSample:
+          Reflect.get(request, "callsPerSample") === undefined
+            ? undefined
+            : field(request, "callsPerSample", "number"),
+        time: field(request, "time", "boolean"),
+        memory: field(request, "memory", "boolean"),
+        retained: field(request, "retained", "boolean"),
+      };
+    default:
+      throw new TypeError(
+        `the request's mode must be list, measure or once, got ${describe(mode)}`,
+      );
   }
 }
 
 // ---------------------------------------------------------------------------
 // The memory pass
 // ---------------------------------------------------------------------------
-
-// The pass reads the bytes a sample of body calls allocates, and those of a sample of as many calls
-// of a function that does nothing, in the case's own lifecycle: the paired difference cancels the
-// bytes the pass itself allocates per sample. Nothing inside a sample may allocate beyond what the
-// empty sample allocates alike: the readings go into a buffer allocated before the first sample,
-// per-call states are built before the sample starts, and the calls run in an indexed loop.
-//
-// Why each rule and constant of the pass is what it is, and when to measure it again:
-// `docs/design/memory.md`.
-
-/** The calls per sample the pass starts at, before any halving. */
-export const PASS_CALLS = 64;
-
-/**
- * The bytes one sample may read. The profiler costs time and native memory per recorded
- * allocation, and no allocation it records is smaller than 16 bytes, so this holds a sample of a
- * body whose bytes per call are steady to at most 1 000 000 recorded allocations.
- */
-export const SAMPLE_BYTES = 16_000_000;
-
-/** Counts the collections that run inside one sample, around its calls. */
-export interface CollectionDetector {
-  /** Starts counting, after the sample's forced collection and before its reading starts. */
-  start(): void;
-  /** Stops counting, after the sample's calls and before its reading stops, and returns the collections counted. */
-  stop(): number;
-}
-
-/** Reads what one sample allocates, or for a retained reading what it still holds at its end. */
-export interface SampleReading {
-  /** Starts reading, after the detector starts. */
-  start(): void;
-  /**
-   * Stops reading, after the detector stops, and returns the bytes the profiler recorded since
-   * `start`: every allocation, or for a retained reading those alive at the stop.
-   */
-  stop(): number;
-  /** Releases what the reading holds, once the pass's last sample is taken or the pass fails. */
-  end?(): void;
-}
 
 /**
  * What the memory pass reads allocations and retained bytes and detects collections with, and how
@@ -255,49 +132,8 @@ export interface MemoryProbe {
   readonly sampleBytes?: number | undefined;
 }
 
-/** The options `HeapProfiler.startSampling` takes. */
-interface HeapSampling {
-  readonly samplingInterval: number;
-  readonly includeObjectsCollectedByMajorGC: boolean;
-  readonly includeObjectsCollectedByMinorGC: boolean;
-}
-
-/**
- * What the sampling heap profiler records: every allocation, each at its own size since the
- * interval is one byte, including the objects a collection inside the sample frees, which it would
- * otherwise drop.
- */
-const SAMPLING: HeapSampling = {
-  samplingInterval: 1,
-  includeObjectsCollectedByMajorGC: true,
-  includeObjectsCollectedByMinorGC: true,
-};
-
-/**
- * What the sampling heap profiler records for a retained reading: every allocation still alive when
- * sampling stops, which forces a full collection first.
- */
-const RETAINED_SAMPLING: HeapSampling = {
-  ...SAMPLING,
-  includeObjectsCollectedByMajorGC: false,
-  includeObjectsCollectedByMinorGC: false,
-};
-
 /** Counts no collection: a retained sample keeps its reading whatever collections land inside it. */
 const UNCOUNTED: CollectionDetector = { start: () => undefined, stop: () => 0 };
-
-/** The node of a sampling heap profile: the bytes allocated at one stack, and the stacks it calls. */
-interface ProfileNode {
-  readonly selfSize: number;
-  readonly children: readonly ProfileNode[];
-}
-
-/** The bytes a sampling heap profile's tree records, every node's own bytes summed. */
-function profiledBytes(node: ProfileNode): number {
-  let bytes = node.selfSize;
-  for (const child of node.children) bytes += profiledBytes(child);
-  return bytes;
-}
 
 /**
  * Builds a reading on V8's sampling heap profiler, through a `node:inspector` session connected in
@@ -347,7 +183,7 @@ export async function sampledHeapReading(
   };
   return {
     start,
-    stop: () => profiledBytes(profileTree(stop())),
+    stop: () => profileBytes(stop()),
     end: () => {
       session.disconnect();
     },
@@ -362,30 +198,6 @@ export async function sampledHeapReading(
  */
 async function retainedHeapReading(): Promise<SampleReading> {
   return sampledHeapReading(RETAINED_SAMPLING);
-}
-
-/**
- * The root node of a sampling heap profile.
- *
- * @param profile - What `HeapProfiler.stopSampling` answered.
- * @returns The profile's tree.
- * @throws TypeError when the profile holds no tree of nodes with a numeric `selfSize` and a
- *   `children` list.
- */
-function profileTree(profile: unknown): ProfileNode {
-  const head = property(profile, "head");
-  if (!isProfileNode(head)) throw new TypeError("the heap profile holds no tree of nodes");
-  return head;
-}
-
-/** Whether `value` and every node under it hold a numeric `selfSize` and a `children` list. */
-function isProfileNode(value: unknown): value is ProfileNode {
-  const children = property(value, "children");
-  return (
-    typeof property(value, "selfSize") === "number" &&
-    Array.isArray(children) &&
-    children.every(isProfileNode)
-  );
 }
 
 /**
@@ -454,35 +266,15 @@ interface HeapPass {
   readonly retained: boolean;
 }
 
-/** What a heap pass reads once its doubling samples are taken, each taken when called. */
-interface HeapReadings {
-  /** Takes the pairs, starting at the calls the doubling allows. */
-  readonly pairs: () => MeasuredBytes;
-  /**
-   * Takes the retained readings at half the calls the doubling allows, at least one, or returns
-   * `null` when the pass reads no retained bytes.
-   */
-  readonly retained: () => MeasuredRetained | null;
-}
-
-/** The windows a heap pass samples through, and what bounds the calls its doubling reaches. */
-interface OpenPass {
-  readonly allocated: PassWindow;
-  /** The window of the retained samples, or `null` when the pass reads no retained bytes. */
-  readonly retained: PassWindow | null;
-  readonly startCalls: number;
-  readonly budget: number;
-}
-
 /**
  * Runs a heap pass on a case: builds its readings and detector, takes the doubling samples, then
- * hands `read` the pairs and the retained readings to take.
+ * takes what `read` asks.
  *
  * @param benchmark - The case to read.
  * @param probe - The readings' and the detector's builders, the real ones when absent, and the
  *   bytes one sample may read, repset's own when absent.
  * @param pass - The forced collection, the most calls per sample, and whether to read retained bytes.
- * @param read - Takes what the caller asked of the pass.
+ * @param read - The steps that take what the caller asks of the pass.
  * @returns What `read` returned.
  * @throws MeasureError as {@link measureMemory} throws it, and in phase `child` when the retained
  *   reading cannot be built or throws.
@@ -491,7 +283,7 @@ async function readHeap<State, T>(
   benchmark: Case<State>,
   probe: MemoryProbe,
   pass: HeapPass,
-  read: (readings: HeapReadings) => T,
+  read: (readings: HeapReadings<PassSampler>) => SampleSteps<PassSampler, T>,
 ): Promise<T> {
   const gc = exposedGc();
   const detector = await builtInChild(probe.detector ?? gcProfilerDetector);
@@ -508,19 +300,20 @@ async function readHeap<State, T>(
       detector,
       lastBytes: new Float64Array(1),
     };
-    const open: OpenPass = {
-      allocated,
-      retained:
-        retainedReading === null
-          ? null
-          : { ...allocated, reading: retainedReading, detector: UNCOUNTED },
-      startCalls: pass.startCalls,
-      budget: probe.sampleBytes ?? SAMPLE_BYTES,
-    };
-    if (benchmark.kind === "perCall") return passPerCall(benchmark, open, read);
-    return withCaseState(benchmark, (state) =>
-      readSamples((window) => sharedStateSampler(benchmark.fn, state, window), open, read),
+    const retained: PassWindow | null =
+      retainedReading === null
+        ? null
+        : { ...allocated, reading: retainedReading, detector: UNCOUNTED };
+    const steps = heapPass(
+      benchmark,
+      (states) => ({
+        allocated: samplerOn(benchmark, states, allocated),
+        retained: retained === null ? null : samplerOn(benchmark, states, retained),
+      }),
+      { startCalls: pass.startCalls, budget: probe.sampleBytes ?? SAMPLE_BYTES },
+      read,
     );
+    return takeSamples(steps, allocated);
   } finally {
     reading.end?.();
     retainedReading?.end?.();
@@ -528,103 +321,33 @@ async function readHeap<State, T>(
 }
 
 /**
- * The calls per sample the pairs start at, read from body samples of 1, 2, 4 and so on calls.
+ * Answers each sample request of a pass with the synchronous samplers, until the pass ends. No `try`
+ * or step of the pass encloses less than a whole sample.
  *
- * The doubling goes on while the last sample had no collection inside, twice its bytes stay under
- * `budget`, and its calls are under `mostCalls`; the pairs then start at its calls. A sample that a
- * collection lands inside, or that reads `budget` or more, ends the doubling and sends the pairs to
- * half its calls, at least one. A doubling sample is not paired with an empty one, so its bytes
- * include the pass's own, which only lowers the start.
- *
- * @param sampler - Takes the case's samples.
- * @param window - Holds each sample's readings.
- * @param mostCalls - The most calls per sample: a whole number of 1 or more.
- * @param budget - The bytes one sample may read; when infinite, no doubling sample is taken.
- * @returns The calls per sample the pairs start at, from 1 to `mostCalls`.
- * @throws What a sample throws.
+ * @param steps - The pass.
+ * @param window - Holds each sample's bytes; the pass's samplers all write to it.
+ * @returns What the pass returned.
+ * @throws What the pass throws.
  */
-function doubledCalls(
-  sampler: PassSampler,
+function takeSamples<T>(steps: SampleSteps<PassSampler, T>, window: PassWindow): T {
+  let step = steps.next();
+  while (step.done !== true) step = answered(steps, step.value, window);
+  return step.value;
+}
+
+/** Takes the sample `request` asks for and resumes the pass with its answer, or with what it threw. */
+function answered<T>(
+  steps: SampleSteps<PassSampler, T>,
+  { sampler, sample, calls }: SampleRequest<PassSampler>,
   window: PassWindow,
-  mostCalls: number,
-  budget: number,
-): number {
-  if (budget === Number.POSITIVE_INFINITY) return mostCalls;
-  let calls = 1;
-  for (;;) {
-    const flagged = sampler.body(calls);
-    const bytes = lastSampleBytes(window);
-    if (flagged || bytes >= budget) return halvedCalls(calls);
-    if (calls >= mostCalls || 2 * bytes >= budget) return calls;
-    calls = Math.min(2 * calls, mostCalls);
+): IteratorResult<SampleRequest<PassSampler>, T> {
+  let flagged: boolean;
+  try {
+    flagged = sampler[sample](calls);
+  } catch (error) {
+    return steps.throw(error);
   }
-}
-
-/** Half of `calls`, rounded down, and at least one. */
-function halvedCalls(calls: number): number {
-  return Math.max(1, Math.floor(calls / 2));
-}
-
-/**
- * Takes {@link PASS_PAIRS} retained readings at `calls` calls per sample. Each takes a body sample
- * and an empty sample at `calls` and at twice `calls`, and reads the body's bytes less the empty's
- * at twice the count, less the same difference at the count, over `calls`: what every sample retains
- * whatever its calls, such as a state the body replaces on each call, cancels. No reading is
- * dropped, since a collection inside a sample frees nothing the reading counts.
- *
- * @param sampler - Takes the case's samples with the retained reading.
- * @param window - Holds each sample's readings.
- * @param calls - The calls per sample of the smaller count: a whole number of 1 or more.
- * @returns The `retained` block of the readings, in bytes per call.
- * @throws What a sample throws.
- */
-function takeRetained(sampler: PassSampler, window: PassWindow, calls: number): MeasuredRetained {
-  const readings = new Float64Array(PASS_PAIRS);
-  for (let index = 0; index < PASS_PAIRS; index++) {
-    const atCalls = retainedDifference(sampler, window, calls);
-    const atTwiceCalls = retainedDifference(sampler, window, 2 * calls);
-    readings[index] = (atTwiceCalls - atCalls) / calls;
-  }
-  return {
-    stats: statisticsOfSorted(readings.toSorted()),
-    sampling: { callsPerSample: calls },
-    rawSamples: null,
-  };
-}
-
-/** The bytes a body sample of `calls` calls retains less those an empty sample of as many retains. */
-function retainedDifference(sampler: PassSampler, window: PassWindow, calls: number): number {
-  sampler.body(calls);
-  const body = lastSampleBytes(window);
-  sampler.empty(calls);
-  return body - lastSampleBytes(window);
-}
-
-/**
- * Takes the doubling samples, then hands `read` the pairs and the retained readings to take.
- *
- * @param samplerOn - Builds the case's sampler on a window.
- * @param open - The windows, and what bounds the doubling.
- * @param read - Takes what the caller asked of the pass.
- * @returns What `read` returned.
- * @throws What a sample throws.
- */
-function readSamples<T>(
-  samplerOn: (window: PassWindow) => PassSampler,
-  open: OpenPass,
-  read: (readings: HeapReadings) => T,
-): T {
-  const allocatedSampler = samplerOn(open.allocated);
-  const pairCalls = doubledCalls(allocatedSampler, open.allocated, open.startCalls, open.budget);
-  const retainedWindow = open.retained;
-  const retainedCalls = halvedCalls(pairCalls);
-  return read({
-    pairs: () => takePairs(allocatedSampler, open.allocated, pairCalls),
-    retained: () =>
-      retainedWindow === null
-        ? null
-        : takeRetained(samplerOn(retainedWindow), retainedWindow, retainedCalls),
-  });
+  return steps.next({ bytes: lastSampleBytes(window), flagged });
 }
 
 /**
@@ -643,48 +366,31 @@ async function builtInChild<T>(build: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Runs the pass on a per-call case: checks its first setup, body and teardown are synchronous, then
- * takes the doubling samples and what `read` asks, each sample building its states before it starts
- * and tearing them down after it stops.
+ * What answering a request takes in a Node or Bun process. A file is imported by its file URL, so a
+ * Windows path loads too.
  *
- * @param benchmark - The case.
- * @param open - The windows, and what bounds the doubling.
- * @param read - Takes what the caller asked of the pass.
- * @returns What `read` returned.
- * @throws MeasureError in the phase of the callback or the collection that failed, after every
- *   state left alive is torn down; a cleanup teardown's failure is attached as its `teardownError`.
+ * @param probe - The memory pass's sample readings and collection detector, the real ones when
+ *   absent.
+ * @returns The host.
  */
-function passPerCall<State, T>(
-  benchmark: Case<State>,
-  open: OpenPass,
-  read: (readings: HeapReadings) => T,
-): T {
-  const teardown = benchmark.teardown ?? keep;
-  const run: PerCallRun<State> = { slots: [], built: 0, phase: "setup" };
-  try {
-    withCaseState(benchmark, keep);
-    return readSamples((window) => perCallSampler(benchmark, teardown, run, window), open, read);
-  } catch (error) {
-    const phase = run.phase;
-    throw failedIn(phase, error, tearDownStates(teardown, run, false));
-  }
+export function processHost(probe: MemoryProbe = {}): Host {
+  return {
+    importFile: async (file) => {
+      await import(pathToFileURL(file).href);
+    },
+    readHeap: async (selected, asked) =>
+      readHeap(
+        selected,
+        probe,
+        { collect: collectGarbage, startCalls: PASS_CALLS, retained: asked.retained },
+        readBlocks(asked),
+      ),
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Process entry
 // ---------------------------------------------------------------------------
-
-// oxlint-disable-next-line typescript/consistent-return -- the switch covers every mode, which tsc and switch-exhaustiveness-check enforce
-async function respond(request: ChildRequest): Promise<ChildResult> {
-  switch (request.mode) {
-    case "list":
-      return listCases(request.file);
-    case "measure":
-      return measureCase(request.file, request.id, request);
-    case "once":
-      return runOnce(request.file, request.id);
-  }
-}
 
 /** Resolves once everything written to `stream` before the call has been handed off. */
 async function flushed(stream: NodeJS.WriteStream): Promise<void> {
@@ -715,7 +421,7 @@ function startedOnThisModule(): boolean {
  * @throws Error when writing the result line on {@link RESULT_FD} fails.
  */
 async function main(): Promise<void> {
-  const result = await respond(parseRequest(process.argv[2] ?? ""));
+  const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
   writeSync(RESULT_FD, `${JSON.stringify(result)}\n`);
   await flushed(process.stdout);
   await flushed(process.stderr);

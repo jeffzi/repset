@@ -1,17 +1,14 @@
 /**
  * The protocol between the parent and a child: the request the parent passes a child as its
- * argument, and the one result line the child writes back, with the child's parsing of the one and
- * encoding of the other.
+ * argument, and the one result line the child writes back, with the child's encoding of a failure.
  *
- * A measuring child loads this module, so it holds nothing only the parent runs and imports only
- * the `measure` modules, the generic helpers in `utils`, Node builtins and the types of `bench`;
- * parent modules import its types alone.
+ * A measuring child and a browser page load this module, so it holds nothing only the parent runs,
+ * reads no Node builtin and imports only the `measure` modules, the generic helpers in `utils` and
+ * the types of `bench`; parent modules import its types alone.
  */
-import { isAbsolute } from "node:path";
-
 import type { RegisteredCase } from "./bench.js";
 import { type Measurement, MeasureError, type Phase, type Statistics } from "./measure/measure.js";
-import { describe, errorStack, isInstance, thrownMessage } from "./utils.js";
+import { errorStack, isInstance, thrownMessage } from "./utils.js";
 
 /** Lists the cases a benchmark file registers. */
 interface ListRequest {
@@ -117,76 +114,8 @@ export interface Ran {
 export type ChildResult = Listed | Measured | Ran | Failed;
 
 // ---------------------------------------------------------------------------
-// Request parsing and result encoding
+// Result encoding
 // ---------------------------------------------------------------------------
-
-/**
- * Reads a field of the request that must hold a value of `type`.
- *
- * @param request - The parsed request.
- * @param name - The field to read.
- * @param type - The `typeof` the field's value must have.
- * @returns The field's value.
- * @throws TypeError when the field is absent or its value is not of `type`.
- */
-function field(request: object, name: string, type: "string"): string;
-function field(request: object, name: string, type: "number"): number;
-function field(request: object, name: string, type: "boolean"): boolean;
-function field(request: object, name: string, type: "string" | "number" | "boolean"): unknown {
-  const value: unknown = Reflect.get(request, name);
-  if (typeof value !== type) {
-    throw new TypeError(`the request's ${name} must be a ${type}, got ${describe(value)}`);
-  }
-  return value;
-}
-
-/**
- * Parses the child's request argument, before anything loads.
- *
- * @param argument - The request as JSON: `mode` and an absolute `file` always, `id` for `measure`
- *   and `once`, `minTime`, `minSamples`, `time`, `memory` and `retained` for `measure`, and optionally
- *   `callsPerSample` for `measure`.
- * @returns The request, holding only the fields its mode reads.
- * @throws SyntaxError when `argument` is not JSON.
- * @throws TypeError when the request is not an object, names an unknown mode, lacks a field its
- *   mode needs, holds a field of the wrong type, or names a relative file.
- */
-export function parseRequest(argument: string): ChildRequest {
-  const request: unknown = JSON.parse(argument);
-  if (typeof request !== "object" || request === null) {
-    throw new TypeError(`the request must be a JSON object, got ${describe(request)}`);
-  }
-  const mode: unknown = Reflect.get(request, "mode");
-  const file = field(request, "file", "string");
-  if (!isAbsolute(file)) {
-    throw new TypeError(`the request's file must be an absolute path, got ${describe(file)}`);
-  }
-  switch (mode) {
-    case "list":
-      return { mode, file };
-    case "once":
-      return { mode, file, id: field(request, "id", "string") };
-    case "measure":
-      return {
-        mode,
-        file,
-        id: field(request, "id", "string"),
-        minTime: field(request, "minTime", "number"),
-        minSamples: field(request, "minSamples", "number"),
-        callsPerSample:
-          Reflect.get(request, "callsPerSample") === undefined
-            ? undefined
-            : field(request, "callsPerSample", "number"),
-        time: field(request, "time", "boolean"),
-        memory: field(request, "memory", "boolean"),
-        retained: field(request, "retained", "boolean"),
-      };
-    default:
-      throw new TypeError(
-        `the request's mode must be list, measure or once, got ${describe(mode)}`,
-      );
-  }
-}
 
 /** The message and stack of `thrown`, the stack taken from a `MeasureError`'s cause. */
 function encodeThrown(thrown: unknown): EncodedThrown {

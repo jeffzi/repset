@@ -41,7 +41,7 @@ const ARRAY_BODY: Case<undefined> = {
 };
 
 /** A shared-state body recording each call in the call list, so the fake heap and detector count it. */
-const RECORDED_BODY: Case<undefined> = {
+const RECORDED_BODY: Case<unknown> = {
   kind: "sharedState",
   setup: () => undefined,
   fn: () => {
@@ -100,6 +100,86 @@ describe("measureMemory", () => {
         callsPerSample: memory.sampling.callsPerSample,
         samples: samples(calls()).length,
       }).toStrictEqual({ callsPerSample: START_CALLS, samples: 2 * PAIRS });
+    });
+  });
+
+  describe("when a shared-state case fails", () => {
+    /** Throws `lemon` from the third body call on, the second of a doubling sample. */
+    function failingInSample(): () => void {
+      let bodyCalls = 0;
+      return () => {
+        calls().push("recorded fn");
+        bodyCalls++;
+        if (bodyCalls >= 3) throw new Error("lemon");
+      };
+    }
+
+    it.each([
+      {
+        why: "setup throws",
+        failing: {
+          setup: () => {
+            throw new Error("plum");
+          },
+        },
+        torn: 0,
+        error: { phase: "setup", message: "plum", teardownError: null },
+      },
+      {
+        why: "setup returns a promise",
+        failing: { setup: () => Promise.resolve() },
+        torn: 1,
+        error: { phase: "setup", teardownError: null },
+      },
+      {
+        why: "fn returns a promise",
+        failing: { fn: () => Promise.resolve() },
+        torn: 1,
+        error: { phase: "fn", teardownError: null },
+      },
+      {
+        why: "fn throws inside a sample",
+        failing: { fn: failingInSample() },
+        torn: 1,
+        error: { phase: "fn", message: "lemon", teardownError: null },
+      },
+    ])(
+      "fails in phase $error.phase, the state torn down $torn times, when $why",
+      async ({ failing, torn, error }) => {
+        const teardown = vi.fn<() => void>();
+        const benchmark: Case<unknown> = { ...RECORDED_BODY, ...failing, teardown };
+
+        const pass = measureMemory(benchmark, cleanProbe(), collectGarbage, START_CALLS);
+
+        await expect(pass).rejects.toMatchObject(error);
+        expect(teardown).toHaveBeenCalledTimes(torn);
+      },
+    );
+
+    it.each([
+      {
+        why: "teardown alone throws",
+        fn: RECORDED_BODY.fn,
+        error: { phase: "teardown", message: "mango", teardownError: null },
+      },
+      {
+        why: "fn throws inside a sample and teardown throws too",
+        fn: failingInSample(),
+        error: { phase: "fn", message: "lemon", teardownError: { message: "mango" } },
+      },
+    ])("fails with the first error when $why", async ({ fn, error }) => {
+      const teardown = (): never => {
+        throw new Error("mango");
+      };
+
+      const pass = measureMemory(
+        { ...RECORDED_BODY, fn, teardown },
+        cleanProbe(),
+        collectGarbage,
+        START_CALLS,
+      );
+
+      await expect(pass).rejects.toMatchObject(error);
     });
   });
 });

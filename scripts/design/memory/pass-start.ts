@@ -1,5 +1,5 @@
 // The starts `start` takes, and the sample byte budgets `reading` sweeps around repset's own.
-import { SAMPLE_BYTES } from "../../../dist/child.js";
+import { SAMPLE_BYTES } from "../../../dist/measure/memory-pairs.js";
 
 /** A start `start` takes: a whole number of 1 or more, without a leading zero. */
 export const START = /^[1-9]\d*$/u;

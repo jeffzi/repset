@@ -2,19 +2,16 @@ import { setImmediate } from "node:timers/promises";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type ChildResult } from "../src/child-protocol.js";
-import {
-  listCases,
-  measureCase,
-  runOnce,
-  type MemoryProbe,
-  type SampleReading,
-} from "../src/child.js";
+import { answerRequest } from "../src/answer.js";
+import type { ChildResult } from "../src/child-protocol.js";
+import { type MemoryProbe, parseRequest, processHost } from "../src/child.js";
+import type { SampleReading } from "../src/measure/memory-pairs.js";
 import { property } from "../src/utils.js";
 import {
   MEMORY_AND_RETAINED,
   MEMORY_ONLY,
   type MeasureKinds,
+  measureRequest,
   RETAINED_ONLY,
   TIME_ONLY,
 } from "./fake-children.js";
@@ -48,30 +45,12 @@ function fixture(name: string): string {
 
 const FILE = fixture("three-cases.ts");
 
-/** What `FILE` lists: its three cases in registration order. */
-const FILE_LISTED = {
-  status: "ok",
-  cases: [
-    { id: "alpha", setupPerCall: false, name: "alpha", contender: null },
-    { id: "beta", setupPerCall: true, name: "beta", contender: null },
-    { id: "gamma", setupPerCall: false, name: "gamma", contender: null },
-  ],
-};
-
-const SHORT_RUN = { minTime: 5, minSamples: 8 };
+const MEASURE_REQUEST = measureRequest(FILE, "alpha");
 
 /** The sample byte budget the doubling tests hand the pass. */
 const BUDGET = 16_000_000;
 
 const LIFECYCLE = fixture("lifecycle.ts");
-
-/** A plain benchmark, then the contest `sort` of the contenders `quick` and `merge`. */
-const CONTEST = fixture("contest.ts");
-
-/** Measures `id` of `file` with a short run. */
-async function measureShort(file: string, id: string): Promise<ChildResult> {
-  return measureCase(file, id, { ...SHORT_RUN, ...TIME_ONLY });
-}
 
 useCallList();
 
@@ -80,38 +59,59 @@ beforeEach(() => {
   resetRegistry();
 });
 
-describe("listCases", () => {
-  describe("when the file registers cases", () => {
-    it("returns each case's id, setupPerCall, name and contender in registration order", async () => {
-      const result = await listCases(FILE);
+describe("parseRequest", () => {
+  describe("when the request is complete", () => {
+    const unfixed = { ...MEASURE_REQUEST, callsPerSample: undefined };
+    const fixed = { ...MEASURE_REQUEST, callsPerSample: 200 };
+    it.each([
+      {
+        why: "a list request",
+        request: { mode: "list", file: FILE },
+        expected: { mode: "list", file: FILE },
+      },
+      {
+        why: "a once request",
+        request: { mode: "once", file: FILE, id: "alpha" },
+        expected: { mode: "once", file: FILE, id: "alpha" },
+      },
+      { why: "a measure request", request: MEASURE_REQUEST, expected: unfixed },
+      { why: "a measure request with its calls per sample", request: fixed, expected: fixed },
+    ])("returns $why", ({ request, expected }) => {
+      const parsed = parseRequest(JSON.stringify(request));
 
-      expect(result).toStrictEqual(FILE_LISTED);
+      expect(parsed).toStrictEqual(expected);
     });
   });
 
-  describe("when the file registers a contest", () => {
-    it("returns each contender's benchmark name and key beside a plain benchmark's null contender", async () => {
-      const result = await listCases(CONTEST);
+  describe("when the request is malformed", () => {
+    it.each([
+      { why: "not an object", error: /\b3\b/, argument: "3" },
+      { why: "null", error: /\bnull\b/, argument: "null" },
+      {
+        why: "an unknown mode",
+        error: /"walk"/,
+        argument: JSON.stringify({ mode: "walk", file: FILE }),
+      },
+      {
+        why: "a file that is not a string",
+        error: /file/,
+        argument: JSON.stringify({ mode: "list", file: 7 }),
+      },
+      {
+        why: "a relative file",
+        error: /bench\/sort\.ts/,
+        argument: JSON.stringify({ mode: "list", file: "bench/sort.ts" }),
+      },
+      {
+        why: "a callsPerSample that is a string",
+        error: /\bcallsPerSample\b.*"200"/,
+        argument: JSON.stringify({ ...MEASURE_REQUEST, callsPerSample: "200" }),
+      },
+    ])("throws a TypeError for $why", ({ argument, error }) => {
+      const parse = (): unknown => parseRequest(argument);
 
-      expect(result).toStrictEqual({
-        status: "ok",
-        cases: [
-          { id: "plain", setupPerCall: false, name: "plain", contender: null },
-          { id: "sort/quick", setupPerCall: false, name: "sort", contender: "quick" },
-          { id: "sort/merge", setupPerCall: false, name: "sort", contender: "merge" },
-        ],
-      });
-    });
-  });
-
-  describe("when the file fails to load", () => {
-    it("fails in phase load with the message of the Error the file threw", async () => {
-      const result = await listCases(fixture("top-level-throw.ts"));
-
-      expect(result).toMatchObject({
-        status: "failed",
-        error: { phase: "load", message: "banana" },
-      });
+      expect(parse).toThrow(TypeError);
+      expect(parse).toThrow(error);
     });
   });
 });
@@ -261,54 +261,12 @@ async function passOn(
   probe: MemoryProbe = cleanProbe(),
   kinds: MeasureKinds = MEMORY_ONLY,
 ): Promise<ChildResult> {
-  return measureCase(LIFECYCLE, id, { ...SHORT_RUN, ...kinds }, probe);
+  return answerRequest(measureRequest(LIFECYCLE, id, kinds), processHost(probe));
 }
 
-describe("measureCase", () => {
+describe("the memory pass of a process", () => {
   beforeEach(() => {
     vi.stubGlobal("gc", enabledGc());
-  });
-
-  describe("when the id does not select exactly one case", () => {
-    it("fails in phase load naming an id that is not registered", async () => {
-      const result = await measureShort(FILE, "banana");
-
-      expect(result).toMatchObject({
-        status: "failed",
-        error: { phase: "load", message: expect.stringContaining("banana") },
-      });
-    });
-  });
-
-  describe("when the case measures", { timeout: MEASURE_TIMEOUT_MS }, () => {
-    it("measures at the calls per sample it is given", async () => {
-      const result = await measureCase(LIFECYCLE, "steady", {
-        ...SHORT_RUN,
-        ...TIME_ONLY,
-        callsPerSample: 3,
-      });
-
-      expect(result).toMatchObject({ status: "ok", time: { sampling: { callsPerSample: 3 } } });
-    });
-  });
-
-  describe("when time alone is asked", { timeout: MEASURE_TIMEOUT_MS }, () => {
-    it("returns a null memory", async () => {
-      const result = await measureCase(
-        LIFECYCLE,
-        "steady",
-        { ...SHORT_RUN, ...TIME_ONLY },
-        cleanProbe(),
-      );
-
-      expect(result).toMatchObject({ status: "ok", memory: null });
-    });
-
-    it("reads no heap", async () => {
-      await measureCase(LIFECYCLE, "steady", { ...SHORT_RUN, ...TIME_ONLY }, cleanProbe());
-
-      expect(calls()).not.toContain(READ);
-    });
   });
 
   describe("when memory is asked", { timeout: MEASURE_TIMEOUT_MS }, () => {
@@ -318,12 +276,10 @@ describe("measureCase", () => {
 
     describe("when time is asked too", () => {
       it("returns the time block and the pass's memory block", async () => {
-        const result = await measureCase(
-          LIFECYCLE,
-          "steady",
-          { ...SHORT_RUN, ...TIME_ONLY, memory: true },
-          cleanProbe(),
-        );
+        const result = await passOn("steady", cleanProbe(), {
+          ...TIME_ONLY,
+          memory: true,
+        });
 
         expect(result).toMatchObject({
           status: "ok",
@@ -350,26 +306,6 @@ describe("measureCase", () => {
         const log = calls();
         const outside = count(log, " fn") - count(samples(log).flat(), " fn");
         expect(outside).toBeLessThanOrEqual(1);
-      });
-    });
-
-    describe("when the runtime is Bun", () => {
-      it("returns a null memory and a null retained", async () => {
-        vi.stubGlobal("Bun", {});
-
-        const result = await passOn("quiet", retainedProbe(), MEMORY_AND_RETAINED);
-
-        expect(result).toStrictEqual({ status: "ok", time: null, memory: null, retained: null });
-      });
-
-      it("reads no heap", async () => {
-        vi.stubGlobal("Bun", {});
-
-        await passOn("quiet", retainedProbe(), MEMORY_AND_RETAINED);
-
-        expect(calls().filter((entry) => entry === READ || entry === RETAINED_READ)).toStrictEqual(
-          [],
-        );
       });
     });
 
@@ -842,34 +778,6 @@ describe("measureCase", () => {
         samples: samples(log).length,
         retainedSamples: samples(log, RETAINED_READ).length,
       }).toStrictEqual(expected);
-    });
-  });
-});
-
-describe("runOnce", () => {
-  describe("when the id does not select exactly one case", () => {
-    it("fails in phase load naming an id registered more than once", async () => {
-      const result = await runOnce(fixture("duplicate.ts"), "apple");
-
-      expect(result).toMatchObject({
-        status: "failed",
-        error: { phase: "load", message: expect.stringContaining("apple") },
-      });
-    });
-  });
-
-  describe("when the case runs", () => {
-    it("calls the selected case's setup, fn, then teardown once, no other case's", async () => {
-      const result = await runOnce(LIFECYCLE, "quiet");
-
-      expect(result.status).toBe("ok");
-      expect(calls()).toStrictEqual(["quiet setup", "quiet fn", "quiet teardown"]);
-    });
-
-    it("runs the contender its id names, no other contender", async () => {
-      await runOnce(CONTEST, "sort/merge");
-
-      expect(calls()).toStrictEqual(["merge fn"]);
     });
   });
 });

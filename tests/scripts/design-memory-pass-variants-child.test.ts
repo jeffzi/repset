@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type CollectionDetector, sampledHeapReading } from "../../dist/child.js";
+import { sampledHeapReading } from "../../dist/child.js";
 import { type Case, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
+import type { CollectionDetector } from "../../dist/measure/memory-pairs.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   countingFlaggedPairs,

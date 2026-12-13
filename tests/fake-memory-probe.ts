@@ -1,6 +1,7 @@
 import { afterEach, beforeEach } from "vitest";
 
-import type { CollectionDetector, MemoryProbe, SampleReading } from "../src/child.js";
+import type { MemoryProbe } from "../src/child.js";
+import type { CollectionDetector, SampleReading } from "../src/measure/memory-pairs.js";
 
 /** The slot where the `lifecycle.ts` and `contest.ts` child fixtures record each callback they run. */
 export const CALLS = Symbol.for("repset.child-calls");
@@ -34,7 +35,7 @@ export function calls(): unknown[] {
  */
 export const PAIRS = 21;
 
-/** Mirrors `PASS_CALLS` in `src/child.ts`, the calls per sample before any halving. */
+/** Mirrors `PASS_CALLS` in `src/measure/memory-pairs.ts`, the calls per sample before any halving. */
 export const START_CALLS = 64;
 
 /** What the fake heap records in the call list at each reading. */

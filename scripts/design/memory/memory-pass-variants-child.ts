@@ -37,15 +37,13 @@
 import { writeFileSync } from "node:fs";
 
 import type { MeasuredBytes } from "../../../dist/child-protocol.js";
+import { gcProfilerDetector, measureMemory, sampledHeapReading } from "../../../dist/child.js";
+import { type Case, collectGarbage, failedIn, measure } from "../../../dist/measure/measure.js";
 import {
   type CollectionDetector,
-  gcProfilerDetector,
-  measureMemory,
   PASS_CALLS,
-  sampledHeapReading,
   type SampleReading,
-} from "../../../dist/child.js";
-import { type Case, collectGarbage, failedIn, measure } from "../../../dist/measure/measure.js";
+} from "../../../dist/measure/memory-pairs.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
 import { SAMPLE_BUDGETS, START } from "./pass-start.js";
 

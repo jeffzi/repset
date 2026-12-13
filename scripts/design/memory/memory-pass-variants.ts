@@ -79,7 +79,7 @@
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { PASS_CALLS } from "../../../dist/child.js";
+import { PASS_CALLS } from "../../../dist/measure/memory-pairs.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, valueAt, wrapped } from "../../../src/utils.js";
 import type { RunEnd } from "../../timing-checks/accuracy.js";

@@ -10,12 +10,7 @@ export default defineConfig({
     unstubEnvs: true,
     unstubGlobals: true,
     typecheck: { enabled: true, include: ["tests/**/*.test-d.ts"] },
-    sequence: {
-      shuffle: {
-        files: true,
-        tests: true,
-      },
-    },
+    sequence: { shuffle: true },
     coverage: {
       provider: "istanbul",
       include: ["src/**/*.ts", "scripts/**/*.ts"],

@@ -158,17 +158,17 @@ const PLAN: Plan = {
 interface Job {
   readonly name: string;
   readonly conclusion: string;
-  readonly html_url: string;
+  readonly url: string;
 }
 
 /** The finished job named `name`, at a URL of its own. */
 function job(name: string, conclusion: string): Job {
-  return { name, conclusion, html_url: `https://job.invalid/${encodeURIComponent(name)}` };
+  return { name, conclusion, url: `https://job.invalid/${encodeURIComponent(name)}` };
 }
 
 const ALL_PASSED = [job(PINNED_NAME, "success"), job(NEXT_NAME, "success")];
 
-const PINNED_JOB_URL = job(PINNED_NAME, "success").html_url;
+const PINNED_JOB_URL = job(PINNED_NAME, "success").url;
 
 interface Week {
   /** The plan, or `""` when listing the versions failed. */

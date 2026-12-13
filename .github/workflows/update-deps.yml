@@ -20,6 +20,7 @@ jobs:
     permissions:
       contents: write # push the autoupdate branch
       pull-requests: write # open the update pull request
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     outputs:
       pull-request: ${{ steps.pull-request.outputs.pull-request-number }}
@@ -158,12 +159,9 @@ jobs:
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          cd "$RUNNER_TEMP"
-          gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[]' |
-            jq --slurp . >jobs.json
-          gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq '.[]' |
-            jq --slurp . >issues.json
-          cd "$GITHUB_WORKSPACE"
+          gh run view "$RUN_ID" --json jobs --jq .jobs >"$RUNNER_TEMP/jobs.json"
+          gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            >"$RUNNER_TEMP/issues.json"
           node --import tsx scripts/supported-versions.ts report --plan "$PLAN" \
             --update-result "$UPDATE_RESULT" --run-url "$RUN_URL" \
             --jobs "$RUNNER_TEMP/jobs.json" --issues "$RUNNER_TEMP/issues.json" >"$RUNNER_TEMP/report.json"

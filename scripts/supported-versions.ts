@@ -7,8 +7,9 @@
  *
  * `list` names the versions to run the suite on, and `report` turns the results into a Markdown
  * summary and says what to do with the issue that tracks them. Each prints one line of JSON. The
- * `--jobs` and `--issues` files hold JSON arrays of jobs and open issues as GitHub's API returns
- * them. Each exits 2 after printing what went wrong, with the usage when the arguments are not valid.
+ * `--jobs` file holds a JSON array of jobs as `gh run view --json jobs` lists them, and the
+ * `--issues` file one of open issues as GitHub's API returns them. Each exits 2 after printing what
+ * went wrong, with the usage when the arguments are not valid.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,7 +18,7 @@ import { parseArgs } from "node:util";
 import { parse } from "smol-toml";
 
 import type { Runtime } from "../src/measure/runtime.js";
-import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
+import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.js";
 import { isCount, isRecord, parsedJson, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
@@ -103,7 +104,7 @@ function releasesOf(runtime: Runtime, cwd: string, run: RunCommand): Release[] {
 function newMajorsOf(runtime: Runtime, releases: readonly Release[]): string[] {
   const newest = new Map<number, string>();
   for (const { version, major, stable } of releases) {
-    if (stable && major > SUPPORTED_VERSIONS[runtime].newestMajor) newest.set(major, version);
+    if (stable && versionStanding(runtime, version) === "newer-major") newest.set(major, version);
   }
   return [...newest.values()].map((version) => `${runtime} ${version}`);
 }
@@ -277,7 +278,7 @@ export function reportResults(flags: ReportFlags): Report {
   const results = versions.map(({ name, allowNewerMajor }) => {
     const job = jobs.find((candidate) => candidate["name"] === name);
     const passed = job?.["conclusion"] === "success";
-    const jobUrl = job?.["html_url"];
+    const jobUrl = job?.["url"];
     const url = typeof jobUrl === "string" ? jobUrl : flags.runUrl;
     const link = `[${passed ? "passed" : "failed"}](${url})`;
     const note = !passed && allowNewerMajor ? " (does not block the pull request)" : "";

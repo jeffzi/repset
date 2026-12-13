@@ -42,9 +42,15 @@ export function repsetExiting(status: number): (args: readonly string[]) => Reps
 type FakeResult = `${string}@${string}:${"failed" | "ok"}`;
 
 /**
- * A repset run that writes a report run on `runtimes`, which measured `measure` (`time` unless
- * given), holding `results` to the path after `-o`, and exits with `exitStatus`, 1 unless given;
- * given `--list`, it lists the one case `banana`.
+ * Builds a repset run that writes a report to the path after `-o`, or lists the one case `banana`
+ * when given `--list`.
+ *
+ * @param runtimes - The runtimes the report says it ran on.
+ * @param results - The report's results.
+ * @param exitStatus - The status a run that writes the report exits with.
+ * @param measure - What the report says it measured.
+ * @returns The run, from its arguments; it throws when they hold neither `--list` nor a path after
+ *   `-o`.
  */
 export function repsetReportingOne(
   runtimes: readonly string[],

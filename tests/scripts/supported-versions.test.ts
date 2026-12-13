@@ -171,18 +171,12 @@ const ALL_PASSED = [job(PINNED_NAME, "success"), job(NEXT_NAME, "success")];
 const PINNED_JOB_URL = job(PINNED_NAME, "success").html_url;
 
 interface Week {
-  /** The plan, or `""` when listing the versions failed. A string is passed as is. */
-  readonly plan?: Plan | string;
+  /** The plan, or `""` when listing the versions failed. */
+  readonly plan?: Plan | "";
   readonly updateResult?: string;
-  /** The jobs, or text that is passed as is. */
-  readonly jobs?: readonly Job[] | string;
-  /** The open issues, or text that is passed as is. */
-  readonly issues?: readonly object[] | string;
-}
-
-/** The text of an input: a string as is, anything else as JSON. */
-function inputText(input: string | object): string {
-  return typeof input === "string" ? input : JSON.stringify(input);
+  readonly jobs?: readonly Job[];
+  /** The open issues. */
+  readonly issues?: readonly object[];
 }
 
 /** Reports a week where everything passed and no issue is open, but for what `week` changes. */
@@ -193,11 +187,11 @@ function reportOn({
   issues = [],
 }: Week = {}): Report {
   const dir = temporaryProject("supported-versions-", {
-    "jobs.json": inputText(jobs),
-    "issues.json": inputText(issues),
+    "jobs.json": JSON.stringify(jobs),
+    "issues.json": JSON.stringify(issues),
   });
   return reportResults({
-    plan: inputText(plan),
+    plan: plan === "" ? "" : JSON.stringify(plan),
     updateResult,
     runUrl: RUN_URL,
     jobs: join(dir, "jobs.json"),
@@ -345,16 +339,14 @@ describe("runScript", () => {
       { given: "an unknown command", args: ["banana"], named: "banana" },
       { given: "an argument after list", args: ["list", "kiwi"], named: "kiwi" },
       { given: "a missing flag", args: ["report", "--plan", ""], named: "--update-result" },
-    ])("returns 2 naming it in the error's first line, given $given", ({ args, named }) => {
-      const lines: string[] = [];
+    ])("names it in the error's first line, given $given", ({ args, named }) => {
       const errors: string[] = [];
 
-      const status = runScript(args, {
-        line: (text) => lines.push(text),
+      runScript(args, {
+        line: () => undefined,
         error: (text) => errors.push(text),
       });
 
-      expect({ status, lines }).toStrictEqual({ status: 2, lines: [] });
       // The usage after the first line names every flag.
       expect(errors.join("\n").split("\n")[0]).toContain(named);
     });

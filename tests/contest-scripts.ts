@@ -88,15 +88,20 @@ export function sortedRows(rows: readonly (readonly string[])[]): string[] {
   return rows.map((row) => row.join("\t")).toSorted((left, right) => left.localeCompare(right));
 }
 
-/** The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`. */
+/**
+ * The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`; throws
+ * when the table has no such column.
+ */
 export function cellAt(
   lines: readonly string[],
   column: string,
   ...keys: string[]
 ): string | undefined {
   const [header = []] = tableRows(lines);
+  const index = header.indexOf(column);
+  if (index === -1) throw new Error(`the table has no column ${column}`);
   const body = lines.filter((line) => line.trim() !== "" && !line.startsWith("#")).slice(1);
-  return rowAt(body, ...keys)?.[header.indexOf(column)];
+  return rowAt(body, ...keys)?.[index];
 }
 
 /** The cells, separated by two or more spaces, of the first line of `lines` whose first cells are `keys`. */

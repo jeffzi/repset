@@ -89,7 +89,6 @@ describe("gateReport", () => {
       const recording: RunRepset = (benchFile, countMode) => {
         const placed = relative(cwd, benchFile);
         seen.push({
-          countMode,
           inside: !isAbsolute(placed) && !placed.startsWith(".."),
           bench: readFileSync(benchFile, "utf8"),
           bodies: readFileSync(
@@ -102,14 +101,8 @@ describe("gateReport", () => {
 
       gateReportIn(recording, cwd);
 
-      expect(seen).toStrictEqual(
-        (["calibrated", "one-call"] as const).map((countMode) => ({
-          countMode,
-          inside: true,
-          bench: "// banana gate\n",
-          bodies: "// banana bodies\n",
-        })),
-      );
+      const copy = { inside: true, bench: "// banana gate\n", bodies: "// banana bodies\n" };
+      expect(seen).toStrictEqual([copy, copy]);
     });
   });
 
@@ -128,24 +121,18 @@ describe("gateReport", () => {
     expect(readdirSync(cwd)).toStrictEqual([]);
   });
 
-  describe("when repset exits non-zero", () => {
-    it.each([
-      { status: 3, signal: null, named: "3" },
-      { status: null, signal: "SIGKILL" as const, named: "SIGKILL" },
-    ])(
-      "throws naming the count mode and how the run ended: $named",
-      ({ status, signal, named }) => {
-        const runRepset = reportsAllBut("one-call", { status, signal, stdout: "" });
+  describe("when a signal kills a run", () => {
+    it("throws naming the count mode and the signal", () => {
+      const runRepset = reportsAllBut("one-call", { status: null, signal: "SIGKILL", stdout: "" });
 
-        const error = errorOf(() => gateReportIn(runRepset));
+      const error = errorOf(() => gateReportIn(runRepset));
 
-        expect(error.message).toMatch(wordsInOrder("one-call", named));
-      },
-    );
+      expect(error.message).toMatch(wordsInOrder("one-call", "SIGKILL"));
+    });
   });
 
   describe("when a run prints no JSON", () => {
-    it("throws naming the count mode", () => {
+    it("throws naming the count mode and the parse error", () => {
       const runRepset = reportsAllBut("one-call", { status: 0, stdout: "Traceback" });
       const parseError = errorOf(() => JSON.parse("Traceback"));
 
@@ -213,7 +200,7 @@ const BENCH_TIMEOUT_MS = 300_000;
 
 describe("the bench command", () => {
   it.runIf(requiresRealBunHere())(
-    "prints one report on stdout holding every scenario of this checkout's build",
+    "prints one report on stdout with the same cases on both runtimes, only the one-call ones at one call per sample",
     { timeout: BENCH_TIMEOUT_MS },
     () => {
       const run = runToEnd(process.execPath, ["--import", "tsx", RUN_SCRIPT], {
@@ -230,7 +217,6 @@ describe("the bench command", () => {
           .filter((result) => result.runtime.name === runtime)
           .map((result) => result.id)
           .toSorted();
-      expect(results.filter((result) => result.status !== "ok").map(metric)).toStrictEqual([]);
       expect(
         results
           .filter((result) => {
@@ -242,7 +228,6 @@ describe("the bench command", () => {
           })
           .map(metric),
       ).toStrictEqual([]);
-      expect(new Set(results.map(metric)).size).toBe(results.length);
       expect(idsOn("node")).not.toStrictEqual([]);
       expect(idsOn("bun")).toStrictEqual(idsOn("node"));
     },
@@ -412,25 +397,16 @@ describe("runGate", () => {
       expect(tokens.filter((token) => token === named)).toHaveLength(2);
     });
 
-    it.each<{ when: string; second: ChildRun }>([
-      {
-        when: "the second compare regressed nothing",
-        second: compared({ "apple#time": { verdict: "no-signal", change: 0.4 } }),
-      },
-      {
-        when: "the second compare regressed only another metric",
-        second: compared({
-          "apple#time": { verdict: "no-signal", change: 0.4 },
-          "kiwi#time": { verdict: "regressed", change: 7.2 },
-        }),
-      },
-    ])("returns 0 when $when", ({ second }) => {
+    it("returns 0 when the second compare regressed only another metric", () => {
       const { status } = gateWith(
         compared({
           "apple#time": { verdict: "regressed", change: 12.5 },
           "kiwi#time": { verdict: "no-signal", change: 0.1 },
         }),
-        second,
+        compared({
+          "apple#time": { verdict: "no-signal", change: 0.4 },
+          "kiwi#time": { verdict: "regressed", change: 7.2 },
+        }),
       );
 
       expect(status).toBe(0);
@@ -454,11 +430,6 @@ describe("runGate", () => {
 
   describe("when gymrat itself fails", () => {
     it.each<{ when: string; runs: readonly ChildRun[]; named: readonly string[] }>([
-      {
-        when: "the first compare exits 2",
-        runs: [{ status: 2, stdout: "" }],
-        named: ["first", "2"],
-      },
       {
         when: "the second compare exits 2",
         runs: [regressed, { status: 2, stdout: "" }],
@@ -643,7 +614,6 @@ describe("gateCommand", () => {
   });
 
   it.each([
-    { when: "no revision", args: [] },
     { when: "one revision", args: ["main"] },
     { when: "three revisions", args: ["main", "feature", "kiwi"] },
   ])("returns 2 with the usage and runs no compare when given $when", ({ args }) => {

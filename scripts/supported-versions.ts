@@ -8,7 +8,7 @@
  * `list` names the versions to run the suite on, and `report` turns the results into a Markdown
  * summary and says what to do with the issue that tracks them. Each prints one line of JSON. The
  * `--jobs` and `--issues` files hold JSON arrays of jobs and open issues as GitHub's API returns
- * them.
+ * them. Each exits 2 after printing what went wrong, with the usage when the arguments are not valid.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,13 +18,18 @@ import { parse } from "smol-toml";
 
 import type { Runtime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
-import { isCount, isRecord, property, thrownMessage } from "../src/utils.js";
+import { isCount, isRecord, parsedJson, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
+import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
 import { howRunEnded } from "./timing-checks/accuracy.js";
 import { spawnChild } from "./timing-gate/run.js";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
 const ISSUE_TITLE = "repset needs a change for a Node or Bun version";
+
+const USAGE = `usage: supported-versions.ts list
+       supported-versions.ts report --plan <list's output, or ""> --update-result <job result>
+         --run-url <url> --jobs <path> --issues <path>`;
 
 /** Runs a command to its end, as {@link spawnChild} does. */
 export type RunCommand = typeof spawnChild;
@@ -57,6 +62,9 @@ export interface Report {
   readonly summary: string;
   readonly issue: IssueAction;
 }
+
+/** The values of `report`'s flags. */
+type ReportFlags = Readonly<Record<"plan" | "updateResult" | "runUrl" | "jobs" | "issues", string>>;
 
 interface Release {
   readonly version: string;
@@ -126,7 +134,8 @@ function testedVersion(node: string, bun: string, allowNewerMajor: boolean): Tes
  * @param run - Runs mise.
  * @returns The oldest supported pair, the pinned pair, then the newest prerelease of the next Node
  *   major with the pinned Bun when there is one; and the new majors.
- * @throws Error naming the command when mise cannot start, fails or lists no release.
+ * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
+ *   fails, or lists no release.
  * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
  * @throws Error from the filesystem or the TOML parser when `mise.lock` cannot be read.
  */
@@ -169,22 +178,6 @@ function isPlan(value: unknown): value is Plan {
 }
 
 /**
- * Parses one of the inputs of `report`.
- *
- * @param text - The input's text.
- * @param name - The input's flag or path.
- * @returns The parsed value.
- * @throws Error naming `name`, with the JSON parser's error as its cause, when `text` is not JSON.
- */
-function parsedInput(text: string, name: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${name} is not JSON: ${thrownMessage(error)}`, { cause: error });
-  }
-}
-
-/**
  * Reads the plan `list` printed.
  *
  * @param text - The value of --plan.
@@ -193,7 +186,7 @@ function parsedInput(text: string, name: string): unknown {
  */
 function readPlan(text: string): Plan | undefined {
   if (text === "") return undefined;
-  const plan = parsedInput(text, "--plan");
+  const plan = parsedJson(text, "--plan");
   if (!isPlan(plan)) throw new Error("--plan is not what the list command prints");
   return plan;
 }
@@ -207,7 +200,7 @@ function readPlan(text: string): Plan | undefined {
  * @throws Error naming `path` when the file is not JSON, or not an array of objects.
  */
 function readObjects(path: string): Record<string, unknown>[] {
-  const parsed = parsedInput(readFileSync(path, "utf8"), path);
+  const parsed = parsedJson(readFileSync(path, "utf8"), path);
   if (!Array.isArray(parsed) || !parsed.every(isRecord)) {
     throw new Error(`${path} does not hold a JSON array of objects`);
   }
@@ -222,9 +215,7 @@ function readObjects(path: string): Record<string, unknown>[] {
  * @throws TypeError from `parseArgs` on an unknown flag or a flag without its value.
  * @throws Error naming the flag when one is missing.
  */
-function reportFlags(
-  args: readonly string[],
-): Record<"plan" | "updateResult" | "runUrl" | "jobs" | "issues", string> {
+function reportFlags(args: readonly string[]): ReportFlags {
   const { values } = parseArgs({
     args: [...args],
     options: {
@@ -271,15 +262,13 @@ function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[
 /**
  * Summarizes a run of the weekly check, and decides what to do with its issue.
  *
- * @param args - The arguments after `report`.
+ * @param flags - The values of `report`'s flags.
  * @returns The summary and the issue's action.
- * @throws TypeError from `parseArgs` on an unknown flag or a flag without its value.
- * @throws Error naming the flag when one is missing, or the input when it is not JSON or has
- *   the wrong shape.
+ * @throws Error naming the input when it is not JSON or has the wrong shape.
  * @throws Error from the filesystem when a file cannot be read.
+ * @throws Error naming the issue's title when the open issue has no number.
  */
-export function reportResults(args: readonly string[]): Report {
-  const flags = reportFlags(args);
+export function reportResults(flags: ReportFlags): Report {
   const plan = readPlan(flags.plan);
   const jobs = readObjects(flags.jobs);
   const { versions, newMajors }: Plan = plan ?? { versions: [], newMajors: [] };
@@ -296,8 +285,14 @@ export function reportResults(args: readonly string[]): Report {
   });
 
   const problems: string[] = [];
+  const listed: string[] = [];
   if (plan === undefined) {
     problems.push(`The versions to test could not be listed. See the ${runLink}.`);
+  } else {
+    listed.push(
+      "The test suite on each Node and Bun version:",
+      results.map(({ line }) => line).join("\n"),
+    );
   }
   if (flags.updateResult !== "success") {
     problems.push(
@@ -308,13 +303,6 @@ export function reportResults(args: readonly string[]): Report {
     problems.push(`Released, but not supported by repset yet: ${newMajors.join(", ")}.`);
   }
 
-  const listed =
-    plan === undefined
-      ? []
-      : [
-          "The test suite on each Node and Bun version:",
-          results.map(({ line }) => line).join("\n"),
-        ];
   const due = problems.length > 0 || results.some(({ passed }) => !passed);
   return {
     summary: [...listed, ...problems].join("\n\n"),
@@ -322,13 +310,48 @@ export function reportResults(args: readonly string[]): Report {
   };
 }
 
-function runScript(command: string | undefined, args: readonly string[]): Plan | Report {
-  if (command === "list" && args.length === 0) return listVersions(join(import.meta.dirname, ".."));
-  if (command === "report") return reportResults(args);
-  throw new Error("usage: supported-versions.ts list | report <flags>");
+/**
+ * Picks what the arguments ask for.
+ *
+ * @param args - The command-line arguments.
+ * @returns What computes the value to print.
+ * @throws TypeError from `parseArgs` on an unknown flag or a flag without its value.
+ * @throws Error naming what is wrong with the command, its arguments or a missing flag.
+ */
+function requestedWork([command, ...args]: readonly string[]): () => Plan | Report {
+  if (command === "report") {
+    const flags = reportFlags(args);
+    return () => reportResults(flags);
+  }
+  if (command !== "list") throw new Error(`needs list or report, got ${command ?? "no command"}`);
+  if (args.length > 0) throw new Error(`list takes no arguments, got ${args.join(" ")}`);
+  return () => listVersions(join(import.meta.dirname, ".."));
+}
+
+/**
+ * Runs the command its arguments name, and prints its result as one line of JSON.
+ *
+ * @param args - The command-line arguments.
+ * @param output - Where the line and the error go.
+ * @returns 0 once the line is printed, or 2 after printing the error, followed by the usage when the
+ *   arguments are not valid.
+ */
+export function runScript(
+  args: readonly string[],
+  output: Parameters<typeof runCommand>[2],
+): 0 | 2 {
+  return runCommand(
+    {
+      name: "supported-versions",
+      usage: USAGE,
+      parse: requestedWork,
+      work: (compute) => [JSON.stringify(compute())],
+    },
+    args,
+    output,
+  );
 }
 
 if (import.meta.main) {
-  const [command, ...args] = process.argv.slice(2);
-  process.stdout.write(`${JSON.stringify(runScript(command, args))}\n`);
+  process.exitCode = runScript(process.argv.slice(2), CONSOLE_OUTPUT);
 }

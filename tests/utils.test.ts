@@ -4,6 +4,7 @@ import {
   describe as describeValue,
   errorStack,
   isRecord,
+  parsedJson,
   property,
   pText,
   quotedList,
@@ -11,6 +12,8 @@ import {
   timerResolutionMs,
   valueAt,
 } from "../src/utils.js";
+import { errorOf } from "./error-of.js";
+import { wordsInOrder } from "./words-in-order.js";
 
 const RESOLUTION = 0.125;
 
@@ -119,6 +122,18 @@ describe("isRecord", () => {
     const answer = isRecord(value);
 
     expect(answer).toBe(expected);
+  });
+});
+
+describe("parsedJson", () => {
+  describe("when the text is not JSON", () => {
+    it("throws naming the text's source, then the parser's reason", () => {
+      const parseError = errorOf(() => JSON.parse("banana"));
+
+      const error = errorOf(() => parsedJson("banana", "kiwi.json"));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi.json", parseError.message));
+    });
   });
 });
 

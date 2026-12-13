@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { stringify } from "smol-toml";
 import { describe, expect, it } from "vitest";
 
-import { listVersions, reportResults } from "../../scripts/supported-versions.js";
+import { listVersions, reportResults, runScript } from "../../scripts/supported-versions.js";
 import type { Plan, Report, RunCommand } from "../../scripts/supported-versions.js";
 import type { Runtime } from "../../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../../src/supported-versions.js";
@@ -171,41 +171,18 @@ const ALL_PASSED = [job(PINNED_NAME, "success"), job(NEXT_NAME, "success")];
 const PINNED_JOB_URL = job(PINNED_NAME, "success").html_url;
 
 interface Week {
-  /** The plan, or `""` when listing the versions failed. */
-  readonly plan?: Plan | "";
+  /** The plan, or `""` when listing the versions failed. A string is passed as is. */
+  readonly plan?: Plan | string;
   readonly updateResult?: string;
-  readonly jobs?: readonly Job[];
-  readonly issues?: readonly object[];
+  /** The jobs, or text that is passed as is. */
+  readonly jobs?: readonly Job[] | string;
+  /** The open issues, or text that is passed as is. */
+  readonly issues?: readonly object[] | string;
 }
 
-/** The text of each input `report` reads, with every version passed and no issue open by default. */
-interface Inputs {
-  readonly plan?: string;
-  readonly updateResult?: string;
-  readonly jobs?: string;
-  readonly issues?: string;
-}
-
-/** Reports on `inputs`, its jobs in `jobs.json` and its issues in `issues.json`. */
-function reportFrom({
-  plan = JSON.stringify(PLAN),
-  updateResult = "success",
-  jobs = JSON.stringify(ALL_PASSED),
-  issues = "[]",
-}: Inputs): Report {
-  const dir = temporaryProject("supported-versions-", { "jobs.json": jobs, "issues.json": issues });
-  return reportResults([
-    "--plan",
-    plan,
-    "--update-result",
-    updateResult,
-    "--run-url",
-    RUN_URL,
-    "--jobs",
-    join(dir, "jobs.json"),
-    "--issues",
-    join(dir, "issues.json"),
-  ]);
+/** The text of an input: a string as is, anything else as JSON. */
+function inputText(input: string | object): string {
+  return typeof input === "string" ? input : JSON.stringify(input);
 }
 
 /** Reports a week where everything passed and no issue is open, but for what `week` changes. */
@@ -215,11 +192,16 @@ function reportOn({
   jobs = ALL_PASSED,
   issues = [],
 }: Week = {}): Report {
-  return reportFrom({
-    plan: plan === "" ? "" : JSON.stringify(plan),
+  const dir = temporaryProject("supported-versions-", {
+    "jobs.json": inputText(jobs),
+    "issues.json": inputText(issues),
+  });
+  return reportResults({
+    plan: inputText(plan),
     updateResult,
-    jobs: JSON.stringify(jobs),
-    issues: JSON.stringify(issues),
+    runUrl: RUN_URL,
+    jobs: join(dir, "jobs.json"),
+    issues: join(dir, "issues.json"),
   });
 }
 
@@ -355,17 +337,26 @@ describe("reportResults", () => {
       expect(issue).toStrictEqual({ action: "none" });
     });
   });
+});
 
-  describe("when an input is not JSON", () => {
-    it.each<{ input: string; inputs: Inputs; named: string }>([
-      { input: "the plan", inputs: { plan: "banana" }, named: "plan" },
-      { input: "a file", inputs: { jobs: "banana" }, named: "jobs.json" },
-    ])("throws naming $input and the parser's reason", ({ inputs, named }) => {
-      const parseError = errorOf(() => JSON.parse("banana"));
+describe("runScript", () => {
+  describe("when its arguments are not valid", () => {
+    it.each([
+      { given: "an unknown command", args: ["banana"], named: "banana" },
+      { given: "an argument after list", args: ["list", "kiwi"], named: "kiwi" },
+      { given: "a missing flag", args: ["report", "--plan", ""], named: "--update-result" },
+    ])("returns 2 naming it in the error's first line, given $given", ({ args, named }) => {
+      const lines: string[] = [];
+      const errors: string[] = [];
 
-      const error = errorOf(() => reportFrom(inputs));
+      const status = runScript(args, {
+        line: (text) => lines.push(text),
+        error: (text) => errors.push(text),
+      });
 
-      expect(error.message).toMatch(wordsInOrder(named, parseError.message));
+      expect({ status, lines }).toStrictEqual({ status: 2, lines: [] });
+      // The usage after the first line names every flag.
+      expect(errors.join("\n").split("\n")[0]).toContain(named);
     });
   });
 });

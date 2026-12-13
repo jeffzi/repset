@@ -45,7 +45,9 @@ async function importExports(name: string): Promise<void> {
 if (import.meta.main) {
   const name = process.argv[2];
   if (name === undefined) {
-    throw new Error("usage: node import-exports.ts <package-name>");
+    console.error("usage: node import-exports.ts <package-name>");
+    process.exitCode = 2;
+  } else {
+    await importExports(name);
   }
-  await importExports(name);
 }

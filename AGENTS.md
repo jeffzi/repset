@@ -93,14 +93,14 @@ other side of a pair cancels it.
 ## Supported versions
 
 `src/supported-versions.ts` holds each runtime's oldest supported version and newest supported
-major. The command's entry, `src/cli.ts`, refuses a Node or Bun older than its minimum before it
-loads any other module, so keep `src/supported-versions.ts` its only static import, and keep that
-module free of runtime imports. `findRuntime` in `src/children.ts` checks every runtime a run
-selects, and also refuses a newer major.
+major. The command's entry, `src/cli.ts`, refuses a Node or Bun older than its oldest supported
+version before it loads any other module. Keep `src/supported-versions.ts` its only static import,
+and keep that module free of runtime imports. `findRuntime` in `src/children.ts` checks every
+runtime a run selects, and also refuses a newer major.
 
 `REPSET_ALLOW_NEWER_MAJOR`, when set to any value, lets a newer major run. It is internal: the
-weekly job sets it to test the next Node major. Keep it out of the README, the help text and the
-error messages.
+`Update dependencies` workflow sets it to test the next Node major. Keep it out of the README, the
+help text and the error messages.
 
 The `Update dependencies` workflow runs every week. After it opens or updates the dependency pull
 request, it runs the test suite on:
@@ -112,11 +112,13 @@ request, it runs the test suite on:
 It comments the results on the pull request. It never merges: approve the pull request's CI run,
 review it, then merge. A manual run on another branch only tests that branch.
 
-The workflow keeps at most one issue open, titled "repset needs a change for a Node or Bun version",
-replaces its text every week, and closes it when nothing needs a change. Read its text by line:
+The workflow keeps at most one issue open, titled "repset needs a change for a Node or Bun version".
+It replaces the issue's text every week, and closes the issue when nothing needs a change. Read its
+text by line:
 
-- A version marked `failed` links its job. When the line says it does not block the pull request,
-  the next Node major broke something: fix it before that major is stable.
+- A version marked `failed` links its job. Fix what failed before you merge the pull request. When
+  the line says it does not block the pull request, the next Node major broke something: fix it
+  before that major is stable.
 - `Released, but not supported by repset yet` names a stable major to add.
 - A line about the dependency update, or about versions that could not be listed, links the workflow
   run: fix the job that failed there.
@@ -128,8 +130,8 @@ To add a Node or Bun major:
 3. Change the tool's range in `mise.toml`, then lock it as [Tools (mise)](#tools-mise) says.
 4. Run the `Timing gate calibration` workflow.
 5. Read every "Revisit when" line in `docs/design/` that names that runtime, or a runtime in
-   general: a bump, a release and a major all count. Measure again what each one the new major
-   triggers covers, and update the record.
+   general: a bump, a release and a major all count. When the new major meets a line's condition,
+   measure again what that record covers, and update the record.
 6. Update the versions in the README's "Install" section.
 
 Drop a Node major when Node stops supporting it: raise `oldest` in `src/supported-versions.ts`, and

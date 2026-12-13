@@ -11,7 +11,7 @@ import { join, relative } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { isReport } from "../src/report.js";
-import { thrownMessage } from "../src/utils.js";
+import { parsedJson } from "../src/utils.js";
 import { REPORTS_DIR } from "./check-coverage-fresh.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
 
@@ -110,16 +110,11 @@ function refuseAbsolutePaths(files: readonly string[], named: (path: string) => 
  * @param path - The file.
  * @param named - Names a file of the set in an error.
  * @returns Whether its JSON is a repset report.
+ * @throws Error from the filesystem when the file cannot be read.
  * @throws Error naming the file when it is not JSON.
  */
 function isReportFile(path: string, named: (path: string) => string): boolean {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
-  } catch (error) {
-    throw new Error(`${named(path)} is not JSON: ${thrownMessage(error)}`, { cause: error });
-  }
-  return isReport(parsed);
+  return isReport(parsedJson(readFileSync(path, "utf8"), named(path)));
 }
 
 /** `text` gzip-compressed with no file name, no time and no system in the header. */

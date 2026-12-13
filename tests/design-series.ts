@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../scripts/design/contests/run.js";
-import type { RepsetRun } from "../scripts/design/contests/run.js";
+import type { CommandRun } from "../scripts/timing-checks/accuracy.js";
 import type { Report } from "../src/report.js";
 import { runToEnd } from "./run-to-end.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
@@ -30,8 +30,11 @@ function reportPathIn(args: readonly string[]): string {
   return report;
 }
 
+/** A fake repset run, from its arguments to how it ended and what it printed. */
+type FakeRepset = (args: readonly string[]) => CommandRun;
+
 /** A repset run that writes `{}` to the report path after `-o` and exits with `status`. */
-export function repsetExiting(status: number): (args: readonly string[]) => RepsetRun {
+export function repsetExiting(status: number): FakeRepset {
   return (args) => {
     writeFileSync(reportPathIn(args), "{}");
     return { status, stdout: "", stderr: "" };
@@ -57,7 +60,7 @@ export function repsetReportingOne(
   results: readonly FakeResult[],
   exitStatus = 1,
   measure: Report["options"]["measure"] = ["time"],
-): (args: readonly string[]) => RepsetRun {
+): FakeRepset {
   return (args) => {
     if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
     const report = reportPathIn(args);
@@ -72,19 +75,17 @@ export function repsetReportingOne(
 }
 
 /** A repset run on Node of the one case `banana`, which fails or not, that exits 1. */
-export function repsetExitingOne(caseFailed: boolean): (args: readonly string[]) => RepsetRun {
+export function repsetExitingOne(caseFailed: boolean): FakeRepset {
   return repsetReportingOne(["node"], [`banana@node:${caseFailed ? "failed" : "ok"}`]);
 }
 
 /** A repset run that exits with `status` without writing a report, as one cut short does. */
-export function repsetExitingWithoutReport(status: number): () => RepsetRun {
+export function repsetExitingWithoutReport(status: number): () => CommandRun {
   return () => ({ status, stdout: "", stderr: "" });
 }
 
 /** A repset run that exits 0 like `repsetExiting(0)`, pushing the arguments of each run to `runs`. */
-export function recordingRepset(
-  runs: (readonly string[])[],
-): (args: readonly string[]) => RepsetRun {
+export function recordingRepset(runs: (readonly string[])[]): FakeRepset {
   const exiting = repsetExiting(0);
   return (args) => {
     runs.push(args);
@@ -103,7 +104,7 @@ export function seriesArgs(...extra: string[]): string[] {
 /** Runs a series of `args` with `runRepset` on idle workers and a quiet clock, then `input`, returning its status and the texts it printed to each stream. */
 export async function seriesStreams(
   args: readonly string[],
-  runRepset: (args: readonly string[]) => RepsetRun,
+  runRepset: FakeRepset,
   input: Partial<SeriesInput> = {},
 ): Promise<{ status: number; stdout: string[]; stderr: string[] }> {
   const stdout: string[] = [];

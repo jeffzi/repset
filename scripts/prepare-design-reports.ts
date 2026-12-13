@@ -6,14 +6,16 @@
  * that name with `--from`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { isReport } from "../src/report.js";
 import { parsedJson } from "../src/utils.js";
 import { REPORTS_DIR } from "./check-coverage-fresh.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
+import { type CommandRun, howRunEnded, throwSpawnError } from "./timing-checks/accuracy.js";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -35,15 +37,13 @@ const OXFMT_MAX_BUFFER = 1024 * 1024 * 1024;
  */
 const ABSOLUTE_PATH = /\bfile:\/\/|\b[A-Za-z]:[\\/]|(?:^|[\s"'`([{=,:])\/[\w.@+-]+\//;
 
-/** An oxfmt process's exit status (`null` when a signal ended it) and its captured output. */
-export interface OxfmtRun {
-  readonly status: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
-}
+const JSON_ESCAPE = /\\(?:[bf"\\/nrt]|u[\dA-Fa-f]{4})/g;
+
+/** The character that starts a terminal color code. */
+const ESCAPE_CHARACTER = "\u001B";
 
 /** Formats `text` as oxfmt formats the file at `path`, without touching that file. */
-export type RunOxfmt = (text: string, path: string) => OxfmtRun;
+export type RunOxfmt = (text: string, path: string) => CommandRun;
 
 /** Each child directory of `reportsDir` is one set, named by the command's one argument. */
 interface PrepareInput {
@@ -58,8 +58,9 @@ interface PrepareInput {
  *
  * @param text - The text to format.
  * @param path - The file the text belongs to, which picks the parser.
- * @returns What oxfmt exited with and printed.
- * @throws Error naming `path` when oxfmt could not be started.
+ * @returns How oxfmt ended and what it printed.
+ * @throws Error naming `path` and the reason when oxfmt cannot start or prints more than
+ *   {@link OXFMT_MAX_BUFFER} bytes.
  */
 export const realOxfmt: RunOxfmt = (text, path) => {
   const run = spawnSync(
@@ -67,10 +68,8 @@ export const realOxfmt: RunOxfmt = (text, path) => {
     [join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"), `--stdin-filepath=${path}`],
     { cwd: ROOT, input: text, encoding: "utf8", maxBuffer: OXFMT_MAX_BUFFER },
   );
-  if (run.error !== undefined) {
-    throw new Error(`oxfmt could not format ${path}`, { cause: run.error });
-  }
-  return { status: run.status, stdout: run.stdout, stderr: run.stderr };
+  throwSpawnError(`oxfmt on ${path}`, run.error);
+  return run;
 };
 
 function filesIn(dir: string): string[] {
@@ -85,6 +84,24 @@ function textOf(path: string): string {
   return (path.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8");
 }
 
+/** `line` with each JSON escape as the character it stands for and each color code as a space. */
+function decodedLine(line: string): string {
+  const decoded = line.replaceAll(JSON_ESCAPE, (escape) => String(JSON.parse(`"${escape}"`)));
+  return stripVTControlCharacters(decoded.replaceAll(ESCAPE_CHARACTER, ` ${ESCAPE_CHARACTER}`));
+}
+
+/**
+ * Tells whether a line of a file, JSON or not, holds an absolute path.
+ *
+ * @param line - The line as the file holds it.
+ * @returns Whether an absolute path is in the line itself or in its decoded copy.
+ */
+function holdsAbsolutePath(line: string): boolean {
+  // Each copy hides paths the other shows: `\n/home/kiwi` in JSON starts a path only once decoded,
+  // and decoding plain text turns the `\n` of `C:\new` into a line break.
+  return ABSOLUTE_PATH.test(line) || ABSOLUTE_PATH.test(decodedLine(line));
+}
+
 /**
  * Throws naming the first file of `files` and its line that hold an absolute path.
  *
@@ -95,7 +112,7 @@ function textOf(path: string): string {
 function refuseAbsolutePaths(files: readonly string[], named: (path: string) => string): void {
   for (const path of files) {
     const lines = textOf(path).split(/\r?\n/);
-    const index = lines.findIndex((line) => ABSOLUTE_PATH.test(line));
+    const index = lines.findIndex((line) => holdsAbsolutePath(line));
     if (index !== -1) {
       throw new Error(
         `${named(path)}:${String(index + 1)} holds an absolute path; remove it before committing`,
@@ -105,16 +122,24 @@ function refuseAbsolutePaths(files: readonly string[], named: (path: string) => 
 }
 
 /**
- * Tells whether the JSON file at `path` is a repset report.
+ * Finds the directory of one report set.
  *
- * @param path - The file.
- * @param named - Names a file of the set in an error.
- * @returns Whether its JSON is a repset report.
- * @throws Error from the filesystem when the file cannot be read.
- * @throws Error naming the file when it is not JSON.
+ * @param reportsDir - The directory holding each set as a child directory.
+ * @param set - The set's name.
+ * @returns The set's directory.
+ * @throws Error naming `set` when no directory directly under `reportsDir` has that name, or when
+ *   the name holds a `\`, which separates directories on Windows.
+ * @throws Error from the filesystem when `reportsDir` cannot be read.
  */
-function isReportFile(path: string, named: (path: string) => string): boolean {
-  return isReport(parsedJson(readFileSync(path, "utf8"), named(path)));
+function setDirectory(reportsDir: string, set: string): string {
+  // A listing never holds an empty name, `.`, `..` or a name with a `/`, so none of them matches.
+  const exists = readdirSync(reportsDir, { withFileTypes: true }).some(
+    (entry) => entry.name === set && entry.isDirectory(),
+  );
+  if (!exists || set.includes("\\")) {
+    throw new Error(`no report set "${set}" in ${reportsDir}`);
+  }
+  return join(reportsDir, set);
 }
 
 /** `text` gzip-compressed with no file name, no time and no system in the header. */
@@ -134,7 +159,7 @@ function deterministicGzip(text: string): Buffer {
  * @param input - The reports directory, the oxfmt runner and where to print.
  * @returns 0 once every plain report is replaced by its formatted, compressed text; 2 after printing
  *   the error when the arguments do not name one existing set, a file holds an absolute path, a
- *   JSON file does not parse, or oxfmt rejects a report.
+ *   JSON file does not parse, or oxfmt does not exit 0 on a report.
  */
 export function prepareDesignReports(args: readonly string[], input: PrepareInput): 0 | 2 {
   return runCommand(
@@ -147,19 +172,19 @@ export function prepareDesignReports(args: readonly string[], input: PrepareInpu
         return { set };
       },
       work: ({ set }) => {
-        const setDir = join(input.reportsDir, set);
-        if (!existsSync(setDir) || !statSync(setDir).isDirectory()) {
-          throw new Error(`no report set ${set} in ${input.reportsDir}`);
-        }
         const named = (path: string): string => relative(input.reportsDir, path);
-        const files = filesIn(setDir);
+        const files = filesIn(setDirectory(input.reportsDir, set));
         refuseAbsolutePaths(files, named);
         const formatted = files
-          .filter((path) => path.endsWith(".json") && isReportFile(path, named))
+          .filter(
+            (path) =>
+              path.endsWith(".json") &&
+              isReport(parsedJson(readFileSync(path, "utf8"), named(path))),
+          )
           .map((path) => {
             const run = input.runOxfmt(readFileSync(path, "utf8"), path);
             if (run.status !== 0) {
-              throw new Error(`oxfmt rejected ${named(path)}:\n${run.stderr}`);
+              throw new Error(`${howRunEnded(`oxfmt on ${named(path)}`, run)}:\n${run.stderr}`);
             }
             return { path, text: run.stdout };
           });

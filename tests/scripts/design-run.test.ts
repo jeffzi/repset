@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { RepsetRun } from "../../scripts/design/contests/run.js";
+import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
 import {
   builtProject,
   changeTrackedFile,
@@ -600,7 +600,7 @@ describe("runSeries", () => {
       runs: (readonly string[])[],
       listings: (readonly string[])[] = [],
     ) {
-      return (args: readonly string[]): RepsetRun => {
+      return (args: readonly string[]): CommandRun => {
         if (args.includes("--list")) {
           listings.push(args);
           return repsetExitingOne(true)(args);
@@ -722,7 +722,7 @@ describe("runSeries", () => {
     it("returns 2 naming the error, with the run set aside", async () => {
       const args = seriesArgs("--runs", "1");
       const out = outIn(args);
-      const listingFails = (runArgs: readonly string[]): RepsetRun =>
+      const listingFails = (runArgs: readonly string[]): CommandRun =>
         runArgs.includes("--list")
           ? { status: 2, stdout: "", stderr: "banana.bench.ts: no such file\n" }
           : repsetExitingOne(true)(runArgs);

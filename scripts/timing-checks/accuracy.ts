@@ -111,12 +111,16 @@ export interface RunEnd {
   readonly signal?: NodeJS.Signals | null;
 }
 
-/** How one run of a baseline case ended and what it wrote. */
-export interface BaselineRun extends RunEnd {
-  /** What the child wrote on its result file descriptor. */
-  readonly written: string;
+/** How a command ended and what it printed to each stream. */
+export interface CommandRun extends RunEnd {
   readonly stdout: string;
   readonly stderr: string;
+}
+
+/** How one run of a baseline case ended and what it wrote. */
+export interface BaselineRun extends CommandRun {
+  /** What the child wrote on its result file descriptor. */
+  readonly written: string;
 }
 
 /** What starts one run of a baseline case on repset's child entry. */

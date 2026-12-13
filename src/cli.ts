@@ -3,10 +3,10 @@
 // import would end the process before the check below can say why.
 import { unsupportedVersion, versionStanding } from "./supported-versions.js";
 
-const starting = process.versions["bun"] === undefined ? "node" : "bun";
-const startingVersion = process.versions[starting] ?? "";
-if (versionStanding(starting, startingVersion) === "older") {
-  const message = unsupportedVersion(starting, startingVersion, process.execPath);
+const runtime = process.versions["bun"] === undefined ? "node" : "bun";
+const runtimeVersion = process.versions[runtime] ?? "";
+if (versionStanding(runtime, runtimeVersion) === "older") {
+  const message = unsupportedVersion(runtime, runtimeVersion, process.execPath);
   process.stderr.write(`repset: ${message}\n`);
   // The code of a run refused for a setup the person can fix, such as a wrong option or config.
   process.exitCode = 2;
@@ -30,7 +30,7 @@ async function runCommand(): Promise<void> {
     const report = command.crashReport(error, {
       version,
       os: `${process.platform} ${release()} ${process.arch}`,
-      runtime: command.runtimeLabel(starting, process.versions),
+      runtime: command.runtimeLabel(runtime, process.versions),
       color: command.streamColors(args, process.stdout, process.stderr).stderr,
     });
     process.stderr.write(report);

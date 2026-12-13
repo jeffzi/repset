@@ -4,7 +4,7 @@ const text = process.env["PRETEND_VERSIONS"] ?? "";
 const pretended: unknown = JSON.parse(text);
 
 // Anything else would leave the real versions in place, and a test could pass on them.
-const entries =
+const entries: [string, unknown][] =
   typeof pretended === "object" && pretended !== null ? Object.entries(pretended) : [];
 const holdsVersions = entries.every(
   ([runtime, version]) => ["node", "bun"].includes(runtime) && typeof version === "string",

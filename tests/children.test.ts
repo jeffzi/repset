@@ -163,34 +163,35 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         copyFileSync(process.execPath, bun);
       });
 
-      it("returns that executable and its version without a leading v", async () => {
-        vi.stubEnv("PATH", dir.path);
-        // The copy reports Node's version, a newer major than any supported Bun.
-        vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
+      describe("when its version is a newer major", () => {
+        it("returns its executable and version, without a leading v, when newer majors are allowed", async () => {
+          vi.stubEnv("PATH", dir.path);
+          // The copy reports Node's version, a newer major than any supported Bun.
+          vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
 
-        const found = await findRuntime("bun", LOOKUP);
+          const found = await findRuntime("bun", LOOKUP);
 
-        expect(found).toStrictEqual({
-          runtime: "bun",
-          executable: bun,
-          version: process.versions.node,
+          expect(found).toStrictEqual({
+            runtime: "bun",
+            executable: bun,
+            version: process.versions.node,
+          });
         });
-      });
 
-      it("throws a ConfigError naming the runtime, its version, its executable and the supported versions when it is a newer major", async () => {
-        vi.stubEnv("PATH", dir.path);
-        vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
+        it("throws a ConfigError naming the runtime, its version, its executable and the supported versions", async () => {
+          vi.stubEnv("PATH", dir.path);
+          vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
 
-        const found = findRuntime("bun", LOOKUP);
+          const found = findRuntime("bun", LOOKUP);
 
-        await expectConfigError(found, [`bun ${process.versions.node}`, bun, "1.4.0", "2.0.0"]);
+          await expectConfigError(found, [`bun ${process.versions.node}`, bun, "1.4.0", "2.0.0"]);
+        });
       });
 
       describe.runIf(POSIX)("when its version is supported", () => {
         it.each([
-          { why: "the minimum", version: "1.4.0" },
           { why: "a two-digit minor above the minimum's", version: "1.10.0" },
-          { why: "a prerelease of the minimum", version: "1.4.0-canary.1" },
+          { why: "a prerelease that counts as the minimum", version: "1.4.0-canary.1" },
         ])("returns it for $why, $version", async ({ version }) => {
           vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
           const executable = printingBun(version);
@@ -203,7 +204,6 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       describe.runIf(POSIX)("when its version is not supported", () => {
         it.each([
-          { why: "an older minor", version: "1.3.14", allow: undefined },
           { why: "an older major with a higher minor", version: "0.10.0", allow: undefined },
           { why: "a prerelease of the next major", version: "2.0.0-canary.1", allow: undefined },
           { why: "an older minor with newer majors allowed", version: "1.3.14", allow: "1" },

@@ -88,7 +88,7 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("refuses a run that selects it, before any case is listed", () => {
       const ended = cli({ node: "27.0.0-alpha.1" }, LIST);
 
-      expect(ended).toStrictEqual(refusal("node 27.0.0", process.execPath));
+      expect(ended).toStrictEqual(refusal("node 27.0.0-alpha.1", process.execPath));
     });
   });
 });

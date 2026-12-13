@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,7 @@ import { errorOf } from "./error-of.js";
 import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
 import { fixturePath } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
+import { runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { suiteTemporaryDir, temporaryDir, temporaryProject } from "./temporary-dir.js";
 
@@ -106,13 +107,41 @@ async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
 
 const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
 
-/** Puts alone on `PATH` a `bun` shell script that prints `printed`, and returns its path. */
-function printingBun(printed: string): string {
-  const dir = temporaryProject("repset-bun-", { bun: `#!/bin/sh\necho '${printed}'\n` });
+/** Puts alone on `PATH` an executable `bun` file holding `content`, and returns its path. */
+function executableBun(content: string): string {
+  const dir = temporaryProject("repset-bun-", { bun: content });
   const bun = join(dir, "bun");
   chmodSync(bun, 0o755);
   vi.stubEnv("PATH", dir);
   return bun;
+}
+
+/** Puts alone on `PATH` a `bun` shell script that prints `printed`, and returns its path. */
+function printingBun(printed: string): string {
+  return executableBun(`#!/bin/sh\necho '${printed}'\n`);
+}
+
+/** Puts alone on `PATH` a `bun` script that is its own interpreter, and returns its path. */
+function brokenBun(): string {
+  const bun = executableBun("");
+  // An empty file would not do: Linux starts it as a shell script.
+  writeFileSync(bun, `#!${bun}\n`);
+  return bun;
+}
+
+/** The code of the error that starting {@link brokenBun} throws. */
+const BROKEN_CODE = process.platform === "linux" ? "ELOOP" : "ENOEXEC";
+
+/** What the out-of-descriptors fixture printed for `call`, run on Node with `env` and few descriptors. */
+function outOfDescriptors(call: "lookup" | "start", env: NodeJS.ProcessEnv = {}): unknown {
+  const script = fixture("out-of-descriptors.ts");
+  const run = runToEnd(
+    "/bin/sh",
+    ["-c", 'ulimit -n 128 && exec "$0" "$@"', process.execPath, script, call],
+    { cwd: FIXTURES, env: { ...process.env, ...env } },
+  );
+  if (run.status !== 0) throw new Error(run.stderr);
+  return JSON.parse(run.stdout);
 }
 
 /** The failure of a child that printed nothing and left no usable result line, its message matching `message`. */
@@ -286,6 +315,76 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
             await expectConfigError(found, [fixture("bin/no-interpreter/bun"), "ENOENT"]);
           },
         );
+
+        it.runIf(POSIX)(
+          "throws a ConfigError naming the executable and the spawn error when its file cannot run",
+          async () => {
+            const executable = brokenBun();
+
+            const found = findRuntime("bun", LOOKUP);
+
+            await expectConfigError(found, [executable, BROKEN_CODE]);
+          },
+        );
+
+        it.runIf(POSIX)(
+          "throws a ConfigError naming the executable and the spawn error when no file descriptor is left",
+          () => {
+            const message = outOfDescriptors("lookup", { PATH: fixture("bin/silent") });
+
+            expect(message).toContain(fixture("bin/silent/bun"));
+            expect(message).toContain("EMFILE");
+          },
+        );
+      });
+    });
+
+    describe("when PATH holds it on Windows", () => {
+      const original = Object.getOwnPropertyDescriptor(process, "platform");
+
+      afterEach(() => {
+        if (original !== undefined) Object.defineProperty(process, "platform", original);
+      });
+
+      it.each([
+        {
+          why: "a quoted entry whose directory name holds a semicolon",
+          name: "lime;plum",
+          pathTo: (dir: string) => `${FIXTURES};;"${dir}"`,
+        },
+        {
+          why: "an unquoted entry after an empty one",
+          name: "lime",
+          pathTo: (dir: string) => `${FIXTURES};;${dir}`,
+        },
+      ])("returns its executable from $why", async ({ name, pathTo }) => {
+        const dir = join(temporaryProject("repset-bun-", { [`${name}/apple`]: "" }), name);
+        const executable = join(dir, "bun.exe");
+        copyFileSync(process.execPath, executable);
+        vi.stubEnv("PATH", pathTo(dir));
+        // The copy reports Node's version, a newer major than any supported Bun.
+        vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
+        Object.defineProperty(process, "platform", { value: "win32" });
+
+        const found = await findRuntime("bun", LOOKUP);
+
+        expect(found).toMatchObject({ runtime: "bun", executable });
+      });
+    });
+
+    describe.runIf(POSIX)("when a PATH entry holds quotes outside Windows", () => {
+      it("returns the executable of the directory whose name holds them", async () => {
+        const dir = join(
+          temporaryProject("repset-bun-", { '"lime"/bun': "#!/bin/sh\necho 1.4.0\n" }),
+          '"lime"',
+        );
+        const executable = join(dir, "bun");
+        chmodSync(executable, 0o755);
+        vi.stubEnv("PATH", dir);
+
+        const found = await findRuntime("bun", LOOKUP);
+
+        expect(found).toStrictEqual({ runtime: "bun", executable, version: "1.4.0" });
       });
     });
 
@@ -388,6 +487,32 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
 
       expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining("ENOENT")));
+    });
+
+    it.runIf(POSIX)("names the spawn error of a child whose executable cannot run", async () => {
+      const broken: FoundRuntime = { ...NODE, executable: brokenBun() };
+
+      const outcome = await startChild(broken, ONCE, {
+        timeout: KILL_AFTER_MS,
+        nodeImport: undefined,
+      });
+
+      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining(BROKEN_CODE)));
+    });
+
+    it("throws the error of an executable name that no process can have", async () => {
+      const started = startChild({ ...NODE, executable: "kiwi\0" }, ONCE, {
+        timeout: KILL_AFTER_MS,
+        nodeImport: undefined,
+      });
+
+      await expect(started).rejects.toMatchObject({ code: "ERR_INVALID_ARG_VALUE" });
+    });
+
+    it.runIf(POSIX)("names the spawn error when no file descriptor is left", () => {
+      const outcome = outOfDescriptors("start");
+
+      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining("EMFILE")));
     });
   });
 

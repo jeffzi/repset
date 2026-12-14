@@ -12,7 +12,6 @@ import {
 } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import type { RatioProcess } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import { property } from "../../src/utils.js";
-import { rowAt } from "../contest-scripts.js";
 import { idleWorkers } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
@@ -212,19 +211,6 @@ describe("runEmptyBodyRatio", () => {
         clockStepNs: null,
         error: expect.stringContaining("banana"),
       });
-    });
-
-    it("counts it in the processes table beside a body that did not fail", async () => {
-      const run = await ratioRun([...NODE_ROUNDS, "--table", "processes"], {
-        behavior: THIRD_THROWS,
-      });
-
-      const failed = processAt(run.processes, 3).body;
-      const measured = processAt(run.processes, 4).body;
-      expect([rowAt(run.lines, "node", failed), rowAt(run.lines, "node", measured)]).toStrictEqual([
-        ["node", failed, "2", "1"],
-        ["node", measured, "2", "0"],
-      ]);
     });
   });
 

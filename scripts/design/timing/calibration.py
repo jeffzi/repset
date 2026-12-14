@@ -7,10 +7,8 @@ passed: how many there are (`n`); the median settled calls per sample (`calls`);
 span in clock steps (`span`), each process's median per call times its calls per sample over its
 own clock step, then the median over processes; the lowest of those spans (`lowest`); the median and
 the largest warmup sample count (`warmup`, `max`); and the median timing time in milliseconds
-(`ms`). A body whose processes all ran at a calls per sample the user fixed is marked `fixed` in the
-`count` column: its span is printed as read, since calibration did not choose its count. A body with
-no timed process, because every process of it failed, prints `0` for `n` and `n/a` for every other
-figure.
+(`ms`). A body with no timed process, because every process of it failed, prints `0` for `n` and
+`n/a` for every other figure.
 
 Usage: uv run --locked scripts/design/timing/calibration.py <report>... [--table calibration]
 """
@@ -35,13 +33,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class Calibrated:
-    """A timed process's sampling: its count, median sample span in clock steps and warmup."""
+    """A timed process's sampling: its count, median sample span in clock steps, warmup and time."""
 
     calls: int
     span_steps: float
     warmup_samples: int
     timing_ms: float
-    fixed: bool
 
 
 type Key = tuple[str, str]
@@ -50,10 +47,6 @@ type Key = tuple[str, str]
 def _calibrated(time: Mapping[str, Any]) -> Calibrated:
     sampling = time["sampling"]
     calls = reports.whole(sampling["callsPerSample"], "callsPerSample")
-    fixed = sampling["callsPerSampleFixed"]
-    if not isinstance(fixed, bool):
-        msg = f"callsPerSampleFixed {fixed!r} is not a boolean"
-        raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
     # The report keeps per-call statistics only; a sample's span is its per-call median times its
     # calls.
     span_ns = reports.above_zero(time["stats"]["median"], "median") * calls
@@ -62,7 +55,6 @@ def _calibrated(time: Mapping[str, Any]) -> Calibrated:
         span_ns / reports.above_zero(sampling["timerResolutionNs"], "timerResolutionNs"),
         reports.whole(sampling["warmupSampleCount"], "warmupSampleCount"),
         reports.finite(sampling["timingMs"], "timingMs"),
-        fixed,
     )
 
 
@@ -98,10 +90,9 @@ def _count(value: float) -> str:
 
 def _row(runtime: str, body: str, processes: Sequence[Calibrated]) -> list[str]:
     if not processes:
-        return [runtime, body, "0", *[reports.NOT_AVAILABLE] * 6, ""]
+        return [runtime, body, "0", *[reports.NOT_AVAILABLE] * 6]
     spans = [process.span_steps for process in processes]
     warmups = [process.warmup_samples for process in processes]
-    mark = "fixed" if all(process.fixed for process in processes) else ""
     return [
         runtime,
         body,
@@ -112,7 +103,6 @@ def _row(runtime: str, body: str, processes: Sequence[Calibrated]) -> list[str]:
         _count(statistics.median(warmups)),
         _count(max(warmups)),
         f"{statistics.median(process.timing_ms for process in processes):.0f}",
-        mark,
     ]
 
 
@@ -121,7 +111,7 @@ def _calibration_table(options: argparse.Namespace) -> str:
         _row(runtime, body, processes)
         for (runtime, body), processes in sorted(load_calibration(options.reports).items())
     ]
-    header = ["runtime", "body", "n", "calls", "span", "lowest", "warmup", "max", "ms", "count"]
+    header = ["runtime", "body", "n", "calls", "span", "lowest", "warmup", "max", "ms"]
     return reports.table(
         "Calibration: calls per sample, median sample's span in clock steps, warmup, timing",
         header,

@@ -160,7 +160,7 @@ Calibration, lightly loaded and on the runner:
 
 ```text
 Calibration: calls per sample, median sample's span in clock steps, warmup, timing
-runtime  body               n    calls  span   lowest  warmup    max     ms    count
+runtime  body               n    calls  span   lowest  warmup    max     ms
 bun      aa-100us           200  1      3724   3630    1616      1652    1000
 bun      aa-1us             200  7      214.4  214.4   27995.5   28037   1000
 bun      aa-50ns            200  72     204.3  201.2   29319     29665   1000
@@ -186,7 +186,7 @@ node     aa-setup-per-call  200  4      240.9  237.8   1000      1000    1000
 
 ```text
 Calibration: calls per sample, median sample's span in clock steps, warmup, timing
-runtime  body               n    calls  span   lowest  warmup    max     ms    count
+runtime  body               n    calls  span   lowest  warmup    max     ms
 bun      aa-100us           200  1      3527   735.6   1701      1986    1000
 bun      aa-1us             200  7      217.5  204.6   27484.5   39239   1000
 bun      aa-50ns            200  68     205.3  199.6   29310.5   202473  1000

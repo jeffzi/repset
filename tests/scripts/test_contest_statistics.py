@@ -464,35 +464,7 @@ def runs_reports(
     return write
 
 
-def test_main_when_two_reports_ran_a_body_does_print_the_variance_ratio_of_each_pair_set(
-    runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
-):
-    runs = [
-        [
-            _pair(math.exp(0.0), math.exp(1.0)),
-            _pair(math.exp(1.0), math.exp(1.0)),
-            _pair(math.exp(2.0), math.exp(3.0)),
-        ],
-        [
-            _pair(math.exp(0.0), math.exp(0.5)),
-            _pair(math.exp(1.0), math.exp(0.5)),
-            _pair(math.exp(2.0), math.exp(2.2)),
-        ],
-    ]
-    paths = runs_reports(runs)
-
-    pairing.main(paths)
-
-    rows = find_rows(capsys.readouterr().out, "node")
-    ratios = [pairing.variance_ratio(pairs) for pairs in (runs[0], runs[1], runs[0] + runs[1])]
-    assert [row[:5] for row in rows] == [
-        ["node", "apple", "1", "3", f"{ratios[0]:.2f}"],
-        ["node", "apple", "2", "3", f"{ratios[1]:.2f}"],
-        ["node", "apple", "all", "6", f"{ratios[2]:.2f}"],
-    ]
-
-
-def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
+def test_main_when_two_reports_ran_a_body_does_print_one_row_over_both_reports_pairs(
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
@@ -508,7 +480,8 @@ def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
     pairing.main(paths)
 
     rows = find_rows(capsys.readouterr().out, "node")
-    assert [row[2] for row in rows] == ["1", "all"]
+    ratio = pairing.variance_ratio(runs[0] + runs[1])
+    assert [row[:4] for row in rows] == [["node", "apple", "4", f"{ratio:.2f}"]]
 
 
 # ---------------------------------------------------------------------------

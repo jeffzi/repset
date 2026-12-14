@@ -114,7 +114,7 @@ def _read_kept(path: Path, cell: KeptCell, rounds: Collection[int]) -> None:
 
 
 def load_kept(directories: Sequence[Path]) -> dict[CellKey, KeptCell]:
-    """Reads each directory's kept files per directory, runtime and body, as the probe counts them.
+    """Reads each directory's kept files per directory, runtime and body.
 
     A line whose round keeps no `round-NN.json` in its directory is dropped, as the probe drops it.
 

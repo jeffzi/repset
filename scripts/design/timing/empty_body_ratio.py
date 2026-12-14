@@ -7,7 +7,7 @@ Give it the `--out` directories of `measure-empty-body-ratio.ts`: each holds, pe
 body's (`empty`), or the process's `error`. Each directory holds one CPU and load, so a body on one
 runtime in one directory is a cell, never pooled with another directory's; a row names its
 directory by its last path component. A line counts only when its round keeps a `round-NN.json` in
-that directory, as the probe counts it. The header and the `rejected/` folder are not read.
+that directory, the mark of an accepted round. The header and the `rejected/` folder are not read.
 `--table <name>` prints one table alone; with no `--table`, every table prints, the confirmation
 only when `--decision` is given:
 

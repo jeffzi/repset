@@ -25,9 +25,9 @@ deviation are defined in the [glossary](README.md#glossary).
 
 The measured figures come from the report sets under `scripts/design/reports/`, listed with their
 machine, commit and load in [their README](../../scripts/design/reports/README.md). Each record
-names the scripts that read them and embeds the tables those scripts print, which
-`task design-tables` writes to `scripts/design/tables/`. Five A/A sets recur, from `aa-m2-light-1`
-to `aa-runner`. [The A/A sets](README.md#the-aa-sets) says what each set holds and where it ran.
+names the scripts that read them and embeds the tables it quotes, which `task design-tables` writes
+to `scripts/design/tables/`. Five A/A sets recur, from `aa-m2-light-1` to `aa-runner`.
+[The A/A sets](README.md#the-aa-sets) says what each set holds and where it ran.
 
 ## Scheduling
 
@@ -241,35 +241,21 @@ Pairing, per run:
 
 ```text
 Record 1: pairing a repetition's processes
-runtime  body               report  repetitions  paired/unpaired variance  within-repetition corr
-bun      aa-100us           1       100          1.10                      -0.10
-bun      aa-100us           all     100          1.10                      -0.10
-bun      aa-1us             1       100          0.96                      +0.04
-bun      aa-1us             all     100          0.96                      +0.04
-bun      aa-50ns            1       100          1.04                      -0.04
-bun      aa-50ns            all     100          1.04                      -0.04
-bun      aa-allocating      1       100          0.61                      +0.39
-bun      aa-allocating      all     100          0.61                      +0.39
-bun      aa-each            1       100          0.78                      +0.23
-bun      aa-each            all     100          0.78                      +0.23
-bun      aa-inlined         1       100          1.04                      -0.05
-bun      aa-inlined         all     100          1.04                      -0.05
-bun      aa-setup-per-call  1       100          0.88                      +0.12
-bun      aa-setup-per-call  all     100          0.88                      +0.12
-node     aa-100us           1       100          0.95                      +0.05
-node     aa-100us           all     100          0.95                      +0.05
-node     aa-1us             1       100          0.97                      +0.03
-node     aa-1us             all     100          0.97                      +0.03
-node     aa-50ns            1       100          0.80                      +0.21
-node     aa-50ns            all     100          0.80                      +0.21
-node     aa-allocating      1       100          0.66                      +0.34
-node     aa-allocating      all     100          0.66                      +0.34
-node     aa-each            1       100          1.07                      -0.07
-node     aa-each            all     100          1.07                      -0.07
-node     aa-inlined         1       100          1.01                      -0.01
-node     aa-inlined         all     100          1.01                      -0.01
-node     aa-setup-per-call  1       100          0.12                      +0.88
-node     aa-setup-per-call  all     100          0.12                      +0.88
+runtime  body               repetitions  paired/unpaired variance  within-repetition corr
+bun      aa-100us           100          1.10                      -0.10
+bun      aa-1us             100          0.96                      +0.04
+bun      aa-50ns            100          1.04                      -0.04
+bun      aa-allocating      100          0.61                      +0.39
+bun      aa-each            100          0.78                      +0.23
+bun      aa-inlined         100          1.04                      -0.05
+bun      aa-setup-per-call  100          0.88                      +0.12
+node     aa-100us           100          0.95                      +0.05
+node     aa-1us             100          0.97                      +0.03
+node     aa-50ns            100          0.80                      +0.21
+node     aa-allocating      100          0.66                      +0.34
+node     aa-each            100          1.07                      -0.07
+node     aa-inlined         100          1.01                      -0.01
+node     aa-setup-per-call  100          0.12                      +0.88
 ```
 
 <!-- /docs -->
@@ -281,35 +267,21 @@ node     aa-setup-per-call  all     100          0.12                      +0.88
 
 ```text
 Record 1: pairing a repetition's processes
-runtime  body               report  repetitions  paired/unpaired variance  within-repetition corr
-bun      aa-100us           1       100          0.95                      +0.05
-bun      aa-100us           all     100          0.95                      +0.05
-bun      aa-1us             1       100          1.00                      -0.02
-bun      aa-1us             all     100          1.00                      -0.02
-bun      aa-50ns            1       100          1.03                      -0.03
-bun      aa-50ns            all     100          1.03                      -0.03
-bun      aa-allocating      1       100          0.86                      +0.14
-bun      aa-allocating      all     100          0.86                      +0.14
-bun      aa-each            1       100          1.04                      -0.04
-bun      aa-each            all     100          1.04                      -0.04
-bun      aa-inlined         1       100          1.00                      -0.02
-bun      aa-inlined         all     100          1.00                      -0.02
-bun      aa-setup-per-call  1       100          0.81                      +0.19
-bun      aa-setup-per-call  all     100          0.81                      +0.19
-node     aa-100us           1       100          0.96                      +0.08
-node     aa-100us           all     100          0.96                      +0.08
-node     aa-1us             1       100          1.05                      -0.05
-node     aa-1us             all     100          1.05                      -0.05
-node     aa-50ns            1       100          0.80                      +0.20
-node     aa-50ns            all     100          0.80                      +0.20
-node     aa-allocating      1       100          0.93                      +0.07
-node     aa-allocating      all     100          0.93                      +0.07
-node     aa-each            1       100          0.93                      +0.08
-node     aa-each            all     100          0.93                      +0.08
-node     aa-inlined         1       100          1.09                      -0.09
-node     aa-inlined         all     100          1.09                      -0.09
-node     aa-setup-per-call  1       100          1.19                      -0.19
-node     aa-setup-per-call  all     100          1.19                      -0.19
+runtime  body               repetitions  paired/unpaired variance  within-repetition corr
+bun      aa-100us           100          0.95                      +0.05
+bun      aa-1us             100          1.00                      -0.02
+bun      aa-50ns            100          1.03                      -0.03
+bun      aa-allocating      100          0.86                      +0.14
+bun      aa-each            100          1.04                      -0.04
+bun      aa-inlined         100          1.00                      -0.02
+bun      aa-setup-per-call  100          0.81                      +0.19
+node     aa-100us           100          0.96                      +0.08
+node     aa-1us             100          1.05                      -0.05
+node     aa-50ns            100          0.80                      +0.20
+node     aa-allocating      100          0.93                      +0.07
+node     aa-each            100          0.93                      +0.08
+node     aa-inlined         100          1.09                      -0.09
+node     aa-setup-per-call  100          1.19                      -0.19
 ```
 
 <!-- /docs -->
@@ -321,35 +293,21 @@ node     aa-setup-per-call  all     100          1.19                      -0.19
 
 ```text
 Record 1: pairing a repetition's processes
-runtime  body               report  repetitions  paired/unpaired variance  within-repetition corr
-bun      aa-100us           1       100          0.90                      +0.10
-bun      aa-100us           all     100          0.90                      +0.10
-bun      aa-1us             1       100          1.00                      +0.05
-bun      aa-1us             all     100          1.00                      +0.05
-bun      aa-50ns            1       100          1.00                      -0.00
-bun      aa-50ns            all     100          1.00                      -0.00
-bun      aa-allocating      1       100          0.59                      +0.42
-bun      aa-allocating      all     100          0.59                      +0.42
-bun      aa-each            1       100          1.00                      -0.00
-bun      aa-each            all     100          1.00                      -0.00
-bun      aa-inlined         1       100          1.00                      +0.01
-bun      aa-inlined         all     100          1.00                      +0.01
-bun      aa-setup-per-call  1       100          0.96                      +0.04
-bun      aa-setup-per-call  all     100          0.96                      +0.04
-node     aa-100us           1       100          1.16                      -0.16
-node     aa-100us           all     100          1.16                      -0.16
-node     aa-1us             1       100          0.56                      +0.43
-node     aa-1us             all     100          0.56                      +0.43
-node     aa-50ns            1       100          0.76                      +0.24
-node     aa-50ns            all     100          0.76                      +0.24
-node     aa-allocating      1       100          0.82                      +0.17
-node     aa-allocating      all     100          0.82                      +0.17
-node     aa-each            1       100          1.15                      -0.16
-node     aa-each            all     100          1.15                      -0.16
-node     aa-inlined         1       100          1.04                      -0.04
-node     aa-inlined         all     100          1.04                      -0.04
-node     aa-setup-per-call  1       100          0.93                      +0.07
-node     aa-setup-per-call  all     100          0.93                      +0.07
+runtime  body               repetitions  paired/unpaired variance  within-repetition corr
+bun      aa-100us           100          0.90                      +0.10
+bun      aa-1us             100          1.00                      +0.05
+bun      aa-50ns            100          1.00                      -0.00
+bun      aa-allocating      100          0.59                      +0.42
+bun      aa-each            100          1.00                      -0.00
+bun      aa-inlined         100          1.00                      +0.01
+bun      aa-setup-per-call  100          0.96                      +0.04
+node     aa-100us           100          1.16                      -0.16
+node     aa-1us             100          0.56                      +0.43
+node     aa-50ns            100          0.76                      +0.24
+node     aa-allocating      100          0.82                      +0.17
+node     aa-each            100          1.15                      -0.16
+node     aa-inlined         100          1.04                      -0.04
+node     aa-setup-per-call  100          0.93                      +0.07
 ```
 
 <!-- /docs -->
@@ -361,35 +319,21 @@ node     aa-setup-per-call  all     100          0.93                      +0.07
 
 ```text
 Record 1: pairing a repetition's processes
-runtime  body               report  repetitions  paired/unpaired variance  within-repetition corr
-bun      aa-100us           1       100          0.92                      +0.08
-bun      aa-100us           all     100          0.92                      +0.08
-bun      aa-1us             1       100          1.03                      -0.03
-bun      aa-1us             all     100          1.03                      -0.03
-bun      aa-50ns            1       100          1.00                      -0.00
-bun      aa-50ns            all     100          1.00                      -0.00
-bun      aa-allocating      1       100          0.71                      +0.29
-bun      aa-allocating      all     100          0.71                      +0.29
-bun      aa-each            1       100          1.02                      -0.02
-bun      aa-each            all     100          1.02                      -0.02
-bun      aa-inlined         1       100          1.00                      +0.03
-bun      aa-inlined         all     100          1.00                      +0.03
-bun      aa-setup-per-call  1       100          0.86                      +0.14
-bun      aa-setup-per-call  all     100          0.86                      +0.14
-node     aa-100us           1       100          0.91                      +0.09
-node     aa-100us           all     100          0.91                      +0.09
-node     aa-1us             1       100          1.12                      -0.12
-node     aa-1us             all     100          1.12                      -0.12
-node     aa-50ns            1       100          1.03                      -0.03
-node     aa-50ns            all     100          1.03                      -0.03
-node     aa-allocating      1       100          0.91                      +0.09
-node     aa-allocating      all     100          0.91                      +0.09
-node     aa-each            1       100          1.05                      -0.06
-node     aa-each            all     100          1.05                      -0.06
-node     aa-inlined         1       100          1.00                      +0.00
-node     aa-inlined         all     100          1.00                      +0.00
-node     aa-setup-per-call  1       100          0.84                      +0.17
-node     aa-setup-per-call  all     100          0.84                      +0.17
+runtime  body               repetitions  paired/unpaired variance  within-repetition corr
+bun      aa-100us           100          0.92                      +0.08
+bun      aa-1us             100          1.03                      -0.03
+bun      aa-50ns            100          1.00                      -0.00
+bun      aa-allocating      100          0.71                      +0.29
+bun      aa-each            100          1.02                      -0.02
+bun      aa-inlined         100          1.00                      +0.03
+bun      aa-setup-per-call  100          0.86                      +0.14
+node     aa-100us           100          0.91                      +0.09
+node     aa-1us             100          1.12                      -0.12
+node     aa-50ns            100          1.03                      -0.03
+node     aa-allocating      100          0.91                      +0.09
+node     aa-each            100          1.05                      -0.06
+node     aa-inlined         100          1.00                      +0.00
+node     aa-setup-per-call  100          0.84                      +0.17
 ```
 
 <!-- /docs -->
@@ -401,33 +345,20 @@ node     aa-setup-per-call  all     100          0.84                      +0.17
 
 ```text
 Record 1: pairing a repetition's processes
-runtime  body               report  repetitions  paired/unpaired variance  within-repetition corr
-bun      aa-100us           1       100          0.85                      +0.17
-bun      aa-100us           all     100          0.85                      +0.17
-bun      aa-1us             1       100          0.90                      +0.11
-bun      aa-1us             all     100          0.90                      +0.11
-bun      aa-50ns            1       100          0.51                      +0.49
-bun      aa-50ns            all     100          0.51                      +0.49
-bun      aa-each            1       100          0.96                      +0.04
-bun      aa-each            all     100          0.96                      +0.04
-bun      aa-inlined         1       100          0.88                      +0.12
-bun      aa-inlined         all     100          0.88                      +0.12
-bun      aa-setup-per-call  1       100          0.82                      +0.18
-bun      aa-setup-per-call  all     100          0.82                      +0.18
-node     aa-100us           1       100          0.35                      +0.65
-node     aa-100us           all     100          0.35                      +0.65
-node     aa-1us             1       100          0.29                      +0.71
-node     aa-1us             all     100          0.29                      +0.71
-node     aa-50ns            1       100          0.32                      +0.68
-node     aa-50ns            all     100          0.32                      +0.68
-node     aa-allocating      1       100          1.03                      -0.03
-node     aa-allocating      all     100          1.03                      -0.03
-node     aa-each            1       100          1.06                      -0.06
-node     aa-each            all     100          1.06                      -0.06
-node     aa-inlined         1       100          0.95                      +0.04
-node     aa-inlined         all     100          0.95                      +0.04
-node     aa-setup-per-call  1       100          0.64                      +0.36
-node     aa-setup-per-call  all     100          0.64                      +0.36
+runtime  body               repetitions  paired/unpaired variance  within-repetition corr
+bun      aa-100us           100          0.85                      +0.17
+bun      aa-1us             100          0.90                      +0.11
+bun      aa-50ns            100          0.51                      +0.49
+bun      aa-each            100          0.96                      +0.04
+bun      aa-inlined         100          0.88                      +0.12
+bun      aa-setup-per-call  100          0.82                      +0.18
+node     aa-100us           100          0.35                      +0.65
+node     aa-1us             100          0.29                      +0.71
+node     aa-50ns            100          0.32                      +0.68
+node     aa-allocating      100          1.03                      -0.03
+node     aa-each            100          1.06                      -0.06
+node     aa-inlined         100          0.95                      +0.04
+node     aa-setup-per-call  100          0.64                      +0.36
 ```
 
 <!-- /docs -->

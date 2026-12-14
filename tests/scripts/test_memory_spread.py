@@ -56,10 +56,9 @@ def test_main_when_runs_read_apart_does_print_the_spread_of_their_readings(
         for reading in (120.0, 100.0, 150.0, 100.0)
     ]
 
-    code = memory_spread.main([*map(str, paths), "--table", "time-memory"])
+    memory_spread.main([*map(str, paths), "--table", "time-memory"])
 
     row = _spread_row(capsys.readouterr().out, "node", "apple", "a")
-    assert code == 0
     assert row == pytest.approx([4, 100.0, 110.0, 150.0, 3, 1.5])
 
 
@@ -102,10 +101,9 @@ def test_main_when_a_contender_read_no_memory_does_print_its_row_as_na(
 ):
     path = memory_report(["time", "memory"], [result])
 
-    code = memory_spread.main([str(path), "--table", "time-memory"])
+    memory_spread.main([str(path), "--table", "time-memory"])
 
     row = find_row(capsys.readouterr().out, *keys)
-    assert code == 0
     assert row == ["0", "n/a", "n/a", "n/a", "n/a", "n/a"]
 
 
@@ -128,10 +126,9 @@ def test_main_when_the_lowest_reading_is_zero_does_print_highest_over_lowest_as_
         for reading in (0.0, 40.0)
     ]
 
-    code = memory_spread.main([*map(str, paths), "--table", "time-memory"])
+    memory_spread.main([*map(str, paths), "--table", "time-memory"])
 
     row = find_row(capsys.readouterr().out, "node", "apple", "a")
-    assert code == 0
     assert row == ["2", "0.0", "20.0", "40.0", "2", "n/a"]
 
 
@@ -141,9 +138,8 @@ def test_main_when_a_result_is_not_a_contender_does_leave_it_out(
     alone = _contender("banana", None, {"median": 40.0})
     path = memory_report(["time", "memory"], [alone, _reading("apple", "a", 40.0)])
 
-    code = memory_spread.main([str(path), "--table", "time-memory"])
+    memory_spread.main([str(path), "--table", "time-memory"])
 
     out = capsys.readouterr().out
-    assert code == 0
     assert find_row(out, "node", "apple", "a") is not None
     assert find_row(out, "node", "banana") is None

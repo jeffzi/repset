@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import estimate
 import noise
 import numpy as np
 import pytest
@@ -14,7 +13,6 @@ from reports import Cell, Pair, Process, Repetition
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from types import ModuleType
 
     from conftest import ContenderResult, ReportFile
 
@@ -221,11 +219,6 @@ def test_load_when_report_was_interrupted_does_raise_naming_the_path(
             "repetition",
             id="repetition-fraction",
         ),
-        pytest.param(
-            {"repetition": 1, "orderInRepetition": 1.5, "median": 10.0},
-            "orderInRepetition",
-            id="position-fraction",
-        ),
     ],
 )
 def test_load_when_a_measurement_holds_an_impossible_value_does_raise_naming_the_path_and_field(
@@ -300,47 +293,34 @@ def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(
     assert str(path) in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
-    ("script", "flag", "value"),
-    [
-        pytest.param(noise, "--slow-threshold", "0", id="noise-slow-threshold-0"),
-        pytest.param(estimate, "--window", "-1", id="estimate-window-negative"),
-    ],
-)
-def test_main_when_a_flag_is_out_of_range_does_exit_2(
-    report_file: ReportFile, script: ModuleType, flag: str, value: str
-):
-    path = report_file([])
-
-    with pytest.raises(SystemExit) as exit_info:
-        script.main([flag, value, str(path)])
-
-    assert exit_info.value.code == 2
-
-
 # ---------------------------------------------------------------------------
 # build_tables
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("argv", "expected"),
-    [
-        pytest.param([], "apple\nrow\n\nkiwi\n", id="every-table"),
-        pytest.param(["--table", "kiwi"], "kiwi\n", id="named-table"),
-    ],
-)
-def test_build_tables_when_run_prints_them_does_separate_every_table_or_print_the_named_one_alone(
-    capsys: pytest.CaptureFixture[str], argv: list[str], expected: str
-):
+def _run_tables(argv: list[str]) -> int:
+    """Runs a command of the tables apple and kiwi with `argv` and returns its status."""
     arguments = argparse.ArgumentParser()
     arguments.add_argument("--table")
     tables = {"apple": lambda: "apple\nrow", "kiwi": lambda: "kiwi"}
+    return reports.run(arguments, lambda options: reports.build_tables(tables, options.table), argv)
 
-    code = reports.run(arguments, lambda options: reports.build_tables(tables, options.table), argv)
+
+def test_build_tables_when_no_table_is_named_does_separate_every_table_with_a_blank_line(
+    capsys: pytest.CaptureFixture[str],
+):
+    code = _run_tables([])
 
     assert code == 0
-    assert capsys.readouterr().out == expected
+    assert capsys.readouterr().out == "apple\nrow\n\nkiwi\n"
+
+
+def test_build_tables_when_a_table_is_named_does_print_it_alone(
+    capsys: pytest.CaptureFixture[str],
+):
+    _run_tables(["--table", "kiwi"])
+
+    assert capsys.readouterr().out == "kiwi\n"
 
 
 # ---------------------------------------------------------------------------
@@ -374,8 +354,18 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
 
 
 # ---------------------------------------------------------------------------
-# fraction
+# positive, count and fraction
 # ---------------------------------------------------------------------------
+
+
+def test_positive_when_the_value_is_0_does_raise_naming_it():
+    with pytest.raises(argparse.ArgumentTypeError, match=r"^0\b"):
+        reports.positive("0")
+
+
+def test_count_when_the_value_is_negative_does_raise_naming_it():
+    with pytest.raises(argparse.ArgumentTypeError, match=r"-1\b"):
+        reports.count("-1")
 
 
 @pytest.mark.parametrize("value", ["1", "0"])

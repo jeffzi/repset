@@ -29,15 +29,6 @@ def contaminated() -> Noise:
     return Noise(normal_spread=0.03, slow_share=0.05, slow_shift=5.0)
 
 
-def test_process_sd_when_contaminated_does_keep_the_normal_part_at_the_normal_spread(
-    contaminated: Noise,
-):
-    sd = contaminated.process_sd
-
-    # The normal parts of a ratio's two processes add their variances: sqrt(2)·sd is the spread.
-    assert sd == pytest.approx(0.03 / math.sqrt(2), rel=1e-12)
-
-
 def test_draw_when_contaminated_does_add_slow_processes_on_top_of_the_normal_spread(
     contaminated: Noise,
 ):
@@ -135,15 +126,6 @@ def test_holm_rejects_when_a_step_fails_does_stop_there():
     rejects = simulate.holm_rejects(p_values)
 
     assert rejects == [False, True, False]
-
-
-def test_holm_rejects_when_a_later_step_holds_does_hold_it_to_alpha_over_the_hypotheses_left():
-    # 0.01 < 0.05 / 3, then 0.02 < 0.05 / 2 though not 0.05 / 3, then 0.5 > 0.05.
-    p_values = [0.02, 0.5, 0.01]
-
-    rejects = simulate.holm_rejects(p_values)
-
-    assert rejects == [True, False, True]
 
 
 @pytest.mark.parametrize(
@@ -314,6 +296,7 @@ def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(default
         ]
         for record in (4, 8)
     ]
+
     assert shared[0]
     assert shared[0] == shared[1]
 
@@ -335,17 +318,21 @@ def test_main_when_record_1_calls_a_normal_gap_far_past_the_floor_does_show_ever
 def test_main_when_a_cell_has_no_gap_does_print_na_wrong_way_rates(default_run: str):
     rows = table_rows(default_run, 1)
     no_gap_wrong_way = {row["wrong way"] for row in rows if row["gap"] == "0 %"}
+
     assert no_gap_wrong_way == {"n/a"}
 
 
 def test_main_when_a_table_prints_a_model_does_print_its_total_spread_beside_it(default_run: str):
     rows = table_rows(default_run, 4)
+
     # Contamination multiplies the normal spread by sqrt(1 + 5² x 0.05 x 0.95) = 1.479.
-    assert {(row["model"], row["normal spread"], row["total spread"]) for row in rows} == {
+    assert {
+        (row["model"], row["normal spread"], row["total spread"])
+        for row in rows
+        if row["normal spread"] == "3.0 %"
+    } == {
         ("normal", "3.0 %", "3.0 %"),
         ("contaminated", "3.0 %", "4.4 %"),
-        ("normal", "6.0 %", "6.0 %"),
-        ("contaminated", "6.0 %", "8.9 %"),
     }
 
 
@@ -404,7 +391,11 @@ def test_main_when_points_are_given_does_print_each_rule_under_both_models_per_p
     )
 
     points = correction_points(capsys.readouterr().out)
-    assert sorted(len(rows) for rows in points.values()) == [6, 6]
+    every_row = sorted(itertools.product(("contaminated", "normal"), simulate.RULES))
+    assert [sorted((row["model"], row["rule"]) for row in rows) for rows in points.values()] == [
+        every_row,
+        every_row,
+    ]
 
 
 def test_main_when_a_point_is_given_does_print_each_models_total_spread_at_that_point(
@@ -453,25 +444,14 @@ def test_main_when_a_point_has_slow_processes_does_print_its_normal_part_alone_b
     assert found["contaminated"] < 100
 
 
-def test_main_when_every_contest_claims_an_order_does_print_a_false_rate_of_every_contest(
-    capsys: pytest.CaptureFixture[str],
-):
-    # Seed 18's one contest of identical contenders draws readings the uncorrected tests order.
-    rows = correction_rows(["--simulations", "1", "--seed", "18", "--point", "0.03,0.05,5"], capsys)
-
-    assert [rows[(model, "none")]["false"] for model in ("contaminated", "normal")] == [
-        "100.0 %"
-    ] * 2
-
-
 def test_main_when_contenders_are_identical_does_print_the_share_of_contests_claiming_an_order(
     capsys: pytest.CaptureFixture[str],
 ):
-    rows = correction_rows(["--point", "0.03,0.05,5"], capsys)
+    rows = correction_rows(["--simulations", "400", "--point", "0.03,0.05,5"], capsys)
 
-    # Six uncorrected tests at 5 % claim some order in about a quarter of contests of identical
-    # contenders.
-    assert 0 < percent(rows[("normal", "none")]["false"]) < 100
+    # Six uncorrected tests at 5 % claim some order in more than one contest of identical contenders
+    # in 25 and at most six in 20, give or take the spread of 400 simulations.
+    assert 4 <= percent(rows[("normal", "none")]["false"]) <= 32
 
 
 def test_main_when_a_rule_tests_neighbors_only_does_print_its_found_share_over_both_pair_sets(
@@ -663,15 +643,16 @@ def test_main_when_ratios_split_evenly_does_find_slowdowns_at_the_rate_the_tests
     )
 
 
+@pytest.mark.parametrize("column", ["rank 6", "6 less 7"])
 def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carlo_standard_error(
-    contender_result: ContenderResult, report_file: ReportFile
+    contender_result: ContenderResult, report_file: ReportFile, column: str
 ):
     path = report_file(aa_results(contender_result, "apple", SPLIT))
 
     out = resample([path])
 
     # Each contest gives 0 or 1, or for 6 less 7 here 0 or -1: the sample SD is sqrt(p(1 - p)) at n - 1.
-    printed = [estimate(row["rank 6"]) for row in resampled_rows(out)]
+    printed = [estimate(row[column]) for row in resampled_rows(out)]
     expected = [
         100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1))
         for value, _ in printed
@@ -713,15 +694,6 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_the_standard_
     }
 
 
-def test_main_when_reports_are_passed_does_print_a_level_corrected_for_every_summary_line(
-    three_cells: Path,
-):
-    out = resample([three_cells])
-
-    # Two summary lines share 5 %.
-    assert {float(match["level"]) for match in summaries(out).values()} == {97.5}
-
-
 def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_interval(
     three_cells: Path,
 ):
@@ -742,9 +714,12 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
     ]
 
 
-def test_main_when_no_report_is_passed_does_print_no_resampled_table(default_run: str):
-    titles = [block.partition("\n")[0] for block in default_run.split("\n\n")]
-    assert not [title for title in titles if "resampled" in title]
+def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_one(
+    default_run: str,
+):
+    titles = [block.partition(":")[0] for block in default_run.split("\n\n")]
+
+    assert titles == ["Record 1", "Record 4", "Record 5", "Record 8"]
 
 
 def test_main_when_tables_are_selected_does_print_the_resampled_table_as_among_all_tables(

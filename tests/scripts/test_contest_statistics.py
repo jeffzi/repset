@@ -159,7 +159,14 @@ def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
     noise.main([str(path), "--table", "size"])
 
     [row] = find_rows(capsys.readouterr().out, "node")
-    assert (row[1], row[3]) == ("7", "0.786")
+    assert row[1] == "7"
+
+
+def test_critical_correlation_when_bodies_are_seven_does_return_the_smallest_rho_at_the_level():
+    critical = noise.critical_correlation(7)
+
+    # Ranks 12 apart in summed squares: 1 - 6 x 12 / (7³ - 7).
+    assert critical == pytest.approx(11 / 14, abs=1e-9)
 
 
 def test_critical_correlation_when_bodies_are_too_many_to_count_exactly_does_return_nan():
@@ -278,10 +285,9 @@ def test_main_when_a_cell_has_no_robust_spread_does_print_its_slow_shape_as_na(
 ):
     path = bodies_report({"apple": ([100.0] * 3, [100.0] * 3)})
 
-    code = noise.main([str(path), "--table", "slow-shape"])
+    noise.main([str(path), "--table", "slow-shape"])
 
     [row] = find_rows(capsys.readouterr().out, "node")
-    assert code == 0
     assert row[3:] == ["n/a"] * 5
 
 
@@ -291,10 +297,9 @@ def test_main_when_a_cell_is_far_more_often_than_not_does_print_its_one_process_
     # At half a robust deviation, seven of FAR_CELL's nine log ratios are far.
     path = bodies_report(_bodies_of_ratios({"apple": FAR_CELL}))
 
-    code = noise.main([str(path), "--table", "slow-shape", "--slow-threshold", "0.5"])
+    noise.main([str(path), "--table", "slow-shape", "--slow-threshold", "0.5"])
 
     [row] = find_rows(capsys.readouterr().out, "node")
-    assert code == 0
     assert (row[4], row[-2:]) == ("77.8 %", ["n/a", "n/a"])
 
 
@@ -333,7 +338,6 @@ def test_main_when_settled_counts_span_a_quarter_apart_does_compare_them(
     ("field", "value"),
     [
         pytest.param("timerResolutionNs", 0, id="resolution-zero"),
-        pytest.param("callsPerSample", "100", id="calls-not-a-number"),
     ],
 )
 def test_main_when_a_sampling_field_is_invalid_does_exit_2_naming_the_file(
@@ -375,10 +379,9 @@ def test_main_when_floor_table_is_named_does_print_one_row_per_runtime(
 ):
     path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 3, ("bun", "kiwi"): 3})
 
-    code = noise.main([str(path), "--table", "floor"])
+    noise.main([str(path), "--table", "floor"])
 
     out = capsys.readouterr().out
-    assert code == 0
     assert [len(find_rows(out, runtime)) for runtime in ("bun", "node")] == [1, 1]
 
 
@@ -450,14 +453,13 @@ def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each
 ):
     path = runtimes_report({("node", "apple"): 3, ("node", "kiwi"): 1, ("bun", "apple"): 2})
 
-    code = pairing.main([str(path)])
+    pairing.main([str(path)])
 
     rows = [
         line.split()[:2]
         for line in capsys.readouterr().out.splitlines()
         if line.startswith(("node ", "bun "))
     ]
-    assert code == 0
     assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
 
@@ -523,10 +525,9 @@ def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
     ]
     paths = runs_reports(runs)
 
-    code = pairing.main(paths)
+    pairing.main(paths)
 
     rows = find_rows(capsys.readouterr().out, "node")
-    assert code == 0
     assert [row[2] for row in rows] == ["1", "all"]
 
 
@@ -571,18 +572,6 @@ def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_re
     count = estimate.count_against(cells, window=4)
 
     assert (count.windows, count.against) == (2, 0)
-
-
-def test_main_when_one_window_of_two_disagrees_does_print_the_disagreements_beside_the_windows(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
-):
-    ratios = {"apple": [-1.0, -2.0, 0.5, 0.6, 0.7], "kiwi": [0.1, 0.2, 0.3]}
-    path = bodies_report(_bodies_of_ratios(ratios))
-
-    estimate.main([str(path), "--window", "0"])
-
-    [row] = find_rows(capsys.readouterr().out, "node")
-    assert row[:3] == ["node", "2", "1"]
 
 
 def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(

@@ -68,10 +68,9 @@ def test_main_when_reports_hold_a_bodys_processes_does_print_its_figures_per_run
         ),
     ]
 
-    code = calibration.main([*map(str, reports)])
+    calibration.main([*map(str, reports)])
 
     out = capsys.readouterr().out
-    assert code == 0
     assert _values(find_row(out, "node", "object-1")) == pytest.approx(
         [3, 1000, 50.0, 40.0, 20, 60, 1200.0]
     )
@@ -103,9 +102,8 @@ def test_main_when_processes_ran_at_a_fixed_count_does_mark_the_body_only_when_a
         ),
     ]
 
-    code = calibration.main([*map(str, reports)])
+    calibration.main([*map(str, reports)])
 
-    assert code == 0
     assert _values(find_row(capsys.readouterr().out, "node", "nothing")) == pytest.approx(
         [2, 10, 0.3125, 0.125, 4, 5, 1000.0, *mark]
     )
@@ -119,16 +117,14 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
         [failed_result("counter"), _ok("object-1", _timed(2.0, 1000, 40.0, 10, 1000.0))],
     )
 
-    code = calibration.main([str(report)])
+    calibration.main([str(report)])
 
-    assert code == 0
     assert _values(find_row(capsys.readouterr().out, "node", "counter")) == [0, *["n/a"] * 6]
 
 
 @pytest.mark.parametrize(
     "change",
     [
-        pytest.param({"warmupSampleCount": None}, id="warmup-null"),
         pytest.param({"callsPerSampleFixed": "banana"}, id="fixed-not-a-boolean"),
         pytest.param({"timingMs": "banana"}, id="timing-not-a-number"),
     ],

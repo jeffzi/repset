@@ -146,6 +146,15 @@ export function errorOf(written: unknown, end: RunEnd, places: Places): string {
     : howRunEnded("the process", end);
 }
 
+/** The value `text` holds as JSON; `undefined` when it is not JSON. */
+function jsonIn(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Reads one kept line: what it names, then what its pass read or the error it holds.
  *
@@ -160,12 +169,7 @@ export function parsedKeptLine<Identity extends object, Outcome extends object>(
   identityOf: (value: unknown) => Identity | undefined,
   outcomeOf: (value: unknown, identity: Identity) => Outcome | undefined,
 ): (Identity & Outcome) | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
+  const value = jsonIn(text);
   const identity = identityOf(value);
   if (identity === undefined) return undefined;
   const outcome = outcomeOf(value, identity);
@@ -190,6 +194,11 @@ export function nonEmptyLines(path: string): string[] {
   return readFileSync(path, "utf8")
     .split("\n")
     .filter((line) => line !== "");
+}
+
+/** The error that line `at`, counted from 0, of the kept file `name` is not a kept line. */
+function notKeptLine(name: string, at: number): Error {
+  return new Error(`${name}, line ${String(at + 1)}: not a kept line`);
 }
 
 /**
@@ -218,7 +227,7 @@ export function keptLinesIn<Line extends { readonly round: number }>(
   return names.flatMap((name) =>
     nonEmptyLines(join(dir, name)).flatMap((text, at) => {
       const line = lineFrom(text, name);
-      if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
+      if (line === undefined) throw notKeptLine(name, at);
       return accepted.has(line.round) ? [line] : [];
     }),
   );
@@ -317,7 +326,7 @@ export function markRound(dir: string, round: number, processes: number): void {
  * so one cut short between the two steps is kept twice rather than lost.
  *
  * @param dir - The directory that keeps the lines.
- * @throws SyntaxError When a kept line is not JSON.
+ * @throws Error naming the file and the line when a kept line is not JSON.
  * @throws The filesystem error from reading or writing a kept file or the rejected directory.
  */
 export function setAsideUnaccepted(dir: string): void {
@@ -327,8 +336,10 @@ export function setAsideUnaccepted(dir: string): void {
     const path = join(dir, name);
     const kept: string[] = [];
     const aside: string[] = [];
-    for (const line of nonEmptyLines(path)) {
-      const round = Number(property(JSON.parse(line), "round"));
+    for (const [at, line] of nonEmptyLines(path).entries()) {
+      const value = jsonIn(line);
+      if (value === undefined) throw notKeptLine(name, at);
+      const round = Number(property(value, "round"));
       (accepted.has(round) ? kept : aside).push(line);
     }
     if (aside.length === 0) continue;

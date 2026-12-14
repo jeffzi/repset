@@ -123,6 +123,17 @@ describe("errorOf", () => {
 });
 
 describe("setAsideUnaccepted", () => {
+  it("throws naming the file and the line that is not JSON", () => {
+    const dir = temporaryDir(DIR_PREFIX);
+    writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":\n');
+
+    const error = errorOf(() => {
+      setAsideUnaccepted(dir);
+    });
+
+    expect(error.message).toMatch(wordsInOrder("banana.jsonl", "line 2"));
+  });
+
   it("leaves a directory that does not exist uncreated", () => {
     const dir = join(temporaryDir(DIR_PREFIX), "banana");
 

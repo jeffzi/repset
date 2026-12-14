@@ -62,15 +62,16 @@ pre-push:
     test:
       priority: 1
       run: mise exec -- task test
-    # check fixes files and exits 0, so a rewrite would only fail in CI.
+    # check fixes files, writes new tables and exits 0, so either would only fail in CI.
     check:
       priority: 2
       run: |
-        before=$(git diff)
+        changes() { git diff; git ls-files --others --exclude-standard; }
+        before=$(changes)
         status=0
         mise exec -- task check || status=$?
-        if [ "$before" != "$(git diff)" ]; then
-          echo "task check rewrote files: commit the fixes, then push again" >&2
+        if [ "$before" != "$(changes)" ]; then
+          echo "task check rewrote or created files: commit them, then push again" >&2
           exit 1
         fi
         exit "$status"

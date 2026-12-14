@@ -18,9 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  runtime:
-    name: Runtime dependencies
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+  audit:
+    name: Dependencies
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -31,19 +30,8 @@ jobs:
         with:
           install_args: --locked node
       - name: Audit runtime dependencies for known vulnerabilities
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: npm audit --omit=dev
-
-  all:
-    name: All dependencies
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
-        with:
-          install_args: --locked node
       - name: Audit all dependencies for known vulnerabilities
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: npm audit

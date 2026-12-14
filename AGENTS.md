@@ -40,8 +40,8 @@ this file. It is gitignored for personal, machine-specific preferences and never
   report.
 - `task fixtures` — regenerate `tests/fixtures/signed-rank.json` from
   `scripts/signed-rank-fixtures.py`, with the Python and scipy that `mise.lock` and `uv.lock` pin
-- `task check-package` — pack the package, install it in an empty app, import every entry and run
-  the installed `repset --version` once, which loads the command's static imports. CI runs it.
+- `task check-package` — pack the package, install it in an empty app, import the package entry and
+  run the installed `repset --version` once, which loads the command's static imports. CI runs it.
 - `task -x timing-gate -- <base> <head>` — compare repset's timings at two revisions with gymrat,
   run from the head checkout. gymrat builds each revision in its own worktree, then alternates their
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and

@@ -16,13 +16,19 @@
  * straight to the gate's stderr.
  *
  * The gate exits 0 when no regression is confirmed, 1 when one is, and 2 when it gives no verdict:
- * gymrat failed, a document could not be saved, or the arguments were wrong. Run through Task,
- * pass `-x` (`task -x timing-gate`) so Task passes the status through instead of its own 201.
+ * gymrat failed, an earlier run's file could not be removed, a document could not be saved, or the
+ * arguments were wrong. Run through Task, pass `-x` (`task -x timing-gate`) so Task passes the
+ * status through instead of its own 201.
+ *
  * When `TIMING_GATE_OUTPUT_DIR` names a directory, the gate writes each compare's JSON document
  * there as `first-compare.json` and `second-compare.json`, then its verdict, `pass` or
- * `regressed`, to `verdict.txt`. A crash around the gate also exits 1 but writes no verdict.
+ * `regressed`, to `verdict.txt`. It first removes those three files, left by an earlier run, before
+ * it checks its arguments or runs a compare, and leaves the directory's other files alone. So after
+ * a run that gives no verdict there is no `verdict.txt`, and any compare document there is the
+ * run's own, unless the removal itself failed. A crash around the gate also exits 1 but writes no
+ * verdict; a crash before the gate starts, such as a module that fails to load, removes nothing.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isRecord, property, thrownMessage } from "../../src/utils.js";
@@ -38,6 +44,8 @@ interface GateInput {
   readonly print: (text: string) => void;
   /** Keeps a file the gate produces: each compare's JSON document, then the verdict. */
   readonly save: (file: string, content: string) => void;
+  /** Removes a file an earlier run kept, if there is one. */
+  readonly remove: (file: string) => void;
 }
 
 type CompareName = "first" | "second";
@@ -50,6 +58,16 @@ export const OUTPUT_DIR_VAR = "TIMING_GATE_OUTPUT_DIR";
  * reads it to tell the gate's status 1 from a crash around the gate that also exits 1.
  */
 const VERDICT_FILE = "verdict.txt";
+
+function compareFile(name: CompareName): string {
+  return `${name}-compare.json`;
+}
+
+/**
+ * Every file a run can keep. `runGate` removes an earlier run's copies of exactly these, so one left
+ * out would be read as the current run's.
+ */
+const KEPT_FILES: readonly string[] = [VERDICT_FILE, compareFile("first"), compareFile("second")];
 
 /** The gate's exit status when it gives no verdict: gymrat failed, or the gate could not run. */
 const NO_VERDICT = 2;
@@ -175,7 +193,7 @@ function confirmRegressions(
       throw new Error(`${subject}: ${thrownMessage(error)}`, { cause: error });
     }
     const found = run.status === 0 ? new Map<string, number | null>() : regressions(subject, run);
-    save(`${name}-compare.json`, run.stdout);
+    save(compareFile(name), run.stdout);
     return found;
   };
   const firstRegressions = compare("first");
@@ -196,31 +214,34 @@ function confirmRegressions(
 }
 
 /**
- * Runs the gate on the command line's two revisions: compares the base with the head through
- * gymrat, and once more when the first compare's gate trips.
+ * Runs the gate on the command line's two revisions: removes the files an earlier run kept,
+ * compares the base with the head through gymrat, and once more when the first compare's gate trips.
+ * The removal comes before every check, so a run that ends early cannot leave an earlier run's
+ * verdict or compare document to be read as its own.
  *
  * @param args - The arguments after the script's path: the base revision, then the head.
- * @param input - The gymrat runner, where to print and where to save each compare's document and
- *   the verdict.
+ * @param input - The gymrat runner, where to print, how to remove an earlier run's files and where
+ *   to save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
- *   no verdict: `args` does not hold exactly two revisions, gymrat failed, or a document could not
- *   be saved. Before returning 2 it prints the usage, which compare failed and how it ended, or the
- *   error.
+ *   no verdict: an earlier run's file could not be removed, `args` does not hold exactly two
+ *   revisions, gymrat failed, or a document could not be saved. Before returning 2 it prints the
+ *   usage, which compare failed and how it ended, or the error.
  * @throws The error `print` throws.
  */
 export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
   const [base, head, ...rest] = args;
-  if (base === undefined || head === undefined || rest.length > 0) {
-    input.print("usage: gate.ts <base> <head>");
-    return NO_VERDICT;
-  }
   try {
+    for (const file of KEPT_FILES) input.remove(file);
+    if (base === undefined || head === undefined || rest.length > 0) {
+      input.print("usage: gate.ts <base> <head>");
+      return NO_VERDICT;
+    }
     const status = confirmRegressions(base, head, input);
     input.save(VERDICT_FILE, status === 1 ? "regressed\n" : "pass\n");
     return status;
   } catch (error) {
     // Exit 1 must mean a confirmed regression and nothing else, so every other failure, a
-    // document that cannot be saved included, ends as no verdict.
+    // file that cannot be removed or saved included, ends as no verdict.
     input.print(thrownMessage(error));
     return NO_VERDICT;
   }
@@ -244,7 +265,23 @@ export function documentSaver(
   };
 }
 
+/**
+ * The remover of each file an earlier run kept in `outputDir`, under the file's name.
+ *
+ * @param outputDir - The directory to remove from; unset or empty when the gate keeps no files.
+ * @returns The remover, which removes nothing when `outputDir` is unset or empty, or when the file
+ *   or the directory does not exist. The remover throws the filesystem error from removing the file,
+ *   such as when `outputDir` is not a directory.
+ */
+export function documentRemover(outputDir: string | undefined): (file: string) => void {
+  if (outputDir === undefined || outputDir === "") return () => {};
+  return (file) => {
+    rmSync(join(outputDir, file), { force: true });
+  };
+}
+
 if (import.meta.main) {
+  const outputDir = process.env[OUTPUT_DIR_VAR];
   const headCheckout = join(import.meta.dirname, "..", "..");
   process.exitCode = runGate(process.argv.slice(2), {
     // cwd: gymrat reads the head checkout's `gymrat.toml` from its working directory.
@@ -256,6 +293,7 @@ if (import.meta.main) {
     print: (text) => {
       process.stdout.write(`${text}\n`);
     },
-    save: documentSaver(process.env[OUTPUT_DIR_VAR]),
+    save: documentSaver(outputDir),
+    remove: documentRemover(outputDir),
   });
 }

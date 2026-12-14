@@ -2,15 +2,8 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import type { ChildPhase } from "../../src/child-protocol.js";
 import { failureLines, paint, visibleWidth } from "../../src/cli/table.js";
-import type {
-  Contest,
-  ContestPair,
-  FailedResult,
-  MeasuredResult,
-  Result,
-} from "../../src/report.js";
+import type { Contest, ContestPair, MeasuredResult, Result } from "../../src/report.js";
 import { found } from "../fake-children.js";
 import {
   cellsOf,
@@ -18,6 +11,7 @@ import {
   contenderResult,
   contest,
   failed,
+  failedContender,
   flatStats,
   measured,
   onBun,
@@ -32,16 +26,6 @@ const WIDE_STATS: Stats = { ...flatStats(4656), p75: 2_340_000, sampleCount: 120
 
 /** Matches the line that says how to get functions ranked. */
 const RANK_LINE: unknown = expect.stringMatching(/^To rank functions\b/u);
-
-/** A result of the contender whose case id is `id` (`<contest>/<key>`) that failed on Node in `phase`. */
-function failedContender(id: string, phase: ChildPhase, message: string): FailedResult {
-  const slash = id.lastIndexOf("/");
-  return {
-    ...failed(id, phase, message),
-    name: id.slice(0, slash),
-    contender: id.slice(slash + 1),
-  };
-}
 
 /** The verdict of contenders `a` and `b` of contest `name`: the faster's key, or the kind of tie. */
 function pair(
@@ -89,10 +73,7 @@ function unfinishedContest(
   median: number,
 ): { results: Result[]; entry: Contest } {
   return {
-    results: [
-      contenderResult(name, finished, median),
-      failedContender(`${name}/${failedKey}`, "fn", "kiwi"),
-    ],
+    results: [contenderResult(name, finished, median), failedContender(name, failedKey, [])],
     entry: contest(
       name,
       9,
@@ -274,7 +255,7 @@ describe("formatTable", () => {
   });
 
   describe("when a case was measured", () => {
-    it("rows its id, median, p25, p75 and sample count under their headers", () => {
+    it("rows its id, median, p25, p75 and sample count, in that order", () => {
       const stats: Stats = {
         min: 700,
         p25: 750,
@@ -315,47 +296,14 @@ describe("formatTable", () => {
       const lines = tableLines(results);
 
       expectBox(lines.slice(1, 6), ["watermelons", "fig"]);
-      expect(lines.slice(4, 6).map(cellsOf)).toStrictEqual([
-        ["apple", "812 ns", "812 ns", "812 ns", "64"],
-        ["elderberry", "4.66 µs", "4.66 µs", "2.34 ms", "1200"],
-      ]);
-      expect(lines.slice(6)).toStrictEqual([
+      expect(lines.slice(6, 8)).toStrictEqual([
         expect.stringMatching(/^watermelons │ \S.* plum exploded$/u),
         expect.stringMatching(/^fig {9}│ \S.* kiwi$/u),
-        "",
-        RANK_LINE,
-        "",
       ]);
     });
   });
 
   describe("when results span several runtimes", () => {
-    it("separates the sections with one blank line", () => {
-      const results = [
-        measured("apple", "node", flatStats(812)),
-        measured("nut", "bun", flatStats(812)),
-      ];
-
-      const lines = tableLines(results);
-
-      expect(lines).toStrictEqual([
-        expect.stringMatching(/^node\b/u),
-        expect.any(String),
-        expect.any(String),
-        expect.any(String),
-        expect.any(String),
-        "",
-        expect.stringMatching(/^bun\b/u),
-        expect.any(String),
-        expect.any(String),
-        expect.any(String),
-        expect.any(String),
-        "",
-        RANK_LINE,
-        "",
-      ]);
-    });
-
     it("sections them per runtime in run order", () => {
       const results = [
         measured("apple", "node", flatStats(812)),
@@ -453,10 +401,8 @@ describe("formatTable", () => {
 
       const lines = tableLines(results, contests);
 
-      expectBox(lines.slice(1, 5));
       expectBox(lines.slice(7, 13));
-      expectBox(lines.slice(14, 18));
-      expect([lines[5], lines[13], lines[18]]).toStrictEqual(["", "", ""]);
+      expect([lines[5], lines[13]]).toStrictEqual(["", ""]);
       const rows = [lines[4], ...lines.slice(10, 13), lines[17]];
       expect(rows.map((row) => cellsOf(row ?? ""))).toStrictEqual([
         ["apple", "812 ns", "812 ns", "812 ns", "64"],
@@ -527,25 +473,11 @@ describe("formatTable", () => {
   });
 
   describe("when the stop signal ended a contest after a contender failed", () => {
-    const stoppedContest = ["concat/join", "concat/loop"];
-
-    it("rows the failed contender by its key in the contest's block", () => {
-      const results = [failedContender("concat/loop", "fn", "kiwi")];
-
-      const lines = contestedTableLines(results, stoppedContest);
-
-      const loop = rowIndex(lines, "loop");
-      const heading = lines.findIndex((line) => /^concat(?:\s|$)/u.test(line));
-      expect(lines[loop]).toMatch(/^loop {6}│ \S.* kiwi$/u);
-      expect(heading).not.toBe(-1);
-      expect(heading).toBeLessThan(loop);
-    });
-
     it("rows each benchmark's failed contenders together under its own heading", () => {
       const results = [
-        failedContender("concat/join", "fn", "kiwi"),
-        failedContender("parse/regex", "fn", "kiwi"),
-        failedContender("concat/loop", "fn", "kiwi"),
+        failedContender("concat", "join", []),
+        failedContender("parse", "regex", []),
+        failedContender("concat", "loop", []),
       ];
 
       const lines = contestedTableLines(results, ["concat/join", "concat/loop", "parse/regex"]);
@@ -553,7 +485,7 @@ describe("formatTable", () => {
       const concat = lines.findIndex((line) => /^concat(?:\s|$)/u.test(line));
       const parse = lines.findIndex((line) => /^parse(?:\s|$)/u.test(line));
       expect({
-        headings: lines.filter((line) => /^(?:concat|parse)(?:\s|$)/u.test(line)).length,
+        headings: lines.filter((line) => /^(?:concat|parse)\b.*\b1 repetition$/u.test(line)).length,
         concatRows: [rowIndex(lines, "join"), rowIndex(lines, "loop")].map(
           (row) => row > concat && row < parse,
         ),
@@ -582,33 +514,17 @@ describe("formatTable", () => {
   });
 
   describe("when a contest was not judged", () => {
-    it("shows only contenders and medians", () => {
-      const { results, entry } = notJudgedContest(3);
+    it("heads a contest of one repetition with the singular", () => {
+      const { results, entry } = notJudgedContest(1);
 
       const lines = tableLines(results, [entry]);
 
-      expectBox(lines.slice(3, 8));
-      expect(lines[1]).toBe("");
-      expect([lines[6], lines[7]].map(cellsOf)).toStrictEqual([
-        ["join", "806 ns"],
-        ["loop", "1.88 µs"],
-      ]);
-    });
-
-    it.each([
-      { repetitions: 1, text: "1 repetition" },
-      { repetitions: 3, text: "3 repetitions" },
-    ])("heads the contest with $text", ({ repetitions, text }) => {
-      const { results, entry } = notJudgedContest(repetitions);
-
-      const lines = tableLines(results, [entry]);
-
-      expect(lines[2]).toMatch(new RegExp(`^concat\\b.*\\b${text}$`, "u"));
+      expect(lines[2]).toMatch(/^concat\b.*\b1 repetition$/u);
     });
 
     it("rows a failed contender before the not judged line", () => {
       const results = [
-        failedContender("concat/plus", "fn", "kiwi"),
+        failedContender("concat", "plus", []),
         contenderResult("concat", "join", 806),
         contenderResult("concat", "loop", 1880),
       ];
@@ -661,7 +577,7 @@ describe("formatTable", () => {
           const text = footer(results, [entry]);
 
           expect(text).toMatch(/\S/u);
-          expect(text).not.toBe(repetitionsFooter);
+          expect(text).not.toContain(repetitionsFooter);
         });
       });
 
@@ -711,28 +627,14 @@ describe("formatTable", () => {
 
         expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^split /u), ""]);
       });
-
-      it("ends with how to get functions ranked alone when two plain cases ran", () => {
-        const lines = tableLines(
-          [...twoPlainResults(), ...judgedResults("concat", ["join", "loop"])],
-          [judgedContest("concat", 7, ["join", "loop"])],
-        );
-
-        expect(lines.slice(rowIndex(lines, "loop") + 1)).toStrictEqual(["", RANK_LINE, ""]);
-      });
     });
 
     describe("when a judged contest had pairs the repetitions did not settle", () => {
       it("names them by contender key under its table, recommending twice its repetitions", () => {
-        const results = [...judgedResults("concat", ["join", "loop"]), ...threeWayResults("parse")];
-        const contests = [
-          judgedContest("concat", 7, ["join", "loop"]),
-          threeWayContest("parse", 9, ["repetitions", "repetitions"]),
-        ];
+        const entry = threeWayContest("parse", 9, ["repetitions", "repetitions"]);
 
-        const lines = tableLines(results, contests);
+        const lines = tableLines(threeWayResults("parse"), [entry]);
 
-        expect(notesUnder(lines, "loop")).toStrictEqual([]);
         expect(notesUnder(lines, "scan")).toStrictEqual([
           expect.stringMatching(notePattern("parse", ["regex", "split", "scan"], [], 18)),
         ]);

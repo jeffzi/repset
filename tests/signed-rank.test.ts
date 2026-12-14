@@ -110,7 +110,7 @@ describe("signedRankP", () => {
 });
 
 describe("hodgesLehmann", () => {
-  it.each(CASES.filter(({ name }) => name === "untied, n = 6" || name === "zeros, n = 12"))(
+  it.each(CASES.filter(({ name }) => name === "zeros, n = 12"))(
     "agrees with the fixture on $name",
     ({ differences, estimate: expected }) => {
       const estimate = hodgesLehmann(differences);

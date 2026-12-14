@@ -20,7 +20,7 @@ import {
 import { startsNoChild } from "../fake-children.js";
 
 describe("main", () => {
-  describe("when a stream would show color", () => {
+  describe("when the environment allows color", () => {
     beforeEach(() => {
       clearShellEnv();
       stubColorTerminalEnv();

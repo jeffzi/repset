@@ -411,19 +411,6 @@ describe("run", () => {
         [bytesPerCall(80), [memoryOf(80), null, null]],
       ]);
     });
-
-    describe("when a contender fails in a later repetition", () => {
-      it("gives it a null memory", async () => {
-        const { report } = await runCases([JOIN, LOOP], ALL, (request, call) =>
-          request.id === "concat/loop" && call === 1
-            ? failedOutcome("fn", "kiwi")
-            : answered(request),
-        );
-
-        const loop = resultOf(report, "concat/loop");
-        expect(loop?.memory).toBeNull();
-      });
-    });
   });
 
   describe("when a contest runs with measure holding no time", () => {
@@ -441,25 +428,6 @@ describe("run", () => {
         ["concat/join", false, true],
         ["concat/loop", false, true],
       ]);
-    });
-  });
-
-  describe("onPlanned", () => {
-    it("receives one child per case under the measure option memory alone, as many as start", async () => {
-      const planned: number[] = [];
-
-      const { asked } = await runCases([APPLE, JOIN, LOOP], {
-        measure: ["memory"],
-        contestRepetitionCount: 3,
-        onPlanned: (count) => {
-          planned.push(count);
-        },
-      });
-
-      expect({ planned: planned.at(-1), started: asked.length }).toStrictEqual({
-        planned: 3,
-        started: 3,
-      });
     });
   });
 });

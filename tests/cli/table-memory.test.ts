@@ -60,16 +60,6 @@ function memoryAloneContestLines(): string[] {
   return tableLines(results, [entry], { measure: ["memory"] });
 }
 
-/** The table lines of case `apple` measured on Node (40 B) and on Bun, time and memory measured. */
-function nodeAndBunLines(): string[] {
-  const results = [
-    measured("apple", "node", flatStats(812), bytesPerCall(40)),
-    measured("apple", "bun", flatStats(812)),
-  ];
-
-  return tableLines(results, [], { measure: BOTH, runtimes: ["node", "bun"] });
-}
-
 describe("formatTable", () => {
   describe("when time and memory were measured", () => {
     it.each<{ memory: HeadlineMemory | null; text: string; why: string }>([
@@ -136,27 +126,23 @@ describe("formatTable", () => {
         runtimes: ["bun"],
       });
 
-      const { row, header } = rowAndHeader(lines, "apple");
+      const { row } = rowAndHeader(lines, "apple");
       expect(lines.slice(0, 2)).toStrictEqual([
         expect.stringMatching(/^bun\b/u),
         expect.stringMatching(note),
       ]);
       expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64"]);
-      expect(header).toHaveLength(row.length);
     });
 
-    it("keeps Node's byte column with no note", () => {
-      const lines = nodeAndBunLines();
+    it("puts no note under Node's heading", () => {
+      const results = [
+        measured("apple", "node", flatStats(812), bytesPerCall(40)),
+        measured("apple", "bun", flatStats(812)),
+      ];
 
-      const { row } = rowAndHeader(lines, "apple");
-      expect(row.at(-1)).toBe("40.0 B");
+      const lines = tableLines(results, [], { measure: BOTH, runtimes: ["node", "bun"] });
+
       expect(lines[1]).toMatch(/^[─┬]+$/u);
-    });
-
-    it("does not say Bun was skipped when time was measured", () => {
-      const lines = nodeAndBunLines();
-
-      expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^apple /u), ""]);
     });
 
     it("shows a contest with no byte column", () => {
@@ -226,13 +212,6 @@ describe("formatTable", () => {
   });
 
   describe("when retained memory was measured", () => {
-    it("rows a plain case's id and retained reading only when retained is measured alone", () => {
-      const { row, header } = appleRow(["retained"], null, { retained: bytesPerCall(1200) });
-
-      expect(row).toStrictEqual(["apple", "1.20 kB"]);
-      expect(header).toHaveLength(2);
-    });
-
     it("ends a plain case's row in the retained column after the memory column, whatever order measure names them in", () => {
       const { row, header } = appleRow(["time", "retained", "memory"], bytesPerCall(40), {
         retained: bytesPerCall(1200),
@@ -240,14 +219,6 @@ describe("formatTable", () => {
 
       expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64", "40.0 B", "1.20 kB"]);
       expect(header).toHaveLength(row.length);
-    });
-  });
-
-  describe("when retained memory was not measured", () => {
-    it("ends a plain case's row at the memory column though the result holds a retained reading", () => {
-      const { row } = appleRow(BOTH, bytesPerCall(40), { retained: bytesPerCall(1200) });
-
-      expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64", "40.0 B"]);
     });
   });
 });

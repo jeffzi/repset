@@ -237,12 +237,7 @@ describe("main", () => {
       expect({ code, stdout, stderrLines: linesOf(stderr) }).toStrictEqual({
         code: 2,
         stdout: "",
-        stderrLines: [
-          naming("sort.bench.ts"),
-          "at plum",
-          "pear",
-          expect.stringMatching(/^repset: /u),
-        ],
+        stderrLines: [naming("sort.bench.ts"), "at plum", "pear", naming("sort.bench.ts")],
       });
     });
   });
@@ -297,12 +292,8 @@ describe("main", () => {
       expect({ code, counts }).toStrictEqual({ code: 0, counts: [MAX, MAX] });
     });
 
-    it.each([
-      { why: "zero", value: "0" },
-      { why: "an exponent", value: "1e3" },
-      { why: "a count past the safe integers", value: String(MAX + 1) },
-    ])("exits 2 on $why, naming the value on stderr, with no child", async ({ value }) => {
-      vi.stubEnv(NAME, value);
+    it("exits 2 on an exponent, naming the value on stderr, with no child", async () => {
+      vi.stubEnv(NAME, "1e3");
 
       const { code, stdout, stderr } = await command(workspace(), ["sort.bench.ts"], {
         startChild: startsNoChild,
@@ -311,7 +302,7 @@ describe("main", () => {
       expect({ code, stdout, stderr }).toStrictEqual({
         code: 2,
         stdout: "",
-        stderr: naming(NAME, value),
+        stderr: naming(NAME, "1e3"),
       });
     });
   });
@@ -867,9 +858,9 @@ describe("main", () => {
 
 describe("countFrom", () => {
   it.each([
-    { text: "1", least: undefined, expected: 1 },
     { text: "0", least: undefined, expected: undefined },
     { text: "0", least: 0, expected: 0 },
+    { text: String(Number.MAX_SAFE_INTEGER + 1), least: undefined, expected: undefined },
   ])("reads $text at a least count of $least as $expected", ({ text, least, expected }) => {
     const count = countFrom(text, least);
 

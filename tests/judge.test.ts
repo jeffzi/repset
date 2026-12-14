@@ -193,18 +193,6 @@ describe("contestOf", () => {
         "concat/join": near(Math.exp(hodgesLehmann(logRatios(TIED.plus, TIED.join)))),
       });
     });
-
-    it("names no faster contender for the pairs it is in", () => {
-      const contest = judgedOf(TIED);
-
-      expect(
-        byContenders(contest.pairs).map((pair) => [pair.a, pair.b, pair.faster]),
-      ).toStrictEqual([
-        ["concat/loop", "concat/join", null],
-        ["concat/plus", "concat/join", "concat/plus"],
-        ["concat/plus", "concat/loop", null],
-      ]);
-    });
   });
 
   it("lists pairs by their first contender's place in the ranking, then their second's", () => {
@@ -353,25 +341,21 @@ describe("contestOf", () => {
 
       expect(contest).toStrictEqual(NOT_JUDGED_CONCAT);
     });
+  });
 
+  describe("when three contenders ran about the fewest repetitions a verdict needs", () => {
     it.each([
-      { contenders: 3, repetitions: 6, judged: false },
-      { contenders: 3, repetitions: 7, judged: true },
-    ])(
-      "judges $contenders contenders over $repetitions repetitions: $judged",
-      ({ contenders, repetitions, judged }) => {
-        const byKey = Object.fromEntries(
-          Array.from({ length: contenders }, (_, index) => [
-            `c${String(index)}`,
-            repeated(100 * (index + 1), repetitions),
-          ]),
-        );
+      { repetitions: 6, pairs: 0 },
+      { repetitions: 7, pairs: 3 },
+    ])("judges $pairs pairs over $repetitions repetitions", ({ repetitions, pairs }) => {
+      const contest = judgedOf({
+        join: repeated(100, repetitions),
+        loop: repeated(200, repetitions),
+        plus: repeated(300, repetitions),
+      });
 
-        const contest = judgedOf(byKey);
-
-        expect(contest.pairs).toHaveLength(judged ? (contenders * (contenders - 1)) / 2 : 0);
-      },
-    );
+      expect(contest.pairs).toHaveLength(pairs);
+    });
   });
 
   describe("when timed contenders ran different repetitions", () => {

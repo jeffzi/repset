@@ -111,7 +111,7 @@ describe("resolveOptions", () => {
     });
   });
 
-  describe("when the config file cannot be imported", () => {
+  describe("when the config file throws as it is read", () => {
     it("rejects a top-level throw, naming the file and carrying its message", async () => {
       const result = resolveHere({ config: "top-level-throw.ts" });
 
@@ -185,7 +185,7 @@ describe("resolveOptions", () => {
       { options: { timeout: 0 }, option: "timeout", shown: "0" },
       { options: { timeout: 2.5 }, option: "timeout", shown: "2.5" },
       { options: { timeout: 2_147_483_648 }, option: "timeout", shown: "2147483648" },
-      { options: { filter: "(" }, option: "filter", shown: "(" },
+      { options: { filter: "(" }, option: "filter", shown: '"("' },
     ])(
       "rejects $option $shown, naming the option and the value",
       async ({ options, option, shown }) => {

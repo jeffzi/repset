@@ -24,29 +24,38 @@
  * keeps that many busy worker processes running for every run, and stops them when the series ends,
  * also when a run fails; the start load of a run under busy workers is the one read before they
  * started. `--load` above 0 refuses `--wait-quiet`, whose wait would read the workers' own load.
- * Under busy workers, SIGINT or SIGTERM stops the workers at once and ends the series, with status
- * 2, once the run in flight returns. That run was not measured under the series' load, so it is not
- * kept, whatever its exit status: its report and header move to
+ * Under busy workers, SIGINT, SIGTERM or SIGHUP stops the workers at once and ends the series, with
+ * status 2, once the run in flight returns. That run was not measured under the series' load, so it
+ * is not kept, whatever its exit status: its report and header move to
  * `<dir>/rejected/<name>-NN-stoppedS`, where they count as no try, and `--resume` runs it again. A
  * run that exited 1 with a complete report holding a failed case stays in the set as a failed run,
  * complete meaning a result for every case `repset --list` selects with the same options, on every
  * runtime the run measured on, which leaves Bun out when it measured no time: the set's figures
- * count its failed cases, and `--resume` counts it in its slot. Any other run that does not exit 0
+ * count its failed cases, and `--resume` counts it in its place. Any other run that does not exit 0
  * is not kept: its report and header move to `<dir>/rejected/<name>-NN-failedF`, where they count
  * as no try, and `--resume` runs it again. `--keep-going` runs the rest of the series after a run
- * that does not exit 0. `--resume` continues the directory after its last accepted run, when the
- * commit and the arguments are those of the first start, the tree is clean and `dist/` is current.
+ * that does not exit 0.
+ *
+ * `--resume` continues the directory after its last kept run, when the commit and the arguments are
+ * those of the first start, the tree is clean and `dist/` is current. It reads how each kept run
+ * ended from the `exit <status>` line right before the end load line of `<name>-NN.txt`, and
+ * refuses the directory, naming the run, when a kept run has no such file or the file no such line.
+ * A kept run that failed is not measured again: it fills its place among the runs asked and has
+ * spent one of the tries, of which a resumed start has three per run asked that is not kept as
+ * accepted.
+ *
  * Every other option goes to repset, after the bench file and `--node-import tsx`.
  *
  * Run it from the repository root, after a build: it runs `dist/cli.js`. It exits 0 when the series
  * holds its runs and every run exited 0, and 2 on bad arguments, on a directory it may not use, at
  * a wait that ran out, when the tries run out short of the runs asked, at a signal under busy
  * workers, or at the first run that did not exit 0, naming it; with `--keep-going`, at the end,
- * naming every run that did not.
+ * naming every run that did not. With `--resume` it also exits 2, naming each, when the directory
+ * keeps a run that failed, even when it already holds every run asked.
  */
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, parse } from "node:path";
 
 import { firstFailedResult, type Report } from "../../../src/report.js";
 import { canRead } from "../../../src/run.js";
@@ -62,6 +71,7 @@ import {
   TS_LOADER,
 } from "../../timing-checks/accuracy.js";
 import {
+  type KeptUnits,
   loadText,
   type QuietClock,
   REJECTED_DIR,
@@ -240,7 +250,7 @@ function runName(name: string, index: number): string {
 }
 
 /**
- * Lists the accepted runs' reports and headers of the series `name` in `out`.
+ * Lists the kept runs' reports and headers of the series `name` in `out`.
  *
  * @param name - The series' name.
  * @param out - The output directory.
@@ -298,6 +308,44 @@ async function keptAsFailed(
 }
 
 /**
+ * The exit line of a run's text file, read only right before the end load line that ends the file,
+ * since repset's own output above it may hold a line of the same shape.
+ */
+const EXIT_LINE = /\nexit (\S+)\n# end load: [^\n]*\n*$/u;
+
+/**
+ * Reads the runs of the series `name` that `out` keeps and how each ended, from its text file.
+ *
+ * @param name - The series' name.
+ * @param out - The output directory.
+ * @returns The runs that exited 0, those that did not, and why the end of any other cannot be read:
+ *   it has a report but no text file, or its text file holds no exit line.
+ * @throws The filesystem error from reading the directory or a text file.
+ */
+function keptRunsIn(name: string, out: string): KeptUnits {
+  const files = new Set(runFilesIn(name, out));
+  const runs = new Set([...files].map((file) => Number(parse(file).name.slice(name.length + 1))));
+  const accepted: number[] = [];
+  const failed: number[] = [];
+  const unreadable: string[] = [];
+  for (const index of [...runs].toSorted((left, right) => left - right)) {
+    const run = runName(name, index);
+    const textFile = `${run}.txt`;
+    if (!files.has(textFile)) {
+      unreadable.push(`${run} has no ${textFile}, which says how it ended`);
+      continue;
+    }
+    const status = EXIT_LINE.exec(readFileSync(join(out, textFile), "utf8"))?.[1];
+    if (status === undefined) {
+      unreadable.push(`${textFile} holds no exit line right before its end load line`);
+    } else {
+      (status === "0" ? accepted : failed).push(index);
+    }
+  }
+  return { accepted, failed, unreadable };
+}
+
+/**
  * Lays out the series `name` in `out`: each run keeps its header and its report as `<name>-NN`, and
  * the set's header is `<name>-set.txt`.
  *
@@ -314,10 +362,7 @@ function runLayout(name: string, out: string): SeriesLayout {
     wrapsArguments: false,
     nameOf: (index) => runName(name, index),
     filesOf: (index) => [`${runName(name, index)}.txt`, `${runName(name, index)}.json`],
-    acceptedIn: () =>
-      runFilesIn(name, out)
-        .filter((file) => file.endsWith(".txt"))
-        .map((file) => Number(file.slice(name.length + 1, -".txt".length))),
+    keptIn: () => keptRunsIn(name, out),
     usedIn: () => {
       const runFiles = runFilesIn(name, out);
       return existsSync(join(out, setHeader)) ? [...runFiles, setHeader] : runFiles;
@@ -358,6 +403,7 @@ async function runOnce(
 ): Promise<RunOutcome> {
   const run = target.name;
   const reportFile = `${run}.json`;
+  const reportPath = join(series.out, reportFile);
   const repsetOptions = [...repsetPrefix(series), "-o"];
   const startLoad = context.loadBeforeWorkers ?? context.clock.load();
   const header = [
@@ -368,7 +414,7 @@ async function runOnce(
     `# command: node ${[CLI, ...repsetOptions, reportFile].join(" ")}`,
     `# start load: ${loadText(startLoad)}`,
   ];
-  const ended = await repset.run([...repsetOptions, join(series.out, reportFile)]);
+  const ended = await repset.run([...repsetOptions, reportPath]);
   const status = ended.signal ?? String(ended.status);
   const endLoad = context.clock.load();
   writeFileSync(
@@ -381,7 +427,7 @@ async function runOnce(
       "",
     ].join("\n"),
   );
-  const keepsFailed = await keptAsFailed(join(series.out, reportFile), ended, repset.listed);
+  const keepsFailed = await keptAsFailed(reportPath, ended, repset.listed);
   return { ended, endLoad, keepsFailed };
 }
 
@@ -392,13 +438,18 @@ async function runOnce(
  * @param input - Runs repset, starts the workers, hears signals and prints.
  * @returns 0 when the series holds its runs and every run exited 0; 2 on bad arguments, an output
  *   directory the series may not use, a wait that ran out, tries spent short of the runs asked, a
- *   failed run, a signal under busy workers, or an error, each named.
+ *   failed run, one kept by an earlier start included, a signal under busy workers, or an error,
+ *   each named.
  */
 export async function runSeries(args: readonly string[], input: SeriesInput): Promise<0 | 2> {
   const root = input.root ?? ".";
   const started = startedSeries(args, root, input);
   if (started === undefined) return 2;
   const { series, start } = started;
+  // Named before anything can end the start early, such as busy workers that do not start.
+  if (start.failed.length > 0) {
+    input.printError(`runs kept as failed by an earlier start: ${start.failed.join(", ")}`);
+  }
   let cases: Promise<readonly string[]> | undefined;
   const repset = {
     run: input.runRepset,

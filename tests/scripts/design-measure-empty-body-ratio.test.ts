@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -61,21 +62,27 @@ const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
 const THIRD_THROWS = thirdThrows(MEASURED);
 
-/** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
+/** Runs the script with `args` on a fake runner and `machine`, quiet by default, stopped by what `signals` emits when given, returning its status, its printed lines and errors, and the processes it ran. */
 function ratioRun(
   args: readonly string[],
   {
     behavior = MEASURED,
     machine = {},
     startWorkers = idleWorkers,
+    signals,
   }: {
     behavior?: Behavior;
     machine?: Machine;
     startWorkers?: (count: number) => Promise<Workers>;
+    signals?: EventEmitter;
   } = {},
 ) {
   return processRun(machine, writingEnd(behavior), (input) =>
-    runEmptyBodyRatio(args, { startWorkers, ...input }),
+    runEmptyBodyRatio(args, {
+      startWorkers,
+      ...(signals === undefined ? {} : { signals }),
+      ...input,
+    }),
   );
 }
 
@@ -295,6 +302,28 @@ describe("runEmptyBodyRatio", () => {
         first: events[0],
         starts: events.filter((event) => event.startsWith("start")).length,
       }).toStrictEqual({ first: "start 2", starts: 1 });
+    });
+
+    describe("when a signal stops the series during a round", () => {
+      it("leaves that round out of the rejected table of the kept directory", async () => {
+        const out = temporaryDir(DIR_PREFIX);
+        const signals = new EventEmitter();
+        const stopped = await ratioRun([...NODE_ROUNDS, "--load", "2", "--out", out], {
+          behavior: (process, call) => {
+            if (process.round === 2) signals.emit("SIGINT");
+            return MEASURED(process, call);
+          },
+          signals,
+        });
+
+        const kept = await ratioRun(["--from", out, "--table", "rejected"]);
+
+        expect({
+          stopped: stopped.status,
+          kept: kept.status,
+          lines: kept.lines.filter((line) => line !== ""),
+        }).toStrictEqual({ stopped: 2, kept: 0, lines: [] });
+      });
     });
   });
 });

@@ -33,10 +33,14 @@ export interface RoundTry {
   readonly endLoad: string;
 }
 
-/** A header line naming one try of a round: its round, try, start load and end load. */
+/**
+ * A header line naming one try of a round: its round, try, start load and end load. It must end at
+ * the end load: a line that goes on with `, stopped` names a try a signal stopped, which was judged
+ * neither accepted nor rejected.
+ */
 const TRY_LINE = /^# round (\d+), try (\d+): .*, start load (\S+), end load (\S+)$/gmu;
 
-/** Every try of a round that `header` names, in the order it names them. */
+/** Every try of a round that `header` names as judged, not stopped, in the order it names them. */
 export function triesOf(header: string): RoundTry[] {
   return [...header.matchAll(TRY_LINE)].map(([, round, attempt, startLoad, endLoad]) => ({
     round: Number(round),
@@ -46,7 +50,7 @@ export function triesOf(header: string): RoundTry[] {
   }));
 }
 
-/** What a directory keeps: every accepted process's reading, and every try its header names. */
+/** What a directory keeps: every accepted process's reading, and every try its header names as judged. */
 export interface KeptComparison {
   readonly readings: readonly Reading[];
   readonly tries: readonly RoundTry[];
@@ -222,7 +226,7 @@ function lostSection(lost: readonly (readonly [number, readonly RoundTry[]])[]):
  * them, with each try's start and end load.
  *
  * @param accepted - The accepted rounds.
- * @param tries - Every try the header names.
+ * @param tries - Every try the header names as judged.
  * @returns The lines; none when no try was rejected.
  */
 export function rejectedTable(accepted: ReadonlySet<number>, tries: readonly RoundTry[]): string[] {
@@ -244,7 +248,7 @@ export function rejectedTable(accepted: ReadonlySet<number>, tries: readonly Rou
  * Prints each table of what a directory keeps.
  *
  * @param kept - Every accepted process's reading, every count read in every accepted round, and
- *   every try the header names.
+ *   every try the header names as judged.
  * @returns Each table's printer by name; one prints no line when it has none.
  * @throws RangeError When the rounds are too few for an interval at the comparisons' level.
  */

@@ -2,7 +2,9 @@
  * Runs a measuring script's rounds into a directory, or reads a directory it kept, and prints the
  * header and the tables: what `count.ts`, `judge-cost.ts` and `measure-empty-body-ratio.ts` share.
  * Their module comments describe the options every such script takes and the rules its rounds
- * follow; a script that takes `--load` runs its rounds beside busy workers as `run.ts` does.
+ * follow; a script that takes `--load` runs its rounds beside busy workers as `run.ts` does. The
+ * header line of a try during which a signal stopped the series ends in `, stopped`, so the tables do
+ * not count it as a try rejected for its end load.
  */
 import {
   appendFileSync,
@@ -287,6 +289,12 @@ export function valuesIn(dir: string, pattern: RegExp): number[] {
   return [...new Set(matchesIn(dir, pattern).map((match) => Number(match[2])))];
 }
 
+/** The path of kept report `name` in `dir`: its `.gz` when the set was prepared for publishing. */
+export function keptReportPath(dir: string, name: string): string {
+  const compressed = join(dir, `${name}.gz`);
+  return existsSync(compressed) ? compressed : join(dir, name);
+}
+
 /** The script's name without its extension, which names its series and its temporary directory. */
 function seriesNameOf(script: { readonly program: string }): string {
   return basename(script.program, ".ts");
@@ -329,10 +337,13 @@ function layoutOf<Measurement, Table extends string>(
     wrapsArguments: true,
     nameOf: (round) => `round ${String(round)}`,
     filesOf: (round) => script.filesOf(measurement, round),
-    acceptedIn: () =>
-      roundsIn(dir, script.filePattern).filter((round) =>
+    keptIn: () => ({
+      accepted: roundsIn(dir, script.filePattern).filter((round) =>
         script.filesOf(measurement, round).every((file) => existsSync(join(dir, file))),
       ),
+      failed: [],
+      unreadable: [],
+    }),
     usedIn: () => (existsSync(dir) ? readdirSync(dir) : []),
     loadsOf: (round, attempt) =>
       loadsOf(readFileSync(join(dir, HEADER_FILE), "utf8"), round, attempt),
@@ -348,11 +359,22 @@ function judgingLine(rounds: Rounds): string {
   );
 }
 
-/** Names one try of a round as the header line `triesOf` reads back. */
-function tryLine(target: RunTarget, startLoad: number, endLoad: number): string {
+/**
+ * Names one try of a round as a header line, which `triesOf` reads back unless the try was stopped.
+ *
+ * @param target - The round, its try and how its quiet wait ended.
+ * @param loads - The one-minute load at the try's start and end.
+ * @param stopped - Whether a signal stopped the series during the try, which the line then ends in.
+ * @returns The line, ending in a line break.
+ */
+function tryLine(
+  target: RunTarget,
+  loads: { readonly start: number; readonly end: number },
+  stopped: boolean,
+): string {
   return (
     `# round ${String(target.index)}, try ${String(target.attempt)}: ${waitEnded(target)}, ` +
-    `start load ${loadText(startLoad)}, end load ${loadText(endLoad)}\n`
+    `start load ${loadText(loads.start)}, end load ${loadText(loads.end)}${stopped ? ", stopped" : ""}\n`
   );
 }
 
@@ -400,7 +422,8 @@ async function measuredInto<Measurement, Table extends string>(
       const startLoad = context.loadBeforeWorkers ?? clock.load();
       await script.measure(measurement, dir, target.index);
       const endLoad = clock.load();
-      appendFileSync(headerPath, tryLine(target, startLoad, endLoad));
+      const loads = { start: startLoad, end: endLoad };
+      appendFileSync(headerPath, tryLine(target, loads, context.stopped()));
       return { ended: { status: 0 }, endLoad };
     };
   const workOf = (context: SeriesContext) => ({

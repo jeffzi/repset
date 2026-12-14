@@ -12,7 +12,7 @@ import {
 } from "./accepted-runs.js";
 
 /** The signals that stop a series under busy workers. */
-const STOP_SIGNALS = ["SIGINT", "SIGTERM"] as const;
+const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 type StopSignal = (typeof STOP_SIGNALS)[number];
 

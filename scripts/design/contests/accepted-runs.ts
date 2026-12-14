@@ -21,6 +21,14 @@ import { howRunEnded, type RunEnd } from "../../timing-checks/accuracy.js";
 import { type Build, buildMarks, buildOf } from "./build-state.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 
+/** The numbers of the units an output directory keeps, as `--resume` counts them. */
+export interface KeptUnits {
+  readonly accepted: readonly number[];
+  readonly failed: readonly number[];
+  /** Why each kept unit whose end cannot be read is neither, naming the unit. */
+  readonly unreadable: readonly string[];
+}
+
 /** How a series names its units and keeps their files in its output directory. */
 export interface SeriesLayout {
   /** What one unit is called in the series' messages, `run` or `round`. */
@@ -38,8 +46,8 @@ export interface SeriesLayout {
   readonly nameOf: (index: number) => string;
   /** The file names unit `index` keeps in the output directory; every try that ends writes the first. */
   readonly filesOf: (index: number) => readonly string[];
-  /** The numbers of the units the output directory holds as accepted. */
-  readonly acceptedIn: () => number[];
+  /** Reads what the output directory keeps, for `--resume`, which any unreadable unit refuses. */
+  readonly keptIn: () => KeptUnits;
   /** The files in the output directory that a start without `--resume` refuses. */
   readonly usedIn: () => string[];
   /** The start and end load of unit `index`'s try `attempt`, rejected, as `<start>/<end>`. */
@@ -231,9 +239,12 @@ export interface SeriesContext {
   readonly stopped: () => boolean;
 }
 
-/** Where a start of the series begins: how many units it holds already and the number of the next. */
+/** Where a start of the series begins: the units it holds already and the number of the next. */
 export interface SeriesStart {
+  /** How many accepted units the directory holds. */
   readonly accepted: number;
+  /** The names of the failed units the directory keeps, each of which fills its place and spent a try. */
+  readonly failed: readonly string[];
   readonly next: number;
 }
 
@@ -349,20 +360,26 @@ function resumeRefusal(series: SeriesPlan, build: Build): string | undefined {
  *
  * @param series - The series to start.
  * @param root - The repository whose commit and state the start record names.
- * @returns How many units the directory holds already and the number of the next.
+ * @returns The units the directory holds already and the number of the next.
  * @throws Error naming the directory when it holds files the layout refuses and `--resume` was not
- *   given, or naming what differs from the first start when it was.
+ *   given, or, when it was, naming what differs from the first start or each kept unit whose end
+ *   cannot be read.
  * @throws The filesystem error from reading `src/`, `dist/` or the output directory, from creating
  *   the output directory, or from writing the set's header.
  */
 export function startOf(series: SeriesPlan, root: string): SeriesStart {
   const build = buildOf(root);
-  let start: SeriesStart = { accepted: 0, next: 1 };
+  let start: SeriesStart = { accepted: 0, failed: [], next: 1 };
   if (series.resume) {
     const refusal = resumeRefusal(series, build);
     if (refusal !== undefined) throw new Error(`--resume refused: ${refusal}`);
-    const numbers = series.layout.acceptedIn();
-    start = { accepted: numbers.length, next: Math.max(0, ...numbers) + 1 };
+    const { accepted, failed, unreadable } = series.layout.keptIn();
+    if (unreadable.length > 0) throw new Error(`--resume refused: ${unreadable.join("; ")}`);
+    start = {
+      accepted: accepted.length,
+      failed: failed.map((index) => series.layout.nameOf(index)),
+      next: Math.max(0, ...accepted, ...failed) + 1,
+    };
   } else {
     const existing = series.layout.usedIn();
     if (existing.length > 0) {
@@ -392,8 +409,8 @@ export interface RunOutcome {
   readonly endLoad: number;
   /**
    * Whether the unit, when it did not exit 0, stays in the output directory as a failed unit, which
-   * {@link acceptedIn} then lists, so `--resume` counts it in its slot; absent, it is set aside
-   * under {@link REJECTED_DIR}.
+   * {@link SeriesLayout.keptIn} then lists as failed, so `--resume` counts it in its place; absent,
+   * it is set aside under {@link REJECTED_DIR}.
    */
   readonly keepsFailed?: boolean;
 }
@@ -628,13 +645,16 @@ function counted(series: SeriesPlan, work: SeriesWork, tally: Tally, ended: TryE
 /**
  * Runs `series` until it holds the units it asks for, measuring a rejected unit again up to
  * {@link TRIES_PER_RUN} tries, and stopping at the first unit that does not exit 0 unless
- * `--keep-going` was given, or after the unit in flight once a signal has stopped the series.
+ * `--keep-going` was given, or after the unit in flight once a signal has stopped the series. A
+ * failed unit the directory keeps from an earlier start fills its place and has spent one of the
+ * tries.
  *
  * @param series - The series to run.
  * @param work - Measures the unit and prints.
  * @param context - The clock every unit shares, and whether a signal stopped the series.
  * @param start - The units the directory holds already and the number of the next.
- * @returns 0 when the series holds its units and every unit exited 0, 2 otherwise.
+ * @returns 0 when the series holds its units and every unit exited 0, those of earlier starts
+ *   included, 2 otherwise.
  * @throws The error `work.measure` throws.
  * @throws The filesystem error from moving a unit's files or reading the rejected directory, or the
  *   error the layout throws reading a lost unit's loads.
@@ -647,7 +667,12 @@ export async function runAll(
 ): Promise<0 | 2> {
   const { unit } = series.layout;
   const budget = TRIES_PER_RUN * (series.runs - start.accepted);
-  const tally: Tally = { accepted: start.accepted, failed: [], tries: 0, index: start.next };
+  const tally: Tally = {
+    accepted: start.accepted,
+    failed: [...start.failed],
+    tries: start.failed.length,
+    index: start.next,
+  };
   while (tally.accepted + tally.failed.length < series.runs) {
     while (rejectedTriesOf(series, tally.index) >= TRIES_PER_RUN) tally.index++;
     if (tally.tries >= budget) {

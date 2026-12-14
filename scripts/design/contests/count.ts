@@ -53,7 +53,6 @@
  * process that fails, naming it.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
@@ -76,6 +75,7 @@ import {
   triesOf,
 } from "./count-tables.js";
 import {
+  keptReportPath,
   type RoundScript,
   valueReportFile,
   roundsIn,
@@ -100,8 +100,8 @@ const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as con
 const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
 /**
- * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the set
- * is prepared for publishing.
+ * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the
+ * set is prepared for publishing.
  */
 const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
 
@@ -220,12 +220,6 @@ async function measureRound(
     const end = await runProcess({ round, count, runtime, caseName, reportPath });
     readingOf(round, count, reportPath, end);
   }
-}
-
-/** The path of kept report `name` in `dir`: its `.gz` when the set was prepared for publishing. */
-function keptReportPath(dir: string, name: string): string {
-  const compressed = join(dir, `${name}.gz`);
-  return existsSync(compressed) ? compressed : join(dir, name);
 }
 
 /**

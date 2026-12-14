@@ -642,8 +642,8 @@ walk-objects  node     repset     100        3513.67  0
 ```text
 # slow counts against repset: Fisher's p, power at 0.05/2, rounds for 80 % power
 body          runtime  variant    slow      repset    p     power  rounds
-square-roots  node     full-only  0 of 100  0 of 100  1.00  0.000  200
-walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  200
+square-roots  node     full-only  0 of 100  0 of 100  1.00  0.000  >200
+walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  >200
 ```
 
 <!-- /docs -->
@@ -1247,13 +1247,13 @@ walk-objects  node     repset            100        3513.67  0
 ```text
 # slow counts against repset: Fisher's p, power at 0.05/8, rounds for 80 % power
 body          runtime  variant           slow       repset    p        power  rounds
-square-roots  bun      collection-first  0 of 100   0 of 100  1.00     0.000  200
-square-roots  bun      empty-first       0 of 100   0 of 100  1.00     0.000  200
-walk-objects  bun      collection-first  0 of 100   0 of 100  1.00     0.000  200
-walk-objects  bun      empty-first       0 of 100   0 of 100  1.00     0.000  200
-square-roots  node     collection-first  0 of 100   0 of 100  1.00     0.000  200
-square-roots  node     empty-first       0 of 100   0 of 100  1.00     0.000  200
-walk-objects  node     collection-first  4 of 100   0 of 100  0.121    0.019  200
+square-roots  bun      collection-first  0 of 100   0 of 100  1.00     0.000  >200
+square-roots  bun      empty-first       0 of 100   0 of 100  1.00     0.000  >200
+walk-objects  bun      collection-first  0 of 100   0 of 100  1.00     0.000  >200
+walk-objects  bun      empty-first       0 of 100   0 of 100  1.00     0.000  >200
+square-roots  node     collection-first  0 of 100   0 of 100  1.00     0.000  >200
+square-roots  node     empty-first       0 of 100   0 of 100  1.00     0.000  >200
+walk-objects  node     collection-first  4 of 100   0 of 100  0.121    0.019  >200
 walk-objects  node     empty-first       15 of 100  0 of 100  3.46e-5  0.973  75
 ```
 

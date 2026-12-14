@@ -111,10 +111,17 @@ describe("roundsForPower", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
     expect(needed).toBe(20);
   });
 
-  it("returns the cap for equal shares", () => {
-    const needed = roundsForPower(0.3, 0.3, 0.05);
+  // The scipy power above, run once, is 0.7993 at 199 rounds and 0.8020 at 200.
+  it("returns the cap when only the cap reaches 0.8", () => {
+    const needed = roundsForPower(5 / 23, 8 / 23, 0.05);
 
     expect(needed).toBe(ROUNDS_CAP);
+  });
+
+  it("returns undefined for equal shares, whose power never reaches 0.8", () => {
+    const needed = roundsForPower(0.3, 0.3, 0.05);
+
+    expect(needed).toBeUndefined();
   });
 });
 
@@ -226,6 +233,19 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
       const rounds = comparisonCell(readings, "slowCounts", "rounds");
 
       expect(rounds).toBe(String(roundsForPower(0.9, 0.3, 0.05 / 2)));
+    });
+  });
+
+  describe("when the slow shares are equal", () => {
+    it("prints the rounds for 80 % power as over the cap", () => {
+      const readings = [
+        ...readingsOf(REPSET, REPSET_THREE_SLOW),
+        ...readingsOf(VARIANT, REPSET_THREE_SLOW),
+      ];
+
+      const rounds = comparisonCell(readings, "slowCounts", "rounds");
+
+      expect(rounds).toBe(`>${ROUNDS_CAP}`);
     });
   });
 

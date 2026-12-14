@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
 import {
   type AwaitProcess,
   runBuiltRepset,
@@ -291,22 +290,43 @@ describe("runTopLevelAwait", () => {
       });
     });
 
-    it.each(["plain", "waiting"] as const)(
-      "prints n/a for the ratio and p of a cell whose kept reports hold no %s reading",
-      async (file) => {
+    describe("when a kept round lacks a report", () => {
+      it.each([
+        {
+          lost: "every plain report of a runtime",
+          removed: /-node-plain\.json$/u,
+          named: /\bround-01-node-plain\.json\b/u,
+        },
+        {
+          lost: "every waiting report of a runtime",
+          removed: /-node-waiting\.json$/u,
+          named: /\bround-01-node-waiting\.json\b/u,
+        },
+        {
+          lost: "one round's waiting report",
+          removed: /^round-03-node-waiting\.json$/u,
+          named: /\bround-03-node-waiting\.json\b/u,
+        },
+        {
+          lost: "one round's two reports of a runtime other rounds ran on",
+          removed: /^round-03-bun-/u,
+          named: /\bround-03-bun-(?:plain|waiting)\.json\b/u,
+        },
+      ])("returns 2 naming a missing report at $lost", async ({ removed, named }) => {
         const out = temporaryDir(DIR_PREFIX);
-        await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
-        for (const path of filesUnder(out).filter((name) => name.endsWith(`-${file}.json`))) {
+        await compared([...SEVEN_ROUNDS, "--out", out]);
+        for (const path of filesUnder(out).filter((name) => removed.test(name))) {
           rmSync(join(out, path));
         }
 
         const run = await compared(["--from", out]);
 
-        expect(
-          ["ratio", "p"].map((column) => cellOf(run.lines, "# estimates", column, "each", "node")),
-        ).toStrictEqual([NOT_AVAILABLE, NOT_AVAILABLE]);
-      },
-    );
+        expect({
+          status: run.status,
+          named: run.errors.some((text) => named.test(text)),
+        }).toStrictEqual({ status: 2, named: true });
+      });
+    });
 
     it("returns 2 naming the phase and message of a kept report's failed body", async () => {
       const out = temporaryDir(DIR_PREFIX);

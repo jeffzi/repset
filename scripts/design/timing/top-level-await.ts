@@ -33,12 +33,13 @@
  * An interval over too few rounds for its level prints `n/a`, as do the half-width and the rounds
  * that rest on it. `--table` prints one table alone, without the header. `--out` keeps each
  * process's report as `round-NN-<runtime>-<file>.json`; `--from` prints the same header and tables
- * from such a directory without measuring.
+ * from such a directory without measuring. Every round it keeps needs both files' reports on every
+ * runtime it holds a report of.
  *
  * Run it from the repository root, after a build: it runs `dist/cli.js`, one process at a time. It
- * exits 0 once printed, and 2 on bad arguments, a directory it may not use, an unreadable kept
- * report or header, a kept report whose body failed, a wait that ran out, tries spent short of the
- * rounds asked, or at the first process that fails, naming its round, runtime and file, and the
+ * exits 0 once printed, and 2 on bad arguments, a directory it may not use, a missing or unreadable
+ * kept report or header, a kept report whose body failed, a wait that ran out, tries spent short of
+ * the rounds asked, or at the first process that fails, naming its round, runtime and file, and the
  * phase and message of a body that failed.
  */
 import { readdirSync } from "node:fs";
@@ -46,7 +47,6 @@ import { join } from "node:path";
 
 import { ALPHA, hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isRuntime } from "../../../src/options.js";
 import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
@@ -66,6 +66,7 @@ import {
 } from "../contests/count-tables.js";
 import { NOT_AVAILABLE, percent, percentOf } from "../contests/report.js";
 import {
+  keptReportPath,
   roundName,
   type RoundScript,
   roundsIn,
@@ -118,7 +119,7 @@ type TableName = (typeof TABLES)[number];
  * once the set is prepared for publishing.
  */
 const REPORT_FILE = new RegExp(
-  `^round-(\\d+)-(${RUNTIMES.join("|")})-(plain|waiting)\\.json(?:\\.gz)?$`,
+  `^round-(\\d+)-(${RUNTIMES.join("|")})-(?:plain|waiting)\\.json(?:\\.gz)?$`,
   "u",
 );
 
@@ -156,10 +157,6 @@ interface Comparison {
   readonly level: number;
   /** The interval of the log ratios at `level`; `undefined` when the rounds are too few for it. */
   readonly interval: readonly [number, number] | undefined;
-}
-
-function isFile(name: string | undefined): name is FileName {
-  return name === "plain" || name === "waiting";
 }
 
 function reportFile(round: number, runtime: Runtime, file: FileName): string {
@@ -235,32 +232,27 @@ async function measureRound(
 }
 
 /**
- * Reads every body's reading from the reports `dir` keeps for its accepted rounds.
+ * Reads every body's reading from the reports `dir` keeps: in every round, both files on every
+ * runtime `dir` holds a report of.
  *
  * @param dir - The directory `--out` kept the reports in.
  * @returns One reading per body, runtime, file and round, ordered by body, runtime, file, round.
- * @throws Error naming a report that is unreadable, or whose body failed or is missing or holds no
- *   time (see {@link mediansOf}).
+ * @throws Error naming a report that is missing or unreadable, or whose body failed or is missing or
+ *   holds no time (see {@link mediansOf}).
  * @throws The filesystem error from listing `dir`.
  */
 function keptReadings(dir: string): VariantReading[] {
-  const accepted = new Set(roundsIn(dir, REPORT_FILE));
-  const reports = readdirSync(dir)
-    .flatMap((entry) => {
-      const [, roundText, runtime, file] = REPORT_FILE.exec(entry) ?? [];
-      const round = Number(roundText);
-      if (!accepted.has(round) || runtime === undefined || !isRuntime(runtime) || !isFile(file)) {
-        return [];
-      }
-      const name = processName(round, runtime, file);
-      return [{ round, runtime, file, medians: mediansOf(name, join(dir, entry), { status: 0 }) }];
-    })
-    .toSorted((left, right) => {
-      const byRuntime = RUNTIMES.indexOf(left.runtime) - RUNTIMES.indexOf(right.runtime);
-      if (byRuntime !== 0) return byRuntime;
-      const byFile = FILES.indexOf(left.file) - FILES.indexOf(right.file);
-      return byFile === 0 ? left.round - right.round : byFile;
-    });
+  const keptRuntimes = new Set(readdirSync(dir).map((entry) => REPORT_FILE.exec(entry)?.[2]));
+  const rounds = roundsIn(dir, REPORT_FILE);
+  const reports = RUNTIMES.filter((runtime) => keptRuntimes.has(runtime)).flatMap((runtime) =>
+    FILES.flatMap((file) =>
+      rounds.map((round) => {
+        const reportPath = keptReportPath(dir, reportFile(round, runtime, file));
+        const medians = mediansOf(processName(round, runtime, file), reportPath, { status: 0 });
+        return { round, runtime, file, medians };
+      }),
+    ),
+  );
   return BODIES.flatMap((body, index) =>
     reports.map(({ round, runtime, file, medians }) => ({
       body,
@@ -286,15 +278,14 @@ function comparisonsOf(cells: readonly Cell[]): Comparison[] {
 
 function estimatesTable(comparisons: readonly Comparison[]): string[] {
   const rows = comparisons.map(({ cell, logRatios, level, interval }) => {
-    const read = logRatios.length > 0;
     const slower = logRatios.filter((logRatio) => logRatio > 0).length;
     return [
       cell.body,
       cell.runtime,
-      read ? percent(hodgesLehmann(logRatios)) : NOT_AVAILABLE,
+      percent(hodgesLehmann(logRatios)),
       ...(interval === undefined ? [NOT_AVAILABLE, NOT_AVAILABLE] : interval.map(percent)),
       percentOf(level, 1),
-      read ? pText(signedRankP(logRatios)) : NOT_AVAILABLE,
+      pText(signedRankP(logRatios)),
       `${String(slower)} of ${String(logRatios.length)}`,
     ];
   });
@@ -397,10 +388,10 @@ function awaitScript(runProcess: RunProcess): RoundScript<Measurement, TableName
  * @param args - The command's arguments.
  * @param input - Runs each process, reads the load, names the repository, and where the lines,
  *   the progress and the error go.
- * @returns 0 once printed; 2 on bad arguments, a directory it may not use, an unreadable kept
- *   report or header, a kept report whose body failed, a wait that ran out, tries spent short of
- *   the rounds asked or a failed process, each named on the error output, after the usage line when
- *   the arguments are not valid.
+ * @returns 0 once printed; 2 on bad arguments, a directory it may not use, a missing or unreadable
+ *   kept report or header, a kept report whose body failed, a wait that ran out, tries spent short
+ *   of the rounds asked or a failed process, each named on the error output, after the usage line
+ *   when the arguments are not valid.
  * @throws The filesystem error from creating the temporary directory or removing it.
  */
 export function runTopLevelAwait(args: readonly string[], input: AwaitInput): Promise<0 | 2> {

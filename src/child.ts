@@ -213,7 +213,6 @@ export async function gcProfilerDetector(): Promise<CollectionDetector> {
   };
 }
 
-/** How a heap pass samples: its forced collection, and the most calls per sample it starts at. */
 interface HeapPassOptions {
   /** The forced collection before each sample, handed the exposed collector. */
   readonly collect: (gc: Collector) => void;
@@ -221,7 +220,6 @@ interface HeapPassOptions {
   readonly startCalls: number;
 }
 
-/** How repset's own pass samples. */
 const REPSET_PASS: HeapPassOptions = { collect: collectGarbage, startCalls: PASS_CALLS };
 
 /**
@@ -352,14 +350,32 @@ export function processHost(probe: MemoryProbe = {}): Host {
 // Process entry
 // ---------------------------------------------------------------------------
 
-/** Resolves once everything written to `stream` before the call has been handed off. */
-async function flushed(stream: NodeJS.WriteStream): Promise<void> {
+/**
+ * Ends `stream` and waits until the pipe took everything written to it, or the stream failed.
+ *
+ * It waits for `end`, not for an empty write: on Bun a write calls back before the pipe takes the
+ * data.
+ *
+ * A stream error (a parent that closed the pipe, a file that already ended the stream) must not turn
+ * a written result into a failed exit, so it ends the wait too.
+ *
+ * @param stream - The output stream to end. Nothing can be written to it afterwards.
+ */
+async function ended(stream: NodeJS.WriteStream): Promise<void> {
   return new Promise((resolve) => {
-    // A write error (a parent that closed the pipe) must not turn a written result into a failed
-    // exit, so it resolves too.
-    stream.write("", () => {
+    const done = (): void => {
       resolve();
-    });
+    };
+    // Without a listener, the stream's `error` event would end the process with a failure.
+    stream.on("error", done);
+    // A benchmark file can replace the stream's `end` with one that never calls back. Without that
+    // property, the call reaches the prototype's.
+    Reflect.deleteProperty(stream, "end");
+    // A stream the benchmark ended that still holds data takes no chunk, and calls back once the pipe
+    // took that data. Once the data is out, Node reopens the stream's state, and `end` would never
+    // call back without a chunk: the empty one fails instead.
+    if (stream.writableEnded) stream.end(done);
+    else stream.end("", done);
   });
 }
 
@@ -367,7 +383,7 @@ async function flushed(stream: NodeJS.WriteStream): Promise<void> {
  * Answers the request on the command line, writes the result line, and exits.
  *
  * The explicit exit ends the child even when the file left a handle open; it waits for the output
- * streams first, which a piped stream on Node otherwise loses.
+ * streams first, since exiting loses what a piped stream still holds.
  *
  * @throws SyntaxError when the request argument is not JSON.
  * @throws TypeError when {@link parseRequest} rejects the request.
@@ -376,8 +392,8 @@ async function flushed(stream: NodeJS.WriteStream): Promise<void> {
 async function main(): Promise<void> {
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
   writeSync(RESULT_FD, `${JSON.stringify(result)}\n`);
-  await flushed(process.stdout);
-  await flushed(process.stderr);
+  await ended(process.stdout);
+  await ended(process.stderr);
   process.exit(0);
 }
 

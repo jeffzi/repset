@@ -30,6 +30,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that is not a regular file.
 - Set `interrupted` to `true` in the report file until the run ends, so that a file left by a killed
   run reads as partial.
+- End a case whose benchmark replaced `process.stdout.write`, instead of waiting for its timeout,
+  and keep the last output a failed case printed on Bun.
+- Read 0 bytes of `memory`, instead of 16, for a `setupPerCall` body that allocates nothing on a
+  fractional state.
+- Measure a body that triggers hundreds of thousands of garbage collections, instead of failing.
 
 ## [0.4.0] - 2026-12-12
 

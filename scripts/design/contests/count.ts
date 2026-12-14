@@ -1,7 +1,7 @@
 /**
  * Measures how the calls per sample move one body's reading, which backs contests record 9 and
  * timing record 4: runs one case of `count.bench.ts` at two or more counts fixed through
- * `REPSET_CALLS_PER_SAMPLE`, one process per count and round, and prints three tables.
+ * `REPSET_CALLS_PER_SAMPLE`, one process per count and round, and prints four tables.
  *
  *   node --import tsx scripts/design/contests/count.ts [--counts <a>,<b>,...] [--rounds <n>]
  *     [--runtime <node|bun>] [--case <name>] [--wait-quiet] [--out <dir> [--resume]]

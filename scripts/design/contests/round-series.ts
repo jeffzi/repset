@@ -1,10 +1,12 @@
 /**
  * Runs a measuring script's rounds into a directory, or reads a directory it kept, and prints the
- * header and the tables: what `count.ts`, `judge-cost.ts` and `measure-empty-body-ratio.ts` share.
- * Their module comments describe the options every such script takes and the rules its rounds
- * follow; a script that takes `--load` runs its rounds beside busy workers as `run.ts` does. The
- * header line of a try during which a signal stopped the series ends in `, stopped`, so the tables do
- * not count it as a try rejected for its end load.
+ * header and the tables: what the scripts that measure in rounds share, `count.ts` and
+ * `judge-cost.ts` beside this file, `measure-empty-body-ratio.ts`, `timing-loop-variants.ts` and
+ * `top-level-await.ts` under `timing/`, and `memory-pass-variants.ts` under `memory/`. Their module
+ * comments describe the options every such script takes and the rules its rounds follow; a script
+ * that takes `--load` runs its rounds beside busy workers as `run.ts` does. The header line of a try
+ * during which a signal stopped the series ends in `, stopped`, so the tables do not count it as a
+ * try rejected for its end load.
  */
 import {
   appendFileSync,

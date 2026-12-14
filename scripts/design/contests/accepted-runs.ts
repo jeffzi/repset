@@ -515,6 +515,7 @@ type TryEnd = "accepted" | "rejected" | "failed" | "stopped" | "not started";
  *   signal stopped the series is set aside whatever its exit status, as is a try that did not exit
  *   0 unless its outcome keeps it as a failed unit.
  * @throws The error `work.measure` throws, once the try's files are set aside as failed.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from reading the rejected directory or setting a stopped or failed
  *   try's files aside.
  */
@@ -552,6 +553,7 @@ async function tryRun(
  * @param target - The try to measure.
  * @returns How the try ended.
  * @throws The error `work.measure` throws, once the try's files are set aside.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from setting the try's files aside.
  */
 async function measuredOrSetAside(
@@ -578,6 +580,7 @@ async function measuredOrSetAside(
  * @param work - Names the command and prints.
  * @param outcome - How the try ended; `undefined` when a signal stopped the series during it.
  * @returns How the try ended for the series.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from setting a stopped or failed try's files aside.
  */
 function judged(
@@ -628,6 +631,7 @@ interface Tally {
  * @param ended - How the try ended.
  * @returns Whether the series goes on: not after a try that did not start or was stopped, nor
  *   after a failed unit without `--keep-going`.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from moving a rejected try's files or reading the rejected
  *   directory, or the error the layout throws reading a lost unit's loads.
  */
@@ -656,6 +660,7 @@ function counted(series: SeriesPlan, work: SeriesWork, tally: Tally, ended: TryE
  * @returns 0 when the series holds its units and every unit exited 0, those of earlier starts
  *   included, 2 otherwise.
  * @throws The error `work.measure` throws.
+ * @throws The error {@link markerOf} throws when a unit's layout keeps no file for it.
  * @throws The filesystem error from moving a unit's files or reading the rejected directory, or the
  *   error the layout throws reading a lost unit's loads.
  */

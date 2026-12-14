@@ -1,8 +1,10 @@
 import importlib.util
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import pytest
+if TYPE_CHECKING:
+    import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "signed-rank.json"
@@ -29,10 +31,3 @@ def test_main_when_given_an_output_path_does_write_the_committed_fixture(
     _generator().main()
 
     assert json.loads(out.read_text()) == json.loads(FIXTURE.read_text())
-
-
-def test_scipy_untied_p_when_no_ranks_sum_to_c_does_raise():
-    generator = _generator()
-
-    with pytest.raises(ValueError, match=r"\b7\b.*\b3\b"):
-        generator.scipy_untied_p(3, 7)

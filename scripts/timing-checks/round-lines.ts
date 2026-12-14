@@ -2,7 +2,7 @@
  * The layout the timing checks share for a judged round: its summary line, then one line per pair.
  */
 import { valueAt } from "../../src/utils.js";
-import type { Pairs, RoundSummary, ScenarioVerdict } from "./verdict.js";
+import type { JudgedRound, RoundSummary } from "./verdict.js";
 
 /**
  * Formats a number with two decimals and an explicit sign.
@@ -81,29 +81,19 @@ function summaryLine(
  * at full precision.
  *
  * @param name - The scenario's or body's name.
- * @param verdict - The verdict judging the rounds.
- * @param rounds - Each round's pairs: the first round's, then the confirmation round's when it was
- *   taken.
+ * @param rounds - The verdict's rounds: the first, then the confirmation one when it was taken.
  * @param sides - What the summary lines and the pair lines call the baseline side and the repset
  *   side.
  * @returns Each round's summary line followed by its pair lines in pair order, round after round.
- * @throws Error naming `name` when a confirmation round was taken but `verdict` holds no
- *   confirmation summary.
- * @throws RangeError when a round's `repset` medians are fewer than its `baseline` ones.
  */
 export function roundLines(
   name: string,
-  verdict: ScenarioVerdict,
-  rounds: readonly Pairs[],
+  rounds: readonly JudgedRound[],
   sides: SideLabels,
 ): string[] {
-  return rounds.flatMap((pairs, roundIndex) => {
-    const summary = roundIndex === 0 ? verdict.first : verdict.confirmation;
-    if (summary === undefined) {
-      throw new Error(`${name}: the confirmation round has no confirmation summary`);
-    }
-    const pairLines = pairs.baseline.map((baseline, pairIndex) => {
-      const repset = valueAt(pairs.repset, pairIndex);
+  return rounds.flatMap(({ round, summary }, roundIndex) => {
+    const pairLines = round.baseline.map((baseline, pairIndex) => {
+      const repset = valueAt(round.repset, pairIndex);
       return `${pairPlace(name, roundIndex, pairIndex)}  ${sides.baseline} ${String(baseline)}  ${sides.repset} ${String(repset)}`;
     });
     return [summaryLine(name, roundIndex, summary, sides), ...pairLines];

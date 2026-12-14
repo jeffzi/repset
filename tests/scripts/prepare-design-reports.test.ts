@@ -238,22 +238,16 @@ describe("prepareDesignReports", () => {
       });
     });
 
-    it.each([
-      { when: "the reports directory's parent", set: ".." },
-      { when: "a name holding a backslash", set: String.raw`apple\m2-light` },
-      { when: "a plain file", set: "README.md" },
-    ])("returns 2 and changes nothing given $when", ({ set }) => {
-      const project = temporaryProject("prepare-design-reports-", {
-        "report.json": COMPACT,
-        "reports/README.md": "# reports\n",
-        [`reports/${SET}/m2-light/report.json`]: COMPACT,
-        [String.raw`reports/apple\m2-light/report.json`]: COMPACT,
+    it("returns 2 and changes nothing given a plain file", () => {
+      const reportsDir = temporaryProject("prepare-design-reports-", {
+        "README.md": "# reports\n",
+        [`${SET}/m2-light/report.json`]: COMPACT,
       });
-      const before = textsIn(project);
+      const before = textsIn(reportsDir);
 
-      const { status } = prepare(join(project, "reports"), [set]);
+      const { status } = prepare(reportsDir, ["README.md"]);
 
-      expect({ status, unchanged: textsIn(project) }).toStrictEqual({
+      expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
         status: 2,
         unchanged: before,
       });

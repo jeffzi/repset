@@ -51,10 +51,9 @@ import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
   caseFailure,
-  CLI,
+  repsetArgs,
   repsetEnv,
   type RunEnd,
-  TS_LOADER,
   unfinishedRun,
 } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
@@ -356,10 +355,9 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
  */
 export function runBuiltRepset(awaitProcess: AwaitProcess): Promise<RunEnd> {
   const { round, runtime, file, reportPath } = awaitProcess;
-  const args = [CLI, BENCH_FILES[file], "--runtime", runtime, "--node-import", TS_LOADER];
   return spawnedChild(
     process.execPath,
-    [...args, "--output", reportPath],
+    repsetArgs([BENCH_FILES[file], "--runtime", runtime], reportPath),
     processName(round, runtime, file),
     repsetEnv(),
   );

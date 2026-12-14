@@ -80,7 +80,7 @@ describe("judgeScenario", () => {
 
     const verdict = judgeScenario(skewed, () => skewed);
 
-    expect(verdict.first.gap).toBeCloseTo(0.05, 10);
+    expect(verdict.rounds[0]?.summary.gap).toBeCloseTo(0.05, 10);
   });
 
   it("reports the first round's exact sign-flip p over the paired differences", () => {
@@ -89,7 +89,7 @@ describe("judgeScenario", () => {
 
     const verdict = judgeScenario(mostlyHigher, () => mostlyHigher);
 
-    expect(verdict.first.pValue).toBe(4 / 4096);
+    expect(verdict.rounds[0]?.summary.pValue).toBe(4 / 4096);
   });
 
   describe("when every pair differs by a millionth of its per-call resolution or less", () => {
@@ -102,7 +102,7 @@ describe("judgeScenario", () => {
 
       const verdict = judgeScenario(nearTies, noConfirmation);
 
-      expect(verdict.first.pValue).toBe(1);
+      expect(verdict.rounds[0]?.summary.pValue).toBe(1);
     });
   });
 
@@ -717,7 +717,7 @@ describe("roundLines", () => {
       const summary = (round: string, ...figures: readonly string[]): unknown =>
         expect.stringMatching(wordsInOrder("kiwi", round, ...figures));
 
-      const lines = roundLines("kiwi", verdict, [first, confirmation], {
+      const lines = roundLines("kiwi", verdict.rounds, {
         baseline: "plum",
         repset: "fig",
       });
@@ -746,7 +746,7 @@ describe("roundLines", () => {
       };
       const verdict = judgeScenario(round, () => round);
 
-      const [summary] = roundLines("kiwi", verdict, [round], {
+      const [summary] = roundLines("kiwi", verdict.rounds, {
         baseline: "baseline",
         repset: "repset",
       });
@@ -754,17 +754,4 @@ describe("roundLines", () => {
       expect(summary).toContain(relative);
     },
   );
-
-  describe("when a confirmation round was taken but the verdict holds no confirmation", () => {
-    it("throws naming the scenario", () => {
-      const round = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
-      const verdict = judgeScenario(round, noConfirmation);
-
-      const error = errorOf(() =>
-        roundLines("kiwi", verdict, [round, round], { baseline: "baseline", repset: "repset" }),
-      );
-
-      expect(error.message).toMatch(/\bkiwi\b/u);
-    });
-  });
 });

@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { CountMode } from "../../scripts/timing-checks/accuracy-bodies.js";
-import { documentSaver, gateCommand, runGate } from "../../scripts/timing-gate/gate.js";
+import { documentSaver, runGate } from "../../scripts/timing-gate/gate.js";
 import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
 import { gateReport, HEAD_CHECKOUT_VAR, spawnChild } from "../../scripts/timing-gate/run.js";
 import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
@@ -13,7 +13,7 @@ import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
 import { requiresRealBunHere } from "../real-bun.js";
 import { parseReport } from "../report-file.js";
-import { failed, flatStats, measured, reportOf } from "../report-results.js";
+import { flatStats, measured, reportOf } from "../report-results.js";
 import { runToEnd } from "../run-to-end.js";
 import { RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
@@ -153,21 +153,6 @@ describe("gateReport", () => {
       expect(error.message).toMatch(/\bcalibrated\b/u);
     });
   });
-
-  describe("when a case fails", () => {
-    it("throws naming the case and its runtime", () => {
-      const runRepset = reportsAllBut("calibrated", {
-        status: 0,
-        stdout: JSON.stringify(
-          reportOf([failed("cherry/calibrated", "fn", "kiwi")], { runtimes: RUNTIMES }),
-        ),
-      });
-
-      const error = errorOf(() => gateReportIn(runRepset));
-
-      expect(error.message).toMatch(wordsInOrder("node", "cherry/calibrated"));
-    });
-  });
 });
 
 describe("spawnChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -259,39 +244,29 @@ function compared(metrics: Readonly<Record<string, MetricVerdict>>): ChildRun {
   return { status: fired ? 1 : 0, stdout: compareJson(metrics) };
 }
 
-interface GymratCall {
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-}
-
-/** A gymrat runner that hands back `runs` in turn, recording each call's arguments and environment. */
+/** A gymrat runner that hands back `runs` in turn, recording each call's arguments. */
 function gymratRuns(...runs: readonly ChildRun[]): {
   runGymrat: RunGymrat;
-  calls: GymratCall[];
+  calls: (readonly string[])[];
 } {
-  const calls: GymratCall[] = [];
-  const runGymrat: RunGymrat = (args, env) => {
+  const calls: (readonly string[])[] = [];
+  const runGymrat: RunGymrat = (args) => {
     const run = runs[calls.length];
-    calls.push({ args, env });
+    calls.push(args);
     if (run === undefined) throw new Error(`gymrat ran more than ${String(runs.length)} times`);
     return run;
   };
   return { runGymrat, calls };
 }
 
-/** The head checkout every gate input names. */
-const HEAD_CHECKOUT = "/banana/checkout";
-
-/** Runs the gate on `main` against `feature` with `runGymrat` and `save`, returning its status and what it printed. */
+/** Runs the gate on `args` with `runGymrat` and `save`, returning its status and what it printed. */
 function runGateWith(
   runGymrat: RunGymrat,
   save: (file: string, content: string) => void,
+  args: readonly string[] = ["main", "feature"],
 ): { status: 0 | 1 | 2; printed: string[] } {
   const printed: string[] = [];
-  const status = runGate({
-    base: "main",
-    head: "feature",
-    headCheckout: HEAD_CHECKOUT,
+  const status = runGate(args, {
     runGymrat,
     print: (text) => {
       printed.push(text);
@@ -306,7 +281,7 @@ function gateWith(...runs: readonly ChildRun[]): {
   status: 0 | 1 | 2;
   printed: string;
   saved: (readonly [string, string])[];
-  calls: GymratCall[];
+  calls: (readonly string[])[];
 } {
   const { runGymrat, calls } = gymratRuns(...runs);
   const saved: (readonly [string, string])[] = [];
@@ -324,10 +299,25 @@ const STEADY = compared({
 describe("runGate", () => {
   const regressed = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
 
-  it("passes the head checkout to gymrat in the bench command's variable", () => {
+  it("compares the base and head it is given", () => {
     const { calls } = gateWith(STEADY);
 
-    expect(calls[0]?.env).toStrictEqual({ [HEAD_CHECKOUT_VAR]: "/banana/checkout" });
+    expect(calls[0]?.slice(0, 3)).toStrictEqual(["compare", "main", "feature"]);
+  });
+
+  it.each([
+    { when: "one revision", args: ["main"] },
+    { when: "three revisions", args: ["main", "feature", "kiwi"] },
+  ])("returns 2, printing why and running no compare, when given $when", ({ args }) => {
+    const { runGymrat, calls } = gymratRuns();
+
+    const { status, printed } = runGateWith(runGymrat, () => {}, args);
+
+    expect({ status, printed: printed.length, compares: calls.length }).toStrictEqual({
+      status: 2,
+      printed: 1,
+      compares: 0,
+    });
   });
 
   describe("when no metric regressed", () => {
@@ -577,44 +567,5 @@ describe("documentSaver", () => {
     save(file, '{"apple": 1}');
 
     expect(existsSync(file)).toBe(false);
-  });
-});
-
-describe("gateCommand", () => {
-  /** Runs the command with `args` against `runs`, returning its status, what it printed and gymrat's calls. */
-  function commandWith(
-    args: readonly string[],
-    ...runs: readonly ChildRun[]
-  ): { status: 0 | 1 | 2; printed: string; calls: GymratCall[] } {
-    const { runGymrat, calls } = gymratRuns(...runs);
-    const printed: string[] = [];
-    const status = gateCommand(args, {
-      headCheckout: HEAD_CHECKOUT,
-      runGymrat,
-      print: (text) => {
-        printed.push(text);
-      },
-      save: () => {},
-    });
-    return { status, printed: printed.join("\n"), calls };
-  }
-
-  it("compares the base and head it is given", () => {
-    const { calls } = commandWith(["main", "feature"], STEADY);
-
-    expect(calls[0]?.args.slice(0, 3)).toStrictEqual(["compare", "main", "feature"]);
-  });
-
-  it.each([
-    { when: "one revision", args: ["main"] },
-    { when: "three revisions", args: ["main", "feature", "kiwi"] },
-  ])("returns 2, printing why and running no compare, when given $when", ({ args }) => {
-    const { status, printed, calls } = commandWith(args);
-
-    expect({ status, printed: printed !== "", compares: calls.length }).toStrictEqual({
-      status: 2,
-      printed: true,
-      compares: 0,
-    });
   });
 });

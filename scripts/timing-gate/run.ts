@@ -19,16 +19,15 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { OUTPUT_STDOUT } from "../../src/cli/command-line.js";
-import { firstFailedResult, isReport, type Report } from "../../src/report.js";
+import { isReport, type Report } from "../../src/report.js";
 import { parsedJson } from "../../src/utils.js";
 import type { CountMode } from "../timing-checks/accuracy-bodies.js";
 import {
-  CLI,
   howRunEnded,
+  repsetArgs,
   repsetEnv,
   type RunEnd,
   throwSpawnError,
-  TS_LOADER,
 } from "../timing-checks/accuracy.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
@@ -70,19 +69,12 @@ function runSubject(countMode: CountMode): string {
  * @throws Error naming the count mode and how the run ended when it ended otherwise than with
  *   status 0.
  * @throws Error naming the count mode when its stdout is not JSON, or not a report.
- * @throws Error naming the count mode, the runtime and the case when a case failed.
  */
 function runReport(countMode: CountMode, run: ChildRun): Report {
   const name = runSubject(countMode);
   if (run.status !== 0) throw new Error(howRunEnded(name, run));
   const parsed = parsedJson(run.stdout, `the stdout of ${name}`);
   if (!isReport(parsed)) throw new Error(`${name} printed no report`);
-  const failed = firstFailedResult(parsed);
-  if (failed !== undefined) {
-    throw new Error(
-      `${name}: on ${failed.runtime.name}, ${failed.id} failed in phase ${failed.error.phase}: ${failed.error.message}`,
-    );
-  }
   return parsed;
 }
 
@@ -92,8 +84,9 @@ function runReport(countMode: CountMode, run: ChildRun): Report {
  *
  * @param input - The head checkout, the working directory and the repset runner.
  * @returns The calibrated run's report, holding both runs' results and contests, calibrated first.
- * @throws Error naming the count mode when a run ended otherwise than with status 0, printed no
- *   JSON or no report, or reports a failed case (see {@link runReport}).
+ * @throws Error naming the count mode when a run ended otherwise than with status 0, or printed
+ *   no JSON or no report (see {@link runReport}).
+ * @throws The error `input.runRepset` throws, such as a command that cannot start.
  * @throws The filesystem error from copying the files or creating or removing the directory.
  */
 export function gateReport({ headCheckout, cwd, runRepset }: GateReportInput): Report {
@@ -157,18 +150,10 @@ function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): Chil
   return spawnChild(
     runSubject(countMode),
     process.execPath,
-    [
-      CLI,
-      relative(cwd, benchFile),
-      "--runtime",
-      "node,bun",
-      "--filter",
-      `/${countMode}$`,
-      "--node-import",
-      TS_LOADER,
-      "--output",
+    repsetArgs(
+      [relative(cwd, benchFile), "--runtime", "node,bun", "--filter", `/${countMode}$`],
       OUTPUT_STDOUT,
-    ],
+    ),
     { cwd, env: repsetEnv(countMode === "one-call" ? 1 : undefined) },
   );
 }

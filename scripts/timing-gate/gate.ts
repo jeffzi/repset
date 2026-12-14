@@ -29,20 +29,11 @@ import { isRecord, property, thrownMessage } from "../../src/utils.js";
 import { howRunEnded } from "../timing-checks/accuracy.js";
 import { type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
 
-/** Runs gymrat with `args`, adding `env` to the inherited environment. */
-export type RunGymrat = (
-  args: readonly string[],
-  env: Readonly<Record<string, string>>,
-) => ChildRun;
+/** Runs gymrat with `args`. */
+export type RunGymrat = (args: readonly string[]) => ChildRun;
 
-/** What {@link runGate} compares, where, and how it runs gymrat and prints. */
-export interface GateInput {
-  /** The revision measured against. */
-  readonly base: string;
-  /** The revision judged. */
-  readonly head: string;
-  /** The head checkout's directory, which the bench command reads from `HEAD_CHECKOUT_VAR`. */
-  readonly headCheckout: string;
+/** How {@link runGate} runs gymrat, prints and keeps files. */
+interface GateInput {
   readonly runGymrat: RunGymrat;
   readonly print: (text: string) => void;
   /** Keeps a file the gate produces: each compare's JSON document, then the verdict. */
@@ -160,30 +151,26 @@ function percent(change: number | null): string {
  * Compares `base` with `head` through gymrat, and once more when the first compare's gate trips,
  * printing each gating metric that regressed in both.
  *
- * @param input - The revisions, the head checkout, the gymrat runner, where to print and where to
- *   save each compare's document and the verdict.
+ * @param base - The revision measured against.
+ * @param head - The revision judged.
+ * @param input - The gymrat runner, where to print and where to save each compare's document.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did.
  * @throws Error naming the compare and how it ended when gymrat cannot start, ends
  *   otherwise than with status 0 or a tripped gate, or trips it without printing a compare JSON
  *   document.
  * @throws The error `save` or `print` throws.
  */
-function confirmRegressions({
-  base,
-  head,
-  headCheckout,
-  runGymrat,
-  print,
-  save,
-}: GateInput): 0 | 1 {
+function confirmRegressions(
+  base: string,
+  head: string,
+  { runGymrat, print, save }: GateInput,
+): 0 | 1 {
   // Save the document only after `regressions` has read it.
   const compare = (name: CompareName): Regressions => {
     const subject = `the ${name} compare`;
     let run: ChildRun;
     try {
-      run = runGymrat(["compare", base, head, "--fail-on", "regressed", "--format", "json"], {
-        [HEAD_CHECKOUT_VAR]: headCheckout,
-      });
+      run = runGymrat(["compare", base, head, "--fail-on", "regressed", "--format", "json"]);
     } catch (error) {
       throw new Error(`${subject}: ${thrownMessage(error)}`, { cause: error });
     }
@@ -195,10 +182,6 @@ function confirmRegressions({
   if (firstRegressions.size === 0) return 0;
   print("the first compare found a regression; a second compare confirms it or clears it");
   const secondRegressions = compare("second");
-  if (secondRegressions.size === 0) {
-    print("the second compare confirms no regression");
-    return 0;
-  }
   const confirmed = [...firstRegressions].filter(([metric]) => secondRegressions.has(metric));
   if (confirmed.length === 0) {
     print("the second compare confirms none of the first compare's regressions");
@@ -213,19 +196,26 @@ function confirmRegressions({
 }
 
 /**
- * Runs the gate: compares `base` with `head` through gymrat, and once more when the first
- * compare's gate trips.
+ * Runs the gate on the command line's two revisions: compares the base with the head through
+ * gymrat, and once more when the first compare's gate trips.
  *
- * @param input - The revisions, the head checkout, the gymrat runner, where to print and where to
- *   save each compare's document and the verdict.
+ * @param args - The arguments after the script's path: the base revision, then the head.
+ * @param input - The gymrat runner, where to print and where to save each compare's document and
+ *   the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
- *   no verdict: gymrat failed, or a document could not be saved. Before returning 2 it prints which
- *   compare failed and how it ended, or the error.
+ *   no verdict: `args` does not hold exactly two revisions, gymrat failed, or a document could not
+ *   be saved. Before returning 2 it prints the usage, which compare failed and how it ended, or the
+ *   error.
  * @throws The error `print` throws.
  */
-export function runGate(input: GateInput): 0 | 1 | 2 {
+export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
+  const [base, head, ...rest] = args;
+  if (base === undefined || head === undefined || rest.length > 0) {
+    input.print("usage: gate.ts <base> <head>");
+    return NO_VERDICT;
+  }
   try {
-    const status = confirmRegressions(input);
+    const status = confirmRegressions(base, head, input);
     input.save(VERDICT_FILE, status === 1 ? "regressed\n" : "pass\n");
     return status;
   } catch (error) {
@@ -234,28 +224,6 @@ export function runGate(input: GateInput): 0 | 1 | 2 {
     input.print(thrownMessage(error));
     return NO_VERDICT;
   }
-}
-
-/**
- * Runs the gate on the command line's two revisions.
- *
- * @param args - The arguments after the script's path: the base revision, then the head.
- * @param input - The head checkout, the gymrat runner, where to print and where to save each
- *   compare's document and the verdict.
- * @returns What {@link runGate} returns, or 2 after printing the usage when `args` does not hold
- *   exactly two revisions.
- * @throws The error `print` throws.
- */
-export function gateCommand(
-  args: readonly string[],
-  input: Omit<GateInput, "base" | "head">,
-): 0 | 1 | 2 {
-  const [base, head, ...rest] = args;
-  if (base === undefined || head === undefined || rest.length > 0) {
-    input.print("usage: gate.ts <base> <head>");
-    return NO_VERDICT;
-  }
-  return runGate({ ...input, base, head });
 }
 
 /**
@@ -278,13 +246,12 @@ export function documentSaver(
 
 if (import.meta.main) {
   const headCheckout = join(import.meta.dirname, "..", "..");
-  process.exitCode = gateCommand(process.argv.slice(2), {
-    headCheckout,
+  process.exitCode = runGate(process.argv.slice(2), {
     // cwd: gymrat reads the head checkout's `gymrat.toml` from its working directory.
-    runGymrat: (args, env) =>
+    runGymrat: (args) =>
       spawnChild("gymrat", "gymrat", args, {
         cwd: headCheckout,
-        env: { ...process.env, ...env },
+        env: { ...process.env, [HEAD_CHECKOUT_VAR]: headCheckout },
       }),
     print: (text) => {
       process.stdout.write(`${text}\n`);

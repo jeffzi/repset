@@ -150,11 +150,8 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
  *   be written.
  */
 export function generateTables(generation: Generation): number {
-  let failed = false;
-  for (const table of generation.tables) {
-    if (!generateTable(generation, table)) failed = true;
-  }
-  return failed ? 2 : 0;
+  const results = generation.tables.map((table) => generateTable(generation, table));
+  return results.includes(false) ? 2 : 0;
 }
 
 /** A table of `script` per name in `tables`, each read from `name` with `args`. */

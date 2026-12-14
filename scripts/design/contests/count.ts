@@ -62,12 +62,11 @@ import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { quotedList } from "../../../src/utils.js";
 import {
-  CLI,
+  repsetArgs,
   repsetEnv,
   repsetReading,
   type RunEnd,
   throwSpawnError,
-  TS_LOADER,
 } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT, countOption } from "./command.js";
 import {
@@ -267,18 +266,7 @@ function runBuiltRepset(countProcess: CountProcess): RunEnd {
   const { round, count, runtime, caseName, reportPath } = countProcess;
   const run = spawnSync(
     process.execPath,
-    [
-      CLI,
-      BENCH_FILE,
-      "--runtime",
-      runtime,
-      "--filter",
-      `^${caseName}$`,
-      "--node-import",
-      TS_LOADER,
-      "--output",
-      reportPath,
-    ],
+    repsetArgs([BENCH_FILE, "--runtime", runtime, "--filter", `^${caseName}$`], reportPath),
     { env: repsetEnv(count), stdio: ["ignore", "ignore", "inherit"] },
   );
   throwSpawnError(processName(round, count), run.error);

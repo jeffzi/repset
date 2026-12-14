@@ -158,20 +158,12 @@ function takeRound(body: MemoryBodyName, readers: Readers): Pairs {
  *   filesystem errors from creating or removing its temporary directory, which name no body;
  *   whatever a caller-supplied reader throws; and whatever `print` throws.
  * @throws RangeError when a round's arrays are empty or differ in length.
- * @throws Error naming the body when a confirmation round was taken but the verdict holds no
- *   confirmation summary.
  */
 export function runCheck(readers: Readers, print: (text: string) => void = console.log): 0 | 1 {
   let failed = false;
   for (const body of MEMORY_BODY_NAMES) {
-    const first = takeRound(body, readers);
-    const rounds = [first];
-    const verdict = judgeScenario(first, () => {
-      const confirmation = takeRound(body, readers);
-      rounds.push(confirmation);
-      return confirmation;
-    });
-    const lines = roundLines(body, verdict, rounds, SIDES);
+    const verdict = judgeScenario(takeRound(body, readers), () => takeRound(body, readers));
+    const lines = roundLines(body, verdict.rounds, SIDES);
     lines.push(scenarioLine(body, verdict.passed ? "pass" : "FAIL"));
     failed ||= !verdict.passed;
     print(lines.join("\n"));

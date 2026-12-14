@@ -24,11 +24,16 @@ export interface RoundSummary {
   readonly meanDifference: number;
 }
 
-/** Outcome of one scenario: the first round, plus the confirmation round when one was taken. */
-export interface ScenarioVerdict {
+/** One round as it was taken, with its summary. */
+export interface JudgedRound<Round extends Pairs = Pairs> {
+  readonly round: Round;
+  readonly summary: RoundSummary;
+}
+
+/** Outcome of one scenario: the first round, then the confirmation round when one was taken. */
+export interface ScenarioVerdict<Round extends Pairs = Pairs> {
   readonly passed: boolean;
-  readonly first: RoundSummary;
-  readonly confirmation?: RoundSummary;
+  readonly rounds: readonly JudgedRound<Round>[];
 }
 
 const SIGNIFICANCE = 0.05;
@@ -110,18 +115,22 @@ function summarizeRound(pairs: Pairs): RoundSummary {
  *
  * @param first - The scenario's first round of pairs.
  * @param confirmationRound - Produces a new round of pairs; called at most once.
- * @returns The verdict, carrying the confirmation summary only when a confirmation round was taken.
+ * @returns The verdict, holding each round taken with its summary, the first round first.
  * @throws RangeError when a round's arrays are empty or differ in length; any error from
  * `confirmationRound` propagates.
  */
-export function judgeScenario(first: Pairs, confirmationRound: () => Pairs): ScenarioVerdict {
-  const firstSummary = summarizeRound(first);
-  if (firstSummary.pValue >= SIGNIFICANCE) {
-    return { passed: true, first: firstSummary };
+export function judgeScenario<Round extends Pairs>(
+  first: Round,
+  confirmationRound: () => Round,
+): ScenarioVerdict<Round> {
+  const judgedFirst = { round: first, summary: summarizeRound(first) };
+  if (judgedFirst.summary.pValue >= SIGNIFICANCE) {
+    return { passed: true, rounds: [judgedFirst] };
   }
-  const confirmationSummary = summarizeRound(confirmationRound());
+  const confirmation = confirmationRound();
+  const summary = summarizeRound(confirmation);
   const differenceConfirmed =
-    confirmationSummary.pValue < SIGNIFICANCE &&
-    Math.sign(confirmationSummary.meanDifference) === Math.sign(firstSummary.meanDifference);
-  return { passed: !differenceConfirmed, first: firstSummary, confirmation: confirmationSummary };
+    summary.pValue < SIGNIFICANCE &&
+    Math.sign(summary.meanDifference) === Math.sign(judgedFirst.summary.meanDifference);
+  return { passed: !differenceConfirmed, rounds: [judgedFirst, { round: confirmation, summary }] };
 }

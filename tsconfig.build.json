@@ -8,6 +8,5 @@
     "declarationMap": true,
     "sourceMap": true
   },
-  "include": ["src"],
-  "exclude": ["tests", "**/*.test.ts"]
+  "include": ["src"]
 }

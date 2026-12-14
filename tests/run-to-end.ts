@@ -11,16 +11,7 @@ interface RunOptions {
   readonly timeout?: number;
 }
 
-/**
- * Runs a command to its end, killing one that never exits: Vitest's own timeout cannot interrupt a
- * test that waits on `spawnSync`.
- *
- * @param command - The executable.
- * @param args - Its arguments.
- * @param options - Where and how it runs.
- * @returns How the command exited and what it printed.
- * @throws The spawn's own error, as when the command cannot start or ran past its timeout.
- */
+/** Runs a command to its end, killing one that outlives its timeout, since Vitest's own cannot interrupt `spawnSync`; throws the spawn's own error. */
 export function runToEnd(
   command: string,
   args: readonly string[],

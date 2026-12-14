@@ -38,8 +38,10 @@ describe("readReport", () => {
 
       expect(report).toStrictEqual(readReport("kiwi", join(dir, "report.json")));
     });
+  });
 
-    it("throws an error naming the run and the file when the file is not gzip", () => {
+  describe("when a .json.gz file is not gzip-compressed", () => {
+    it("throws an error naming the run and the file", () => {
       const path = fileHolding("report.json.gz", JSON.stringify(reportOf([])));
 
       const error = errorOf(() => readReport("kiwi", path));

@@ -39,16 +39,7 @@ export interface RecordedLifecycle {
   readonly built: RecordedWorld[];
 }
 
-/**
- * Builds a setup, body and teardown that log their calls and track the states alive, each throwing
- * its given value at its given call.
- *
- * Setup throws before it builds, the body after it logs, and teardown before it releases.
- *
- * @param options - Which calls throw and what, how a state is built, and the hooks that charge a
- *   clock or pick the body's and teardown's return values.
- * @returns The lifecycle and the records the tests read.
- */
+/** A setup, body and teardown that log their calls and track the states alive: setup throws before it builds, the body after it logs, teardown before it releases. */
 export function recordedLifecycle(options: LifecycleOptions): RecordedLifecycle {
   const { failAt = {}, thrown, world = (id) => ({ id }), onCall = () => undefined } = options;
   const log: string[] = [];

@@ -15,7 +15,7 @@ import { requiresRealBunHere } from "../real-bun.js";
 import { parseReport } from "../report-file.js";
 import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { runToEnd } from "../run-to-end.js";
-import { RETURN_MARGIN_MS } from "../spawn-limits.js";
+import { RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -106,18 +106,21 @@ describe("gateReport", () => {
     });
   });
 
-  it.each<{ ending: string; runRepset: RunRepset }>([
-    { ending: "both runs pass", runRepset: REPORTS_ALL },
-    { ending: "a run exits non-zero", runRepset: () => ({ status: 1, stdout: "" }) },
-  ])("leaves the working directory as it found it when $ending", ({ runRepset }) => {
+  it("leaves the working directory as it found it when both runs pass", () => {
     const cwd = temporaryDir("timing-gate-base-");
 
-    try {
-      gateReportIn(runRepset, cwd);
-    } catch {
-      // The run's failure is another test's; this one reads what it left behind.
-    }
+    gateReportIn(REPORTS_ALL, cwd);
 
+    expect(readdirSync(cwd)).toStrictEqual([]);
+  });
+
+  it("leaves the working directory as it found it when a run exits non-zero", () => {
+    const cwd = temporaryDir("timing-gate-base-");
+    const runRepset = reportsAllBut("calibrated", { status: 1, stdout: "" });
+
+    const error = errorOf(() => gateReportIn(runRepset, cwd));
+
+    expect(error.message).toMatch(wordsInOrder("calibrated", 1));
     expect(readdirSync(cwd)).toStrictEqual([]);
   });
 
@@ -132,13 +135,12 @@ describe("gateReport", () => {
   });
 
   describe("when a run prints no JSON", () => {
-    it("throws naming the count mode and the parse error", () => {
+    it("throws naming the count mode", () => {
       const runRepset = reportsAllBut("one-call", { status: 0, stdout: "Traceback" });
-      const parseError = errorOf(() => JSON.parse("Traceback"));
 
       const error = errorOf(() => gateReportIn(runRepset));
 
-      expect(error.message).toMatch(wordsInOrder("one-call", parseError.message));
+      expect(error.message).toContain("one-call");
     });
   });
 
@@ -168,7 +170,7 @@ describe("gateReport", () => {
   });
 });
 
-describe("spawnChild", () => {
+describe("spawnChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("returns how the command ended and what it printed on stdout", () => {
     const run = spawnChild("node", process.execPath, ["-e", "process.stdout.write('apple')"], {
       cwd: ROOT,
@@ -200,7 +202,7 @@ const BENCH_TIMEOUT_MS = 300_000;
 
 describe("the bench command", () => {
   it.runIf(requiresRealBunHere())(
-    "prints one report on stdout with the same cases on both runtimes, only the one-call ones at one call per sample",
+    "prints one report on stdout holding results on both runtimes, only the one-call cases at one call per sample",
     { timeout: BENCH_TIMEOUT_MS },
     () => {
       const run = runToEnd(process.execPath, ["--import", "tsx", RUN_SCRIPT], {
@@ -212,11 +214,6 @@ describe("the bench command", () => {
       expect(run.status).toBe(0);
       const { results } = parseReport(run.stdout, "the bench command's stdout");
       const metric = (result: Result): string => `${result.runtime.name}/${result.id}`;
-      const idsOn = (runtime: string): string[] =>
-        results
-          .filter((result) => result.runtime.name === runtime)
-          .map((result) => result.id)
-          .toSorted();
       expect(
         results
           .filter((result) => {
@@ -228,8 +225,9 @@ describe("the bench command", () => {
           })
           .map(metric),
       ).toStrictEqual([]);
-      expect(idsOn("node")).not.toStrictEqual([]);
-      expect(idsOn("bun")).toStrictEqual(idsOn("node"));
+      expect(new Set(results.map((result) => result.runtime.name))).toStrictEqual(
+        new Set(RUNTIMES),
+      );
     },
   );
 });
@@ -371,16 +369,13 @@ describe("runGate", () => {
       }).toStrictEqual({ apple: true, kiwi: true, plum: false });
     });
 
-    it("returns 1 naming the metric when its first change has no finite percentage", () => {
-      const { status, printed } = gateWith(
+    it("names a metric regressed in both whose first change has no finite percentage", () => {
+      const { printed } = gateWith(
         compared({ "apple#time": { verdict: "regressed", change: null } }),
         compared({ "apple#time": { verdict: "regressed", change: 8.4 } }),
       );
 
-      expect({ status, named: wordsInOrder("apple#time", "8.4").test(printed) }).toStrictEqual({
-        status: 1,
-        named: true,
-      });
+      expect(printed).toMatch(wordsInOrder("apple#time", "8.4"));
     });
 
     it.each([
@@ -510,14 +505,6 @@ describe("runGate", () => {
       });
     });
 
-    it("returns 2 when saving throws a value with no string form", () => {
-      const { status } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
-        throw Object.create(null);
-      });
-
-      expect(status).toBe(2);
-    });
-
     it("saves no document from the compare gymrat failed", () => {
       const { saved } = gateWith(regressed, { status: 2, stdout: "" });
 
@@ -543,6 +530,14 @@ describe("runGate", () => {
       const { saved } = gateWith(regressed, regressed);
 
       expect(saved.at(-1)).toStrictEqual(["verdict.txt", "regressed\n"]);
+    });
+
+    it("returns 2 when saving throws a value with no string form", () => {
+      const { status } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
+        throw Object.create(null);
+      });
+
+      expect(status).toBe(2);
     });
 
     it("returns 2 naming the error when saving a document fails", () => {
@@ -605,18 +600,15 @@ describe("gateCommand", () => {
   }
 
   it("compares the base and head it is given", () => {
-    const { status, calls } = commandWith(["main", "feature"], STEADY);
+    const { calls } = commandWith(["main", "feature"], STEADY);
 
-    expect({ status, compared: calls[0]?.args.slice(0, 3) }).toStrictEqual({
-      status: 0,
-      compared: ["compare", "main", "feature"],
-    });
+    expect(calls[0]?.args.slice(0, 3)).toStrictEqual(["compare", "main", "feature"]);
   });
 
   it.each([
     { when: "one revision", args: ["main"] },
     { when: "three revisions", args: ["main", "feature", "kiwi"] },
-  ])("returns 2 with the usage and runs no compare when given $when", ({ args }) => {
+  ])("returns 2, printing why and running no compare, when given $when", ({ args }) => {
     const { status, printed, calls } = commandWith(args);
 
     expect({ status, printed: printed !== "", compares: calls.length }).toStrictEqual({

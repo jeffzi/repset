@@ -22,30 +22,14 @@ function isReport(value: unknown): value is Report {
   );
 }
 
-/**
- * Parses `text` as a schema-1 report document.
- *
- * @param text - The JSON text of the report.
- * @param source - What `text` came from, named in the error when it holds no report.
- * @returns The parsed report.
- * @throws SyntaxError When `text` is not valid JSON.
- * @throws Error When the parsed document is not a schema-1 report; the message names `source`.
- */
+/** The schema-1 report `text` holds as JSON; the error for a document that is not one names `source`. */
 export function parseReport(text: string, source: string): Report {
   const parsed: unknown = JSON.parse(text);
   if (!isReport(parsed)) throw new Error(`${source} does not hold a schema-1 report`);
   return parsed;
 }
 
-/**
- * Reads the schema-1 report stored in a JSON file.
- *
- * @param path - The file to read.
- * @returns The report the file holds.
- * @throws Error The `readFileSync` error when the file cannot be read.
- * @throws SyntaxError When the file is not valid JSON.
- * @throws Error When the file does not hold a schema-1 report; the message names `path`.
- */
+/** The schema-1 report stored as JSON in the file at `path`. */
 export function reportAt(path: string): Report {
   return parseReport(readFileSync(path, "utf8"), path);
 }

@@ -78,9 +78,12 @@ describe("generateTables", () => {
       const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(EXITED_0, "the windows table\n");
 
-      generate(root, [WINDOWS], run);
+      const { status } = generate(root, [WINDOWS], run);
 
-      expect(read(root, WINDOWS_OUTPUT)).toBe("the windows table\n");
+      expect({ status, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
+        status: 0,
+        output: "the windows table\n",
+      });
     });
 
     it("runs a TypeScript script under node with tsx from the root, on the set's reports in order, asking for the table", () => {
@@ -148,26 +151,6 @@ describe("generateTables", () => {
     });
   });
 
-  describe("when a table reads no set", () => {
-    it("writes the command's output", () => {
-      const root = createProject({});
-      const table: DesignTable = {
-        script: "scripts/design/contests/simulate.py",
-        args: ["--seed", "7"],
-        name: "seed-7",
-        table: "correction",
-      };
-      const { run } = fakeRunner(EXITED_0, "the correction table\n");
-
-      const { status } = generate(root, [table], run);
-
-      expect({
-        status,
-        output: read(root, `${TABLES}/simulate-seed-7-correction.txt`),
-      }).toStrictEqual({ status: 0, output: "the correction table\n" });
-    });
-  });
-
   describe("when a table's output file exists and a set it reads is missing", () => {
     it("returns 2 naming the set, without running it", () => {
       const table: DesignTable = { ...WINDOWS, name: "kiwi" };
@@ -228,6 +211,25 @@ describe("generateTables", () => {
       generate(root, [WINDOWS], run);
 
       expect(read(root, WINDOWS_OUTPUT)).toBe("kept\n");
+    });
+  });
+
+  describe("when a table fails before a later one", () => {
+    it("returns 2 and still writes the later one", () => {
+      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const failing: DesignTable = { ...WINDOWS, table: "cells" };
+      const run: RunCommand = (_command, args) => ({
+        ...(args.includes("cells") ? EXITED_2 : EXITED_0),
+        stdout: "the windows table\n",
+        stderr: "",
+      });
+
+      const { status } = generate(root, [failing, WINDOWS], run);
+
+      expect({ status, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
+        status: 2,
+        output: "the windows table\n",
+      });
     });
   });
 

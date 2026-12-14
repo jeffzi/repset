@@ -8,7 +8,7 @@ import {
 } from "../../scripts/timing-checks/memory-bodies.js";
 
 describe("allocate", () => {
-  it("counts each call and keeps an object built from the count", () => {
+  it("keeps only the object its latest call built from the call count", () => {
     const holder = newHolder();
 
     allocate(holder);

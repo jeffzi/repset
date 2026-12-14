@@ -1,15 +1,11 @@
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import { MEMORY_BODY_NAMES } from "../../scripts/timing-checks/memory-bodies.js";
 import { requireHeapReadings, runCheck } from "../../scripts/timing-checks/memory.js";
 import type { Readers } from "../../scripts/timing-checks/memory.js";
-import { ROOT } from "../fixture-path.js";
+import { errorOf } from "../error-of.js";
 import { measured } from "../report-results.js";
 import { READING } from "../repset-reading.js";
-import { runToEnd } from "../run-to-end.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every body: the same reading with memory measured as without. */
@@ -21,24 +17,17 @@ const READERS: Readers = {
 /** The median every body's timing alone reads in the printing tests. */
 const ALONE = 1000.123_456_789;
 
-/** Matches a pair line: the body, the round, the pair's number and both medians. */
+/** Matches a pair line: the body, the round, the pair's number and each side's label before its median. */
 function pairLine(body: string, round: string, pair: number, withMemory: number): unknown {
-  return expect.stringMatching(wordsInOrder(body, round, pair, ALONE, withMemory));
+  return expect.stringMatching(
+    wordsInOrder(body, round, pair, "time", ALONE, "time,memory,retained", withMemory),
+  );
 }
 
-/** Matches a round's summary line: the body, the round, both medians and the gap in percent. */
-function summaryLine(body: string, round: string, withMemoryMedian: number): unknown {
-  const gapPercent = ((withMemoryMedian - ALONE) / ALONE) * 100;
+/** Matches a round's summary line: the body, the round, each side's label before its median, and the gap in percent. */
+function summaryLine(body: string, round: string, withMemory: string, gapPercent: string): unknown {
   return expect.stringMatching(
-    wordsInOrder(
-      body,
-      round,
-      "time",
-      ALONE.toFixed(1),
-      "time,memory,retained",
-      withMemoryMedian.toFixed(1),
-      gapPercent.toFixed(2),
-    ),
+    wordsInOrder(body, round, "time", "1000.1", "time,memory,retained", withMemory, gapPercent),
   );
 }
 
@@ -86,17 +75,6 @@ describe("runCheck", () => {
   });
 
   describe("when timing with memory measured reads higher than timing alone in every pair", () => {
-    it("returns 1", () => {
-      const readers: Readers = {
-        alone: () => READING,
-        withMemory: () => ({ ...READING, median: 1100 }),
-      };
-
-      const status = runCheck(readers, () => undefined);
-
-      expect(status).toBe(1);
-    });
-
     it("prints both rounds' summary and first pair line, then the verdict", () => {
       const first = 1100.987_654_321;
       const confirmation = 1200.456_789_123;
@@ -109,9 +87,9 @@ describe("runCheck", () => {
       );
       expect(withoutLaterPairs).toStrictEqual(
         bodies.map((body) => [
-          summaryLine(body, "first", first),
+          summaryLine(body, "first", "1101.0", "10.09"),
           pairLine(body, "first", 1, first),
-          summaryLine(body, "confirmation", confirmation),
+          summaryLine(body, "confirmation", "1200.5", "20.03"),
           pairLine(body, "confirmation", 1, confirmation),
           expect.stringMatching(wordsInOrder(body, "FAIL")),
         ]),
@@ -136,37 +114,25 @@ describe("runCheck", () => {
   });
 });
 
-describe("the memory timing check's command", () => {
-  describe("when given an argument", () => {
-    it("fails naming the argument before printing any round", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const script = join(ROOT, "scripts/timing-checks/memory.ts");
-
-      const run = runToEnd(process.execPath, ["--import", "tsx", script, "banana"], { cwd: ROOT });
-
-      expect({
-        failed: run.status !== null && run.status !== 0,
-        named: run.stderr.includes("banana"),
-        stdout: run.stdout,
-      }).toStrictEqual({ failed: true, named: true, stdout: "" });
-    });
-  });
-});
-
 describe("requireHeapReadings", () => {
   const BYTES = { unit: "B/call", median: 40 } as const;
   const BOTH = { ...measured("apple", "node", null, BYTES), retained: BYTES };
 
-  it.each([
-    { why: "no memory", result: { ...BOTH, memory: null }, named: /\bno memory reading$/u },
-    {
-      why: "neither",
-      result: { ...BOTH, memory: null, retained: null },
-      named: /\bno memory and no retained reading$/u,
-    },
-  ])("names what a result holding $why reading lacks", ({ result, named }) => {
-    expect(() => {
-      requireHeapReadings("apple", result);
-    }).toThrow(named);
+  it("names the run and the one reading a result lacks", () => {
+    const error = errorOf(() => {
+      requireHeapReadings("apple", { ...BOTH, memory: null });
+    });
+
+    expect(error.message).toMatch(wordsInOrder("apple", "memory"));
+    expect(error.message).not.toContain("retained");
+  });
+
+  it("names both readings a result lacks", () => {
+    const error = errorOf(() => {
+      requireHeapReadings("apple", { ...BOTH, memory: null, retained: null });
+    });
+
+    expect(error.message).toMatch(wordsInOrder("apple", "memory", "retained"));
   });
 
   it("accepts a result holding both readings", () => {

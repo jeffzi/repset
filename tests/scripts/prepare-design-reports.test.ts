@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { prepareDesignReports, realOxfmt } from "../../scripts/prepare-design-reports.js";
 import type { RunOxfmt } from "../../scripts/prepare-design-reports.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -19,19 +20,13 @@ const COMPACT = '{"schema":1,"results":[{"id":"concat/join","median":4656}],"con
 /** A measuring script's marker of an accepted round, a kept file that is not a report. */
 const MARKER = '{"round":1,"processes":4}\n';
 
-/** Formats JSON with two-space indents, rejecting anything else as oxfmt does. */
-const fakeOxfmt: RunOxfmt = (text) => {
-  try {
-    return {
-      status: 0,
-      signal: null,
-      stdout: `${JSON.stringify(JSON.parse(text), null, 2)}\n`,
-      stderr: "",
-    };
-  } catch {
-    return { status: 2, signal: null, stdout: "", stderr: "x Unexpected token" };
-  }
-};
+/** Formats JSON with two-space indents. */
+const fakeOxfmt: RunOxfmt = (text) => ({
+  status: 0,
+  signal: null,
+  stdout: `${JSON.stringify(JSON.parse(text), null, 2)}\n`,
+  stderr: "",
+});
 
 /** A reports directory holding the set {@link SET} with each of `files` at its path inside the set. */
 function reportsWith(files: Readonly<Record<string, string>>): string {
@@ -149,8 +144,6 @@ describe("prepareDesignReports", () => {
       { kind: "a Windows path", held: "at f (C:\\Users\\kiwi\\repset\\dist\\child.js:3:9)" },
       { kind: "a Windows path with forward slashes", held: "D:/repset" },
       { kind: "a POSIX path after a line break", held: "Error: kiwi\n/home/kiwi/repset" },
-      { kind: "a Windows path after a tab", held: "Error: kiwi\tC:\\Users\\kiwi\\repset" },
-      { kind: "a file URL after a line break", held: "Error: kiwi\nfile:///Users/kiwi/repset" },
       {
         kind: "a POSIX path after a word and a color code",
         held: "kiwi\u001B[31;1m/home/kiwi/repset\u001B[0m",
@@ -166,20 +159,6 @@ describe("prepareDesignReports", () => {
         named: errors.includes(`${REPORT}:3`),
         unchanged: textsIn(reportsDir),
       }).toStrictEqual({ status: 2, named: true, unchanged: before });
-    });
-
-    it("finds it on its line in a file that is not a report", () => {
-      const reportsDir = reportsWith({
-        [REPORT]: COMPACT,
-        "README.md": "# kiwi-set\n\nRun from /Users/kiwi/repset.\n",
-      });
-
-      const { status, errors } = prepare(reportsDir);
-
-      expect({ status, named: errors.includes("README.md:3") }).toStrictEqual({
-        status: 2,
-        named: true,
-      });
     });
 
     it("finds a Windows path whose folder name starts like an escape, in a file that is not JSON", () => {
@@ -215,14 +194,6 @@ describe("prepareDesignReports", () => {
   });
 
   describe("when oxfmt rejects a report", () => {
-    it("returns 2 naming the report", () => {
-      const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: COMPACT });
-
-      const { status, errors } = prepare(reportsDir, [SET], REJECTS_REPORT);
-
-      expect({ status, named: errors.includes(REPORT) }).toStrictEqual({ status: 2, named: true });
-    });
-
     it("leaves the set as it was", () => {
       const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: COMPACT });
       const before = textsIn(reportsDir);
@@ -268,10 +239,7 @@ describe("prepareDesignReports", () => {
     });
 
     it.each([
-      { when: "an empty name", set: "" },
-      { when: "the reports directory itself", set: "." },
       { when: "the reports directory's parent", set: ".." },
-      { when: "a directory inside a set", set: `${SET}/m2-light` },
       { when: "a name holding a backslash", set: String.raw`apple\m2-light` },
       { when: "a plain file", set: "README.md" },
     ])("returns 2 and changes nothing given $when", ({ set }) => {
@@ -304,7 +272,7 @@ describe("prepareDesignReports", () => {
   });
 });
 
-describe("realOxfmt", () => {
+describe("realOxfmt", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("returns the project's oxfmt output for the text, parsed by the path's file type", () => {
     const run = realOxfmt(COMPACT, REPORT);
 

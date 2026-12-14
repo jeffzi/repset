@@ -78,10 +78,7 @@ export function sortedRows(rows: readonly (readonly string[])[]): string[] {
   return rows.map((row) => row.join("\t")).toSorted((left, right) => left.localeCompare(right));
 }
 
-/**
- * The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`; throws
- * when the table has no such column.
- */
+/** The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`. */
 export function cellAt(
   lines: readonly string[],
   column: string,

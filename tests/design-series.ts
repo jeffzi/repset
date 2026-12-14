@@ -44,17 +44,7 @@ export function repsetExiting(status: number): FakeRepset {
 /** A case's result in a fake report, as `<id>@<runtime>:<failed|ok>`. */
 type FakeResult = `${string}@${string}:${"failed" | "ok"}`;
 
-/**
- * Builds a repset run that writes a report to the path after `-o`, or lists the one case `banana`
- * when given `--list`.
- *
- * @param runtimes - The runtimes the report says it ran on.
- * @param results - The report's results.
- * @param exitStatus - The status a run that writes the report exits with.
- * @param measure - What the report says it measured.
- * @returns The run, from its arguments; it throws when they hold neither `--list` nor a path after
- *   `-o`.
- */
+/** A repset run that writes a report of `results` to the path after `-o` and exits with `exitStatus`, or lists the one case `banana` when given `--list`. */
 export function repsetReportingOne(
   runtimes: readonly string[],
   results: readonly FakeResult[],
@@ -158,14 +148,7 @@ export function idleWorkers(): Promise<Workers> {
   return Promise.resolve({ processIds: [], stop: () => Promise.resolve() });
 }
 
-/**
- * Runs git with the user's configuration replaced by an empty file: git on Windows cannot read the
- * null device as one.
- *
- * @param dir - The directory git runs in.
- * @param args - Git's arguments.
- * @throws When git exits with a status other than 0, cannot start, or runs past its timeout.
- */
+/** Runs git in `dir` with the user's configuration replaced by an empty file, since git on Windows cannot read the null device as one. */
 export function git(dir: string, ...args: string[]): void {
   const globalConfig = join(temporaryDir(RUN_DIR_PREFIX), "gitconfig");
   writeFileSync(globalConfig, "");

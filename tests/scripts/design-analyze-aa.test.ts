@@ -33,6 +33,7 @@ import {
   reportOf,
   type Runtime,
 } from "../report-results.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
@@ -153,7 +154,7 @@ describe("analyze-aa", () => {
     expect(header).toMatch(wordsInOrder("kiwi-1.json", 1234));
   });
 
-  it("exits 0 printing the contest when the report is good", () => {
+  it("exits 0 printing the contest when the report is good", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const path = reportFile(reportOfCells([cellOf(AGREEING, { pairs: [pairCalling(A)] })]));
 
     const run = runScript("analyze-aa.ts", [path]);
@@ -220,7 +221,7 @@ describe("analyze-aa", () => {
         args: ["--window", "3", "kiwi.json"],
         named: [String(MIN_WINDOW), "3"],
       },
-    ])("exits 2 naming $problem", ({ args, named }) => {
+    ])("exits 2 naming $problem", { timeout: SPAWN_TIMEOUT_MS }, ({ args, named }) => {
       const run = runScript("analyze-aa.ts", args);
 
       expect(run.status).toBe(2);
@@ -483,7 +484,7 @@ describe("analyze-aa's --table", () => {
   });
 
   describe("when it names no table", () => {
-    it("exits 2 listing the table names", () => {
+    it("exits 2 listing the table names", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const run = runScript("analyze-aa.ts", ["--table", "banana", "kiwi.json"]);
 
       expect(run.status).toBe(2);

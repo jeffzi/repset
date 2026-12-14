@@ -123,11 +123,11 @@ describe("a measure request", () => {
 describe("a once request", () => {
   describe("when the id does not select exactly one case", () => {
     it("fails in phase load naming an id registered more than once", async () => {
-      const result = await runOnce(childFixture("duplicate.ts"), "apple");
+      const result = await runOnce(childFixture("duplicate.ts"), "apple/green");
 
       expect(result).toMatchObject({
         status: "failed",
-        error: { phase: "load", message: expect.stringContaining("apple") },
+        error: { phase: "load", message: expect.stringContaining("apple/green") },
       });
     });
   });

@@ -1,4 +1,4 @@
 import { bench } from "../../../src/bench.js";
 
-bench("apple", () => 1);
-bench("apple", () => 2);
+bench("apple/green", () => 1);
+bench("apple", { fn: { green: () => 2, red: () => 3 } });

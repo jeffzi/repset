@@ -60,6 +60,7 @@ import {
   howRunEnded,
   repsetEnv,
   type RunEnd,
+  runEndOf,
   TS_LOADER,
 } from "../../timing-checks/accuracy.js";
 import {
@@ -80,7 +81,7 @@ import {
 } from "./accepted-runs.js";
 import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
-import { checkQuietOptions, countOption } from "./command.js";
+import { checkQuietOptions, CONSOLE_OUTPUT, countOption } from "./command.js";
 
 /** What the arguments ask for, as far as the arguments say it. */
 interface SeriesArgs extends Omit<SeriesPlan, "layout"> {
@@ -503,14 +504,7 @@ async function runBuiltRepset(args: readonly string[]): Promise<CommandRun> {
     };
   child.stdout.on("data", collect(stdout));
   child.stderr.on("data", collect(stderr));
-  const ended = await new Promise<RunEnd>((resolve, reject) => {
-    child.once("error", (error) => {
-      reject(new Error(`repset cannot start: ${error.message}`, { cause: error }));
-    });
-    child.once("close", (status, signal) => {
-      resolve({ status, signal });
-    });
-  });
+  const ended = await runEndOf("repset", child);
   if (bytes > MAX_OUTPUT_BYTES) {
     throw new Error(`repset printed more than ${String(MAX_OUTPUT_BYTES)} bytes and was stopped`);
   }
@@ -527,11 +521,7 @@ if (import.meta.main) {
   process.exitCode = await runSeries(process.argv.slice(2), {
     runRepset: runBuiltRepset,
     startWorkers,
-    print: (text) => {
-      process.stdout.write(`${text}\n`);
-    },
-    printError: (text) => {
-      process.stderr.write(`${text}\n`);
-    },
+    print: CONSOLE_OUTPUT.line,
+    printError: CONSOLE_OUTPUT.error,
   });
 }

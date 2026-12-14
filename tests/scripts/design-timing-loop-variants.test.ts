@@ -18,7 +18,7 @@ import {
   type VariantProcess,
 } from "../../scripts/design/timing/timing-loop-variants.js";
 import { isRecord, property } from "../../src/utils.js";
-import { cellAt, ESTIMATES, SLOW_COUNTS, tableOf } from "../contest-scripts.js";
+import { cellAt, tableOf } from "../contest-scripts.js";
 import { builtProject } from "../design-series.js";
 import { loggingCollector } from "../garbage-collector.js";
 import {
@@ -89,6 +89,12 @@ function collectionRun(
 
 /** The keys a kept line shares with the process that wrote it. */
 const PROCESS_KEYS = ["round", "runtime", "body", "variant"] as const;
+
+/** The heading word of the comparison table of ratios and their intervals. */
+const ESTIMATES = "estimates";
+
+/** The heading words of the comparison table of slow counts. */
+const SLOW_COUNTS = "slow counts";
 
 const GROWTH = ["--measure", "growth"];
 

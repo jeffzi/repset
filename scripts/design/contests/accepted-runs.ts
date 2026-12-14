@@ -14,7 +14,7 @@ import {
   renameSync,
 } from "node:fs";
 import { loadavg } from "node:os";
-import { basename, extname, join } from "node:path";
+import { join, parse, type ParsedPath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { howRunEnded, type RunEnd } from "../../timing-checks/accuracy.js";
@@ -130,25 +130,19 @@ function setHeaderPath(series: SeriesPlan): string {
   return join(series.out, series.layout.setHeader);
 }
 
-/** The file a unit's tries all write, whose copies under `rejected/` count its set-aside tries. */
-interface Marker {
-  readonly stem: string;
-  readonly extension: string;
-}
-
 /**
- * Reads the file of unit `index` that counts its tries.
+ * Names the file every try of unit `index` writes, whose copies under `rejected/` count its
+ * set-aside tries.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
- * @returns The first of the unit's files, split into stem and extension.
+ * @returns The first of the unit's files, split into its name and extension.
  * @throws Error naming the unit when its layout keeps no file for it.
  */
-function markerOf(series: SeriesPlan, index: number): Marker {
+function markerOf(series: SeriesPlan, index: number): ParsedPath {
   const [file] = series.layout.filesOf(index);
   if (file === undefined) throw new Error(`${series.layout.nameOf(index)} keeps no file`);
-  const extension = extname(file);
-  return { stem: basename(file, extension), extension };
+  return parse(file);
 }
 
 /**
@@ -157,27 +151,28 @@ function markerOf(series: SeriesPlan, index: number): Marker {
  * @param series - The series, whose output directory is read.
  * @param index - The unit's number.
  * @param why - What the copies are named for: `try` for a rejected try, or why it was set aside.
- * @returns The copies' file names, `<stem>-<why>N<extension>`, sorted; none when nothing was set aside.
+ * @returns The copies' file names, `<name>-<why>N<ext>`, sorted; none when nothing was set aside.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from reading a directory that exists.
  */
 function keptAside(series: SeriesPlan, index: number, why: string): string[] {
   const dir = join(series.out, REJECTED_DIR);
   if (!existsSync(dir)) return [];
-  const { stem, extension } = markerOf(series, index);
-  const prefix = `${stem}-${why}`;
+  const { name, ext } = markerOf(series, index);
+  const prefix = `${name}-${why}`;
   return readdirSync(dir)
     .filter((file) => {
       const rest = file.slice(prefix.length);
       return (
         file.startsWith(prefix) &&
-        rest.endsWith(extension) &&
-        /^\d+$/u.test(rest.slice(0, rest.length - extension.length))
+        rest.endsWith(ext) &&
+        /^\d+$/u.test(rest.slice(0, rest.length - ext.length))
       );
     })
     .toSorted();
 }
 
-/** Counts the rejected tries of unit `index`, kept as `rejected/<stem>-tryN<extension>`. */
+/** Counts the rejected tries of unit `index`, kept as `rejected/<name>-tryN<ext>`. */
 function rejectedTriesOf(series: SeriesPlan, index: number): number {
   return keptAside(series, index, "try").length;
 }
@@ -425,11 +420,11 @@ export interface SeriesWork {
 
 /**
  * Moves a unit's files, those that exist, to the rejected directory, each as
- * `<stem>-<suffix><extension>`.
+ * `<name>-<suffix><ext>`.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
- * @param suffix - What each file's stem is followed by, such as `try2`.
+ * @param suffix - What each file's name is followed by, such as `try2`.
  * @throws The filesystem error from creating the directory or moving the files.
  */
 function moveToRejected(series: SeriesPlan, index: number, suffix: string): void {
@@ -437,8 +432,8 @@ function moveToRejected(series: SeriesPlan, index: number, suffix: string): void
   mkdirSync(dir, { recursive: true });
   for (const file of series.layout.filesOf(index)) {
     const from = join(series.out, file);
-    const extension = extname(file);
-    const kept = `${basename(file, extension)}-${suffix}${extension}`;
+    const { name, ext } = parse(file);
+    const kept = `${name}-${suffix}${ext}`;
     if (existsSync(from)) renameSync(from, join(dir, kept));
   }
 }
@@ -451,6 +446,7 @@ function moveToRejected(series: SeriesPlan, index: number, suffix: string): void
  * @param index - The unit's number.
  * @param work - Where the rejection and the loss are printed.
  * @returns Whether the unit is lost.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from moving the files or reading the rejected directory, or the error
  *   the layout throws reading a try's loads.
  */
@@ -459,7 +455,7 @@ function rejectTry(series: SeriesPlan, index: number, work: SeriesWork): boolean
   const name = layout.nameOf(index);
   const attempt = rejectedTriesOf(series, index) + 1;
   moveToRejected(series, index, `try${String(attempt)}`);
-  const kept = `${markerOf(series, index).stem}-try${String(attempt)}`;
+  const kept = `${markerOf(series, index).name}-try${String(attempt)}`;
   work.print(`${name}: rejected for its end load, kept as ${REJECTED_DIR}/${kept}`);
   if (attempt < TRIES_PER_RUN) return false;
   const loads = Array.from({ length: attempt }, (_, tried) => layout.loadsOf(index, tried + 1));
@@ -471,7 +467,7 @@ function rejectTry(series: SeriesPlan, index: number, work: SeriesWork): boolean
 
 /**
  * Moves the files of a try that is not an accepted unit to the rejected directory, as
- * `<stem>-<why>N<extension>`, so that none counts as an accepted unit, nor as a try rejected for
+ * `<name>-<why>N<ext>`, so that none counts as an accepted unit, nor as a try rejected for
  * its end load, and `--resume` runs it again. `N` counts the unit's tries set aside for `why` from
  * 1, so an earlier one is never overwritten.
  *
@@ -479,12 +475,13 @@ function rejectTry(series: SeriesPlan, index: number, work: SeriesWork): boolean
  * @param index - The unit's number.
  * @param why - Why the try is set aside: a signal stopped the series during it, or it did not exit 0.
  * @returns The name the marker file is kept under in the rejected directory, without an extension.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from reading the rejected directory or moving the files.
  */
 function setAside(series: SeriesPlan, index: number, why: "stopped" | "failed"): string {
   const suffix = `${why}${String(keptAside(series, index, why).length + 1)}`;
   moveToRejected(series, index, suffix);
-  return `${markerOf(series, index).stem}-${suffix}`;
+  return `${markerOf(series, index).name}-${suffix}`;
 }
 
 /**
@@ -586,7 +583,7 @@ function judged(
     return "failed";
   }
   if (ended.status !== 0) {
-    const kept = `${setAside(series, index, "failed")}${markerOf(series, index).extension}`;
+    const kept = `${setAside(series, index, "failed")}${markerOf(series, index).ext}`;
     const keptPath = join(series.out, REJECTED_DIR, kept);
     work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; see ${keptPath}`);
     return "failed";

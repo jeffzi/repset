@@ -63,7 +63,7 @@
  *   change, `applied`, and the rest, `other`: how many, and their medians of the warmup samples, the
  *   calls per sample the timing settled on, the warmup time and the reading.
  */
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
@@ -82,23 +82,21 @@ import {
   DEFAULT_ROUNDS,
   distinctListOf,
   errorOf,
-  exitedCleanly,
   failureIn,
   failuresIn,
   inRoundOrder,
-  keepProcess,
+  keepRound,
   keptLinesIn,
-  markRound,
+  measureNamed,
   parsedKeptLine,
   type Places,
-  READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
   runtimesOf,
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
-import { analysisLines, type VariantReading } from "./variant-analysis.js";
+import { analysisTables, type VariantReading } from "./variant-analysis.js";
 
 /** What a `growth` process's warmup did, as its child wrote it. */
 interface Growth {
@@ -237,8 +235,6 @@ const MEASURES = {
 
 type MeasureName = keyof typeof MEASURES;
 
-const MEASURE_NAMES: ReadonlySet<string> = new Set(Object.keys(MEASURES));
-
 /** A factor `--factors` takes: a whole number above 1, without a leading zero. */
 const FACTOR = /^(?:[2-9]|[1-9]\d+)$/u;
 
@@ -299,8 +295,8 @@ interface KeptLine extends VariantReading {
 /** The numbers a `growth` child writes beside `applied`, in {@link Growth}'s order. */
 const GROWTH_NUMBERS = ["stepNs", "warmupSamples", "callsPerSample", "warmupMs"] as const;
 
-function isMeasure(name: string | undefined): name is MeasureName {
-  return name !== undefined && MEASURE_NAMES.has(name);
+function isMeasure(name: string): name is MeasureName {
+  return Object.hasOwn(MEASURES, name);
 }
 
 function keptFile(runtime: Runtime, body: string, variant: string): string {
@@ -316,16 +312,13 @@ function processName(round: number, runtime: Runtime, body: string, variant: str
  *
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
- * @throws Error naming `--measure` when it names no measure, `--rounds` when it is not a whole number
- *   from 1 to 100, `--runtime` when it names a runtime twice, one not known, or one
- *   the measure does not run on, and `--factors` when the measure is not `growth` or a factor is
- *   not a whole number above 1 or comes twice.
+ * @throws Error naming `--measure` when it names no measure, or one that does not run on a runtime
+ *   `--runtime` names; `--rounds` when it is not a whole number from 1 to 100; `--runtime` when it
+ *   names a runtime twice or one not known; and `--factors` when the measure is not `growth` or a
+ *   factor is not a whole number above 1 or comes twice.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  const measure = valueOf("measure");
-  if (!isMeasure(measure)) {
-    throw new Error(`--measure needs ${[...MEASURE_NAMES].join(" or ")}, got ${measure ?? "none"}`);
-  }
+  const measure = measureNamed(valueOf("measure"), isMeasure, Object.keys(MEASURES));
   const variants = variantsOf(measure, valueOf("factors"));
   checkRounds(valueOf("rounds"));
   const runtimes = runtimesFor(measure, valueOf("runtime"));
@@ -405,10 +398,7 @@ function keptLineOf(variantProcess: VariantProcess, end: RunEnd, places: Places)
   const reading = property(written, "reading");
   const growth = measure === "growth" ? (growthOf(written) ?? null) : undefined;
   const read =
-    exitedCleanly(end) &&
-    typeof reading === "number" &&
-    Number.isFinite(reading) &&
-    growth !== null;
+    end.status === 0 && typeof reading === "number" && Number.isFinite(reading) && growth !== null;
   const line = { round, runtime, body, variant };
   const grown = growth === undefined ? {} : { growth: read ? growth : null };
   return read
@@ -428,31 +418,26 @@ function keptLineOf(variantProcess: VariantProcess, end: RunEnd, places: Places)
  * @throws The error `setAsideUnaccepted` throws.
  * @throws The filesystem error from reading or writing the directory.
  */
-async function measureRound(
-  measurement: Measurement,
+function measureRound(
+  { measure, runtimes, variants }: Measurement,
   dir: string,
   round: number,
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
-  setAsideUnaccepted(dir);
-  const { measure, runtimes, variants } = measurement;
-  const { bodies } = MEASURES[measure];
   const ordered = inRoundOrder(variants, round);
-  const readingPath = join(dir, READING_FILE);
-  const places = { root: context.root, dir: resolve(dir) };
-  for (const runtime of runtimes) {
-    for (const body of bodies) {
-      for (const variant of ordered) {
-        await keepProcess(
-          { round, runtime, measure, body, variant, readingPath },
-          context.runProcess,
-          (variantProcess, end) => keptLineOf(variantProcess, end, places),
-          join(dir, keptFile(runtime, body, variant)),
-        );
-      }
-    }
-  }
-  markRound(dir, round, runtimes.length * bodies.length * variants.length);
+  const processes = runtimes.flatMap((runtime) =>
+    MEASURES[measure].bodies.flatMap((body) =>
+      ordered.map((variant) => ({ round, runtime, measure, body, variant })),
+    ),
+  );
+  return keepRound(
+    { dir, round, processes },
+    {
+      ...context,
+      lineOf: keptLineOf,
+      fileOf: ({ runtime, body, variant }) => keptFile(runtime, body, variant),
+    },
+  );
 }
 
 /**
@@ -547,10 +532,8 @@ function keptLines(dir: string): KeptLine[] {
  */
 function tablesOf(dir: string, header: string): Record<TableName, () => string[]> {
   const kept = keptLines(dir);
-  const lines = analysisLines(kept, REPSET);
-  const blanks = lines.flatMap((line, at) => (line === "" ? [at] : []));
-  const [processesEnd = lines.length, estimatesEnd = lines.length] = blanks;
-  const processes = (): string[] => lines.slice(0, processesEnd);
+  const analysis = analysisTables(kept, REPSET);
+  const processes = (): string[] => analysis.processes;
   const rejected = (): string[] => rejectedTable(acceptedRounds(dir), triesOf(header));
   if (GROWTH_HEADER.test(header)) {
     const grown = kept.filter(
@@ -568,8 +551,8 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
   }
   return {
     processes,
-    estimates: () => lines.slice(processesEnd + 1, estimatesEnd),
-    "slow-counts": () => lines.slice(estimatesEnd + 1),
+    estimates: () => analysis.estimates,
+    "slow-counts": () => analysis.slowCounts,
     steps: () => [],
     growth: () => [],
     rejected,

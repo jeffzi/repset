@@ -1,5 +1,6 @@
 /** Busy worker processes that load the machine while a series runs, and the stop signals they hear. */
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { once } from "node:events";
 
 import { thrownMessage } from "../../../src/utils.js";
 import {
@@ -179,10 +180,8 @@ function listenForStop(
  */
 async function killed(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise<void>((resolve) => {
-    child.once("exit", () => {
-      resolve();
-    });
+  const exited = new Promise((resolve) => {
+    child.once("exit", resolve);
   });
   child.kill("SIGKILL");
   await exited;
@@ -197,19 +196,9 @@ async function killed(child: ChildProcess): Promise<void> {
  * @throws Error when the process started without a process id.
  */
 async function processIdOnceStarted(child: ChildProcess): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const onError = (error: Error): void => {
-      child.off("spawn", onSpawn);
-      reject(error);
-    };
-    const onSpawn = (): void => {
-      child.off("error", onError);
-      if (child.pid === undefined) reject(new Error("the process started without a process id"));
-      else resolve(child.pid);
-    };
-    child.once("spawn", onSpawn);
-    child.once("error", onError);
-  });
+  await once(child, "spawn");
+  if (child.pid === undefined) throw new Error("the process started without a process id");
+  return child.pid;
 }
 
 /**

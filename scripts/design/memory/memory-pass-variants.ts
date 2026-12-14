@@ -76,7 +76,7 @@
  *   highest peak resident memory of a process.
  * - `rejected`: each try rejected for its end load and each round lost, with both loads.
  */
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { PASS_CALLS } from "../../../dist/measure/memory-pairs.js";
@@ -94,13 +94,11 @@ import {
   childRunner,
   distinctListOf,
   errorOf,
-  exitedCleanly,
   failuresIn,
   inRoundOrder,
-  keepProcess,
-  markRound,
+  keepRound,
+  measureNamed,
   type Places,
-  READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
   setAsideUnaccepted,
@@ -225,10 +223,7 @@ function processName({ round, body, timing, variant }: Omit<KeptIdentity, "measu
  *   not a whole number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  const measure = valueOf("measure");
-  if (!isMeasure(measure)) {
-    throw new Error(`--measure needs ${MEASURE_NAMES.join(" or ")}, got ${measure ?? "none"}`);
-  }
+  const measure = measureNamed(valueOf("measure"), isMeasure, MEASURE_NAMES);
   const variants = variantsOf(measure, valueOf("starts"));
   const rounds = valueOf("rounds") ?? DEFAULT_PASS_ROUNDS;
   checkRounds(rounds);
@@ -265,7 +260,7 @@ function variantsOf(measure: MeasureName, starts: string | undefined): readonly 
 function keptLineOf(passProcess: PassProcess, end: RunEnd, places: Places): KeptLine {
   const { round, measure, body, timing, variant, readingPath } = passProcess;
   const written = writtenAt(readingPath);
-  const read = exitedCleanly(end) ? passOutcomeOf(written, measure) : undefined;
+  const read = end.status === 0 ? passOutcomeOf(written, measure) : undefined;
   const outcome =
     read === undefined ? failedOutcome(errorOf(written, end, places)) : { ...read, error: null };
   return { round, measure, body, timing, variant, ...outcome };
@@ -320,35 +315,24 @@ function flagsOf(variant: string): readonly string[] {
  * @throws The error `setAsideUnaccepted` throws.
  * @throws The filesystem error from reading or writing the directory.
  */
-async function measureRound(
+function measureRound(
   measurement: Measurement,
   dir: string,
   round: number,
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
-  setAsideUnaccepted(dir);
   const { measure } = measurement;
   const fill = fillOf(measurement, round);
-  const readingPath = join(dir, READING_FILE);
-  const places = { root: context.root, dir: resolve(dir) };
-  let processes = 0;
-  for (const { name: body } of bodiesOf(measure)) {
+  const processes = bodiesOf(measure).flatMap(({ name: body }) => {
     const ordered = inRoundOrder(variantsFor(measurement, body), round);
-    for (const timing of TIMINGS) {
-      for (const variant of ordered) {
+    return TIMINGS.flatMap((timing) =>
+      ordered.map((variant) => {
         const flags = flagsOf(variant);
-        const passProcess = { round, measure, body, timing, variant, fill, flags, readingPath };
-        await keepProcess(
-          passProcess,
-          context.runProcess,
-          (kept, end) => keptLineOf(kept, end, places),
-          join(dir, keptFile(passProcess)),
-        );
-        processes += 1;
-      }
-    }
-  }
-  markRound(dir, round, processes);
+        return { round, measure, body, timing, variant, fill, flags };
+      }),
+    );
+  });
+  return keepRound({ dir, round, processes }, { ...context, lineOf: keptLineOf, fileOf: keptFile });
 }
 
 /** Where a row sorts: its body's place in the bodies, its timing's, then its variant's. */

@@ -44,7 +44,7 @@
  * short of the rounds asked, a process that cannot start, or, once printed, when a process it just
  * measured failed, naming each; `--from` names a kept failed process and still exits 0.
  */
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
@@ -59,15 +59,12 @@ import {
   acceptedRounds,
   childRunner,
   errorOf,
-  exitedCleanly,
   failureIn,
   failuresIn,
-  keepProcess,
+  keepRound,
   keptLinesIn,
-  markRound,
   parsedKeptLine,
   type Places,
-  READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
   runtimesOf,
@@ -211,7 +208,7 @@ function readingIn(written: unknown): KeptOutcome | undefined {
 function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): KeptLine {
   const { round, runtime, body, readingPath } = ratioProcess;
   const written = writtenAt(readingPath);
-  const read = exitedCleanly(end) ? readingIn(written) : undefined;
+  const read = end.status === 0 ? readingIn(written) : undefined;
   const outcome = read ?? {
     measured: null,
     empty: null,
@@ -233,26 +230,17 @@ function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): Ke
  * @throws The error {@link setAsideUnaccepted} throws.
  * @throws The filesystem error from reading or writing the directory.
  */
-async function measureRound(
-  measurement: Measurement,
+function measureRound(
+  { runtimes }: Measurement,
   dir: string,
   round: number,
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
-  setAsideUnaccepted(dir);
-  const readingPath = join(dir, READING_FILE);
-  const places = { root: context.root, dir: resolve(dir) };
-  for (const runtime of measurement.runtimes) {
-    for (const body of BODIES) {
-      await keepProcess(
-        { round, runtime, body, readingPath },
-        context.runProcess,
-        (ratioProcess, end) => keptLineOf(ratioProcess, end, places),
-        join(dir, keptFile(runtime, body)),
-      );
-    }
-  }
-  markRound(dir, round, measurement.runtimes.length * BODIES.length);
+  const processes = runtimes.flatMap((runtime) => BODIES.map((body) => ({ round, runtime, body })));
+  return keepRound(
+    { dir, round, processes },
+    { ...context, lineOf: keptLineOf, fileOf: ({ runtime, body }) => keptFile(runtime, body) },
+  );
 }
 
 /** What one kept line says of its process: both sides and the clock step, or the error. */

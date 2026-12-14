@@ -36,7 +36,7 @@
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
  * the check is a measurement, and a second process would move both readings.
  */
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -388,6 +388,25 @@ export function throwSpawnError(subject: string, error: Error | undefined): void
     });
   }
   throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
+}
+
+/**
+ * Waits for a child started without blocking the event loop, so a signal is heard while it runs.
+ *
+ * @param subject - What the child runs, as a sentence's subject.
+ * @param child - The child just spawned.
+ * @returns How the child ended, once it ends and its streams close.
+ * @throws Error naming `subject` when the child cannot start.
+ */
+export function runEndOf(subject: string, child: ChildProcess): Promise<RunEnd> {
+  return new Promise((resolveEnd, reject) => {
+    child.once("error", (error) => {
+      reject(new Error(`${subject} cannot start: ${error.message}`, { cause: error }));
+    });
+    child.once("close", (status, signal) => {
+      resolveEnd({ status, signal });
+    });
+  });
 }
 
 /**

@@ -302,7 +302,11 @@ function slowCountRow({ cell, variant, repset, comparisons }: Comparison): strin
   ];
 }
 
-function comparisonTables(cells: readonly Cell[], repset: string): string[] {
+/** The estimates and slow counts tables of every variant other than `repset` in `cells`. */
+function comparisonTables(
+  cells: readonly Cell[],
+  repset: string,
+): Pick<AnalysisTables, "estimates" | "slowCounts"> {
   const others = (cell: Cell): string[] =>
     [...cell.variants.keys()].filter((variant) => variant !== repset);
   const count = cells.reduce((sum, cell) => sum + others(cell).length, 0);
@@ -310,31 +314,44 @@ function comparisonTables(cells: readonly Cell[], repset: string): string[] {
     others(cell).map((variant) => ({ cell, variant, repset, comparisons: count })),
   );
   const joint = `${ALPHA}/${comparisons.length}`;
-  return [
-    `# estimates over ${repset}: ratio over the paired rounds, interval at joint level 1 − ${joint}`,
-    ...aligned(
-      ["body", "runtime", "variant", "ratio", "low", "high"],
-      comparisons.map(estimateRow),
-    ),
-    "",
-    `# slow counts against ${repset}: Fisher's p, power at ${joint}, rounds for 80 % power`,
-    ...aligned(
-      ["body", "runtime", "variant", "slow", "repset", "p", "power", "rounds"],
-      comparisons.map(slowCountRow),
-    ),
-  ];
+  return {
+    estimates: [
+      `# estimates over ${repset}: ratio over the paired rounds, interval at joint level 1 − ${joint}`,
+      ...aligned(
+        ["body", "runtime", "variant", "ratio", "low", "high"],
+        comparisons.map(estimateRow),
+      ),
+    ],
+    slowCounts: [
+      `# slow counts against ${repset}: Fisher's p, power at ${joint}, rounds for 80 % power`,
+      ...aligned(
+        ["body", "runtime", "variant", "slow", "repset", "p", "power", "rounds"],
+        comparisons.map(slowCountRow),
+      ),
+    ],
+  };
+}
+
+/** The analysis of a measure's readings, one table's lines per field. */
+interface AnalysisTables {
+  readonly processes: string[];
+  readonly estimates: string[];
+  readonly slowCounts: string[];
 }
 
 /**
- * Prints the analysis of a measure's readings: the processes table, then the estimates and the
+ * Lays out the analysis of a measure's readings: the processes table, then the estimates and the
  * slow counts of every other variant against repset's own.
  *
  * @param readings - Every process's reading, failed ones included.
  * @param repset - The variant that is repset's own loop, which every other variant is compared
  *   with.
- * @returns The lines to print.
+ * @returns The lines of each table.
  */
-export function analysisLines(readings: readonly VariantReading[], repset: string): string[] {
+export function analysisTables(
+  readings: readonly VariantReading[],
+  repset: string,
+): AnalysisTables {
   const cells = cellsOf(readings);
-  return [...processesTable(cells), "", ...comparisonTables(cells, repset)];
+  return { processes: processesTable(cells), ...comparisonTables(cells, repset) };
 }

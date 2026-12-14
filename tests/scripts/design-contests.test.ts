@@ -57,11 +57,6 @@ function firstAt(medians: readonly [number, ...number[]]): [Process, ...Process[
   return processesAt(1, medians);
 }
 
-/** The processes of a contender that ran second in every repetition, at `medians` from repetition 1. */
-function secondAt(medians: readonly [number, ...number[]]): [Process, ...Process[]] {
-  return processesAt(2, medians);
-}
-
 describe("positionRatios", () => {
   it("returns ln(second / first) per repetition by order in the repetition", () => {
     const a = contenderOf("a", [
@@ -88,21 +83,6 @@ describe("positionRatios", () => {
       const b = contenderOf("b", [{ repetition: 1, order: 2, median: 110 }]);
       const entry = contestOf(2);
       const report = reportOf([a, b], { contests: [entry] });
-
-      const ratios = positionRatios(report, entry);
-
-      expect(ratios).toStrictEqual([Math.log(110 / 100)]);
-    });
-  });
-
-  describe("when a process ran in no repetition", () => {
-    it("leaves it out", () => {
-      const a = contenderOf("a", firstAt([100]));
-      const [process] = a.measurements;
-      const outside = { ...a, measurements: nonEmpty([process, { ...process, repetition: null }]) };
-      const b = contenderOf("b", secondAt([110]));
-      const entry = contestOf(1);
-      const report = reportOf([outside, b], { contests: [entry] });
 
       const ratios = positionRatios(report, entry);
 

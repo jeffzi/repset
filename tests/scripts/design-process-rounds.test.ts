@@ -29,6 +29,12 @@ function nameOf(value: unknown): { name: string } | undefined {
   return typeof name === "string" ? { name } : undefined;
 }
 
+/** Reads the line's `round`, `undefined` when it holds no number `round`. */
+function roundOf(text: string): { round: number } | undefined {
+  const round = property(JSON.parse(text), "round");
+  return typeof round === "number" ? { round } : undefined;
+}
+
 /** Reads the line's `count` as its outcome, `undefined` when it holds no number `count`. */
 function countOf(value: unknown): { count: number } | undefined {
   const count = property(value, "count");
@@ -68,7 +74,7 @@ describe("keptLinesIn", () => {
       const dir = temporaryDir(DIR_PREFIX);
       writeFileSync(join(dir, "banana.txt"), "kiwi\n");
 
-      const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({}), "kept"));
+      const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({ round: 1 }), "kept"));
 
       expect(error.message).toContain(dir);
     });
@@ -77,15 +83,12 @@ describe("keptLinesIn", () => {
   describe("when a round has no marker", () => {
     it("reads only the lines of marked rounds", () => {
       const dir = temporaryDir(DIR_PREFIX);
-      writeFileSync(
-        join(dir, "banana.jsonl"),
-        '{"round":1,"name":"apple"}\n{"round":2,"name":"kiwi"}\n',
-      );
+      writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":2}\n');
       markRound(dir, 1, 1);
 
-      const lines = keptLinesIn(dir, /\.jsonl$/u, (text) => nameOf(JSON.parse(text)), "kept");
+      const lines = keptLinesIn(dir, /\.jsonl$/u, roundOf, "kept");
 
-      expect(lines).toStrictEqual([{ name: "apple" }]);
+      expect(lines).toStrictEqual([{ round: 1 }]);
     });
   });
 });

@@ -214,9 +214,7 @@ function verdictOf(cell: Cell): string {
   return listed(
     cell.pairs.map((pair) => {
       if (pair.faster === null) return `tie ${pair.tie ?? ""}`.trimEnd();
-      if (pair.faster === cell.ids.a) return "a faster";
-      if (pair.faster === cell.ids.b) return "b faster";
-      return `${pair.faster} faster`;
+      return pair.faster === cell.ids.a ? "a faster" : "b faster";
     }),
   );
 }

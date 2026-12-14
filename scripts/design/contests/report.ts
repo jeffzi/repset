@@ -14,7 +14,7 @@ import {
   signedRankP,
   type TimedResult,
 } from "../../../src/judge.js";
-import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
+import type { Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { repetitionsOf } from "../../../src/schedule.js";
 import { pText } from "../../../src/utils.js";
@@ -69,17 +69,6 @@ export function cellName(contest: Contest): string {
   return `${contest.runtime.name} ${contest.name}`;
 }
 
-/** A contender's process that ran in a repetition and timed its case. */
-interface TimedProcess extends CaseMeasurement {
-  readonly repetition: number;
-  readonly time: NonNullable<CaseMeasurement["time"]>;
-}
-
-/** Whether `measurement` is a contender's process that timed its case. */
-function isTimedProcess(measurement: CaseMeasurement): measurement is TimedProcess {
-  return measurement.repetition !== null && measurement.time !== null;
-}
-
 /**
  * Selects the contenders a contest can judge: those that ran ok and timed every measurement.
  *
@@ -125,18 +114,17 @@ export function timedContender(
  *   repetition order.
  */
 export function positionRatios(report: Report, contest: Contest): number[] {
-  const first = new Map<number, number>();
-  const second = new Map<number, number>();
-  for (const result of timedContenders(report, contest)) {
-    for (const measurement of result.measurements) {
-      if (!isTimedProcess(measurement)) continue;
-      const order = measurement.orderInRepetition;
-      if (order === 1) first.set(measurement.repetition, measurement.time.stats.median);
-      if (order === 2) second.set(measurement.repetition, measurement.time.stats.median);
+  const first = new Map<number | null, number>();
+  const second = new Map<number | null, number>();
+  for (const { measurements } of timedContenders(report, contest)) {
+    for (const { repetition, orderInRepetition, time } of measurements) {
+      if (orderInRepetition === 1) first.set(repetition, time.stats.median);
+      if (orderInRepetition === 2) second.set(repetition, time.stats.median);
     }
   }
   const ratios: number[] = [];
-  for (const [repetition, atFirst] of [...first].toSorted(([x], [y]) => x - y)) {
+  // Every process of a contest that formed ran in a numbered repetition, so `Number` changes none.
+  for (const [repetition, atFirst] of [...first].toSorted(([x], [y]) => Number(x) - Number(y))) {
     const atSecond = second.get(repetition);
     if (atSecond !== undefined) ratios.push(Math.log(atSecond / atFirst));
   }

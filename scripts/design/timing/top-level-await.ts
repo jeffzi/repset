@@ -75,7 +75,6 @@ import {
 import {
   checkRounds,
   DEFAULT_ROUNDS,
-  exitedCleanly,
   inRoundOrder,
   runtimesOf,
   spawnedChild,
@@ -198,7 +197,7 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
  *   from it or holds no time.
  */
 function mediansOf(name: string, reportPath: string, end: RunEnd): number[] {
-  if (!exitedCleanly(end)) throw new Error(unfinishedRun(name, end, reportPath));
+  if (end.status !== 0) throw new Error(unfinishedRun(name, end, reportPath));
   const { results } = readReport(name, reportPath);
   return BODIES.map((body) => {
     const result = results.find(({ id }) => id === body);

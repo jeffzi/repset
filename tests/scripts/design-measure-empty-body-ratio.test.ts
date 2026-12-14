@@ -265,6 +265,20 @@ describe("runEmptyBodyRatio", () => {
     });
   });
 
+  describe("when a process exits 0 without a reading", () => {
+    it("keeps its line as failed, not with the reading of the process before it", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+
+      const run = await ratioRun([...NODE_ROUNDS, "--out", out], {
+        behavior: (process, call) => (call === 3 ? { status: 0 } : MEASURED(process, call)),
+      });
+
+      expect(keptLines(out, processAt(run.processes, 3))[0]).toStrictEqual(
+        expect.objectContaining({ measured: null, empty: null, error: expect.any(String) }),
+      );
+    });
+  });
+
   describe("--load", () => {
     /** Runs the ratio rounds with `--load 2`, returning each process, worker start and stop in order. */
     async function loadedEvents(): Promise<string[]> {

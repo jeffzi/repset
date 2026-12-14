@@ -69,12 +69,6 @@ describe("a body that returns its result", () => {
 
     expect(result).toStrictEqual(value);
   });
-
-  it("past-young returns an array", () => {
-    const result = callOf(bodyNamed(READING_BODIES, "past-young"));
-
-    expect(result).toBeInstanceOf(Array);
-  });
 });
 
 describe("a body that keeps its result in the sink", () => {

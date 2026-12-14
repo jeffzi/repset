@@ -98,12 +98,6 @@ export function rowAt(lines: readonly string[], ...keys: string[]): string[] | u
     .find((cells) => keys.every((key, index) => cells[index] === key));
 }
 
-/** The heading word of the comparison table of ratios and their intervals. */
-export const ESTIMATES = "estimates";
-
-/** The heading words of the comparison table of slow counts. */
-export const SLOW_COUNTS = "slow counts";
-
 /** A log ratio's printed percentage of b over a, as the estimates tables print it. */
 export function ratioPercent(logRatio: number): string {
   return signedPercent(Math.exp(logRatio) - 1);

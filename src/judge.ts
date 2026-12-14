@@ -214,7 +214,7 @@ interface Verdict {
  *   the message names both contenders.
  */
 export function logRatios(a: TimedResult, b: TimedResult): number[] {
-  // A repetition is `null` for a plain case alone, so a contender's always orders as a number.
+  // Every process of a contest that formed ran in a numbered repetition, so `Number` changes none.
   const inOrder = ({ measurements }: TimedResult): TimedMeasurement[] =>
     measurements.toSorted((left, right) => Number(left.repetition) - Number(right.repetition));
   const denominators = inOrder(a);

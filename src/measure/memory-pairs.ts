@@ -450,11 +450,18 @@ function sharedStateSampler<State>(
 }
 
 /**
- * The states a pass has built and not torn down, and the callback running. Each state sits
- * in a slot of its own, so a state that is `undefined` reads back as one.
+ * A built state, behind a `null` that keeps V8 from storing the slot as raw doubles. A slot holding
+ * a fraction alone, as an array or as an object's one field, would be stored that way, and each read
+ * of it inside a sample would then allocate a 16-byte heap number.
+ */
+type StateSlot<State> = readonly [null, State];
+
+/**
+ * The states a pass has built and not torn down, and the callback running. Each state sits in a slot
+ * of its own, so a state that is `undefined` reads back as one.
  */
 export interface PassRun<State> {
-  readonly slots: Array<{ readonly state: State }>;
+  readonly slots: Array<StateSlot<State>>;
   built: number;
   phase: Phase;
 }
@@ -504,7 +511,7 @@ function perCallSampler<State>(
  * @throws RangeError when no state was built at `index`.
  */
 function stateAt<State>(run: PassRun<State>, index: number): State {
-  return valueAt(run.slots, index).state;
+  return valueAt(run.slots, index)[1];
 }
 
 /**
@@ -519,7 +526,7 @@ function stateAt<State>(run: PassRun<State>, index: number): State {
 function buildStates<State>(setup: () => State, run: PassRun<State>, calls: number): void {
   run.phase = "setup";
   for (let call = 0; call < calls; call++) {
-    run.slots[call] = { state: setup() };
+    run.slots[call] = [null, setup()];
     run.built = call + 1;
   }
 }

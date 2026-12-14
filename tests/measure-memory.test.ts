@@ -1,7 +1,10 @@
+import { fileURLToPath } from "node:url";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type MemoryProbe, readHeap } from "../src/child.js";
 import { collectGarbage, type Case } from "../src/measure/measure.js";
+import { measureRequest } from "./fake-children.js";
 import {
   calls,
   cleanProbe,
@@ -10,8 +13,12 @@ import {
   START_CALLS,
   useCallList,
 } from "./fake-memory-probe.js";
+import { childFixture, ROOT } from "./fixture-path.js";
 import { enabledGc } from "./garbage-collector.js";
-import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
+import { runToEnd } from "./run-to-end.js";
+import { MEASURE_TIMEOUT_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+
+const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
 
 useCallList();
 
@@ -86,6 +93,47 @@ describe("readHeap", () => {
       });
     },
   );
+
+  describe("when a per-call body allocates nothing", { timeout: SPAWN_TIMEOUT_MS }, () => {
+    // Each case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
+    // the same shape has held something else, as it has in this process, and reading an unboxed
+    // fraction is what allocates.
+    it.each([
+      { id: "ignored-fraction" },
+      { id: "compared-fraction" },
+      { id: "compared-whole-number" },
+      { id: "object" },
+      { id: "string" },
+      { id: "undefined" },
+    ])("reads 0 bytes per call on $id states", ({ id }) => {
+      const request = measureRequest(childFixture("per-call-states.ts"), id, {
+        time: false,
+        ...MEMORY_ONLY,
+      });
+
+      const run = runToEnd(
+        process.execPath,
+        ["--expose-gc", "--import", "tsx", CHILD, JSON.stringify(request)],
+        { cwd: ROOT, stdio: ["ignore", "pipe", "pipe", "pipe"] },
+      );
+
+      expect(JSON.parse(run.output[3] ?? "")).toMatchObject({
+        status: "ok",
+        memory: { stats: { median: expect.closeTo(0, 0) } },
+      });
+    });
+
+    it("tears each undefined state down once", async () => {
+      const setup = vi.fn<() => undefined>();
+      const teardown = vi.fn<(state: unknown) => void>();
+      const benchmark: Case<unknown> = { kind: "perCall", setup, fn: () => undefined, teardown };
+
+      await readHeap(benchmark, MEMORY_ONLY, cleanProbe());
+
+      expect(setup).toHaveBeenCalled();
+      expect(teardown).toHaveBeenCalledTimes(setup.mock.calls.length);
+    });
+  });
 
   describe("when handed a sample byte budget", () => {
     it("takes no doubling sample under an infinite budget, starting at the most calls given", async () => {

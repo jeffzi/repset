@@ -1410,7 +1410,7 @@ On Node, repset counts the `gc` performance entries that fall inside the timing 
 two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
 minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
 parts of a collection, not collections of their own, so it leaves them out
-(`src/measure/collections.ts:8-21,99-102`). Under Bun, it counts none.
+(`src/measure/collections.ts:8-21,101-104`). Under Bun, it counts none.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 so repset starts no observer there and reports no collections.

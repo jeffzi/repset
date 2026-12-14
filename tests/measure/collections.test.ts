@@ -20,14 +20,19 @@ function gcEntry({ kind, startTime, duration }: Collection): object {
  * Stubs `PerformanceObserver` with one that supports `gc` entries and delivers its entries in a
  * microtask once observing starts.
  *
- * @param collections - The collections the stub delivers, one `gc` entry each.
+ * @param collections - The collections the stub delivers together, one `gc` entry each.
+ * @param queued - The collections the stub never delivers: the first `takeRecords` call takes them.
  */
-function deliversCollections(collections: readonly Collection[]): void {
+function deliversCollections(
+  collections: readonly Collection[],
+  queued: readonly Collection[] = [],
+): void {
   const entries = collections.map(gcEntry);
   const list = { getEntries: () => entries };
   class DeliveringObserver {
     static readonly supportedEntryTypes: readonly string[] = ["gc"];
     readonly #callback: (delivered: typeof list) => void;
+    #queue = queued.map(gcEntry);
 
     constructor(callback: (delivered: typeof list) => void) {
       this.#callback = callback;
@@ -44,10 +49,21 @@ function deliversCollections(collections: readonly Collection[]): void {
     }
 
     takeRecords(): readonly object[] {
-      return [];
+      const taken = this.#queue;
+      this.#queue = [];
+      return taken;
     }
   }
   vi.stubGlobal("PerformanceObserver", DeliveringObserver);
+}
+
+/** `count` minor collections that start inside {@link WINDOW}. */
+function minorCollections(count: number): readonly Collection[] {
+  return Array.from({ length: count }, () => ({
+    kind: 1,
+    startTime: WINDOW.startMs,
+    duration: 0.5,
+  }));
 }
 
 /** The collections the stubbed observer reports for {@link WINDOW}. */
@@ -95,6 +111,19 @@ describe("observeCollections", () => {
         nodeMinorCollectionCount: 1,
         nodeMajorCollectionCount: 0,
       });
+    });
+  });
+
+  describe("when a run sees 200,000 collections at once", () => {
+    it.each([
+      { arrival: "in one delivery", delivered: 200_000, queued: 1 },
+      { arrival: "still queued when the window is read", delivered: 1, queued: 200_000 },
+    ])("keeps every collection $arrival", async ({ delivered, queued }) => {
+      deliversCollections(minorCollections(delivered), minorCollections(queued));
+
+      const gc = await collectionsInWindow();
+
+      expect(gc).toHaveProperty("collectionCount", 200_001);
     });
   });
 

@@ -21,6 +21,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Exit when the work is done, instead of hanging, when the config file leaves a timer or a
   connection open.
 - Exit 141 on Windows when the reader of stdout or stderr closes it, instead of 1 with an error.
+- Leave a contest not judged when a contender's median is 0, instead of naming the slower contender
+  as the faster one.
+- Refuse a benchmark name registered twice in one file, and a generator function as `fn`, a
+  contender or `teardown`, instead of reporting wrong results.
+- Stop at Ctrl+C, `SIGTERM` or `SIGHUP` while the config file is loading.
+- Write the target of a symbolic link given to `--output` and keep the link, and refuse a target
+  that is not a regular file.
+- Set `interrupted` to `true` in the report file until the run ends, so that a file left by a killed
+  run reads as partial.
 
 ## [0.4.0] - 2026-12-12
 

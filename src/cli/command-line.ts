@@ -232,25 +232,34 @@ export function commandLine(version: string, stdout: Output, colors: Colors): Pa
 
 /**
  * Whether the command line asks for no color, read as the parser reads it: `--no-color` before a
- * `--` terminator, and not as the value a value flag takes. It is read before the command line is
- * checked, so a usage error honors it too.
+ * `--` terminator, and not as the value a value flag takes, alone or at the end of a group of short
+ * flags such as `-do`. It is read before the command line is checked, so a usage error honors it
+ * too.
  *
  * @param args - The command's arguments.
  * @returns Whether `--no-color` is given.
  */
 export function noColorGiven(args: readonly string[]): boolean {
   const options = commandLine("", { write: () => true }, { stdout: false, stderr: false }).options;
-  const takesValue = new Set(
-    options
-      .filter((option) => option.required)
-      .flatMap(({ short, long }) => [short, long])
-      .filter((flag): flag is string => flag !== undefined),
-  );
+  const flagsOf = (required: boolean): ReadonlySet<string> =>
+    new Set(
+      options
+        .filter((option) => option.required === required)
+        .flatMap(({ short, long }) => [short, long])
+        .filter((flag): flag is string => flag !== undefined),
+    );
+  const takesValue = flagsOf(true);
+  const takesNone = flagsOf(false);
   const remaining = args[Symbol.iterator]();
   for (const arg of remaining) {
-    if (arg === "--") return false;
-    if (arg === "--no-color") return true;
-    if (takesValue.has(arg)) remaining.next();
+    let read = arg;
+    // The parser takes the flags of a group that need no value off its front one at a time, then
+    // reads what is left as an argument of its own: `-do` ends as `-o`, while `-od` gives `-o` the
+    // value `d`.
+    while (/^-[^-]./u.test(read) && takesNone.has(read.slice(0, 2))) read = `-${read.slice(2)}`;
+    if (read === "--") return false;
+    if (read === "--no-color") return true;
+    if (takesValue.has(read)) remaining.next();
   }
   return false;
 }

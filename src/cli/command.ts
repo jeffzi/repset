@@ -2,7 +2,16 @@
  * The `repset` command: reads the command line, runs, lists or runs once the selected cases, and
  * prints what a person or a tool reads, returning the exit code.
  */
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  type Stats,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Writable } from "node:stream";
 import { styleText } from "node:util";
@@ -24,6 +33,7 @@ import {
   parseCommand,
   REPOSITORY,
 } from "./command-line.js";
+import { type GuardedOutput, guardOutput, type WatchedOutput } from "./guarded-output.js";
 import { progressOn, type Progress } from "./progress.js";
 import { failureLines, formatTable, paint } from "./table.js";
 
@@ -46,7 +56,7 @@ export interface Output {
    * @returns The bits per color the terminal shows.
    */
   getColorDepth?(): number;
-  /** The terminal's width in columns, which the live progress line is cut to; uncut when absent. */
+  /** The terminal's width in columns, which the live progress line is cut to; uncut when absent or 0. */
   readonly columns?: number | undefined;
 }
 
@@ -73,40 +83,6 @@ interface SignalSource {
    * @returns Whatever the source returns; the command ignores it.
    */
   off(signal: Signal, listener: () => void): unknown;
-}
-
-/**
- * A stream the command prints to and watches for failed writes: `process.stdout` and
- * `process.stderr` fit.
- */
-interface WatchedOutput extends Output {
-  /**
-   * Writes `text`; a write that fails reports its error to `done`, and a stream may report it
-   * again afterwards as an `error` event.
-   *
-   * @param text - The text to write.
-   * @param done - Called once the write is done, with the error when it failed.
-   * @returns Whatever the stream returns, such as Node's `false` when it wants a pause; the
-   *   command ignores it.
-   */
-  write(text: string, done?: (error?: Error | null) => void): unknown;
-  /**
-   * Listens for the error a failed write reports after it returns, such as `EPIPE` once the
-   * reader went away.
-   *
-   * @param event - The `error` event.
-   * @param listener - Called with the error.
-   * @returns Whatever the stream returns; the command ignores it.
-   */
-  on(event: "error", listener: (error: Error) => void): unknown;
-  /**
-   * Stops listening for the error a failed write reports.
-   *
-   * @param event - The `error` event.
-   * @param listener - The listener {@link WatchedOutput.on} added.
-   * @returns Whatever the stream returns; the command ignores it.
-   */
-  off(event: "error", listener: (error: Error) => void): unknown;
 }
 
 /**
@@ -235,6 +211,39 @@ function reportText(report: Report): string {
   return `${JSON.stringify(report, null, 2)}\n`;
 }
 
+/** What the command says first when the report file `shown` cannot be written. */
+function cannotWrite(shown: string): string {
+  return `cannot write the report to ${shown}`;
+}
+
+/**
+ * Finds the file to write the report to. A symbolic link gives its target, as renaming a temporary
+ * file over the link itself would replace the link.
+ *
+ * @param path - The report file as `--output` names it, as an absolute path.
+ * @param shown - The report file as error messages show it.
+ * @returns `path` with every symbolic link followed when something is there, and `path` itself when
+ *   nothing is.
+ * @throws {ConfigError} When `path` cannot be read, is a link whose target cannot be found, or
+ *   leads to something that is neither a file nor a directory, such as a FIFO or a device. A
+ *   directory is left for the first write to fail on.
+ */
+function reportTarget(path: string, shown: string): string {
+  let target: string;
+  let found: Stats;
+  try {
+    if (lstatSync(path, { throwIfNoEntry: false }) === undefined) return path;
+    target = realpathSync(path);
+    found = statSync(target);
+  } catch (error) {
+    throw failedWith(cannotWrite(shown), error);
+  }
+  if (!found.isFile() && !found.isDirectory()) {
+    throw new ConfigError(`${cannotWrite(shown)}: it is not a regular file`);
+  }
+  return target;
+}
+
 /**
  * Writes `report` to `path` through a temporary file in the same directory renamed over it, so
  * the file always holds a whole report, creating the directory first when it is missing.
@@ -270,12 +279,14 @@ function writeReportOrFail(path: string, shown: string, report: Report): void {
   try {
     writeReport(path, report);
   } catch (error) {
-    throw failedWith(`cannot write the report to ${shown}`, error);
+    throw failedWith(cannotWrite(shown), error);
   }
 }
 
 /**
- * The callbacks that write the report while the run goes on, when `--output` names a file.
+ * The callbacks that write the report while the run goes on, when `--output` names a file. Each
+ * writes `interrupted` as `true`, so that the file reads as partial when the command is killed
+ * before the caller writes the finished report over it.
  *
  * @param path - The report file, as an absolute path.
  * @param shown - The report file as error messages show it.
@@ -289,8 +300,8 @@ function reportWrites(path: string, shown: string): Pick<RunInput, "onSelected" 
   let current: Report | undefined;
   return {
     onSelected: (head) => {
-      current = head;
-      writeReportOrFail(path, shown, head);
+      current = { ...head, interrupted: true };
+      writeReportOrFail(path, shown, current);
     },
     onResult: (result, contests) => {
       if (current === undefined) return;
@@ -315,10 +326,12 @@ function reportWrites(path: string, shown: string): Pick<RunInput, "onSelected" 
  * @param command - What the command line asks for.
  * @param context - The streams, the working directory, the stop signal and the child functions.
  * @returns 1 when a case failed or the last write of the report failed, 0 otherwise.
- * @throws {ConfigError} When the options or the selection are wrong or the first write of the
- *   report fails, before any case runs.
+ * @throws {ConfigError} When `--output` names something the report cannot be written to, the
+ *   options or the selection are wrong, or the first write of the report fails, before any case
+ *   runs.
  * @throws {Error} The error reading the package's `package.json`, before any case runs, or what
  *   starting a child throws.
+ * @throws The stop signal's reason when it fires while the config file is loading.
  */
 async function measure(command: Command, context: Context): Promise<number> {
   const { stdout, stderr, progress } = context;
@@ -327,7 +340,7 @@ async function measure(command: Command, context: Context): Promise<number> {
   const file =
     output === undefined || toStdout
       ? undefined
-      : { name: output, path: resolve(context.cwd, output) };
+      : { name: output, path: reportTarget(resolve(context.cwd, output), output) };
   const writes = file === undefined ? undefined : reportWrites(file.path, file.name);
   let contested: ReadonlySet<string> = new Set();
   const report = await run({
@@ -377,9 +390,10 @@ async function measure(command: Command, context: Context): Promise<number> {
  * @throws {ConfigError} When the options or the selection are wrong.
  * @throws {Error} What starting a listing child throws, or what finding the runtime this process
  *   runs on throws.
+ * @throws The stop signal's reason when it fires while the config file is loading.
  */
 async function list(command: Command, context: Context): Promise<number> {
-  const options = await resolveOptions({ ...command.input, cwd: context.cwd });
+  const options = await resolveOptions({ ...command.input, cwd: context.cwd }, context.signal);
   const selection = await selectCases({
     options,
     files: command.input.files ?? [],
@@ -405,6 +419,7 @@ const ONCE_INDENT = "  ";
  * @returns 1 when a case failed, 0 otherwise.
  * @throws {ConfigError} When the options or the selection are wrong.
  * @throws {Error} What starting a child throws.
+ * @throws The stop signal's reason when it fires while the config file is loading.
  */
 async function once(command: Command, context: Context): Promise<number> {
   const outcome = await runOnce({ ...command.input, ...childInput(context) });
@@ -507,74 +522,6 @@ export function crashReport(error: unknown, about: CrashAbout): string {
   return `${withNewline(stack)}${errorLine(line, about.color === true)}`;
 }
 
-/** A stream as the command writes to it, and what it learned of the stream's failure. */
-interface GuardedOutput {
-  /**
-   * Writes to the stream until a write fails, then drops every write; reads the stream's terminal
-   * traits as they are now.
-   */
-  readonly output: Output;
-  /** The first error a write to the stream failed with, or `undefined` when none failed. */
-  failure(): Error | undefined;
-  /**
-   * Waits for every write made so far, then stops listening for the stream's errors unless one
-   * arrived or `keepListening` is set.
-   *
-   * @param keepListening - Whether to keep taking the stream's errors, for a stream its caller
-   *   still writes to.
-   * @returns Once every write made so far is done.
-   */
-  close(keepListening?: boolean): Promise<void>;
-}
-
-/**
- * Watches `stream` for a failed write, which Node reports after the write returns: to the
- * write's callback, then as an `error` event.
- *
- * @param stream - A stream the command prints to.
- * @param onFailure - Called once, with the first error a write failed with.
- * @returns The output to write to in place of `stream`, and what it learned of its failure.
- */
-function guardOutput(stream: WatchedOutput, onFailure: (error: Error) => void): GuardedOutput {
-  let failure: Error | undefined;
-  let pending = Promise.resolve();
-  const fail = (error: Error): void => {
-    if (failure !== undefined) return;
-    failure = error;
-    onFailure(error);
-  };
-  stream.on("error", fail);
-  return {
-    output: {
-      write: (text) => {
-        if (failure !== undefined) return false;
-        pending = new Promise((done) => {
-          stream.write(text, (error) => {
-            if (error !== undefined && error !== null) fail(error);
-            done();
-          });
-        });
-        return true;
-      },
-      // Getters, not copies: a terminal's width changes as it is resized, and the live progress
-      // line is cut to the width at each redraw.
-      get isTTY() {
-        return stream.isTTY;
-      },
-      get columns() {
-        return stream.columns;
-      },
-    },
-    failure: () => failure,
-    close: async (keepListening = false) => {
-      await pending;
-      // A failed stream emits its error after the write's callback ran, so the listener stays to
-      // take it: an error event with no listener crashes the process.
-      if (failure === undefined && !keepListening) stream.off("error", fail);
-    },
-  };
-}
-
 /** What stopped the command first: a signal, or a write to stdout or stderr that failed. */
 type Stop = { readonly signal: Signal } | { readonly error: Error };
 
@@ -615,8 +562,9 @@ function stoppedCode(stop: Stop | undefined, code: number): number {
  *
  * @param args - The command's arguments, without the runtime and the script.
  * @param context - The streams, the working directory, the stop signal and the child functions.
- * @returns The action's code, 0 when `--help` or `--version` printed, and 2 when the command
- *   line, the config or the selection is wrong, which it prints.
+ * @returns The action's code, 0 when `--help` or `--version` printed or the stop signal fired while
+ *   the config file was loading, and 2 when the command line, the config, the selection or the
+ *   report file is wrong, which it prints.
  * @throws {Error} An error that is not a {@link ConfigError}, such as one reading the package's
  *   `package.json`.
  */
@@ -630,6 +578,8 @@ async function perform(args: readonly string[], context: Context): Promise<numbe
     context.progress.stop();
     // Commander ends a run that printed the help or the version with an error of exit code 0.
     if (isInstance(error, CommanderError)) return 0;
+    // The signal gave the config's load up; what fired it sets the exit code.
+    if (context.signal.aborted && error === context.signal.reason) return 0;
     if (!isInstance(error, ConfigError)) throw error;
     printError(context.stderr, error, context.colors.stderr);
     return 2;
@@ -642,17 +592,18 @@ async function perform(args: readonly string[], context: Context): Promise<numbe
  *
  * A signal or a failed write to stdout or stderr stops the run: the running child is killed, no
  * other case starts, nothing more goes to the failed stream, and the report file still gets the
- * finished results.
+ * finished results. While the config file is loading, either ends the command at once, with no
+ * report written.
  *
  * @param args - The command's arguments, without the runtime and the script.
  * @param io - The working directory, the streams, the signal source and the child functions; the
  *   process's own by default.
  * @returns 0 when every selected case ran or `--help` or `--version` printed, 1 when one failed,
  *   the last report write failed or a write to stdout or stderr failed though its reader was still
- *   there, 2 when the command line, the config or the selection is wrong, 130, 143 or 129 when
- *   `SIGINT`, `SIGTERM` or `SIGHUP` interrupted it, and 141 when stdout's or stderr's reader went
- *   away. The first of a signal, a failed write to stdout and a failed write to stderr sets the
- *   code, even when a wrong selection or config follows it.
+ *   there, 2 when the command line, the config, the selection or the report file is wrong, 130, 143
+ *   or 129 when `SIGINT`, `SIGTERM` or `SIGHUP` interrupted it, and 141 when stdout's or stderr's
+ *   reader went away. The first of a signal, a failed write to stdout and a failed write to stderr
+ *   sets the code, even when a wrong selection or config follows it.
  * @throws {Error} An error that is not a {@link ConfigError}, such as one reading the package's
  *   `package.json`.
  */

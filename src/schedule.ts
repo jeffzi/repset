@@ -13,7 +13,10 @@ import { pairsOf, valueAt } from "./utils.js";
 export interface OnceInput extends OptionsInput, ChildFunctions {
   /** Paths or globs of benchmark files, relative to `cwd`; when there are some, they replace `include`. */
   readonly files?: readonly string[] | undefined;
-  /** Kills the running child and starts no further one when it fires. */
+  /**
+   * Kills the running child and starts no further one when it fires. While the config file is
+   * loading there is no child to kill: the run gives the load up and throws the signal's reason.
+   */
   readonly signal?: AbortSignal | undefined;
   /**
    * Receives the number of children each phase will start, before that phase's first child starts:
@@ -279,6 +282,7 @@ async function startGroup<R extends ChildRequest>(
  *   but the listing children starts.
  * @throws {@link Error} What the plan callback or a handler throws, or what starting a child
  *   throws.
+ * @throws The stop signal's reason when it fires while the config file is loading.
  */
 export async function startEach<R extends ChildRequest>(
   input: OnceInput,
@@ -286,8 +290,8 @@ export async function startEach<R extends ChildRequest>(
   handlers: StartHandlers<R["mode"]>,
   seed?: number,
 ): Promise<{ options: ResolvedOptions; interrupted: boolean }> {
-  const options = await resolveOptions(input);
-  const { signal, startChild } = input;
+  const { signal } = input;
+  const options = await resolveOptions(input, signal);
   const selection = await selectCases({ ...input, options, files: input.files ?? [] });
   if (selection.status === "stopped") return { options, interrupted: true };
   const runtimes = selection.runtimes.filter(
@@ -306,7 +310,7 @@ export async function startEach<R extends ChildRequest>(
     options,
     request,
     handlers,
-    startChild,
+    startChild: input.startChild,
     childOptions,
     random: seeded(seed ?? 0),
     onDebugFailure: input.onDebugFailure,

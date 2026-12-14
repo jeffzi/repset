@@ -171,12 +171,52 @@ function isPlainObject(value: unknown): value is Readonly<Record<string, unknown
   return prototype === Object.prototype || prototype === null;
 }
 
-async function loadConfig(file: string): Promise<Readonly<Record<string, unknown>>> {
+/**
+ * Waits for `loading` unless `signal` fires first. An import cannot be cancelled, so a load that was
+ * given up goes on, and its end is ignored.
+ *
+ * @param loading - The load to wait for.
+ * @param signal - The stop signal, or `undefined` to wait however long `loading` takes.
+ * @returns What `loading` resolves to.
+ * @throws What `loading` rejects with, or the signal's reason when it fires first.
+ */
+async function unlessStopped<T>(loading: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return loading;
+  const stopped = Promise.withResolvers<never>();
+  const stop = (): void => {
+    stopped.reject(signal.reason);
+  };
+  signal.addEventListener("abort", stop);
+  if (signal.aborted) stop();
+  try {
+    // Racing subscribes to both promises at once, so neither one's later rejection is unhandled.
+    return await Promise.race([stopped.promise, loading]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/**
+ * Imports the config file and reads the options its default export sets.
+ *
+ * @param file - The config file, as an absolute path.
+ * @param signal - Gives the load up when it fires.
+ * @returns The options the file sets, each one known but its value unchecked.
+ * @throws {@link ConfigError} When the file fails to import, has no plain-object default export, has
+ *   a default export whose values cannot be read, or sets an unknown key.
+ * @throws The signal's reason when it fires before the import ends.
+ */
+async function loadConfig(
+  file: string,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<Record<string, unknown>>> {
   let namespace: unknown;
   try {
     // A file URL, unlike a path, imports a Windows path or a name holding `#` or `?`.
-    namespace = await import(pathToFileURL(file).href);
+    namespace = await unlessStopped(import(pathToFileURL(file).href), signal);
   } catch (error) {
+    // A stopped load is not a broken config file, so it gets no `ConfigError`.
+    signal?.throwIfAborted();
     throw failedWith(`cannot load the config file ${file}`, error);
   }
   const exported = property(namespace, "default");
@@ -345,14 +385,19 @@ function resolvedNodeImport(
  * `./` or `../` becomes the file URL of that path beside the config file.
  *
  * @param options - The caller's options, the config to read and the working directory.
+ * @param signal - Gives up loading the config file when it fires; none by default.
  * @returns The checked and merged options.
  * @throws {@link ConfigError} When the config file is missing, ambiguous, cannot be read though its
  *   path exists, fails to import, has no plain-object default export, has a default export whose
  *   values cannot be read, or sets an unknown key, or when any value is invalid.
+ * @throws The signal's reason when it fires before the config file is loaded.
  */
-export async function resolveOptions(options: OptionsInput): Promise<ResolvedOptions> {
+export async function resolveOptions(
+  options: OptionsInput,
+  signal?: AbortSignal,
+): Promise<ResolvedOptions> {
   const file = configPath(options);
-  const fromFile: Config = file === undefined ? {} : checkedConfig(await loadConfig(file));
+  const fromFile: Config = file === undefined ? {} : checkedConfig(await loadConfig(file, signal));
   const caller = checkedConfig(options);
   const merged = <K extends OptionName>(key: K): Config[K] => caller[key] ?? fromFile[key];
   return {

@@ -80,8 +80,14 @@ describe("main", () => {
       }).toStrictEqual({ results: 2, tableEnd: true });
     });
 
-    it("prints a plain error line when --no-color comes beside a wrong argument", async () => {
-      const { code, stderr } = await command(workspace(), ["--no-color", "--banana"], {
+    it.each([
+      { where: "beside a wrong argument", args: ["--no-color", "--banana"] },
+      {
+        where: "after a group of short flags that holds its own value",
+        args: ["-od", "--no-color", "--banana"],
+      },
+    ])("prints a plain error line when --no-color comes $where", async ({ args }) => {
+      const { code, stderr } = await command(workspace(), args, {
         startChild: startsNoChild,
         stderr: terminal(),
       });
@@ -97,6 +103,10 @@ describe("main", () => {
       { why: "after a -- terminator", args: ["--", "--no-color"] },
       { why: "as the value of a value flag", args: ["--filter", "--no-color", "--banana"] },
       { why: "as the value of a short value flag", args: ["-o", "--no-color", "--banana"] },
+      {
+        why: "as the value of the last flag in a group of short flags",
+        args: ["-do", "--no-color", "--banana"],
+      },
     ])("keeps color on a terminal stderr when --no-color comes $why", async ({ args }) => {
       const { code, stderr } = await command(workspace(), args, {
         startChild: startsNoChild,

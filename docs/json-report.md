@@ -154,7 +154,7 @@ holds. Every number is the run's.
 | `schema`      | The report format's version, `1`                                     |
 | `repset`      | The version of repset that wrote the report                          |
 | `startedAt`   | When the run started, as an ISO 8601 time                            |
-| `interrupted` | Whether a stop signal ended the run before every case ran            |
+| `interrupted` | Whether the run ended before every case ran, described below         |
 | `options`     | The options that shaped the run, described below                     |
 | `host`        | The host's `os`, `arch`, `cpu` (its processor model) and `coreCount` |
 | `results`     | One entry per case and runtime, in run order                         |
@@ -191,8 +191,10 @@ When `REPSET_CALLS_PER_SAMPLE` fixes the calls per sample, a process can stop ti
 A run on Node and Bun that does not measure `time` measures nothing on Bun: `options.runtimes` lists
 both, and `results` and `contests` hold no Bun entry. Bun must still be installed.
 
-When `interrupted` is `true`, `results` and `contests` hold only the cases and contests that
-finished before the signal.
+`interrupted` is `true` when a stop signal, or a failed write to stdout or stderr, ended the run
+early. `results` and `contests` then hold only the cases and contests that finished before it. The
+file `--output` names also holds `true` while the run goes on, and gets the final value when it
+ends, so a file that a killed command leaves behind reads as partial.
 
 ## Results
 

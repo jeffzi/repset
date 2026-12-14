@@ -116,6 +116,26 @@ describe("resolveOptions", () => {
     });
   });
 
+  describe("when a signal that has not fired is given", () => {
+    it("rejects a config file that throws, naming the file and carrying its message", async () => {
+      const { signal } = new AbortController();
+
+      const result = resolveOptions({ cwd: FIXTURES, config: "top-level-throw.ts" }, signal);
+
+      await expectConfigError(result, ["top-level-throw.ts", "banana"]);
+    });
+  });
+
+  describe("when the signal fired before the config file loads", () => {
+    it("rejects with the signal's reason", async () => {
+      const reason = new Error("banana");
+
+      const resolving = resolveOptions({ cwd: fixture("found") }, AbortSignal.abort(reason));
+
+      await expect(resolving).rejects.toBe(reason);
+    });
+  });
+
   describe("when the default export is not a plain object", () => {
     it.each([{ name: "no-default.ts" }, { name: "default-promise.ts" }])(
       "rejects $name, naming the file",

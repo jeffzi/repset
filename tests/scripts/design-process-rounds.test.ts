@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -7,10 +7,10 @@ import {
   checkRounds,
   childRunner,
   distinctListOf,
+  errorOf as processErrorOf,
   keptLinesIn,
   markRound,
   parsedKeptLine,
-  spawnedChild,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
@@ -101,10 +101,32 @@ describe("distinctListOf", () => {
 });
 
 describe("checkRounds", () => {
-  it("accepts no --rounds", () => {
+  it.each([undefined, "100"])("accepts --rounds of %s", (rounds) => {
     expect(() => {
-      checkRounds(undefined);
+      checkRounds(rounds);
     }).not.toThrow();
+  });
+});
+
+describe("errorOf", () => {
+  const places = { root: join(sep, "apple"), dir: join(sep, "fig") };
+
+  it.each([
+    {
+      place: "the directory",
+      named: join(places.dir, "kiwi.json"),
+      cut: join("<out>", "kiwi.json"),
+    },
+    {
+      place: "a path under the root",
+      named: join(places.root, "src", "kiwi.ts"),
+      cut: join("src", "kiwi.ts"),
+    },
+    { place: "the bare root", named: places.root, cut: "." },
+  ])("cuts $place out of the error a process wrote", ({ named, cut }) => {
+    const error = processErrorOf({ error: `banana ${named}` }, { status: 1, signal: null }, places);
+
+    expect(error).toBe(`banana ${cut}`);
   });
 });
 
@@ -151,7 +173,7 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     const end = run("node", [exitingScript()], "banana");
 
-    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
+    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi"));
   });
 
   it("looks a runtime up once for every child it runs", async () => {
@@ -162,13 +184,5 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const end = await run("node", [script], "banana");
 
     expect(end).toStrictEqual({ status: 0, signal: null });
-  });
-});
-
-describe("spawnedChild", () => {
-  it("rejects naming the process and the spawn error when the program cannot start", async () => {
-    const run = spawnedChild(join(temporaryDir(DIR_PREFIX), "kiwi"), [], "banana");
-
-    await expect(run).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
   });
 });

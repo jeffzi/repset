@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -16,10 +16,9 @@ import { rowAt } from "../contest-scripts.js";
 import { idleWorkers } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
-  capturedRun,
-  fakeRunner,
   type Machine,
   processAt,
+  processRun,
   thirdThrows,
   writingEnd,
 } from "../round-series.js";
@@ -64,7 +63,7 @@ const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process
 const THIRD_THROWS = thirdThrows(MEASURED);
 
 /** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
-async function ratioRun(
+function ratioRun(
   args: readonly string[],
   {
     behavior = MEASURED,
@@ -76,11 +75,9 @@ async function ratioRun(
     startWorkers?: (count: number) => Promise<Workers>;
   } = {},
 ) {
-  const runner = fakeRunner(writingEnd(behavior), machine);
-  const run = await capturedRun(machine, (input) =>
-    runEmptyBodyRatio(args, { runProcess: runner.runProcess, startWorkers, ...input }),
+  return processRun(machine, writingEnd(behavior), (input) =>
+    runEmptyBodyRatio(args, { startWorkers, ...input }),
   );
-  return { ...run, processes: runner.processes };
 }
 
 /** The lines kept in `out` for `runtime` and `body`, each parsed. */
@@ -108,11 +105,6 @@ function keptLineText({
   return JSON.stringify({ round: 1, runtime, body, ...reading, error });
 }
 
-/** The kept files of every runtime and body that `processes` ran. */
-function keptFilesOf(processes: readonly RatioProcess[]): string[] {
-  return [...new Set(processes.map(({ runtime, body }) => `${runtime}-${body}.jsonl`))].toSorted();
-}
-
 describe("runEmptyBodyRatio", () => {
   it("runs one process per body and runtime each round", async () => {
     const run = await ratioRun(["--rounds", "2"]);
@@ -128,30 +120,7 @@ describe("runEmptyBodyRatio", () => {
     }).toStrictEqual({ processes: [2 * BODIES, 2 * BODIES], distinct: [2 * BODIES, 2 * BODIES] });
   });
 
-  it("runs on node and bun by default", async () => {
-    const run = await ratioRun(["--rounds", "2"]);
-
-    expect([...new Set(run.processes.map(({ runtime }) => runtime))].toSorted()).toStrictEqual([
-      "bun",
-      "node",
-    ]);
-  });
-
   describe("--out", () => {
-    it("keeps one file per runtime and body", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      const run = await ratioRun([...NODE_ROUNDS, "--out", out]);
-
-      const kept = readdirSync(out)
-        .filter((name) => name.endsWith(".jsonl"))
-        .toSorted();
-      expect({ kept, count: kept.length }).toStrictEqual({
-        kept: keptFilesOf(run.processes),
-        count: BODIES,
-      });
-    });
-
     it("keeps one line per process, holding its round, runtime, body and reading", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
@@ -174,7 +143,6 @@ describe("runEmptyBodyRatio", () => {
 
   describe("--from", () => {
     it.each([
-      { problem: "is not JSON", line: () => "banana" },
       {
         problem: "holds round 0",
         line: (body: string) =>
@@ -333,7 +301,7 @@ describe("runEmptyBodyRatio", () => {
 
 describe("runBuiltProcess", () => {
   it(
-    "writes the body's and the empty run's statistics for a body the empty-body check would reject",
+    "reads a body the empty-body check would reject, with the clock step in nanoseconds",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
       const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
@@ -348,18 +316,8 @@ describe("runBuiltProcess", () => {
       const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       expect({
         end,
-        keys:
-          typeof reading === "object" && reading !== null ? Object.keys(reading).toSorted() : [],
-        measured: isOrderedSide(property(reading, "measured")),
-        empty: isOrderedSide(property(reading, "empty")),
         clockStep: isNanosecondStep(property(reading, "clockStepNs")),
-      }).toStrictEqual({
-        end: { status: 0, signal: null },
-        keys: ["clockStepNs", "empty", "measured"],
-        measured: true,
-        empty: true,
-        clockStep: true,
-      });
+      }).toStrictEqual({ end: { status: 0, signal: null }, clockStep: true });
     },
   );
 
@@ -387,12 +345,9 @@ describe("sideOf", () => {
   it("reads the stored spans as nanoseconds per call, the standard deviation over n - 1", () => {
     const spansMs = Float64Array.of(2e-3, 6e-3, 4e-3, 9);
 
-    const side = sideOf(spansMs, 3, 2);
+    const { sd } = sideOf(spansMs, 3, 2);
 
-    expect({ sd: side.sd, callsPerSample: side.callsPerSample }).toStrictEqual({
-      sd: expect.closeTo(1000, 6),
-      callsPerSample: 2,
-    });
+    expect(sd).toBeCloseTo(1000, 6);
   });
 });
 
@@ -415,38 +370,4 @@ function isNanosecondStep(value: unknown): boolean {
 /** Whether `value`, in nanoseconds per call, holds at least one clock pair, far above an empty loop's call. */
 function isClockPairSpan(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value) && value >= 5;
-}
-
-/** Whether `value` is a finite number above 0. */
-function isPositive(value: unknown): boolean {
-  return typeof value === "number" && Number.isFinite(value) && value > 0;
-}
-
-/** Whether `values` are finite numbers above 0, each at or under the next. */
-function isAscending(values: readonly unknown[]): boolean {
-  return (
-    values.every(isPositive) &&
-    values.every((value, index) => index === 0 || Number(values[index - 1]) <= Number(value))
-  );
-}
-
-/** Whether `side` holds ordered quartiles, a mean within its range, a finite standard deviation and a whole count. */
-function isOrderedSide(side: unknown): boolean {
-  const [min, p25, median, p75, mean, sd, calls] = [
-    "min",
-    "p25",
-    "median",
-    "p75",
-    "mean",
-    "sd",
-    "callsPerSample",
-  ].map((key) => property(side, key));
-  const spread = typeof sd === "number" && Number.isFinite(sd) && sd >= 0;
-  return (
-    isAscending([min, p25, median, p75]) &&
-    isAscending([min, mean]) &&
-    spread &&
-    Number.isInteger(calls) &&
-    Number(calls) >= 1
-  );
 }

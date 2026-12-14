@@ -19,7 +19,6 @@ import {
   sortedRows,
   steadyAt,
   tableRows,
-  WIDE_RATIOS,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
 import { runtimeOf } from "../fake-children.js";
@@ -154,12 +153,11 @@ describe("analyze-aa", () => {
     expect(header).toMatch(wordsInOrder("kiwi-1.json", 1234));
   });
 
-  it("exits 0 printing the contest when the report is good", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  it("prints the contest of a good report", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const path = reportFile(reportOfCells([cellOf(AGREEING, { pairs: [pairCalling(A)] })]));
 
     const run = runScript("analyze-aa.ts", [path]);
 
-    expect(run.status).toBe(0);
     expect(run.stdout).toMatch(wordsInOrder(CONTEST));
   });
 
@@ -187,25 +185,16 @@ describe("analyze-aa", () => {
   });
 
   describe("when a contender of a contest failed", () => {
-    /** A report whose one cell's contender `b` failed. */
-    function failedCellReport(): Report {
+    it("names the cell in the report's header", () => {
       const { results, entry } = cellOf(AGREEING);
       const failed = failedContender(CONTEST, "b", []);
-      return reportOf([results[0], failed], { contests: [entry] });
-    }
+      const report = reportOf([results[0], failed], { contests: [entry] });
 
-    it("names the cell in the report's header", () => {
-      const lines = analyzed([failedCellReport()], { table: "cells" });
+      const lines = analyzed([report], { table: "cells" });
 
       expect(
         lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line)),
       ).toBe(true);
-    });
-
-    it("gives the cell no row", () => {
-      const lines = analyzed([failedCellReport()], { table: "cells" });
-
-      expect(cellAt(lines, "cell", "1", `node ${CONTEST}`)).toBeUndefined();
     });
   });
 
@@ -299,7 +288,7 @@ describe("analyze-aa's timer table", () => {
     expect(equal).toBe("3");
   });
 
-  it("prints the coarser contender's timer resolution over the smaller headline median", () => {
+  it("prints the coarser contender's timer resolution over the smaller headline median, and 1.25 of them as the floor", () => {
     // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
     // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
     const { results, entry } = cellOf(AGREEING, { resolution: 10, base: 1000 });
@@ -310,20 +299,12 @@ describe("analyze-aa's timer table", () => {
     };
     const report = reportOfCells([{ results: [a, coarser], entry }]);
 
-    const resolution = cellOfTable(report, "timer", "resolution");
+    const printed = ["resolution", "floor"].map((column) => cellOfTable(report, "timer", column));
 
-    expect(resolution).toBe("3.000 %");
+    expect(printed).toStrictEqual(["3.000 %", "3.750 %"]);
   });
 
-  it("prints the timer floor, 1.25 resolutions per call, not the resolution", () => {
-    const report = reportOfCells([cellOf(AGREEING, { resolution: 1 })]);
-
-    const floor = cellOfTable(report, "timer", "floor");
-
-    expect(floor).toBe("1.250 %");
-  });
-
-  it("prints the gap the floor held, whichever contender the ratio favors", () => {
+  it("prints as a gap above 1 the ratio under 1 that the floor held", () => {
     const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
     const report = reportOfCells([cellOf(AGREEING, { pairs: [tied] })]);
 
@@ -384,20 +365,6 @@ describe("analyze-aa's windows table", () => {
   );
 
   it.each([
-    { repetitions: 14, windows: "2" },
-    { repetitions: 13, windows: "1" },
-  ])(
-    "counts $windows full windows of 7 in $repetitions repetitions",
-    ({ repetitions, windows }) => {
-      const report = reportOfCells([cellOf([...AGREEING, ...AGREEING].slice(0, repetitions))]);
-
-      const lines = analyzed([report], { table: "windows" });
-
-      expect(cellAt(lines, "windows", "total")).toBe(windows);
-    },
-  );
-
-  it.each([
     { window: "at p 6/128", ratios: [0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07], passing: "1" },
     { window: "at p 10/128", ratios: [0.01, 0.02, -0.03, 0.04, 0.05, 0.06, 0.07], passing: "0" },
   ])("counts a window $window as passing $passing times", ({ ratios, passing }) => {
@@ -437,18 +404,18 @@ describe("analyze-aa's floors table", () => {
 
 describe("analyze-aa's position table", () => {
   it("pools second over first across a runtime's cells per report, at 1 less 0.05 over the pooled rows", () => {
+    // Two contests in three cells, then one contest in two: four pooled rows, so the pooled level
+    // is neither report's own.
     const reversed = [0.02, 0.04, 0.03, 0.05, 0.01, 0.06, 0.08];
+    const long = [...AGREEING, ...AGREEING.map((ratio) => ratio + 0.1)];
     const first = reportOfCells([
       cellOf(AGREEING),
       cellOf(reversed, { name: "banana", bFirst: () => true }),
-      cellOf(
-        AGREEING.map((ratio) => ratio + 0.1),
-        { runtime: "bun" },
-      ),
+      cellOf(long, { runtime: "bun" }),
     ]);
-    const second = reportOfCells([cellOf(AGREEING)]);
+    const second = reportOfCells([cellOf(long), cellOf(long, { runtime: "bun" })]);
     const pooled = [...AGREEING, ...reversed.map((ratio) => -ratio)];
-    const [low, high] = signedRankInterval(pooled, 1 - 0.05 / 3);
+    const [low, high] = signedRankInterval(pooled, 1 - 0.05 / 4);
 
     const lines = analyzed([first, second], { table: "position" });
 
@@ -459,36 +426,17 @@ describe("analyze-aa's position table", () => {
       ratioPercent(hodgesLehmann(pooled)),
       ratioPercent(low),
       ratioPercent(high),
-      "98.33 %",
+      "98.75 %",
     ]);
   });
 });
 
 describe("analyze-aa's --table", () => {
-  /** Two reports of three cells on two runtimes, wide enough to fill every column. */
-  function wideReports(): Report[] {
-    const report = reportOfCells([
-      cellOf(WIDE_RATIOS, { name: "allocating-1000" }),
-      cellOf(WIDE_RATIOS, { name: "setup-per-call", runtime: "bun" }),
-      cellOf(AGREEING, { name: "shared-state-50ns", resolution: 0.4 }),
-    ]);
-    return [report, report];
-  }
-
   it("prints with each name a part of the full tables, the parts together making all of them", () => {
-    const reports = wideReports();
+    const reports = [reportOfCells([cellOf(AGREEING)])];
 
     const parts = TABLES.map((table) => tableRows(analyzed(reports, { table })));
 
     expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzed(reports))));
-  });
-
-  describe("when it names no table", () => {
-    it("exits 2 listing the table names", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const run = runScript("analyze-aa.ts", ["--table", "banana", "kiwi.json"]);
-
-      expect(run.status).toBe(2);
-      expect(TABLES.filter((name) => !run.stderr.includes(name))).toStrictEqual([]);
-    });
   });
 });

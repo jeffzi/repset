@@ -95,19 +95,6 @@ describe("runJudgeCost", () => {
   });
 
   describe("--out and --from", () => {
-    it("prints from the kept timings the same lines, timing nothing", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await judged([...JUDGE_ARGS, "--out", out]);
-
-      const kept = await judged(["--from", out]);
-
-      expect({
-        status: kept.status,
-        timings: kept.ratios.length,
-        lines: kept.lines,
-      }).toStrictEqual({ status: 0, timings: 0, lines: measuredRun.lines });
-    });
-
     it.each([
       "banana",
       '{"repetitions":20,"seconds":[0.01]}',

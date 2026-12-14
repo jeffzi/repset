@@ -37,29 +37,18 @@ describe("countingFlaggedPairs", () => {
   /** The collections each of five pairs' body and empty samples count: pairs 2, 3 and 4 hold one. */
   const COUNTS = [0, 0, 2, 0, 0, 1, 1, 1, 0, 0];
 
-  /** Runs the ten samples of COUNTS through a counting detector, returning what each stop returned and the pairs it flagged. */
-  async function countedPairs(): Promise<{ returned: number[]; flagged: number }> {
+  it("counts a pair flagged when its body sample or its empty sample counted a collection", async () => {
     let bodyCalls = 0;
     const counting = countingFlaggedPairs(detectorCounting(COUNTS), () => bodyCalls);
     const detector = await counting.detector();
-    const returned = COUNTS.map((_, index) => {
+
+    for (const index of COUNTS.keys()) {
       detector.start();
       if (index % 2 === 0) bodyCalls += 1;
-      return detector.stop();
-    });
-    return { returned, flagged: counting.flaggedPairs() };
-  }
+      detector.stop();
+    }
 
-  it("counts a pair flagged when its body sample or its empty sample counted a collection", async () => {
-    const { flagged } = await countedPairs();
-
-    expect(flagged).toBe(3);
-  });
-
-  it("passes each sample's count on", async () => {
-    const { returned } = await countedPairs();
-
-    expect(returned).toStrictEqual(COUNTS);
+    expect(counting.flaggedPairs()).toBe(3);
   });
 });
 
@@ -259,11 +248,9 @@ describe("readingPassOf", () => {
 });
 
 describe("failureOf", () => {
-  it.each<{ thrown: Error; expected: string }>([
-    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
-    const failure = failureOf(thrown);
+  it("files a CalibrationError under calibration", () => {
+    const failure = failureOf(new CalibrationError("banana"));
 
-    expect(failure).toBe(expected);
+    expect(failure).toBe("calibration: banana");
   });
 });

@@ -35,6 +35,7 @@ import {
   reportOf,
 } from "../report-results.js";
 import type { Process } from "../report-results.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
@@ -133,6 +134,18 @@ describe("analysisOptions", () => {
     expect(error.message).toMatch(wordsInOrder("floor-factors", floorFactors));
   });
 
+  it("throws naming the tables when the one asked for is none of them", () => {
+    const error = errorOf(() =>
+      analysisOptions(["kiwi", "fig"], {
+        floorFactors: "1",
+        table: "cherry",
+        paths: ["banana.json"],
+      }),
+    );
+
+    expect(error.message).toMatch(wordsInOrder("kiwi", "fig"));
+  });
+
   it("throws when no report is named", () => {
     expect(() => analysisOptions([], { floorFactors: "1", table: undefined, paths: [] })).toThrow(
       Error,
@@ -205,20 +218,7 @@ describe("standardDeviation", () => {
 });
 
 describe("analyzeGaps", () => {
-  it("counts a failed run apart from the runs it divides the calls by", () => {
-    const base = contenderOver(CONTEST, "base", firstAt([100]));
-    const slow = failedContender(CONTEST, "slow", []);
-    const failedRun = contestReport(base, slow, 2);
-    const steady = steadyAt(1.1);
-
-    const lines = analyzedGaps([gapReport(steady), gapReport(steady), failedRun]);
-
-    expect(lines.some((line) => wordsInOrder(CONTEST, "faster 2/2", "failed 1").test(line))).toBe(
-      true,
-    );
-  });
-
-  it("counts a run whose contender was not timed as failed", () => {
+  it("counts a run whose contender was not timed as failed, apart from the runs it divides the calls by", () => {
     const report = gapReport(steadyAt(1.1));
     const [base, slow] = report.results;
     if (base === undefined || slow?.status !== "ok") throw new Error("expected two results");
@@ -325,12 +325,14 @@ describe("analyzeGaps's calls", () => {
     );
   });
 
-  it("lists a tied run's repetitions under its cell, naming the run", () => {
+  it("lists a tied run's ratios, naming the run", () => {
     const tied = calling(gapReport(steadyAt(1.1)), null);
 
     const lines = analyzedGaps([gapReport(steadyAt(1.1)), tied], "calls");
 
-    expect(lines.some((line) => wordsInOrder("tie in run 2", "repetitions").test(line))).toBe(true);
+    expect(lines.some((line) => wordsInOrder("tie in run 2", "10.00", "10.00").test(line))).toBe(
+      true,
+    );
   });
 
   describe("when a run's contest judged no pair", () => {
@@ -398,7 +400,7 @@ describe("analyze-gaps's floors table", () => {
     expect(printed).toStrictEqual(["1", "0", "0 of 0", "-"]);
   });
 
-  it("prints a row per factor --floor-factors names", () => {
+  it("prints a row per factor --floor-factors names", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const path = reportFile(gapReport(steadyAt(1.022)));
 
     const run = runScript("analyze-gaps.ts", [
@@ -416,19 +418,16 @@ describe("analyze-gaps's floors table", () => {
   });
 });
 
-describe("analyze-gaps's --table", () => {
-  /** Two runs of a contest over 100 repetitions spread far apart, wide enough to fill every column. */
-  function wideReports(): Report[] {
+describe("analyze-gaps's line width", () => {
+  it("is at most 100 characters, outliers and a tied run's repetitions included", () => {
     const report = gapReport(WIDE_RATIOS, "allocating-1000");
-    return [report, report];
-  }
 
-  it("prints no table line longer than 100 characters", () => {
-    const reports = wideReports();
+    const lines = analyzedGaps([report, calling(report, null)]);
 
-    const lines = analyzedGaps(reports).filter((line) => !line.startsWith("#"));
-
-    expect(lines.filter((line) => line.length > 100)).toStrictEqual([]);
+    expect({
+      tied: lines.some((line) => line.includes("tie in run 2")),
+      long: lines.filter((line) => !line.startsWith("#") && line.length > 100),
+    }).toStrictEqual({ tied: true, long: [] });
   });
 });
 
@@ -453,6 +452,7 @@ describe("the contest scripts' count options", () => {
       { script: "judge-cost.ts", option: "--runs", value: "0", rest: [] },
     ])(
       "exits 2 in $script, naming the script, $option and the value",
+      { timeout: SPAWN_TIMEOUT_MS },
       ({ script, option, value, rest }) => {
         const run = runScript(script, [option, value, ...rest]);
 

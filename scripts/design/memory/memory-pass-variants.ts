@@ -438,7 +438,7 @@ function collectionTable(lines: readonly KeptLine[]): string[] {
 }
 
 /** The band around a body's size, in bytes per call: the larger of the floor and the size's fraction. */
-export function bandOf(size: number): number {
+function bandOf(size: number): number {
   return Math.max(BAND_FLOOR, BAND_FRACTION * size);
 }
 

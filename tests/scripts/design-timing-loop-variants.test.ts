@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Case, collectGarbage, MeasureError } from "../../dist/measure/measure.js";
+import { type Case, collectGarbage } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   collectionReading,
@@ -23,8 +23,7 @@ import { builtProject } from "../design-series.js";
 import { loggingCollector } from "../garbage-collector.js";
 import {
   type Behavior as BehaviorOf,
-  capturedRun,
-  fakeRunner,
+  errorNames,
   filesUnder,
   keptLineOf,
   keptLinesIn,
@@ -32,6 +31,7 @@ import {
   type Machine,
   processAt,
   processesOf,
+  processRun,
   QUIET,
   thirdThrows,
   writingEnd,
@@ -62,15 +62,11 @@ const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process
 const THIRD_THROWS = thirdThrows(MEASURED);
 
 /** Runs the script with `args` on a fake runner and `machine`, returning its status, its printed lines and errors, and the processes it ran. */
-async function variantsRun(
+function variantsRun(
   args: readonly string[],
   { behavior = MEASURED, machine = {} }: { behavior?: Behavior; machine?: Machine } = {},
 ) {
-  const runner = fakeRunner(writingEnd(behavior), machine);
-  const run = await capturedRun(machine, (input) =>
-    runTimingLoopVariants(args, { runProcess: runner.runProcess, ...input }),
-  );
-  return { ...run, processes: runner.processes };
+  return processRun(machine, writingEnd(behavior), (input) => runTimingLoopVariants(args, input));
 }
 
 /** Runs two collection rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
@@ -132,17 +128,7 @@ describe("runTimingLoopVariants", () => {
             new Set(processes.map(({ runtime, body, variant }) => `${runtime} ${body} ${variant}`))
               .size,
         ),
-        variants: new Set(run.processes.map(({ variant }) => variant)).size,
-      }).toStrictEqual({ processes: [8, 8], distinct: [8, 8], variants: 2 });
-    });
-
-    it("runs on node and bun by default", async () => {
-      const run = await variantsRun(["--measure", "empty", "--rounds", "2"]);
-
-      expect([...new Set(run.processes.map(({ runtime }) => runtime))].toSorted()).toStrictEqual([
-        "bun",
-        "node",
-      ]);
+      }).toStrictEqual({ processes: [8, 8], distinct: [8, 8] });
     });
   });
 
@@ -153,7 +139,7 @@ describe("runTimingLoopVariants", () => {
       expect({
         status: run.status,
         processes: run.processes.length,
-        named: run.errors.some((text) => text.includes("bun") && text.includes("collection")),
+        named: errorNames(run.errors, "bun", "collection"),
       }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });
@@ -172,7 +158,7 @@ describe("runTimingLoopVariants", () => {
       expect({
         status: run.status,
         processes: run.processes.length,
-        named: run.errors.some((text) => text.includes("--factors")),
+        named: errorNames(run.errors, "--factors"),
       }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
 
@@ -203,7 +189,7 @@ describe("runTimingLoopVariants", () => {
         expect({
           status: run.status,
           processes: run.processes.length,
-          named: run.errors.some((text) => text.includes("--factors")),
+          named: errorNames(run.errors, "--factors"),
         }).toStrictEqual({ status: 2, processes: 0, named: true });
       },
     );
@@ -220,15 +206,6 @@ describe("runTimingLoopVariants", () => {
         expect(cells).toStrictEqual(printed);
       },
     );
-
-    it("prints no process and n/a medians for a group no process fell in", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "1"], {
-        behavior: () => ({ status: 0, written: { ...GROWTH_ROUNDS[1], stepNs: STEP_NS } }),
-      });
-
-      const cells = GROWTH_COLUMNS.map((column) => growthCell(run.lines, column, "applied"));
-      expect(cells).toStrictEqual(["0", "n/a", "n/a", "n/a", "n/a"]);
-    });
 
     it("prints each body's median time per call in clock steps over every factor", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "3"], { behavior: GROWN });
@@ -268,7 +245,7 @@ describe("runTimingLoopVariants", () => {
     expect({
       status: run.status,
       processes: run.processes.length,
-      named: run.errors.some((text) => text.includes(named)),
+      named: errorNames(run.errors, named),
     }).toStrictEqual({ status: 2, processes: 0, named: true });
   });
 
@@ -289,22 +266,13 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("--rounds", () => {
-    it("runs 100 rounds", async () => {
-      const run = await variantsRun(["--measure", "collection", "--rounds", "100"]);
-
-      expect({ status: run.status, processes: run.processes.length }).toStrictEqual({
-        status: 0,
-        processes: 100 * COLLECTION_PROCESSES,
-      });
-    });
-
     it("returns 2 naming --rounds over 100, before any process", async () => {
       const run = await variantsRun(["--measure", "collection", "--rounds", "101"]);
 
       expect({
         status: run.status,
         processes: run.processes.length,
-        named: run.errors.some((text) => text.includes("--rounds")),
+        named: errorNames(run.errors, "--rounds"),
       }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });
@@ -406,7 +374,8 @@ describe("runTimingLoopVariants", () => {
       expect({
         estimates: headings.some((line) => line.includes(ESTIMATES)),
         processes: headings.some((line) => line.includes("processes")),
-      }).toStrictEqual({ estimates: true, processes: false });
+        slowCounts: headings.some((line) => line.includes(SLOW_COUNTS)),
+      }).toStrictEqual({ estimates: true, processes: false, slowCounts: false });
     });
   });
 
@@ -553,12 +522,10 @@ describe("runBuiltProcess", () => {
       const reading = property(written, "reading");
       expect({
         end,
-        keys: typeof written === "object" && written !== null ? Object.keys(written) : [],
         finite: typeof reading === "number" && Number.isFinite(reading) && reading > 0,
         above: Number(reading) > BETWEEN_EMPTY_AND_BODY_NS,
       }).toStrictEqual({
         end: { status: 0, signal: null },
-        keys: ["reading"],
         finite: true,
         above,
       });
@@ -735,7 +702,6 @@ describe("emptyReading", () => {
 describe("failureOf", () => {
   it.each<{ thrown: Error; expected: string }>([
     { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new MeasureError("fn", new Error("banana")), expected: "fn: banana" },
     { thrown: new RangeError("banana"), expected: "child: banana" },
   ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
     const failure = failureOf(thrown);

@@ -102,7 +102,7 @@ export async function seriesStreams(
   const status = await runSeries(args, {
     runRepset,
     startWorkers: idleWorkers,
-    clock: fakeClock([0]).clock,
+    clock: fakeClock([0]),
     print: (text) => {
       stdout.push(text);
     },
@@ -125,20 +125,15 @@ export function runFilesIn(dir: string): string[] {
 }
 
 /** A clock reading `loads` in turn, the last one forever, each sleep moving it on by its length. */
-export function fakeClock(loads: readonly number[]): { sleeps: number[]; clock: QuietClock } {
+export function fakeClock(loads: readonly number[]): QuietClock {
   let now = 0;
   let reads = 0;
-  const sleeps: number[] = [];
   return {
-    sleeps,
-    clock: {
-      load: () => loads[Math.min(reads++, loads.length - 1)] ?? 0,
-      now: () => now,
-      sleep: async (ms: number) => {
-        sleeps.push(ms);
-        now += ms;
-        await Promise.resolve();
-      },
+    load: () => loads[Math.min(reads++, loads.length - 1)] ?? 0,
+    now: () => now,
+    sleep: async (ms: number) => {
+      now += ms;
+      await Promise.resolve();
     },
   };
 }

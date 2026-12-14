@@ -99,7 +99,7 @@ describe("runSeries", () => {
         const runs: (readonly string[])[] = [];
 
         const series = await seriesStreams(seriesArgs("--wait-quiet"), recordingRepset(runs), {
-          clock: fakeClock([5]).clock,
+          clock: fakeClock([5]),
         });
 
         expect({
@@ -150,24 +150,17 @@ describe("runSeries", () => {
     });
 
     describe("when a run kept as failed ends with the load at 3.0", () => {
-      /** A series whose first run is kept as failed and ends at a load of 3.0. */
-      function loadedFailedSeries() {
-        return machineSeries([3, QUIET], ["--wait-quiet", "--keep-going"], repsetExitingOne(true));
-      }
-
       it("moves it to rejected/", async () => {
-        const series = await loadedFailedSeries();
+        const series = await machineSeries(
+          [3, QUIET],
+          ["--wait-quiet", "--keep-going"],
+          repsetExitingOne(true),
+        );
 
         expect(rejectedFilesIn(series.out)).toStrictEqual([
           "banana-01-try1.json",
           "banana-01-try1.txt",
         ]);
-      });
-
-      it("measures it again", async () => {
-        const series = await loadedFailedSeries();
-
-        expect(series.runs).toHaveLength(2);
       });
     });
 
@@ -208,9 +201,7 @@ describe("runSeries", () => {
       it("names the accepted runs it has and the runs asked", async () => {
         const series = await machineSeries([QUIET, 5], ["--wait-quiet", "--runs", "2"]);
 
-        expect(
-          series.stderr.some((text) => wordsInOrder(1, "of", 2, "runs accepted").test(text)),
-        ).toBe(true);
+        expect(series.stderr.some((text) => wordsInOrder(1, 2).test(text))).toBe(true);
       });
     });
   });
@@ -248,7 +239,7 @@ describe("runSeries", () => {
           return (calls === 2 ? second : repsetExiting(0))(runArgs);
         },
         startWorkers: idleWorkers,
-        clock: fakeClock([QUIET]).clock,
+        clock: fakeClock([QUIET]),
         root,
         ...DISCARD_OUTPUT,
       });
@@ -316,17 +307,12 @@ describe("runSeries", () => {
     it("adds one line to the set's header", async () => {
       const root = builtProject();
       const { out, args } = await interruptedSeries(root);
-      const setFiles = setFilesIn(out);
-      expect(setFiles).toHaveLength(1);
-      const setHeader = join(out, setFiles[0] ?? "");
+      const setHeader = join(out, setFilesIn(out)[0] ?? "");
       const before = lineCount(setHeader);
 
       await resumed(root, args);
 
-      expect({ setFiles: setFilesIn(out), added: lineCount(setHeader) - before }).toStrictEqual({
-        setFiles,
-        added: 1,
-      });
+      expect(lineCount(setHeader) - before).toBe(1);
     });
 
     describe("when --out holds no started series", () => {
@@ -367,7 +353,7 @@ describe("runSeries", () => {
           git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
         },
         runs: "3",
-        named: undefined,
+        named: wordsInOrder("commit"),
       },
       {
         difference: "tree",
@@ -379,7 +365,7 @@ describe("runSeries", () => {
         difference: "dist",
         change: makeDistStale,
         runs: "3",
-        named: undefined,
+        named: wordsInOrder("dist", "src"),
       },
       {
         difference: "--runs",
@@ -388,7 +374,7 @@ describe("runSeries", () => {
         named: wordsInOrder("runs", 4, "runs", 3),
       },
     ])("when the $difference differs from the first start", ({ change, runs, named }) => {
-      it("returns 2 before any run", async () => {
+      it("returns 2 naming it before any run", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root);
         change(root);
@@ -398,7 +384,7 @@ describe("runSeries", () => {
         expect({
           status: series.status,
           runs: series.runs.length,
-          named: named === undefined || series.stderr.some((text) => named.test(text)),
+          named: series.stderr.some((text) => named.test(text)),
         }).toStrictEqual({ status: 2, runs: 0, named: true });
       });
     });

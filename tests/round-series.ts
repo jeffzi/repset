@@ -111,7 +111,7 @@ export async function capturedRun(
   const lines: string[] = [];
   const errors: string[] = [];
   const status = await run({
-    clock: machine.clock ?? fakeClock([QUIET]).clock,
+    clock: machine.clock ?? fakeClock([QUIET]),
     ...(machine.root === undefined ? {} : { root: machine.root }),
     output: {
       line: (text: string) => lines.push(...text.split("\n")),
@@ -121,18 +121,33 @@ export async function capturedRun(
   return { status, lines, errors };
 }
 
-/** A fake process runner that records each process, calls `machine`'s hook, then lets `end` write what the process leaves and give its exit status. */
-export function fakeRunner<Process>(
+/** What a script that starts processes also takes from the test: how to run one. */
+interface ProcessInput<Process> extends RunInput {
+  runProcess: (process: Process) => { status: number; signal: null };
+}
+
+/** Runs a round script through `run` on `machine`, where `end` writes what each process leaves and gives its exit status; returns its status, its lines and errors, and the processes it ran. */
+export async function processRun<Process>(
+  machine: Machine,
   end: (process: Process, call: number) => number,
-  machine: Machine = {},
-): { processes: Process[]; runProcess: (process: Process) => { status: number; signal: null } } {
+  run: (input: ProcessInput<Process>) => Promise<number>,
+): Promise<{ status: number; lines: string[]; errors: string[]; processes: Process[] }> {
   const processes: Process[] = [];
   const runProcess = (process: Process) => {
     processes.push(process);
     machine.afterProcess?.();
     return { status: end(process, processes.length), signal: null };
   };
-  return { processes, runProcess };
+  const captured = await capturedRun(machine, (input) => run({ runProcess, ...input }));
+  return { ...captured, processes };
+}
+
+/** Whether one of `errors`, read without the usage text after its message, names each of `words`. */
+export function errorNames(errors: readonly string[], ...words: readonly string[]): boolean {
+  return errors.some((text) => {
+    const message = text.split("\nusage: ")[0] ?? "";
+    return words.every((word) => message.includes(word));
+  });
 }
 
 /** How a fake process ends: its exit status and what it wrote to its reading path, if anything. */
@@ -150,7 +165,7 @@ export function thirdThrows<Process>(measured: Behavior<Process>): Behavior<Proc
     call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : measured(process, call);
 }
 
-/** An `end` for {@link fakeRunner} that writes what `behavior` says to the process's reading path. */
+/** An `end` for {@link processRun} that writes what `behavior` says to the process's reading path. */
 export function writingEnd<Process extends { readingPath: string }>(
   behavior: (process: Process, call: number) => Ending,
 ): (process: Process, call: number) => number {

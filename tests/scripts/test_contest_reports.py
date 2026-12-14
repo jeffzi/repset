@@ -37,12 +37,12 @@ def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
 
     assert cells == {
         Cell("apple", "node", "a"): {
-            Repetition(0, 1): Process(10.0, 1),
-            Repetition(0, 2): Process(12.0, 2),
+            Repetition(0, 1): Process(10.0),
+            Repetition(0, 2): Process(12.0),
         },
         Cell("apple", "node", "b"): {
-            Repetition(0, 1): Process(11.0, 2),
-            Repetition(0, 2): Process(13.0, 1),
+            Repetition(0, 1): Process(11.0),
+            Repetition(0, 2): Process(13.0),
         },
     }
 
@@ -57,6 +57,19 @@ def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_naming_th
         reports.load([path])
 
     assert str(path) in str(error_info.value)
+
+
+def test_load_when_a_result_lacks_a_field_does_raise_naming_the_path_and_the_field(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    result = contender_result("apple", "a", [(1, 1, 10.0)])
+    path = report_file([{key: value for key, value in result.items() if key != "measurements"}])
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load([path])
+
+    assert str(path) in str(error_info.value)
+    assert "measurements" in str(error_info.value)
 
 
 def test_load_when_report_is_gzipped_does_return_what_its_json_returns(
@@ -167,12 +180,12 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
 
     assert cells == {
         Cell("apple", "node", "a"): {
-            Repetition(0, 1): Process(10.0, 1),
-            Repetition(0, 2): Process(12.0, 2),
+            Repetition(0, 1): Process(10.0),
+            Repetition(0, 2): Process(12.0),
         },
         Cell("apple", "node", "b"): {
-            Repetition(0, 1): Process(11.0, 2),
-            Repetition(0, 2): Process(13.0, 1),
+            Repetition(0, 1): Process(11.0),
+            Repetition(0, 2): Process(13.0),
         },
     }
 
@@ -266,12 +279,12 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
 
     assert cells == {
         Cell("apple", "node", "a"): {
-            Repetition(0, 1): Process(10.0, 1),
-            Repetition(1, 1): Process(20.0, 1),
+            Repetition(0, 1): Process(10.0),
+            Repetition(1, 1): Process(20.0),
         },
         Cell("apple", "node", "b"): {
-            Repetition(0, 1): Process(11.0, 2),
-            Repetition(1, 1): Process(22.0, 2),
+            Repetition(0, 1): Process(11.0),
+            Repetition(1, 1): Process(22.0),
         },
     }
 
@@ -331,26 +344,26 @@ def test_build_tables_when_a_table_is_named_does_print_it_alone(
 def test_require_pairs_when_one_contender_missed_a_repetition_does_pair_only_shared_repetitions():
     cells = {
         Cell("apple", "node", "a"): {
-            Repetition(0, 1): Process(10.0, 1),
-            Repetition(0, 2): Process(12.0, 2),
+            Repetition(0, 1): Process(10.0),
+            Repetition(0, 2): Process(12.0),
         },
-        Cell("apple", "node", "b"): {Repetition(0, 2): Process(13.0, 1)},
+        Cell("apple", "node", "b"): {Repetition(0, 2): Process(13.0)},
     }
 
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
-    assert paired == {("apple", "node"): [Pair(Process(12.0, 2), Process(13.0, 1))]}
+    assert paired == {("apple", "node"): [Pair(Process(12.0), Process(13.0))]}
 
 
 def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_name_order():
     cells = {
-        Cell("apple", "node", "slow"): {Repetition(0, 1): Process(11.0, 1)},
-        Cell("apple", "node", "base"): {Repetition(0, 1): Process(10.0, 2)},
+        Cell("apple", "node", "slow"): {Repetition(0, 1): Process(11.0)},
+        Cell("apple", "node", "base"): {Repetition(0, 1): Process(10.0)},
     }
 
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
-    assert paired == {("apple", "node"): [Pair(Process(10.0, 2), Process(11.0, 1))]}
+    assert paired == {("apple", "node"): [Pair(Process(10.0), Process(11.0))]}
 
 
 # ---------------------------------------------------------------------------

@@ -370,20 +370,20 @@ def _point_cells(
         found share over every truly ordered pair and over the pairs it tests.
     """
     cells: dict[str, list[str]] = {rule: [] for rule in RULES}
-    identical = [0.0] * options.contenders
+    identical = [0.0] * CONTENDERS
     verdicts = dict.fromkeys(RULES, 0)
     for _ in range(options.simulations):
-        readings = noise.draw(rng, (options.group_repetitions, options.contenders))
+        readings = noise.draw(rng, (GROUP_REPETITIONS, CONTENDERS))
         for rule, claims in contest_claims(readings).items():
             verdicts[rule] += false_claim(claims, identical)
     for rule in RULES:
         cells[rule].append(reports.percent(verdicts[rule] / options.simulations, 1))
     for step in STEPS:
-        gaps = staggered_gaps(options.contenders, step)
+        gaps = staggered_gaps(CONTENDERS, step)
         found_all = dict.fromkeys(RULES, 0.0)
         found_tested = dict.fromkeys(RULES, 0.0)
         for _ in range(options.simulations):
-            readings = noise.draw(rng, (options.group_repetitions, len(gaps))) + np.log1p(gaps)
+            readings = noise.draw(rng, (GROUP_REPETITIONS, len(gaps))) + np.log1p(gaps)
             tested = tested_pairs(readings)
             for rule, claims in contest_claims(readings).items():
                 found_all[rule] += found_share(claims, gaps)
@@ -417,7 +417,7 @@ def _group_table(options: argparse.Namespace) -> str:
     for step in STEPS:
         header += [f"all {reports.percent(step, 0)}", f"tested {reports.percent(step, 0)}"]
     title = (
-        f"Record 5: {options.contenders} contenders at {options.group_repetitions} repetitions;"
+        f"Record 5: {CONTENDERS} contenders at {GROUP_REPETITIONS} repetitions;"
         " point: normal part, slow share, slow shift in SDs"
     )
     # The point goes on a line of its own above its rows, which keeps every row within 100
@@ -472,8 +472,8 @@ def _rejection_tables(options: argparse.Namespace) -> dict[str, str]:
         SIGNED_RANK_TABLE: (
             "Record 4: rejection rates of the signed-rank and sign tests",
             [
-                (NORMAL_SPREAD, options.repetitions, 0.0),
-                (NORMAL_SPREAD, options.repetitions, GAP),
+                (NORMAL_SPREAD, REPETITIONS, 0.0),
+                (NORMAL_SPREAD, REPETITIONS, GAP),
                 (SIGN_SPREAD, SIGN_REPETITIONS, GAP),
             ],
         ),
@@ -481,7 +481,7 @@ def _rejection_tables(options: argparse.Namespace) -> dict[str, str]:
             "Record 8: rejection rates at the default repetition count and a smaller one",
             [
                 (NORMAL_SPREAD, FEWER_REPETITIONS, GAP),
-                (NORMAL_SPREAD, options.repetitions, GAP),
+                (NORMAL_SPREAD, REPETITIONS, GAP),
             ],
         ),
     }
@@ -522,17 +522,15 @@ def _resampled_contests(
 
     Returns:
         One row per contest: 1 or 0 for found by the signed-rank test on the first
-        `FEWER_REPETITIONS` ratios, by it on all `repetitions`, and by the sign test on all of them.
+        `FEWER_REPETITIONS` ratios, by it on all `REPETITIONS`, and by the sign test on all of them.
     """
-    drawn = rng.choice(
-        log_ratios, size=(options.simulations, max(options.repetitions, FEWER_REPETITIONS))
-    )
+    drawn = rng.choice(log_ratios, size=(options.simulations, REPETITIONS))
     return np.array(
         [
             [
                 _found(contest[:FEWER_REPETITIONS], reports.signed_rank_p),
-                _found(contest[: options.repetitions], reports.signed_rank_p),
-                _found(contest[: options.repetitions], sign_p),
+                _found(contest, reports.signed_rank_p),
+                _found(contest, sign_p),
             ]
             for contest in drawn
         ],
@@ -572,7 +570,7 @@ def _summary(gap: float, differences: Floats, level: float) -> str:
 
 def _resampled_table(options: argparse.Namespace, paired: reports.Paired) -> str:
     rng = table_stream(options.seed, RESAMPLED_TABLE)
-    fewer, default = FEWER_REPETITIONS, options.repetitions
+    fewer, default = FEWER_REPETITIONS, REPETITIONS
     rows = []
     differences: dict[float, list[float]] = {gap: [] for gap in RESAMPLED_GAPS}
     for runtime, bodies in sorted(reports.by_runtime(paired).items()):
@@ -666,9 +664,6 @@ def _parser() -> argparse.ArgumentParser:
     flags: list[tuple[str, Callable[[str], object], object, str]] = [
         ("--seed", reports.count, SEED, "seed of the random generator"),
         ("--simulations", whole, SIMULATIONS, "simulated contests per table cell"),
-        ("--repetitions", whole, REPETITIONS, "repetitions of records 4 and 8"),
-        ("--contenders", whole, CONTENDERS, "contenders of record 5"),
-        ("--group-repetitions", whole, GROUP_REPETITIONS, "repetitions of record 5"),
     ]
     for flag, kind, default, text in flags:
         arguments.add_argument(

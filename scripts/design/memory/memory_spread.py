@@ -68,7 +68,7 @@ def _mode(path: Path, document: Mapping[str, Any]) -> str:
         measure = frozenset(document["options"]["measure"])
     mode = MODES.get(measure)
     if mode is None:
-        msg = f"{path} measured {', '.join(sorted(measure))}, which reads no memory"
+        msg = f"{path} measured {','.join(sorted(measure))}, neither time,memory nor memory alone"
         raise reports.ReportError(msg)
     return mode
 
@@ -92,8 +92,8 @@ def load_readings(paths: Sequence[Path]) -> dict[str, Readings]:
 
     Raises:
         ReportError: A file cannot be read, is not a repset report, is the report of an interrupted
-            run, measured no memory, or holds a result that lacks a field or a memory median that is
-            not a finite number.
+            run, measured neither time and memory nor memory alone, or holds a result that lacks a
+            field or a memory median that is not a finite number.
     """
     readings: dict[str, Readings] = {mode: {} for mode in MODES.values()}
     for path in paths:
@@ -150,8 +150,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         0 on success; 2 when a file cannot be read, is not a repset report, is the report of an
-        interrupted run, measured no memory, or holds a result that lacks a field or a memory
-        median that is not a finite number. The error goes to stderr.
+        interrupted run, measured neither time and memory nor memory alone, or holds a result that
+        lacks a field or a memory median that is not a finite number. The error goes to stderr.
 
     Raises:
         SystemExit: With status 0 after `--help`, and with status 2 when argparse rejects the

@@ -361,19 +361,7 @@ def correction_rows(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> dict[tuple[str, str], dict[str, str]]:
     """Run record 5 alone at one grid point and key its rows by model and rule."""
-    simulate.main(
-        [
-            "--simulations",
-            "40",
-            "--contenders",
-            "4",
-            "--group-repetitions",
-            "8",
-            "--table",
-            "5",
-            *argv,
-        ]
-    )
+    simulate.main(["--simulations", "40", "--table", "5", *argv])
     (rows,) = correction_points(capsys.readouterr().out).values()
     return {(row["model"], row["rule"]): row for row in rows}
 

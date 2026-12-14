@@ -332,26 +332,18 @@ def place(kind: Kind, cells: Mapping[CellKey, KeptCell]) -> Placement:
         if kind.shared_state
         else None
     )
+    cents = None
     if ratio.qualifies:
         if ratio.lowest <= TODAY_CENTS <= ratio.highest:
-            return Placement(
-                kind,
-                cells,
-                pure,
-                [],
-                ratio,
-                difference,
-                f"keeps {TODAY_CENTS / 100:.2f}",
-                TODAY_CENTS / 100,
-            )
-        cents = _nearest_geometric(ratio) if kind.shared_state else ratio.lowest
-        return Placement(
-            kind, cells, pure, [], ratio, difference, f"threshold {cents / 100:.2f}", cents / 100
-        )
-    if difference is None:
+            cents, outcome = TODAY_CENTS, f"keeps {TODAY_CENTS / 100:.2f}"
+        else:
+            cents = _nearest_geometric(ratio) if kind.shared_state else ratio.lowest
+            outcome = f"threshold {cents / 100:.2f}"
+    elif difference is None:
         outcome = "keeps today's check"
     elif difference.qualifies:
         outcome = "separates by the difference only"
     else:
         outcome = "nothing separates"
-    return Placement(kind, cells, pure, [], ratio, difference, outcome)
+    threshold = None if cents is None else cents / 100
+    return Placement(kind, cells, pure, [], ratio, difference, outcome, threshold)

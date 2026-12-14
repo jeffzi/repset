@@ -11,15 +11,15 @@ is process-to-process noise. `--table <name>` prints one table alone:
 - **size** (record 1): the rank correlation between a body's size (the median of its processes'
   medians per call) and its spread, near zero when size does not order the spreads; beside it the
   number of bodies and the smallest correlation that differs from zero at 0.05, two-sided, counted
-  exactly over every ordering of the bodies, n/a over 12 bodies.
+  exactly over every ordering of the bodies, n/a under 5 bodies, where none can, and over 8.
 - **slowest** (record 4): the slowest process against the median of its contender's processes, as
   a log ratio and as a percentage above that median.
 - **slow-shape** (record 4): per body, from the paired log ratios, the robust standard deviation
   (1.4826 x their median absolute deviation); the far share, the share of repetitions more than
-  `--slow-threshold` robust standard deviations from the median log ratio; their mean distance in
-  those deviations; and the same read as one process slow: share (1 - √(1 - 2 x far share)) / 2 and
-  distance x √2. A repetition is far when one of its processes is slow, since two slow processes
-  cancel in the log ratio. A body with no robust spread, or a far share above one half, reads n/a.
+  3 robust standard deviations from the median log ratio; their mean distance in those deviations;
+  and the same read as one process slow: share (1 - √(1 - 2 x far share)) / 2 and distance x √2.
+  A repetition is far when one of its processes is slow, since two slow processes cancel in the log
+  ratio. A body with no robust spread reads n/a.
 - **settled** (record 9): per body and contender, each calls-per-sample count that at least
   5 processes settled, with their median reading and the median sample's span in
   clock steps; and the largest relative gap between two counts' medians, compared only between
@@ -28,7 +28,6 @@ is process-to-process noise. `--table <name>` prints one table alone:
   its body's median ratio, |exp(ln(b / a) - median) - 1|, pooled over every body.
 
 Usage: uv run --locked scripts/design/contests/noise.py <report>... [--table <name>]
-    [--slow-threshold 3]
 """
 
 import math
@@ -37,7 +36,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import combinations
+from itertools import combinations, permutations
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
@@ -49,20 +48,17 @@ if TYPE_CHECKING:
     import argparse
     from pathlib import Path
 
-    from numpy.typing import NDArray
-
 # Scales a median absolute deviation to the standard deviation of a normal distribution.
 ROBUST_SD_PER_MAD = 1.4826
+# How many robust standard deviations from its body's median make a repetition far.
 SLOW_THRESHOLD = 3.0
 # Medians a timer quantizes to one value differ by float error, about 1e-11 in the log; a deviation
 # that small is no spread, and dividing by it would swamp the mean distance.
 NO_SPREAD = 1e-9
 # A rank correlation over fewer bodies orders nothing.
 MIN_BODIES_TO_ORDER = 3
-# Two rank correlations that agree to this many decimals are one value, float error aside.
-RHO_DECIMALS = 12
-# Counting every ordering of more bodies than this exactly takes too long and too much memory.
-MAX_EXACT_BODIES = 12
+# The orderings counted grow as the factorial of the bodies; the A/A bench has 7.
+MAX_EXACT_BODIES = 8
 MIN_PROCESSES = 5
 # Two counts whose median samples span clock steps within this factor of each other differ only by
 # which processes settled them, not by the count.
@@ -74,7 +70,7 @@ class SlowShape(NamedTuple):
     """How a body's paired log ratios spread, and how many lie far out.
 
     `sd` is the robust standard deviation of the log ratios; `share` is the share of repetitions
-    farther than the threshold from their median; `distance` is their mean distance in `sd`, NaN
+    farther than `SLOW_THRESHOLD` from their median; `distance` is their mean distance in `sd`, NaN
     when none is far.
     """
 
@@ -145,27 +141,6 @@ def size_order(bodies: Mapping[str, Sequence[Pair]]) -> float:
     return float(stats.spearmanr(sizes, list(spreads.values())).statistic)
 
 
-def _sum_of_squares(n: int) -> int:
-    return n * (n + 1) * (2 * n + 1) // 6
-
-
-def _rank_product_counts(bodies: int) -> NDArray[np.int64]:
-    # Entry t counts the orderings π of 1..n whose Σ i·π(i) is t, built one position at a time over
-    # the subsets of values already placed.
-    top = _sum_of_squares(bodies)
-    ways = np.zeros((1 << bodies, top + 1), dtype=np.int64)
-    ways[0, 0] = 1
-    for placed in range(1 << bodies):
-        position = placed.bit_count() + 1
-        for value in range(bodies):
-            bit = 1 << value
-            if placed & bit:
-                continue
-            shift = position * (value + 1)
-            ways[placed | bit, shift:] += ways[placed, : top + 1 - shift]
-    return ways[-1]
-
-
 def critical_correlation(bodies: int) -> float:
     """The smallest rank correlation that differs from zero at `reports.ALPHA`, two-sided.
 
@@ -181,21 +156,15 @@ def critical_correlation(bodies: int) -> float:
     """
     if not MIN_BODIES_TO_ORDER <= bodies <= MAX_EXACT_BODIES:
         return math.nan
-    counts = _rank_product_counts(bodies)
-    squares = _sum_of_squares(bodies)
-    tails: dict[float, int] = defaultdict(int)
-    for product in np.flatnonzero(counts):
-        rho = 1 - 6 * (2 * squares - 2 * int(product)) / (bodies**3 - bodies)
-        tails[round(abs(rho), RHO_DECIMALS)] += int(counts[product])
-    orderings = math.factorial(bodies)
-    beyond = 0
-    critical = math.nan
-    for magnitude in sorted(tails, reverse=True):
-        beyond += tails[magnitude]
-        if beyond / orderings > reports.ALPHA:
-            break
-        critical = magnitude
-    return critical
+    orderings = np.array(list(permutations(range(bodies))))
+    squared_gaps = np.sum((orderings - np.arange(bodies)) ** 2, axis=1)
+    # |rho| times this scale is a whole number, so equal correlations compare equal.
+    scale = bodies**3 - bodies
+    magnitudes = np.abs(scale - 6 * squared_gaps)
+    values, counts = np.unique(magnitudes, return_counts=True)
+    chances = np.cumsum(counts[::-1])[::-1] / len(orderings)
+    unlikely = values[chances <= reports.ALPHA]
+    return float(unlikely[0] / scale) if len(unlikely) else math.nan
 
 
 def _log_residuals(medians: Sequence[float]) -> list[float]:
@@ -219,17 +188,16 @@ def slowest(cells: Iterable[Sequence[float]]) -> float:
     return max(max(_log_residuals(medians)) for medians in cells)
 
 
-def slow_shape(log_ratios: Sequence[float], threshold: float = SLOW_THRESHOLD) -> SlowShape | None:
+def slow_shape(log_ratios: Sequence[float]) -> SlowShape | None:
     """How a body's paired log ratios spread, and the share and distance of those far out.
 
     Args:
         log_ratios: One body's paired log ratios on one runtime, one or more.
-        threshold: How many robust standard deviations from the median make a repetition far.
 
     Returns:
-        The robust standard deviation, the share of repetitions over `threshold` of them from the
-        median, and their mean distance in them; None when the median absolute deviation is zero,
-        up to float error.
+        The robust standard deviation, the share of repetitions over `SLOW_THRESHOLD` of them from
+        the median, and their mean distance in them; None when the median absolute deviation is
+        zero, up to float error.
 
     Raises:
         statistics.StatisticsError: `log_ratios` is empty.
@@ -239,25 +207,24 @@ def slow_shape(log_ratios: Sequence[float], threshold: float = SLOW_THRESHOLD) -
     sd = ROBUST_SD_PER_MAD * statistics.median(distances)
     if sd < NO_SPREAD:
         return None
-    far = [distance / sd for distance in distances if distance > threshold * sd]
+    far = [distance / sd for distance in distances if distance > SLOW_THRESHOLD * sd]
     return SlowShape(sd, len(far) / len(distances), statistics.fmean(far) if far else math.nan)
 
 
-def one_process(shape: SlowShape) -> tuple[float, float] | None:
+def one_process(shape: SlowShape) -> tuple[float, float]:
     """Reads a far share and distance of the log ratio as one process slow.
 
     With each process slow at share p, a repetition is far at share s = 2p(1 - p), and a slow
-    process's distance in one process's deviation is the log ratio's divided by √2.
+    process's distance in one process's deviation is the log ratio's divided by √2. The far share is
+    always under one half: at most half the distances exceed their own median, and a far one exceeds
+    it more than four times over.
 
     Args:
         shape: A body's slow shape.
 
     Returns:
-        The share p = (1 - √(1 - 2s)) / 2 and the distance x √2, or None when the far share is above
-        one half, which no p gives.
+        The share p = (1 - √(1 - 2s)) / 2 and the distance x √2.
     """
-    if shape.share > 1 / 2:
-        return None
     return (1 - math.sqrt(1 - 2 * shape.share)) / 2, shape.distance * math.sqrt(2)
 
 
@@ -335,7 +302,7 @@ class _Loaded:
     paired: ByRuntime
 
 
-def _gaps_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
+def _gaps_table(loaded: _Loaded) -> str:
     rows = []
     for runtime, bodies in sorted(loaded.paired.items()):
         spreads = body_spreads(reports.repeated(runtime, bodies))
@@ -365,7 +332,7 @@ def _gaps_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     return reports.table("Record 1: two processes of identical code", header, rows)
 
 
-def _size_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
+def _size_table(loaded: _Loaded) -> str:
     rows = []
     for runtime, bodies in sorted(loaded.paired.items()):
         ranked = len(body_spreads(bodies))
@@ -381,7 +348,7 @@ def _size_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     return reports.table("Record 1: body size against spread", header, rows)
 
 
-def _slowest_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
+def _slowest_table(loaded: _Loaded) -> str:
     medians: dict[str, list[list[float]]] = defaultdict(list)
     for cell, processes in loaded.cells.items():
         medians[cell.runtime].append([process.median for process in processes.values()])
@@ -400,30 +367,25 @@ def _slowest_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     return reports.table("Record 4: slowest process", header, rows)
 
 
-def _slow_shape_row(runtime: str, body: str, pairs: Sequence[Pair], threshold: float) -> list[str]:
+def _slow_shape_row(runtime: str, body: str, pairs: Sequence[Pair]) -> list[str]:
     leading = [runtime, body, str(len(pairs))]
-    shape = slow_shape([pair.log_ratio for pair in pairs], threshold)
+    shape = slow_shape([pair.log_ratio for pair in pairs])
     if shape is None:
         return [*leading, *[reports.NOT_AVAILABLE] * 5]
-    process = one_process(shape)
-    one_process_share, one_process_distance = (
-        (reports.NOT_AVAILABLE, reports.NOT_AVAILABLE)
-        if process is None
-        else (reports.percent(process[0], 1), reports.figure(process[1], ".1f"))
-    )
+    process_share, process_distance = one_process(shape)
     return [
         *leading,
         reports.percent(shape.sd),
         reports.percent(shape.share, 1),
         reports.figure(shape.distance, ".1f"),
-        one_process_share,
-        one_process_distance,
+        reports.percent(process_share, 1),
+        reports.figure(process_distance, ".1f"),
     ]
 
 
-def _slow_shape_table(loaded: _Loaded, options: argparse.Namespace) -> str:
+def _slow_shape_table(loaded: _Loaded) -> str:
     rows = [
-        _slow_shape_row(runtime, body, pairs, options.slow_threshold)
+        _slow_shape_row(runtime, body, pairs)
         for runtime, bodies in sorted(loaded.paired.items())
         for body, pairs in sorted(bodies.items())
         if len(pairs) >= reports.MIN_REPETITIONS
@@ -438,11 +400,11 @@ def _slow_shape_table(loaded: _Loaded, options: argparse.Namespace) -> str:
         "1-proc share",
         "1-proc dist",
     ]
-    title = f"Record 4: slow shape, far beyond {options.slow_threshold:g} robust SD of ln(b / a)"
+    title = f"Record 4: slow shape, far beyond {SLOW_THRESHOLD:g} robust SD of ln(b / a)"
     return reports.table(title, header, rows)
 
 
-def _settled_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
+def _settled_table(loaded: _Loaded) -> str:
     rows: list[list[str]] = []
     sampled = reports.load_sampling(loaded.paths, loaded.cells)
     for cell in sorted(sampled, key=lambda cell: (cell.runtime, cell.body, cell.contender)):
@@ -479,7 +441,7 @@ def _settled_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     return reports.table("Record 9: reading by settled count", header, rows)
 
 
-def _floor_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
+def _floor_table(loaded: _Loaded) -> str:
     rows = [
         [runtime, reports.percent(one_run_floor(bodies.values()), 1)]
         for runtime, bodies in sorted(loaded.paired.items())
@@ -488,7 +450,7 @@ def _floor_table(loaded: _Loaded, _options: argparse.Namespace) -> str:
     return reports.table("Record 1: one-run floor", header, rows)
 
 
-TABLES: dict[str, Callable[[_Loaded, argparse.Namespace], str]] = {
+TABLES: dict[str, Callable[[_Loaded], str]] = {
     "gaps": _gaps_table,
     "size": _size_table,
     "slowest": _slowest_table,
@@ -502,7 +464,7 @@ def _report(options: argparse.Namespace) -> Iterator[str]:
     cells = reports.load(options.reports)
     paired = reports.by_runtime(reports.require_pairs(cells, options.reports))
     loaded = _Loaded(options.reports, cells, paired)
-    return reports.build_tables(TABLES, options.table, loaded, options)
+    return reports.build_tables(TABLES, options.table, loaded)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -522,15 +484,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         SystemExit: With status 0 after `--help`, and with status 2 when argparse rejects the
             arguments, an unknown `--table` name among them.
     """
-    arguments = reports.parser(__doc__, TABLES)
-    arguments.add_argument(
-        "--slow-threshold",
-        type=reports.positive,
-        default=SLOW_THRESHOLD,
-        help="robust standard deviations from its body's median that make a repetition far"
-        " (default: %(default)s)",
-    )
-    return reports.run(arguments, _report, argv)
+    return reports.run(reports.parser(__doc__, TABLES), _report, argv)
 
 
 if __name__ == "__main__":

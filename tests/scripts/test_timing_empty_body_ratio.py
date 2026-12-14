@@ -224,6 +224,14 @@ def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
     assert [medians[0], medians[6]] == pytest.approx([2, 3.0])
 
 
+def _kept_bytes(*lines: Line) -> bytes:
+    """`lines` as a kept file of `nothing` on Node holds them, in rounds from 1 unless a line names its own."""
+    return "".join(
+        json.dumps({"round": index + 1, "runtime": "node", "body": "nothing", **line}) + "\n"
+        for index, line in enumerate(lines)
+    ).encode()
+
+
 @pytest.mark.parametrize(
     ("content", "fields"),
     [
@@ -243,6 +251,19 @@ def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
             id="lacks-a-field",
         ),
         pytest.param(b"\xff\xfe banana\n", (), id="not-utf-8"),
+        pytest.param(
+            _kept_bytes(_ratio(2.0), {**_ratio(2.0), "round": 1.5}),
+            ("line 2", "round"),
+            id="fractional-round",
+        ),
+        pytest.param(
+            _kept_bytes(
+                _ratio(2.0),
+                _reading({**_side(2.0, 2.0, 1.0), "callsPerSample": 1.5}, _side(1.0, 1.0, 1.0)),
+            ),
+            ("line 2", "callsPerSample"),
+            id="fractional-calls-per-sample",
+        ),
     ],
 )
 def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
@@ -353,6 +374,18 @@ _SEPARATED_BY_DIFFERENCE = [_reading(_side(1.6, 1.6, 0.01), _side(1.0, 1.0, 0.01
             {"nothing": _spread(1.0, 1.70), "object-2": _SEPARATED_BY_DIFFERENCE},
             "separates by the difference only",
             id="shared-difference-only",
+        ),
+        pytest.param(
+            "shared-state node",
+            {"nothing": _spread(1.0, 1.41), "object-2": _spread(2.0, 2.5)},
+            "keeps 1.42",
+            id="shared-lowest-value-at-todays",
+        ),
+        pytest.param(
+            "shared-state node",
+            {"object-2": _spread(1.42, 2.0)},
+            "keeps 1.42",
+            id="shared-highest-value-at-todays",
         ),
         pytest.param(
             "per-call",

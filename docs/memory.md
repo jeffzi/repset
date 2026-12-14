@@ -69,8 +69,11 @@ body allocates. Nothing checks that promise during a run.
 
 To read `memory`, repset pairs each sample of the body with a sample of the empty function. A pair
 is clean when no garbage collection ran during either sample. When a collection runs, repset halves
-the calls per sample and starts its count of clean pairs again. A row reads `no clean pair` when a
-collection disturbed every pair.
+the calls per sample and starts its count of clean pairs again.
+
+At one call per sample there is nothing left to halve. repset then keeps the clean pairs it has and
+takes each disturbed pair again, up to 21 extra pairs, so a reading can rest on fewer than 21 pairs.
+A row reads `no clean pair` when a collection disturbed every one of them.
 
 ## Without `time`
 
@@ -89,13 +92,15 @@ states alive at once, and states that `fn` never receives.
 
 repset reads each contender's bytes once, in its first repetition. Read after timing, bytes per call
 agree across processes where times do not. Ranks and ratios still come from time, so a contest
-measured without `time` shows each contender's bytes and ranks nothing.
+measured without `time` runs once, whatever `contestRepetitionCount` says. It shows each contender's
+bytes and ranks nothing.
 
 ## On Bun
 
 Bun has no heap reading. Its tables have no `memory` or `retained` column, and a line under their
-heading says that these are measured on Node only. A run that does not measure `time` skips Bun.
-When Bun is its only runtime, the run stops with exit code 2.
+heading says that these are measured on Node only. A run that does not measure `time` measures
+nothing on Bun, but Bun must still be installed when `runtimes` lists it. When Bun is its only
+runtime, the run stops with exit code 2.
 
 ## Under `--permission`
 
@@ -110,6 +115,9 @@ repset reads both counts through Node's inspector. Under Node's `--permission`, 
 - **Resident memory.** The profiler uses resident memory in proportion to what a sample allocates.
   repset keeps a sample under 16 MB of allocations by taking fewer calls per sample for a heavier
   body. A sample takes at least one call, so a body that allocates more than 16 MB in one call costs
-  resident memory in proportion to that call.
+  resident memory in proportion to that call. A `retained` reading also takes samples at twice its
+  calls per sample, so at least two. A body over 8 MB per call therefore passes the 16 MB bound
+  there, and can cost the resident memory of up to two calls: the profiler drops what a collection
+  frees, so the cost follows how much of both calls is still alive.
 
 [How repset reads memory](design/memory.md) explains why each of these rules is what it is.

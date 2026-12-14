@@ -1145,8 +1145,8 @@ the same normal part. Over the grid, Holm over every pair made a false claim 3.8
 time under the normal model and 3.7 to 4.8 % under the contaminated one. At 2000 contests, a rate
 near 5 % has a standard error of √(0.05 × 0.95 / 2000) ≈ 0.49 points. No figure sits above 5 %, and
 the lowest sits 1.3 points under it. Without a correction, a false claim came 16.9 to 19.7 % of the
-time. With contenders 1 %, 2 % and 3 % slower than the first, Holm over every pair found 2 to 100 %
-of the real gaps, depending on the point. At 5 %, 10 % and 15 %, it found 31 to 100 %.
+time. With each contender 1 % slower than the one before it, Holm over every pair found 2 to 100 %
+of the real gaps, depending on the point. With each 5 % slower, it found 31 to 100 %.
 
 **Tried instead.**
 
@@ -1333,9 +1333,10 @@ it. The JSON report keeps both bounds in `contests[].pairs[].interval`.
 
 **Tried instead.** The median of the per-repetition ratios. `estimate.py` reads it in windows of 7
 repetitions over the five A/A sets. It pointed against the signed-rank estimate in 10, 5, 11, 8 and
-14 windows, of 196, 196, 196, 196 and 182. In the windows where the test passed, 5, 3, 2, 6 and 7 of
-them, it never did. Where repset shows a verdict, the two agreed. The Hodges–Lehmann estimate stays
-because it agrees with the test by construction, not only in these windows.
+14 windows, of 196, 196, 196, 196 and 182. The windows where the test passed cannot tell the two
+apart: with 7 repetitions, the test passes only when at most 1 of them dissents, so the median never
+points the other way. The Hodges–Lehmann estimate stays because it agrees with the test by
+construction, at every repetition count.
 
 **Revisit when** the report gains a statistic other than each process's median.
 
@@ -2069,9 +2070,10 @@ the verdict then holds only at that count. Each process also keeps the full timi
 [each process keeps the full budget](timing.md#17-each-process-keeps-the-full-budget)).
 
 **Why.** A verdict must replicate everything that is not the contender, and processes settle
-different counts. In `aa-m2-light-1`, the processes of Bun's allocating body settled counts from
-2017 to 2040 calls per sample, and Node's `aa-each` settled 9 or 10. A count frozen in the first
-repetition would carry that one draw through every repetition and hide it from the test.
+different counts. In `aa-m2-light-1`, among the counts that 5 or more processes of one contender
+settled, Bun's allocating body ranged from 2017 to 2040 calls per sample, and Node's `aa-each` took
+9 or 10. A count frozen in the first repetition would carry that one draw through every repetition
+and hide it from the test.
 
 The count does move a reading where a sample spans few clock steps. `count.ts` swept six fixed
 counts on two shared-state cases, at 1/8 to 4 times the count each calibrates to. Against 4 times

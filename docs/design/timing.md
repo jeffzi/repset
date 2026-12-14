@@ -84,7 +84,7 @@ body a call of its own without adding time.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:232`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:233`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
@@ -106,7 +106,7 @@ nearest whole step.
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
-nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:162-164`), so
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:166-168`), so
 a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
 through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
 samples span 200 clock steps only when the count is large enough.
@@ -128,7 +128,7 @@ every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift un
 ruled out there.
 
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
-count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:190-204`). The next sample
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:194-208`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
 shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
 clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
@@ -430,7 +430,7 @@ spans under 200 clock steps. It grows the count and times again, up to three att
 clock steps during timing. repset checks each attempt after it ends, outside the timing loop. An
 attempt whose median sample spans under 200 clock steps is discarded. So is one that filled its
 buffer before both `minTime` and `minSampleCount` had passed; an attempt that fills it later is kept
-(`isKept`, `src/measure/sampler.ts:443-451`). The count grows from that attempt's shortest sample,
+(`isKept`, `src/measure/sampler.ts:447-455`). The count grows from that attempt's shortest sample,
 and repset collects and times again. A third short attempt fails the case in phase `calibration`. So
 does a count that would pass a cap set by the shortest body repset can time, 0.1 ns per call.
 
@@ -1381,7 +1381,7 @@ the child exited before the send called back.
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:398`). A child that runs a case once, without timing
+collector (`exposedGc`, `src/measure/measure.ts:393`). A child that runs a case once, without timing
 it, needs none (`runOnce`, `src/answer.ts:125`).
 
 **Why.**

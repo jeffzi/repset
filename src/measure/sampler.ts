@@ -72,11 +72,6 @@ export interface Sampling {
    * sampler's run check. Absent or `undefined` calibrates.
    */
   readonly callsPerSample?: number | undefined;
-  /**
-   * What a calibrating count is multiplied by after a sample that read no clock change. Absent or
-   * `undefined` takes {@link ZERO_STEP_GROWTH}.
-   */
-  readonly zeroStepGrowth?: number | undefined;
 }
 
 /**
@@ -93,7 +88,16 @@ export interface TimedMinimums {
   readonly minSamples: number;
 }
 
-interface SharedStateOptions<State> extends Sampling, TimedMinimums {
+/** What the shared-state sampler is handed beyond the body, its state and its callback. */
+export interface SharedStateSampling extends Sampling, TimedMinimums {
+  /**
+   * What a calibrating count is multiplied by after a sample that read no clock change. Absent or
+   * `undefined` takes {@link ZERO_STEP_GROWTH}.
+   */
+  readonly zeroStepGrowth?: number | undefined;
+}
+
+interface SharedStateOptions<State> extends SharedStateSampling {
   readonly fn: (state: State) => unknown;
   /** The one state every sample runs on; the caller builds and tears it down. */
   readonly state: State;
@@ -495,7 +499,7 @@ function grownCount(
  * timed sample. Every run refills it from the start.
  *
  * @param options - The body, its state, the forced GC, the callback after each run, `minTime` and
- *   `minSamples`, and the clock.
+ *   `minSamples`, the clock, and the growth of a calibrating count.
  * @returns The kept run's spans and calls per sample, the timing attempts taken, warmup's samples plus
  *   every discarded run's, and the kept run's length on the sampler's clock.
  * @throws Whatever `fn`, `collect` or `afterTiming` throws; CalibrationError when warmup's or a grown
@@ -622,7 +626,6 @@ function perCallSample<State>(perCall: PerCall<State>, count: number): number {
  * @param perCall - The clock, the lifecycle, and the holder of the state in flight.
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
- * @param growth - What the count is multiplied by after a sample that read no clock change.
  * @returns The count warmup ended on, and the samples it ran.
  * @throws Whatever `setup`, `fn` or `teardown` throws, and CalibrationError when the calibrated count
  *   would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap, before any
@@ -632,10 +635,9 @@ function perCallWarmup<State>(
   perCall: PerCall<State>,
   resolutionMs: number,
   fixed: number | undefined,
-  growth: number,
 ): WarmupResult {
   const { now } = perCall;
-  const progress = startWarmup(resolutionMs, fixed, growth);
+  const progress = startWarmup(resolutionMs, fixed);
   const started = now();
   let elapsedMs = 0;
   while (
@@ -705,12 +707,7 @@ function timePerCallSamples<State>(
 export function samplePerCall<State>(options: PerCallOptions<State>): SamplerResult {
   const { setup, fn, teardown, collect, callsPerSample, now, resolutionMs, inFlight } = options;
   const perCall: PerCall<State> = { now, setup, fn, teardown, inFlight };
-  const warmed = perCallWarmup(
-    perCall,
-    resolutionMs,
-    callsPerSample,
-    options.zeroStepGrowth ?? ZERO_STEP_GROWTH,
-  );
+  const warmed = perCallWarmup(perCall, resolutionMs, callsPerSample);
   const spans = sampleBuffer(options, calibratedSampleMs(resolutionMs));
   const state = setup();
   holdInFlight(inFlight, state);

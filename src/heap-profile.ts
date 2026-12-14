@@ -33,12 +33,6 @@ export const RETAINED_SAMPLING: HeapSampling = {
   includeObjectsCollectedByMinorGC: false,
 };
 
-/** The node of a sampling heap profile: the bytes allocated at one stack, and the stacks it calls. */
-interface ProfileNode {
-  readonly selfSize: number;
-  readonly children: readonly ProfileNode[];
-}
-
 /**
  * The bytes a sampling heap profile records.
  *
@@ -48,24 +42,23 @@ interface ProfileNode {
  *   `children` list.
  */
 export function profileBytes(profile: unknown): number {
-  const head = property(profile, "head");
-  if (!isProfileNode(head)) throw new TypeError("the heap profile holds no tree of nodes");
-  return treeBytes(head);
+  return treeBytes(property(profile, "head"));
 }
 
-/** The bytes of `node` and of every node under it, summed. */
-function treeBytes(node: ProfileNode): number {
-  let bytes = node.selfSize;
-  for (const child of node.children) bytes += treeBytes(child);
+/**
+ * The bytes of a profile's node and of every node under it, summed.
+ *
+ * @param node - The node.
+ * @returns The bytes.
+ * @throws TypeError when `node` or a node under it lacks a numeric `selfSize` or a `children` list.
+ */
+function treeBytes(node: unknown): number {
+  const selfSize = property(node, "selfSize");
+  const children = property(node, "children");
+  if (typeof selfSize !== "number" || !Array.isArray(children)) {
+    throw new TypeError("the heap profile holds no tree of nodes");
+  }
+  let bytes = selfSize;
+  for (const child of children) bytes += treeBytes(child);
   return bytes;
-}
-
-/** Whether `value` and every node under it hold a numeric `selfSize` and a `children` list. */
-function isProfileNode(value: unknown): value is ProfileNode {
-  const children = property(value, "children");
-  return (
-    typeof property(value, "selfSize") === "number" &&
-    Array.isArray(children) &&
-    children.every(isProfileNode)
-  );
 }

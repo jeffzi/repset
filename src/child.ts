@@ -7,12 +7,12 @@
  * beside the types of `child-protocol`: under Bun, module code a child loads moves the timed calls,
  * in either direction, even when it never runs.
  */
-import { existsSync, realpathSync, writeSync } from "node:fs";
+import { writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { answerRequest, type Host } from "./answer.js";
-import type { ChildRequest, MeasuredBytes } from "./child-protocol.js";
+import type { ChildRequest } from "./child-protocol.js";
 import { type HeapSampling, profileBytes, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
 import {
   type Case,
@@ -23,13 +23,12 @@ import {
 } from "./measure/measure.js";
 import {
   type CollectionDetector,
+  type HeapAsked,
+  type HeapBlocks,
   heapPass,
-  type HeapReadings,
-  lastSampleBytes,
   PASS_CALLS,
   type PassSampler,
   type PassWindow,
-  readBlocks,
   SAMPLE_BYTES,
   type SampleReading,
   type SampleRequest,
@@ -37,7 +36,7 @@ import {
   type SampleSteps,
 } from "./measure/memory-pairs.js";
 import { RESULT_FD } from "./result-fd.js";
-import { describe, isRecord, property, thrownMessage } from "./utils.js";
+import { describe, isRecord, property, thrownMessage, valueAt } from "./utils.js";
 
 // ---------------------------------------------------------------------------
 // Request parsing
@@ -196,16 +195,6 @@ export async function sampledHeapReading(
 }
 
 /**
- * Builds a retained reading on V8's sampling heap profiler, as {@link sampledHeapReading} builds it.
- *
- * @returns The reading, its session connected.
- * @throws Error naming the cause when the session cannot connect.
- */
-async function retainedHeapReading(): Promise<SampleReading> {
-  return sampledHeapReading(RETAINED_SAMPLING);
-}
-
-/**
  * Builds a detector on `node:v8`'s `GCProfiler`, imported only when the pass runs, so a Bun child
  * never loads it.
  *
@@ -224,80 +213,49 @@ export async function gcProfilerDetector(): Promise<CollectionDetector> {
   };
 }
 
+/** How a heap pass samples: its forced collection, and the most calls per sample it starts at. */
+interface HeapPassOptions {
+  /** The forced collection before each sample, handed the exposed collector. */
+  readonly collect: (gc: Collector) => void;
+  /** The most calls per sample the pass starts at, before any halving: a whole number of 1 or more. */
+  readonly startCalls: number;
+}
+
+/** How repset's own pass samples. */
+const REPSET_PASS: HeapPassOptions = { collect: collectGarbage, startCalls: PASS_CALLS };
+
 /**
- * Measures the bytes a case allocates per call: the difference between a body sample and an empty
- * sample of as many calls, each counted by the sample reading between a forced collection and the
- * sample's end.
- *
- * Before the pairs, the pass takes body samples of 1, 2, 4 and so on calls, and starts at the last
- * count taken: it doubles while the last sample had no collection inside, twice its bytes stay
- * under the probe's `sampleBytes`, and its calls are under `startCalls`. A doubling sample that a
- * collection lands inside, or that reads `sampleBytes` or more, sends the pairs to half its calls,
- * at least one.
+ * Runs the memory pass on a case: builds its readings and detector, then answers each sample
+ * request of {@link heapPass} in this process.
  *
  * @param benchmark - The case to read.
- * @param probe - The sample reading's and the detector's builders, the real ones when absent, and
- *   the bytes one sample may read, repset's own when absent.
- * @param collect - The forced collection before each sample, handed the exposed collector:
- *   `collectGarbage` in repset's own pass.
- * @param startCalls - The most calls per sample the pass starts at, before any halving: a whole
- *   number of 1 or more, {@link PASS_CALLS} in repset's own pass.
- * @returns The `memory` block: the statistics of the kept pairs' differences per call, `null` when
- *   no pair was clean, and the calls per sample they were taken at.
- * @throws MeasureError in phase `child` when no collector is exposed, the detector or the reading
- *   cannot be built, or the forced collection, the reading or the detector throws.
+ * @param asked - The blocks to read: the bytes allocated per call, the bytes retained per call, or
+ *   both.
+ * @param probe - The readings' and the detector's builders, the real ones when absent, and the
+ *   bytes one sample may read, repset's own when absent.
+ * @param options - The forced collection and the most calls per sample, repset's own when absent.
+ * @returns The blocks, `null` for one that was not asked.
+ * @throws MeasureError in phase `child` when no collector is exposed, the detector or a reading
+ *   cannot be built, or the forced collection, a reading or the detector throws.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
  *   call returns a thenable, with the thrown value unchanged as cause, after every state left alive
  *   is torn down; a cleanup teardown's failure is attached as its `teardownError`.
  */
-export async function measureMemory<State>(
+export async function readHeap<State>(
   benchmark: Case<State>,
-  probe: MemoryProbe,
-  collect: (gc: Collector) => void,
-  startCalls: number,
-): Promise<MeasuredBytes> {
-  return readHeap(benchmark, probe, { collect, startCalls, retained: false }, (readings) =>
-    readings.pairs(),
-  );
-}
-
-/**
- * How a heap pass runs: its forced collection, the most calls it starts at, and whether it reads
- * retained bytes.
- */
-interface HeapPassOptions {
-  readonly collect: (gc: Collector) => void;
-  readonly startCalls: number;
-  readonly retained: boolean;
-}
-
-/**
- * Runs a heap pass on a case: builds its readings and detector, takes the doubling samples, then
- * takes what `read` asks.
- *
- * @param benchmark - The case to read.
- * @param probe - The readings' and the detector's builders, the real ones when absent, and the
- *   bytes one sample may read, repset's own when absent.
- * @param options - The forced collection, the most calls per sample, and whether to read retained
- *   bytes.
- * @param read - The steps that take what the caller asks of the pass.
- * @returns What `read` returned.
- * @throws MeasureError as {@link measureMemory} throws it, and in phase `child` when the retained
- *   reading cannot be built or throws.
- */
-async function readHeap<State, T>(
-  benchmark: Case<State>,
-  probe: MemoryProbe,
-  options: HeapPassOptions,
-  read: (readings: HeapReadings<PassSampler>) => SampleSteps<PassSampler, T>,
-): Promise<T> {
+  asked: HeapAsked,
+  probe: MemoryProbe = {},
+  options: HeapPassOptions = REPSET_PASS,
+): Promise<HeapBlocks> {
   const gc = exposedGc();
   const detector = await builtInChild(probe.detector ?? gcProfilerDetector);
   const reading = await builtInChild(probe.reading ?? sampledHeapReading);
   let retainedReading: SampleReading | null = null;
   try {
-    if (options.retained) {
-      retainedReading = await builtInChild(probe.retainedReading ?? retainedHeapReading);
+    if (asked.retained) {
+      retainedReading = await builtInChild(
+        probe.retainedReading ?? (async () => sampledHeapReading(RETAINED_SAMPLING)),
+      );
     }
     const allocated: PassWindow = {
       gc,
@@ -317,7 +275,7 @@ async function readHeap<State, T>(
         retained: retained === null ? null : samplerOn(benchmark, states, retained),
       }),
       { startCalls: options.startCalls, budget: probe.sampleBytes ?? SAMPLE_BYTES },
-      read,
+      asked,
     );
     return takeSamples(steps, allocated);
   } finally {
@@ -354,7 +312,7 @@ function answered<T>(
   } catch (error) {
     return steps.throw(error);
   }
-  return steps.next({ bytes: lastSampleBytes(window), flagged });
+  return steps.next({ bytes: valueAt(window.lastBytes, 0), flagged });
 }
 
 /**
@@ -386,13 +344,7 @@ export function processHost(probe: MemoryProbe = {}): Host {
     importFile: async (file) => {
       await import(pathToFileURL(file).href);
     },
-    readHeap: async (selected, asked) =>
-      readHeap(
-        selected,
-        probe,
-        { collect: collectGarbage, startCalls: PASS_CALLS, retained: asked.retained },
-        readBlocks(asked),
-      ),
+    readHeap: async (selected, asked) => readHeap(selected, asked, probe),
   };
 }
 
@@ -409,13 +361,6 @@ async function flushed(stream: NodeJS.WriteStream): Promise<void> {
       resolve();
     });
   });
-}
-
-/** Whether the process was started on this module, compared as real paths so links match. */
-function startedOnThisModule(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined || !existsSync(entry)) return false;
-  return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
 }
 
 /**
@@ -436,21 +381,6 @@ async function main(): Promise<void> {
   process.exit(0);
 }
 
-/** The `globalThis` slot the first copy of this module to answer the request sets. */
-const ANSWERING_KEY = Symbol.for("repset.child.answering");
-
-/**
- * Claims the request for this copy of the module. A loader such as tsx can evaluate this module
- * twice in one process, and only one copy may write the result line.
- *
- * @returns `true` for the first copy to ask, `false` for every later one.
- */
-function claimAnswer(): boolean {
-  if (Reflect.get(globalThis, ANSWERING_KEY) === true) return false;
-  Reflect.set(globalThis, ANSWERING_KEY, true);
-  return true;
-}
-
 // Not awaited at the top level: `main()` imports the benchmark file, so awaiting it here would keep
 // this module evaluating until that file finishes loading.
-if (startedOnThisModule() && claimAnswer()) void main();
+if (import.meta.main) void main();

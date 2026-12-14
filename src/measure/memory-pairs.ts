@@ -88,8 +88,6 @@ export type PassStates<State> =
   | { readonly kind: "sharedState"; readonly state: State }
   | {
       readonly kind: "perCall";
-      /** The case's teardown, or one that keeps the state. */
-      readonly teardown: (state: State) => unknown;
       readonly run: PassRun<State>;
     };
 
@@ -101,17 +99,6 @@ export interface PassLimits {
   readonly budget: number;
 }
 
-/** What a heap pass reads once its doubling samples are taken, each taken when its steps run. */
-export interface HeapReadings<Sampler> {
-  /** Takes the pairs, starting at the calls the doubling allows. */
-  readonly pairs: () => SampleSteps<Sampler, MeasuredBytes>;
-  /**
-   * Takes the retained readings at half the calls the doubling allows, at least one, or returns
-   * `null` when the pass reads no retained bytes.
-   */
-  readonly retained: () => SampleSteps<Sampler, MeasuredRetained | null>;
-}
-
 /** Which of the memory pass's blocks a request asks for. */
 export type HeapAsked = Pick<MeasureRequest, "memory" | "retained">;
 
@@ -120,7 +107,7 @@ export type HeapBlocks = Pick<Measured, "memory" | "retained">;
 
 /**
  * Runs the heap pass on a case: checks that its callbacks are synchronous, takes the doubling
- * samples, then takes what `read` asks, and tears down every state it built.
+ * samples, then the blocks asked, and tears down every state it built.
  *
  * It keeps the rules of `withCaseState`, which cannot hold a state alive across a host's awaits. A
  * shared-state case's one state lives through every sample; a per-call case's states are built and
@@ -129,29 +116,30 @@ export type HeapBlocks = Pick<Measured, "memory" | "retained">;
  * @param benchmark - The case to read.
  * @param samplersOn - Builds the host's samplers on the case's states, before the first sample.
  * @param limits - What bounds the calls the doubling reaches.
- * @param read - The steps that take what the caller asks of the pass.
+ * @param asked - Whether to take the pairs; the retained readings are taken whenever the host's
+ *   samplers read retained bytes.
  * @yields Each sample request of the pass.
- * @returns What `read` returned.
+ * @returns The blocks, `null` for one that was not taken.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
  *   call returns a thenable or a value whose `then` read throws, and in the phase of a
  *   `MeasureError` the host's sample threw, after every state left alive is torn down; a cleanup
  *   teardown's failure is attached as its `teardownError`.
  */
-export function* heapPass<State, Sampler, Result>(
+export function* heapPass<State, Sampler>(
   benchmark: Case<State>,
   samplersOn: (states: PassStates<State>) => HeapSamplers<Sampler>,
   limits: PassLimits,
-  read: (readings: HeapReadings<Sampler>) => SampleSteps<Sampler, Result>,
-): SampleSteps<Sampler, Result> {
+  asked: HeapAsked,
+): SampleSteps<Sampler, HeapBlocks> {
   const teardown = benchmark.teardown ?? keep;
   const run: PassRun<State> = { slots: [], built: 0, phase: "setup" };
   try {
     if (benchmark.kind === "perCall") {
       withCaseState(benchmark, keep);
-      return yield* passSteps(samplersOn({ kind: "perCall", teardown, run }), limits, read);
+      return yield* passSteps(samplersOn({ kind: "perCall", run }), limits, asked);
     }
     const state = sharedState(benchmark, run);
-    const result = yield* passSteps(samplersOn({ kind: "sharedState", state }), limits, read);
+    const result = yield* passSteps(samplersOn({ kind: "sharedState", state }), limits, asked);
     tearDownStates(teardown, run);
     return result;
   } catch (error) {
@@ -180,45 +168,26 @@ function sharedState<State>({ setup, fn }: Case<State>, run: PassRun<State>): St
 }
 
 /**
- * Takes the blocks a request asks for.
- *
- * @param asked - Whether to take the pairs; the retained readings are taken whenever the pass reads
- *   retained bytes.
- * @returns The steps {@link heapPass} reads with.
- */
-export function readBlocks(
-  asked: HeapAsked,
-): <Sampler>(readings: HeapReadings<Sampler>) => SampleSteps<Sampler, HeapBlocks> {
-  return function* blocks(readings) {
-    return {
-      memory: asked.memory ? yield* readings.pairs() : null,
-      retained: yield* readings.retained(),
-    };
-  };
-}
-
-/**
- * Takes the doubling samples, then what `read` asks.
+ * Takes the doubling samples, then the pairs when asked, starting at the calls the doubling allows,
+ * then the retained readings at half those calls, at least one, when the host reads retained bytes.
  *
  * @param samplers - The host's samplers.
  * @param limits - What bounds the doubling.
- * @param read - The steps that take what the caller asks of the pass.
- * @yields The doubling samples' requests, then those of `read`.
- * @returns What `read` returned.
+ * @param asked - Whether to take the pairs.
+ * @yields Each sample's request.
+ * @returns The blocks, `null` for one that was not taken.
  * @throws What a sample throws.
  */
-function* passSteps<Sampler, Result>(
+function* passSteps<Sampler>(
   { allocated, retained }: HeapSamplers<Sampler>,
   limits: PassLimits,
-  read: (readings: HeapReadings<Sampler>) => SampleSteps<Sampler, Result>,
-): SampleSteps<Sampler, Result> {
+  asked: HeapAsked,
+): SampleSteps<Sampler, HeapBlocks> {
   const pairCalls = yield* doubledCalls(allocated, limits);
-  return yield* read({
-    pairs: () => takePairs(allocated, pairCalls),
-    *retained() {
-      return retained === null ? null : yield* takeRetained(retained, halvedCalls(pairCalls));
-    },
-  });
+  return {
+    memory: asked.memory ? yield* takePairs(allocated, pairCalls) : null,
+    retained: retained === null ? null : yield* takeRetained(retained, halvedCalls(pairCalls)),
+  };
 }
 
 /**
@@ -398,11 +367,6 @@ function emptyBody(): void {
   // Calls nothing and allocates nothing.
 }
 
-/** The bytes the window's last sample read. */
-export function lastSampleBytes(window: PassWindow): number {
-  return valueAt(window.lastBytes, 0);
-}
-
 /**
  * Runs the forced collection, starts the detector and starts the sample's reading.
  *
@@ -451,7 +415,7 @@ export function samplerOn<State>(
   window: PassWindow,
 ): PassSampler {
   return states.kind === "perCall"
-    ? perCallSampler(benchmark, states.teardown, states.run, window)
+    ? perCallSampler(benchmark, states.run, window)
     : sharedStateSampler(benchmark.fn, states.state, window);
 }
 
@@ -500,18 +464,16 @@ export interface PassRun<State> {
  * after it stops, so it never holds more states than its calls.
  *
  * @param benchmark - The case.
- * @param teardown - The case's teardown, or one that keeps the state.
  * @param run - Holds the states and the callback running, for the caller's cleanup.
  * @param window - The collector, the reading, the detector and the last sample's bytes.
  * @returns The sampler.
  */
 function perCallSampler<State>(
   benchmark: Case<State>,
-  teardown: (state: State) => unknown,
   run: PassRun<State>,
   window: PassWindow,
 ): PassSampler {
-  const { setup, fn } = benchmark;
+  const { setup, fn, teardown = keep } = benchmark;
   return {
     body: (calls) => {
       buildStates(setup, run, calls);

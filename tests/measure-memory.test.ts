@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { measureMemory, type MemoryProbe } from "../src/child.js";
+import { type MemoryProbe, readHeap } from "../src/child.js";
 import { collectGarbage, type Case } from "../src/measure/measure.js";
 import {
   calls,
@@ -45,6 +45,9 @@ function recordCall(): void {
   calls().push("recorded fn");
 }
 
+/** Asks for the bytes allocated per call alone. */
+const MEMORY_ONLY = { memory: true, retained: false };
+
 /** A shared-state body recording each call in the call list, so the fake heap and detector count it. */
 const RECORDED_BODY: Case<unknown> = {
   kind: "sharedState",
@@ -52,7 +55,7 @@ const RECORDED_BODY: Case<unknown> = {
   fn: recordCall,
 };
 
-describe("measureMemory", () => {
+describe("readHeap", () => {
   beforeEach(() => {
     vi.stubGlobal("gc", enabledGc());
   });
@@ -67,9 +70,17 @@ describe("measureMemory", () => {
           held.value = Array<null>(64 * 128).fill(null);
         };
 
-        const memory = await measureMemory(ARRAY_BODY, {}, collect, START_CALLS);
+        const { memory } = await readHeap(
+          ARRAY_BODY,
+          MEMORY_ONLY,
+          {},
+          {
+            collect,
+            startCalls: START_CALLS,
+          },
+        );
 
-        expect(Math.abs((memory.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
+        expect(Math.abs((memory?.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
           band(ARRAY_BYTES),
         );
       });
@@ -83,10 +94,10 @@ describe("measureMemory", () => {
         sampleBytes: Number.POSITIVE_INFINITY,
       };
 
-      const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
+      const { memory } = await readHeap(RECORDED_BODY, MEMORY_ONLY, probe);
 
       expect({
-        callsPerSample: memory.sampling.callsPerSample,
+        callsPerSample: memory?.sampling.callsPerSample,
         samples: samples(calls()).length,
       }).toStrictEqual({ callsPerSample: START_CALLS, samples: 2 * PAIRS });
     });
@@ -134,7 +145,7 @@ describe("measureMemory", () => {
         const teardown = vi.fn<() => void>();
         const benchmark: Case<unknown> = { ...RECORDED_BODY, ...failing, teardown };
 
-        const pass = measureMemory(benchmark, cleanProbe(), collectGarbage, START_CALLS);
+        const pass = readHeap(benchmark, MEMORY_ONLY, cleanProbe());
 
         await expect(pass).rejects.toMatchObject(error);
         expect(teardown).toHaveBeenCalledTimes(torn);
@@ -157,12 +168,7 @@ describe("measureMemory", () => {
         throw new Error("mango");
       };
 
-      const pass = measureMemory(
-        { ...RECORDED_BODY, fn, teardown },
-        cleanProbe(),
-        collectGarbage,
-        START_CALLS,
-      );
+      const pass = readHeap({ ...RECORDED_BODY, fn, teardown }, MEMORY_ONLY, cleanProbe());
 
       await expect(pass).rejects.toMatchObject(error);
     });

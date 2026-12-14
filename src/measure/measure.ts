@@ -26,6 +26,7 @@ import {
   sampleSharedState,
   type SamplerResult,
   type Sampling,
+  type SharedStateSampling,
   type TimedMinimums,
 } from "./sampler.js";
 
@@ -263,13 +264,7 @@ export async function measure<State>(
   }
 
   const stats = summarize(run.spans, run.sampleCount, run.callsPerSample);
-  // The body's timing window has closed, so the empty run's collection only collects.
-  const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, {
-    ...sampling,
-    collect: () => {
-      collectGarbage(gc);
-    },
-  });
+  const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
   return {
     stats,
     sampling: {
@@ -482,8 +477,8 @@ export function withCaseState<State, Result>(
  * samples it, then tears the state down and checks the teardown is synchronous.
  *
  * @param benchmark - The benchmark.
- * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, and
- *   the `minTime` and `minSamples` the timing attempts must pass.
+ * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, the
+ *   `minTime` and `minSamples` the timing attempts must pass, and the growth of a calibrating count.
  * @param timing - Receives the end of each timing attempt's samples, before the sampler checks the
  *   run; the forced GC before each run records their start.
  * @returns What the body's sampler returned.
@@ -500,7 +495,7 @@ export function withCaseState<State, Result>(
  */
 export function measureSharedState<State>(
   benchmark: Case<State>,
-  sampling: BodySampling,
+  sampling: SharedStateSampling,
   timing: TimingWindow,
 ): SamplerResult {
   return withCaseState(benchmark, (state) =>

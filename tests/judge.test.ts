@@ -333,6 +333,14 @@ describe("contestOf", () => {
     });
   });
 
+  describe("when a contender's median was 0 in one repetition", () => {
+    it("holds the medians, sorted, with no rank, ratio or pair", () => {
+      const contest = judgedOf({ join: repeated(300, 7), loop: [100, 100, 0, 100, 100, 100, 100] });
+
+      expect(contest).toStrictEqual({ ...NOT_JUDGED_CONCAT, repetitionCount: 7 });
+    });
+  });
+
   describe("when three contenders ran about the fewest repetitions a verdict needs", () => {
     it.each([
       { repetitions: 6, pairs: 0 },

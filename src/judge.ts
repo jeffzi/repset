@@ -177,10 +177,21 @@ export interface TimedResult extends MeasuredResult {
  * Whether `result` and each of its measurements hold a time.
  *
  * @param result - The measured contender.
- * @returns `true` when the contest can judge it.
+ * @returns `true` when every one of its processes was timed.
  */
 export function isTimed(result: MeasuredResult): result is TimedResult {
   return result.time !== null && result.measurements.every(({ time }) => time !== null);
+}
+
+/**
+ * Whether one of `result`'s processes has a median time of 0, which has no logarithm and so leaves
+ * its contest no ratio to judge.
+ *
+ * @param result - The measured contender.
+ * @returns `true` when a timed measurement's median is 0, even if the headline median is not.
+ */
+export function hasZeroMedian(result: MeasuredResult): boolean {
+  return result.measurements.some(({ time }) => time?.stats.median === 0);
 }
 
 /**
@@ -347,8 +358,8 @@ function contenderOf(
 
 /**
  * Judges a contest from its contenders' results. A contest left with fewer than two contenders
- * that never failed, whose contenders were not timed, or whose repetitions `n` fail
- * `2 / 2ⁿ ≤ 0.05 / pairs`, is not judged.
+ * that never failed, whose contenders were not timed, in which one of those that never failed has a
+ * process with a median of 0, or whose repetitions `n` fail `2 / 2ⁿ ≤ 0.05 / pairs`, is not judged.
  *
  * @param results - The contest's results on one runtime, in the order they were emitted.
  * @returns The contest's entry; when it is not judged, its contenders hold their times, memory and
@@ -373,7 +384,7 @@ export function contestOf(results: readonly [Result, ...Result[]]): Contest {
   const head = { name, params: {}, runtime, repetitionCount };
   const tooFewRepetitions = repetitionCount < fewestRepetitions(pairCount);
   const notTimed = timed.length < measured.length;
-  if (notTimed || timed.length < 2 || tooFewRepetitions) {
+  if (notTimed || timed.length < 2 || tooFewRepetitions || timed.some(hasZeroMedian)) {
     const sorted: readonly MeasuredResult[] = notTimed
       ? measured
       : timed.toSorted((left, right) => left.time.median - right.time.median);

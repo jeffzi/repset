@@ -373,7 +373,8 @@ join      │    2 │ 3.31× ±1 % │ 8.46 µs
   judge the pair: 7 for two contenders, 8 for three, 12 for eight. `--contest-repetition-count` sets
   another count. A run that does not measure `time` runs each contest once and ignores that count.
 - **`not judged`** replaces the verdict when a contest has too few repetitions: under 6 for two
-  contenders, 7 for three or 11 for eight. It also does when fewer than two contenders finished.
+  contenders, 7 for three or 11 for eight. It also does when fewer than two contenders finished, or
+  when a contender that finished has a process whose median is 0, which leaves no ratio to compare.
 
 Each repetition starts one process per contender, and each process takes as long as one plain case.
 Judging's cost grows with the cube of the repetitions: about 0.1 seconds per pair at 200

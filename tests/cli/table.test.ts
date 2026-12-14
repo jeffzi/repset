@@ -5,9 +5,11 @@ import { describe, expect, it } from "vitest";
 import { failureLines, paint, visibleWidth } from "../../src/cli/table.js";
 import type { Contest, ContestPair, MeasuredResult, Result } from "../../src/report.js";
 import { found } from "../fake-children.js";
+import { repeated } from "../repeated.js";
 import {
   cellsOf,
   contender,
+  contenderOver,
   contenderResult,
   contest,
   failed,
@@ -15,6 +17,7 @@ import {
   flatStats,
   measured,
   onBun,
+  processesAt,
   rowIndex,
   type Runtime,
   type Stats,
@@ -84,13 +87,38 @@ function unfinishedContest(
 }
 
 /** A contest of two finished contenders not judged over `repetitions` repetitions, with its results. */
-function notJudgedContest(repetitions: number): { results: Result[]; entry: Contest } {
+function notJudgedContest(
+  repetitions: number,
+  name = "concat",
+): { results: Result[]; entry: Contest } {
   return {
-    results: [contenderResult("concat", "join", 806), contenderResult("concat", "loop", 1880)],
+    results: [contenderResult(name, "join", 806), contenderResult(name, "loop", 1880)],
+    entry: contest(
+      name,
+      repetitions,
+      [contender(`${name}/join`, 806), contender(`${name}/loop`, 1880)],
+      [],
+    ),
+  };
+}
+
+/** A contest not judged among loop and plus, each timed at `medians` from repetition 1, and join at 300 ns, with its results. */
+function zeroMedianContest(medians: readonly [number, ...number[]]): {
+  results: Result[];
+  entry: Contest;
+} {
+  const [, ...rest] = medians;
+  const results = [
+    contenderOver("concat", "loop", processesAt(1, medians)),
+    contenderOver("concat", "plus", processesAt(2, medians)),
+    contenderOver("concat", "join", processesAt(3, [300, ...rest.map(() => 300)])),
+  ];
+  return {
+    results,
     entry: contest(
       "concat",
-      repetitions,
-      [contender("concat/join", 806), contender("concat/loop", 1880)],
+      medians.length,
+      results.map(({ id, time }) => contender(id, time?.median ?? null)),
       [],
     ),
   };
@@ -564,6 +592,21 @@ describe("formatTable", () => {
         expect(notJudged).not.toMatch(/\brepetition/u);
       });
     });
+
+    describe("when contenders had a median of 0", () => {
+      it.each<{ why: string; medians: readonly [number, ...number[]] }>([
+        { why: "in one of enough repetitions", medians: [100, 0, ...repeated(100, 7)] },
+        { why: "in too few repetitions", medians: [0] },
+      ])("names each of them, and no other, in the not judged line: $why", ({ medians }) => {
+        const { results, entry } = zeroMedianContest(medians);
+
+        const lines = tableLines(results, [entry]);
+
+        expect(notesUnder(lines, "join")).toStrictEqual([
+          expect.stringMatching(notePattern("concat", ["loop", "plus"], ["join"], null)),
+        ]);
+      });
+    });
   });
 
   describe("when a contest ran", () => {
@@ -594,6 +637,35 @@ describe("formatTable", () => {
 
           expect(repetitionsFooter).toMatch(/\brepetition/u);
           expect(text).toBe(repetitionsFooter);
+        });
+      });
+
+      describe("when every contest had a median of 0", () => {
+        it("blames neither the repetitions nor the finished contenders in the footer", () => {
+          const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
+          const finished = notJudgedContest(3);
+          const unfinished = unfinishedContest("concat", ["join", "loop"], 806);
+          const otherFooters = [finished, unfinished].map((other) =>
+            footer(other.results, [other.entry]),
+          );
+
+          const text = footer(results, [entry]);
+
+          expect(text).toMatch(/\S/u);
+          expect(otherFooters).not.toContain(text);
+        });
+      });
+
+      describe("when one contest had a median of 0 and another too few repetitions", () => {
+        it("blames neither cause alone in the footer", () => {
+          const zero = zeroMedianContest([100, 0, ...repeated(100, 7)]);
+          const few = notJudgedContest(3, "parse");
+          const loneFooters = [zero, few].map((alone) => footer(alone.results, [alone.entry]));
+
+          const text = footer([...zero.results, ...few.results], [zero.entry, few.entry]);
+
+          expect(text).toMatch(/\S/u);
+          expect(loneFooters).not.toContain(text);
         });
       });
 

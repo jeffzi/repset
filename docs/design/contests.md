@@ -678,6 +678,9 @@ the log ratio of the two processes' medians per call.
 noise is multiplicative, since a slow repetition slows both contenders by a factor. The log ratio
 does not move with that factor.
 
+A median of 0 has no logarithm, so a contest in which any process of a contender that never failed
+has a median of 0 is not judged, and the table names the contender.
+
 **Tried instead.** Raw differences of the medians, which give slow repetitions more weight. A
 process's samples as repeats.
 

@@ -6,7 +6,7 @@
 import { stripVTControlCharacters, styleText } from "node:util";
 
 import type { ChildError } from "../child-protocol.js";
-import { contestOf } from "../judge.js";
+import { contestOf, hasZeroMedian } from "../judge.js";
 import {
   HEAP_READING_RUNTIMES,
   hasHeapReading,
@@ -48,6 +48,12 @@ const RANK_ADVICE =
 
 const NONE_JUDGED_FOOTER =
   "No contest was judged: a verdict needs more repetitions than these contests ran. Without a verdict, these medians do not order the contenders.";
+
+const ZERO_MEDIAN_FOOTER =
+  "No contest was judged: a median of 0 leaves no ratio to compare. Without a verdict, these medians do not order the contenders.";
+
+const SOME_ZERO_MEDIAN_FOOTER =
+  "No contest was judged: some had a median of 0, which leaves no ratio to compare, and the others need more repetitions. Without a verdict, these medians do not order the contenders.";
 
 const NONE_FINISHED_FOOTER =
   "No contest was judged: a verdict needs two contenders that finished, and each of these contests had fewer.";
@@ -403,6 +409,12 @@ interface RatioColumn {
   readonly cells: ReadonlyMap<string, string>;
 }
 
+/** Pads each of `texts` on the left to the width of the widest. */
+function alignRight(texts: readonly string[]): string[] {
+  const width = Math.max(...texts.map(visibleWidth));
+  return texts.map((text) => padTo(text, width, "right"));
+}
+
 /**
  * Lays out the ratio column of a judged contest, its `×` signs in one terminal column and its `%`
  * signs in another.
@@ -419,17 +431,14 @@ function ratioColumn(contest: Contest): RatioColumn {
     ...contest.pairs
       .filter(({ a }) => a === first)
       .map((pair) => ({ id: pair.b, ratio: pair.ratio, spread: spreadText(pair) })),
-  ].map(({ id, ratio, spread }) => ({ id, ratio: `${significant(ratio)}×`, spread }));
-  const ratioWidth = Math.max(...entries.map(({ ratio }) => visibleWidth(ratio)));
-  const spreadWidth = Math.max(...entries.map(({ spread }) => visibleWidth(spread)));
-  const cells = entries.map(({ id, ratio, spread }) => {
-    const cell = `${padTo(ratio, ratioWidth, "right")} ${padTo(spread, spreadWidth, "right")}`;
-    return [id, cell] as const;
-  });
-  return {
-    header: padTo("ratio", ratioWidth + 1 + spreadWidth, "left"),
-    cells: new Map(cells),
-  };
+  ];
+  const ratios = alignRight(entries.map(({ ratio }) => `${significant(ratio)}×`));
+  const spreads = alignRight(entries.map(({ spread }) => spread));
+  const cells = entries.map(
+    ({ id }, index) => [id, `${valueAt(ratios, index)} ${valueAt(spreads, index)}`] as const,
+  );
+  const [, firstCell] = valueAt(cells, 0);
+  return { header: padTo("ratio", visibleWidth(firstCell), "left"), cells: new Map(cells) };
 }
 
 /** The median cell of a measured contender's row, none when it was not timed. */
@@ -495,6 +504,13 @@ function twoFinished(contest: Contest): boolean {
   return contest.contenders.filter(({ time }) => time !== null).length >= 2;
 }
 
+/** The keys of the contenders among `results` that finished with a median of 0 in some process. */
+function zeroMedianKeys(results: readonly Result[]): string[] {
+  return results
+    .filter((result) => result.status === "ok" && hasZeroMedian(result))
+    .map(contenderLabel);
+}
+
 /**
  * The lines under a contest's sub-table on its verdict.
  *
@@ -502,11 +518,16 @@ function twoFinished(contest: Contest): boolean {
  * @param results - Its contenders' results, in the entry's order.
  * @param repetitions - Its repetitions, as the heading prints them.
  * @returns When the contest was judged, a line per kind of tie its pairs had; when it was not, the
- *   `not judged` line: its repetitions, or that fewer than two contenders finished.
+ *   `not judged` line: that fewer than two contenders finished, else the contenders with a median of
+ *   0 in some process, which more repetitions would not settle, else its repetitions.
  */
 function verdictLines(contest: Contest, results: readonly Result[], repetitions: string): string[] {
   if (contest.pairs.length > 0) return tieLines(contest, results);
-  return [`not judged: ${twoFinished(contest) ? repetitions : TOO_FEW_FINISHED}`];
+  if (!twoFinished(contest)) return [`not judged: ${TOO_FEW_FINISHED}`];
+  const zeroMedian = zeroMedianKeys(results);
+  const reason =
+    zeroMedian.length > 0 ? `median of 0 in a process of ${zeroMedian.join(", ")}` : repetitions;
+  return [`not judged: ${reason}`];
 }
 
 /**
@@ -603,14 +624,23 @@ function sectionLines(
 /**
  * The footer lines that say why no contest was judged, none when some contest was.
  *
- * @param contests - The contests that ran.
+ * @param blocks - The blocks of every runtime's section.
  * @returns Nothing when no contest ran or some contest was judged; otherwise that none was, blaming
- *   the repetitions when some contest had two contenders that finished and the failed contenders
- *   otherwise.
+ *   the failed contenders when no contest had two contenders that finished. Among the contests that
+ *   had them, it blames a median of 0 for those with one and the repetitions for the others.
  */
-function contestFooter(contests: readonly Contest[]): string[] {
-  if (contests.length === 0 || contests.some(({ pairs }) => pairs.length > 0)) return [];
-  return [contests.some(twoFinished) ? NONE_JUDGED_FOOTER : NONE_FINISHED_FOOTER];
+function contestFooter(blocks: readonly Block[]): string[] {
+  const contested = blocks.flatMap(({ contest, results }) =>
+    contest === null ? [] : [{ contest, results }],
+  );
+  if (contested.length === 0 || contested.some(({ contest }) => contest.pairs.length > 0)) {
+    return [];
+  }
+  const finished = contested.filter(({ contest }) => twoFinished(contest));
+  if (finished.length === 0) return [NONE_FINISHED_FOOTER];
+  const zeroMedian = finished.filter(({ results }) => zeroMedianKeys(results).length > 0);
+  if (zeroMedian.length === 0) return [NONE_JUDGED_FOOTER];
+  return [zeroMedian.length === finished.length ? ZERO_MEDIAN_FOOTER : SOME_ZERO_MEDIAN_FOOTER];
 }
 
 /**
@@ -632,11 +662,10 @@ function footerLines(
       .filter((runtime) => !canRead(runtime, measure))
       .map((runtime) => `${runtime} skipped: ${note}`);
   }
-  const contests = blocks.flatMap(({ contest }) => (contest === null ? [] : [contest]));
   const plainIds = new Set(
     blocks.flatMap(({ contest, results }) => (contest === null ? results.map(({ id }) => id) : [])),
   );
-  return [...contestFooter(contests), ...(plainIds.size >= 2 ? [RANK_ADVICE] : [])];
+  return [...contestFooter(blocks), ...(plainIds.size >= 2 ? [RANK_ADVICE] : [])];
 }
 
 /**

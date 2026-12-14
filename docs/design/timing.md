@@ -1381,8 +1381,8 @@ the child exited before the send called back.
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:395`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/answer.ts:118`).
+collector (`exposedGc`, `src/measure/measure.ts:398`). A child that runs a case once, without timing
+it, needs none (`runOnce`, `src/answer.ts:125`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -1396,7 +1396,7 @@ read a different heap ([vision principle 8, Diagnose loudly](../../VISION.md#pri
 A child process loads only what measuring needs: the measuring code, the `bench` function, the code
 that talks to the parent, a few generic helpers and Node built-ins. A benchmark file that imports
 `bench` from the package entry also loads the entry itself, which imports only the `bench` function
-at run time (`src/index.ts:11`). The code that reads config files stays out of the child.
+at run time (`src/index.ts:9`). The code that reads config files stays out of the child.
 
 **Why.** Under Bun, loaded module code moves timed calls even when it never runs, in either
 direction. No report set holds that measurement, so its size is on the list of figures

@@ -14,10 +14,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { answerRequest, type Host } from "./answer.js";
 import type { ChildRequest, MeasuredBytes } from "./child-protocol.js";
 import { type HeapSampling, profileBytes, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
-import { type Case, collectGarbage, exposedGc, MeasureError } from "./measure/measure.js";
+import {
+  type Case,
+  type Collector,
+  collectGarbage,
+  exposedGc,
+  MeasureError,
+} from "./measure/measure.js";
 import {
   type CollectionDetector,
-  type Collector,
   heapPass,
   type HeapReadings,
   lastSampleBytes,
@@ -32,7 +37,7 @@ import {
   type SampleSteps,
 } from "./measure/memory-pairs.js";
 import { RESULT_FD } from "./result-fd.js";
-import { describe, property, thrownMessage } from "./utils.js";
+import { describe, isRecord, property, thrownMessage } from "./utils.js";
 
 // ---------------------------------------------------------------------------
 // Request parsing
@@ -71,7 +76,7 @@ function field(request: object, name: string, type: "string" | "number" | "boole
  */
 export function parseRequest(argument: string): ChildRequest {
   const request: unknown = JSON.parse(argument);
-  if (typeof request !== "object" || request === null) {
+  if (!isRecord(request)) {
     throw new TypeError(`the request must be a JSON object, got ${describe(request)}`);
   }
   const mode: unknown = Reflect.get(request, "mode");
@@ -260,7 +265,7 @@ export async function measureMemory<State>(
  * How a heap pass runs: its forced collection, the most calls it starts at, and whether it reads
  * retained bytes.
  */
-interface HeapPass {
+interface HeapPassOptions {
   readonly collect: (gc: Collector) => void;
   readonly startCalls: number;
   readonly retained: boolean;
@@ -273,7 +278,8 @@ interface HeapPass {
  * @param benchmark - The case to read.
  * @param probe - The readings' and the detector's builders, the real ones when absent, and the
  *   bytes one sample may read, repset's own when absent.
- * @param pass - The forced collection, the most calls per sample, and whether to read retained bytes.
+ * @param options - The forced collection, the most calls per sample, and whether to read retained
+ *   bytes.
  * @param read - The steps that take what the caller asks of the pass.
  * @returns What `read` returned.
  * @throws MeasureError as {@link measureMemory} throws it, and in phase `child` when the retained
@@ -282,7 +288,7 @@ interface HeapPass {
 async function readHeap<State, T>(
   benchmark: Case<State>,
   probe: MemoryProbe,
-  pass: HeapPass,
+  options: HeapPassOptions,
   read: (readings: HeapReadings<PassSampler>) => SampleSteps<PassSampler, T>,
 ): Promise<T> {
   const gc = exposedGc();
@@ -290,12 +296,12 @@ async function readHeap<State, T>(
   const reading = await builtInChild(probe.reading ?? sampledHeapReading);
   let retainedReading: SampleReading | null = null;
   try {
-    if (pass.retained) {
+    if (options.retained) {
       retainedReading = await builtInChild(probe.retainedReading ?? retainedHeapReading);
     }
     const allocated: PassWindow = {
       gc,
-      collect: pass.collect,
+      collect: options.collect,
       reading,
       detector,
       lastBytes: new Float64Array(1),
@@ -310,7 +316,7 @@ async function readHeap<State, T>(
         allocated: samplerOn(benchmark, states, allocated),
         retained: retained === null ? null : samplerOn(benchmark, states, retained),
       }),
-      { startCalls: pass.startCalls, budget: probe.sampleBytes ?? SAMPLE_BYTES },
+      { startCalls: options.startCalls, budget: probe.sampleBytes ?? SAMPLE_BYTES },
       read,
     );
     return takeSamples(steps, allocated);
@@ -324,7 +330,8 @@ async function readHeap<State, T>(
  * Answers each sample request of a pass with the synchronous samplers, until the pass ends. No `try`
  * or step of the pass encloses less than a whole sample.
  *
- * @param steps - The pass.
+ * @param steps - The pass's generator; it yields one sample request at a time and returns the pass's
+ *   result.
  * @param window - Holds each sample's bytes; the pass's samplers all write to it.
  * @returns What the pass returned.
  * @throws What the pass throws.
@@ -371,7 +378,8 @@ async function builtInChild<T>(build: () => Promise<T>): Promise<T> {
  *
  * @param probe - The memory pass's sample readings and collection detector, the real ones when
  *   absent.
- * @returns The host.
+ * @returns A host that imports a file by its file URL and runs the memory pass in this process with
+ *   `probe`'s builders.
  */
 export function processHost(probe: MemoryProbe = {}): Host {
   return {

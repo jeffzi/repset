@@ -13,10 +13,16 @@
  * Why each rule and constant of the pass is what it is, and when to measure it again:
  * `docs/design/memory.md`.
  */
-import type { MeasuredBytes, MeasuredRetained } from "../child-protocol.js";
+import type {
+  Measured,
+  MeasuredBytes,
+  MeasuredRetained,
+  MeasureRequest,
+} from "../child-protocol.js";
 import { valueAt } from "../utils.js";
 import {
   type Case,
+  type Collector,
   failedIn,
   keep,
   MeasureError,
@@ -107,16 +113,10 @@ export interface HeapReadings<Sampler> {
 }
 
 /** Which of the memory pass's blocks a request asks for. */
-export interface HeapAsked {
-  readonly memory: boolean;
-  readonly retained: boolean;
-}
+export type HeapAsked = Pick<MeasureRequest, "memory" | "retained">;
 
 /** The memory pass's blocks of the report's measurement entry, `null` for one that was not asked. */
-export interface HeapBlocks {
-  readonly memory: MeasuredBytes | null;
-  readonly retained: MeasuredRetained | null;
-}
+export type HeapBlocks = Pick<Measured, "memory" | "retained">;
 
 /**
  * Runs the heap pass on a case: checks that its callbacks are synchronous, takes the doubling
@@ -133,9 +133,9 @@ export interface HeapBlocks {
  * @yields Each sample request of the pass.
  * @returns What `read` returned.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
- *   call returns a thenable, and in the phase of a `MeasureError` the host's sample threw, after
- *   every state left alive is torn down; a cleanup teardown's failure is attached as its
- *   `teardownError`.
+ *   call returns a thenable or a value whose `then` read throws, and in the phase of a
+ *   `MeasureError` the host's sample threw, after every state left alive is torn down; a cleanup
+ *   teardown's failure is attached as its `teardownError`.
  */
 export function* heapPass<State, Sampler, Result>(
   benchmark: Case<State>,
@@ -166,7 +166,8 @@ export function* heapPass<State, Sampler, Result>(
  * @param benchmark - The case.
  * @param run - Holds the state and the callback running, for the caller's cleanup.
  * @returns The state, once the body's first call has returned without a thenable.
- * @throws MeasureError in phase `setup` or `fn` when that callback returned a thenable.
+ * @throws MeasureError in phase `setup` or `fn` when that callback returned a thenable or a value
+ *   whose `then` read throws.
  * @throws The value `setup` or `fn` threw, with `run.phase` naming the one that threw it.
  */
 function sharedState<State>({ setup, fn }: Case<State>, run: PassRun<State>): State {
@@ -273,9 +274,9 @@ function* takeRetained<Sampler>(
 ): SampleSteps<Sampler, MeasuredRetained> {
   const readings = new Float64Array(PASS_PAIRS);
   for (let index = 0; index < PASS_PAIRS; index++) {
-    const atCalls = yield* retainedDifference(sampler, calls);
-    const atTwiceCalls = yield* retainedDifference(sampler, 2 * calls);
-    readings[index] = (atTwiceCalls - atCalls) / calls;
+    const atCalls = yield* pairedDifference(sampler, calls);
+    const atTwiceCalls = yield* pairedDifference(sampler, 2 * calls);
+    readings[index] = (atTwiceCalls.bytes - atCalls.bytes) / calls;
   }
   return {
     stats: statisticsOfSorted(readings.toSorted()),
@@ -287,18 +288,19 @@ function* takeRetained<Sampler>(
 /**
  * Takes a body sample and an empty sample of as many calls.
  *
- * @param sampler - Takes the case's samples with the retained reading.
+ * @param sampler - Takes the case's samples.
  * @param calls - The calls per sample.
  * @yields The body sample's request, then the empty sample's.
- * @returns The bytes the body sample retains less those the empty sample retains.
+ * @returns The body sample's bytes less the empty sample's, flagged when either sample is.
+ * @throws What a sample throws.
  */
-function* retainedDifference<Sampler>(
+function* pairedDifference<Sampler>(
   sampler: Sampler,
   calls: number,
-): SampleSteps<Sampler, number> {
+): SampleSteps<Sampler, SampleAnswer> {
   const body = yield { sampler, sample: "body", calls };
   const empty = yield { sampler, sample: "empty", calls };
-  return body.bytes - empty.bytes;
+  return { bytes: body.bytes - empty.bytes, flagged: body.flagged || empty.flagged };
 }
 
 /**
@@ -321,13 +323,12 @@ function* takePairs<Sampler>(
   let kept = 0;
   let extras = 0;
   while (kept < PASS_PAIRS) {
-    const body = yield { sampler, sample: "body", calls };
-    const empty = yield { sampler, sample: "empty", calls };
-    if (!body.flagged && !empty.flagged) {
-      differences[kept] = (body.bytes - empty.bytes) / calls;
+    const pair = yield* pairedDifference(sampler, calls);
+    if (!pair.flagged) {
+      differences[kept] = pair.bytes / calls;
       kept++;
     } else if (calls > 1) {
-      calls = Math.floor(calls / 2);
+      calls = halvedCalls(calls);
       kept = 0;
     } else if (extras < PASS_PAIRS) {
       extras++;
@@ -366,9 +367,6 @@ export interface SampleReading {
   /** Releases what the reading holds, once the pass's last sample is taken or the pass fails. */
   end?(): void;
 }
-
-/** The exposed collector, which the pass requires and hands to its forced collection. */
-export type Collector = NonNullable<typeof globalThis.gc>;
 
 /**
  * What the pass's samples share: the collector and the forced collection before each sample, the
@@ -547,7 +545,15 @@ function stateAt<State>(run: PassRun<State>, index: number): State {
   return valueAt(run.slots, index).state;
 }
 
-/** Builds `calls` states into `run`, counting each as built once its setup returns. */
+/**
+ * Builds states into a run, counting each as built once its setup returns, and marks `setup` as the
+ * callback running.
+ *
+ * @param setup - Builds one state.
+ * @param run - Receives the states and the count built; its phase becomes `setup`.
+ * @param calls - The number of states to build.
+ * @throws The value `setup` threw, with the states built before it still counted in `run.built`.
+ */
 function buildStates<State>(setup: () => State, run: PassRun<State>, calls: number): void {
   run.phase = "setup";
   for (let call = 0; call < calls; call++) {

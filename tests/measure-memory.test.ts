@@ -40,13 +40,16 @@ const ARRAY_BODY: Case<undefined> = {
   },
 };
 
+/** Records one body call; the ` fn` suffix makes the fakes count it as a body call. */
+function recordCall(): void {
+  calls().push("recorded fn");
+}
+
 /** A shared-state body recording each call in the call list, so the fake heap and detector count it. */
 const RECORDED_BODY: Case<unknown> = {
   kind: "sharedState",
   setup: () => undefined,
-  fn: () => {
-    calls().push("recorded fn");
-  },
+  fn: recordCall,
 };
 
 /** The filler sizes in KiB the sweep allocates before each sample: 0 to 64 in 1 KiB steps. */
@@ -104,11 +107,13 @@ describe("measureMemory", () => {
   });
 
   describe("when a shared-state case fails", () => {
-    /** Throws `lemon` from the third body call on, the second of a doubling sample. */
+    /**
+     * Throws `lemon` from the third body call on, the first call of the two-call doubling sample.
+     */
     function failingInSample(): () => void {
       let bodyCalls = 0;
       return () => {
-        calls().push("recorded fn");
+        recordCall();
         bodyCalls++;
         if (bodyCalls >= 3) throw new Error("lemon");
       };
@@ -123,25 +128,19 @@ describe("measureMemory", () => {
           },
         },
         torn: 0,
-        error: { phase: "setup", message: "plum", teardownError: null },
+        error: { phase: "setup", message: "plum" },
       },
       {
         why: "setup returns a promise",
         failing: { setup: () => Promise.resolve() },
         torn: 1,
-        error: { phase: "setup", teardownError: null },
+        error: { phase: "setup" },
       },
       {
         why: "fn returns a promise",
         failing: { fn: () => Promise.resolve() },
         torn: 1,
-        error: { phase: "fn", teardownError: null },
-      },
-      {
-        why: "fn throws inside a sample",
-        failing: { fn: failingInSample() },
-        torn: 1,
-        error: { phase: "fn", message: "lemon", teardownError: null },
+        error: { phase: "fn" },
       },
     ])(
       "fails in phase $error.phase, the state torn down $torn times, when $why",

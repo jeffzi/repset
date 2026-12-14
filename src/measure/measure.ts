@@ -336,6 +336,9 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
   return ratio;
 }
 
+/** The exposed collector, which a measuring child requires and hands to its forced collection. */
+export type Collector = NonNullable<typeof globalThis.gc>;
+
 /**
  * Runs the exposed collector, outside every timed sample: a minor collection, then a full one.
  *
@@ -348,7 +351,7 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
  * @param gc - The runtime's exposed collector.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.
  */
-export function collectGarbage(gc: NonNullable<typeof globalThis.gc>): void {
+export function collectGarbage(gc: Collector): void {
   try {
     gc({ type: "minor" });
     gc();
@@ -392,7 +395,7 @@ export function failedIn(
  * @returns The collector, which exists only when the process starts with `--expose-gc`.
  * @throws MeasureError in phase `child` when no collector is exposed.
  */
-export function exposedGc(): NonNullable<typeof globalThis.gc> {
+export function exposedGc(): Collector {
   const gc = globalThis.gc;
   if (typeof gc !== "function") {
     throw new MeasureError(

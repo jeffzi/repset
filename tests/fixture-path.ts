@@ -10,3 +10,8 @@ const FIXTURES = fileURLToPath(new URL("./fixtures/", import.meta.url));
 export function fixturePath(dir: string, ...names: readonly string[]): string {
   return join(FIXTURES, dir, ...names);
 }
+
+/** The absolute path of the child fixture `name`. */
+export function childFixture(name: string): string {
+  return fixturePath("child", name);
+}

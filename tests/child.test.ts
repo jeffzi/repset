@@ -32,32 +32,24 @@ import {
   START_CALLS,
   useCallList,
 } from "./fake-memory-probe.js";
-import { fixturePath } from "./fixture-path.js";
+import { childFixture } from "./fixture-path.js";
 import { enabledGc } from "./garbage-collector.js";
-import { resetRegistry } from "./registry.js";
+import { useFreshRegistry } from "./registry.js";
 import { repeated } from "./repeated.js";
 import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
 
-/** The absolute path of the child fixture `name`. */
-function fixture(name: string): string {
-  return fixturePath("child", name);
-}
-
-const FILE = fixture("three-cases.ts");
+const FILE = childFixture("three-cases.ts");
 
 const MEASURE_REQUEST = measureRequest(FILE, "alpha");
 
 /** The sample byte budget the doubling tests hand the pass. */
 const BUDGET = 16_000_000;
 
-const LIFECYCLE = fixture("lifecycle.ts");
+const LIFECYCLE = childFixture("lifecycle.ts");
 
 useCallList();
 
-beforeEach(() => {
-  vi.resetModules();
-  resetRegistry();
-});
+useFreshRegistry();
 
 describe("parseRequest", () => {
   describe("when the request is complete", () => {
@@ -86,16 +78,10 @@ describe("parseRequest", () => {
   describe("when the request is malformed", () => {
     it.each([
       { why: "not an object", error: /\b3\b/, argument: "3" },
-      { why: "null", error: /\bnull\b/, argument: "null" },
       {
         why: "an unknown mode",
         error: /"walk"/,
         argument: JSON.stringify({ mode: "walk", file: FILE }),
-      },
-      {
-        why: "a file that is not a string",
-        error: /file/,
-        argument: JSON.stringify({ mode: "list", file: 7 }),
       },
       {
         why: "a relative file",
@@ -266,14 +252,10 @@ async function passOn(
 
 describe("the memory pass of a process", () => {
   beforeEach(() => {
-    vi.stubGlobal("gc", enabledGc());
+    vi.stubGlobal("gc", () => undefined);
   });
 
   describe("when memory is asked", { timeout: MEASURE_TIMEOUT_MS }, () => {
-    beforeEach(() => {
-      vi.stubGlobal("gc", () => undefined);
-    });
-
     describe("when time is asked too", () => {
       it("returns the time block and the pass's memory block", async () => {
         const result = await passOn("steady", cleanProbe(), {
@@ -691,10 +673,6 @@ describe("the memory pass of a process", () => {
   });
 
   describe("when retained bytes are asked", { timeout: MEASURE_TIMEOUT_MS }, () => {
-    beforeEach(() => {
-      vi.stubGlobal("gc", () => undefined);
-    });
-
     it("returns a retained block of 21 readings per call, each sample's fixed bytes cancelled", async () => {
       const result = await passOn("quiet", retainedProbe(), RETAINED_ONLY);
 

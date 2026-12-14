@@ -38,7 +38,13 @@ import { writeFileSync } from "node:fs";
 
 import type { MeasuredBytes } from "../../../dist/child-protocol.js";
 import { gcProfilerDetector, measureMemory, sampledHeapReading } from "../../../dist/child.js";
-import { type Case, collectGarbage, failedIn, measure } from "../../../dist/measure/measure.js";
+import {
+  type Case,
+  type Collector,
+  collectGarbage,
+  failedIn,
+  measure,
+} from "../../../dist/measure/measure.js";
 import {
   type CollectionDetector,
   PASS_CALLS,
@@ -46,8 +52,6 @@ import {
 } from "../../../dist/measure/memory-pairs.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
 import { SAMPLE_BUDGETS, START } from "./pass-start.js";
-
-type Collector = NonNullable<typeof globalThis.gc>;
 
 /** What a process writes once its pass ran. */
 interface Written {

@@ -8,22 +8,17 @@ import { describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
 import { measureRequest, TIME_ONLY } from "./fake-children.js";
-import { fixturePath, ROOT } from "./fixture-path.js";
+import { childFixture, ROOT } from "./fixture-path.js";
 import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
-/** The absolute path of the child fixture `name`. */
-function fixture(name: string): string {
-  return fixturePath("child", name);
-}
-
-const LIFECYCLE = fixture("lifecycle.ts");
+const LIFECYCLE = childFixture("lifecycle.ts");
 
 const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
 
 /** The bytes the `loud.ts` fixture prints to each stream, its newline included. */
 const LOUD_STREAM_BYTES = 1024 * 1024;
 
-const LOUD = fixture("loud.ts");
+const LOUD = childFixture("loud.ts");
 
 /** The node flags the child entry needs: an exposed collector and tsx to load TypeScript. */
 const NODE_ARGS = ["--expose-gc", "--import", "tsx"];
@@ -77,7 +72,7 @@ async function spawnChild(request: object, nodeArgs = NODE_ARGS): Promise<ChildR
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read its memory. */
 function measuringMemory(id: string): object {
-  return measureRequest(fixture("memory.ts"), id, { ...TIME_ONLY, memory: true });
+  return measureRequest(childFixture("memory.ts"), id, { ...TIME_ONLY, memory: true });
 }
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read the bytes it retains. */
@@ -112,7 +107,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("exits 0 after the result line", async () => {
       const run = await spawnChild({
         mode: "list",
-        file: fixture("open-interval.ts"),
+        file: childFixture("open-interval.ts"),
       });
 
       expect(run.status).toBe(0);
@@ -136,7 +131,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the file's name holds a hash", () => {
     it("imports it by its file URL", async () => {
-      const run = await spawnChild({ mode: "list", file: fixture("hash#name.ts") });
+      const run = await spawnChild({ mode: "list", file: childFixture("hash#name.ts") });
 
       expect(resultLine(run.fd3)).toStrictEqual({
         status: "ok",

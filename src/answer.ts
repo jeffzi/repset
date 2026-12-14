@@ -23,13 +23,20 @@ import { hasHeapReading, runningRuntime } from "./measure/runtime.js";
 /** What answering a request needs from the process or the page that answers it. */
 export interface Host {
   /**
-   * Imports a benchmark file, given the request's `file`, and resolves once the file's top-level
-   * `await` has finished.
+   * Imports a benchmark file.
+   *
+   * @param file - The request's `file`.
+   * @returns A promise that resolves once the file's top-level `await` has finished.
+   * @throws The value the import threw or rejected with.
    */
   readonly importFile: (file: string) => Promise<unknown>;
   /**
-   * Runs the memory pass on a case and returns the blocks asked, `null` for one that was not. It
-   * rejects with a `MeasureError` in the phase the pass failed in.
+   * Runs the memory pass on a case.
+   *
+   * @param selected - The case to run the memory pass on.
+   * @param asked - The blocks to read.
+   * @returns The blocks asked, `null` for one that was not.
+   * @throws A `MeasureError` in the phase the pass failed in.
    */
   readonly readHeap: (selected: Case<unknown>, asked: HeapAsked) => Promise<HeapBlocks>;
 }

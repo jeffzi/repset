@@ -15,7 +15,7 @@ import {
 import { expectConfigError } from "./config-error.js";
 import { errorOf } from "./error-of.js";
 import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
+import { childFixture, fixturePath } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
@@ -28,13 +28,8 @@ function fixture(name: string): string {
   return join(FIXTURES, name);
 }
 
-/** The absolute path of the benchmark file `name` the child tests use. */
-function benchFile(name: string): string {
-  return fixturePath("child", name);
-}
-
 /** A list request on the three-cases benchmark file. */
-const LIST = { mode: "list", file: benchFile("three-cases.ts") } as const;
+const LIST = { mode: "list", file: childFixture("three-cases.ts") } as const;
 
 /** What a list request on `three-cases.ts` returns, by id. */
 const THREE_CASES_LISTED = {
@@ -602,10 +597,14 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("from the source child entry", () => {
     it("returns the measurement of one case", async () => {
-      const outcome = await startChild(NODE, measureRequest(benchFile("lifecycle.ts"), "steady"), {
-        timeout: KILL_AFTER_MS,
-        nodeImport: "tsx",
-      });
+      const outcome = await startChild(
+        NODE,
+        measureRequest(childFixture("lifecycle.ts"), "steady"),
+        {
+          timeout: KILL_AFTER_MS,
+          nodeImport: "tsx",
+        },
+      );
 
       expect(outcome).toMatchObject({
         status: "ok",

@@ -20,10 +20,9 @@
  */
 import { parseArgs } from "node:util";
 
-import { hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
+import { ALPHA, hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
-import { ALPHA } from "../../../src/schedule.js";
 import { aligned, pText, wrapped } from "../../../src/utils.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 import {

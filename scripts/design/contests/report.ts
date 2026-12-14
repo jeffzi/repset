@@ -5,6 +5,7 @@
  * each script's command line reads its reports, its floor factors and its table.
  */
 import {
+  ALPHA,
   fewestRepetitions,
   gapOf,
   hodgesLehmann,
@@ -15,7 +16,7 @@ import {
 } from "../../../src/judge.js";
 import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
-import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
+import { repetitionsOf } from "../../../src/schedule.js";
 import { pText } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";

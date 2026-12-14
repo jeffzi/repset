@@ -26,6 +26,7 @@ import { basename } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  ALPHA,
   gapOf,
   hodgesLehmann,
   logRatios,
@@ -36,7 +37,6 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
-import { ALPHA } from "../../../src/schedule.js";
 import { aligned, pText } from "../../../src/utils.js";
 import { countOption } from "./command.js";
 import {

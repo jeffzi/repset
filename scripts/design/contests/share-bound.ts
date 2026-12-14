@@ -1,5 +1,5 @@
 // The exact binomial bound on a share the design scripts print beside every `k of n` they count.
-import { ALPHA } from "../../../src/schedule.js";
+import { ALPHA } from "../../../src/judge.js";
 
 /**
  * The chance of each count of successes from 0 to `most` in `n` trials at `share`.

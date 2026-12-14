@@ -11,14 +11,10 @@ import {
   DEFAULT_MEASURE,
   DEFAULT_RUNTIMES,
   DEFAULT_TIMEOUT,
-  isMeasure,
-  isRuntime,
   MEASURES,
   type OptionsInput,
-  QUOTED_MEASURES,
-  QUOTED_RUNTIMES,
 } from "../options.js";
-import { describe } from "../utils.js";
+import { describe, isCount, quotedList } from "../utils.js";
 import type { Colors, Output } from "./command.js";
 import { paint } from "./table.js";
 
@@ -144,7 +140,7 @@ function decimal(flag: string, text: string | undefined): number | undefined {
 export function countFrom(text: string, least = 1): number | undefined {
   if (!/^\d+$/u.test(text)) return undefined;
   const value = Number(text);
-  return Number.isSafeInteger(value) && value >= least ? value : undefined;
+  return isCount(value, least) ? value : undefined;
 }
 
 /**
@@ -171,23 +167,23 @@ function fixedCallsPerSample(text: string | undefined): number | undefined {
  * Reads the names of a comma-separated flag list.
  *
  * @param flag - The flag's name, without the leading dashes, which the error names.
- * @param quoted - Every name the flag accepts, quoted, for the error.
- * @param isName - Whether an entry is a name the flag accepts.
+ * @param accepted - Every name the flag accepts.
  * @param text - The comma-separated list, or `undefined` when the flag is absent.
  * @returns The names in the order given, or `undefined` when the flag is absent.
  * @throws {@link ConfigError} When an entry of the list is not a name the flag accepts.
  */
 function nameList<T extends string>(
   flag: string,
-  quoted: string,
-  isName: (value: string) => value is T,
+  accepted: readonly T[],
   text: string | undefined,
 ): T[] | undefined {
   if (text === undefined) return undefined;
   const entries = text.split(",");
-  const names = entries.filter((entry) => isName(entry));
+  const names = entries.flatMap((entry) => accepted.filter((name) => name === entry));
   if (names.length !== entries.length) {
-    throw new ConfigError(`--${flag} must list ${quoted}, got ${describe(text)}`);
+    throw new ConfigError(
+      `--${flag} must list ${quotedList(accepted, "and")}, got ${describe(text)}`,
+    );
   }
   return names;
 }
@@ -287,7 +283,7 @@ export function parseCommand(args: readonly string[], parser: Parser): Command {
     input: {
       files: parser.args.length > 0 ? parser.args : undefined,
       filter: text("filter"),
-      runtimes: nameList("runtime", QUOTED_RUNTIMES, isRuntime, text("runtime")),
+      runtimes: nameList("runtime", RUNTIMES, text("runtime")),
       minTime: decimal("min-time", text("minTime")),
       minSampleCount: decimal("min-sample-count", text("minSampleCount")),
       contestRepetitionCount: decimal("contest-repetition-count", text("contestRepetitionCount")),
@@ -295,7 +291,7 @@ export function parseCommand(args: readonly string[], parser: Parser): Command {
       timeout: decimal("timeout", text("timeout")),
       nodeImport: text("nodeImport"),
       config: text("config"),
-      measure: nameList("measure", QUOTED_MEASURES, isMeasure, text("measure")),
+      measure: nameList("measure", MEASURES, text("measure")),
     },
     output: text("output"),
     callsPerSample: fixedCallsPerSample(process.env[CALLS_PER_SAMPLE]),

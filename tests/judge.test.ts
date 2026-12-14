@@ -24,6 +24,7 @@ import {
   processesAt,
   processesOf,
 } from "./report-results.js";
+import { wordsInOrder } from "./words-in-order.js";
 
 const CONTEST = "concat";
 
@@ -48,17 +49,6 @@ function timedOver(key: string, repetitions: readonly number[], median: number):
 /** The repetitions from `first` to `last`, both included. */
 function span(first: number, last: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => first + index);
-}
-
-/** A pattern matching contender `key`'s id followed by each of `repetitions`, in order. */
-function naming(key: string, repetitions: readonly number[]): RegExp {
-  return new RegExp(
-    [
-      `${CONTEST}/${key}`,
-      ...repetitions.map((repetition) => String.raw`\b${String(repetition)}\b`),
-    ].join("[^/]*"),
-    "u",
-  );
 }
 
 /** Contender `key` as the judge's timed result, measured in one process per `[repetition, median]` entry, in the order given. */
@@ -362,36 +352,15 @@ describe("contestOf", () => {
     it.each([
       { why: "the first ran one the second did not", join: span(1, 8), loop: span(1, 7) },
       { why: "the second ran one the first did not", join: span(1, 7), loop: span(1, 8) },
-      { why: "the first ran two the second did not", join: span(1, 9), loop: span(1, 7) },
-    ])(
-      "throws a RangeError naming each and the repetitions only it ran when $why",
-      ({ join, loop }) => {
-        const joinOnly = join.filter((repetition) => !loop.includes(repetition));
-        const loopOnly = loop.filter((repetition) => !join.includes(repetition));
+      { why: "each ran one the other did not", join: span(1, 8), loop: span(2, 9) },
+    ])("throws a RangeError naming both when $why", ({ join, loop }) => {
+      const error = errorOf(() =>
+        contestOf([timedOver("join", join, 100), timedOver("loop", loop, 200)]),
+      );
 
-        const error = errorOf(() =>
-          contestOf([timedOver("join", join, 100), timedOver("loop", loop, 200)]),
-        );
-
-        expect(error).toBeInstanceOf(RangeError);
-        expect(error).toHaveProperty("message", expect.stringMatching(naming("join", joinOnly)));
-        expect(error).toHaveProperty("message", expect.stringMatching(naming("loop", loopOnly)));
-      },
-    );
-
-    it.each([
-      { none: "loop", join: span(1, 8), loop: span(1, 7) },
-      { none: "join", join: span(1, 7), loop: span(1, 8) },
-    ])(
-      "names none for $none, which ran no repetition the other did not",
-      ({ none, join, loop }) => {
-        const error = errorOf(() =>
-          contestOf([timedOver("join", join, 100), timedOver("loop", loop, 200)]),
-        );
-
-        expect(error.message).toMatch(new RegExp(String.raw`concat/${none}[^/]*\bnone\b`, "u"));
-      },
-    );
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder("concat/join", "concat/loop"));
+    });
 
     it("returns the contest not judged when too few repetitions ran", () => {
       const contest = contestOf([
@@ -485,27 +454,5 @@ describe("logRatios", () => {
     const ratios = judgedLogRatios(a, b);
 
     expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
-  });
-
-  describe("when the contenders ran different repetitions", () => {
-    it("names each contender's lone repetitions in ascending order, whatever order they were measured in", () => {
-      const a = timedResult("a", [
-        [9, 100],
-        [1, 100],
-        [2, 100],
-        [7, 100],
-      ]);
-      const b = timedResult("b", [
-        [1, 200],
-        [8, 200],
-        [2, 200],
-        [6, 200],
-      ]);
-
-      const error = errorOf(() => judgedLogRatios(a, b));
-
-      expect(error).toHaveProperty("message", expect.stringMatching(naming("a", [7, 9])));
-      expect(error).toHaveProperty("message", expect.stringMatching(naming("b", [6, 8])));
-    });
   });
 });

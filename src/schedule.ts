@@ -4,6 +4,7 @@
  */
 import type { ChildError, ChildRequest } from "./child-protocol.js";
 import type { FoundRuntime, Outcome, StartOptions } from "./children.js";
+import { fewestRepetitions } from "./judge.js";
 import type { Runtime } from "./measure/runtime.js";
 import { type OptionsInput, resolveOptions, type ResolvedOptions } from "./options.js";
 import { type ChildFunctions, type SelectedCase, selectCases, startOptions } from "./select.js";
@@ -127,24 +128,10 @@ function shuffled<T>(items: readonly T[], random: () => number): T[] {
  * @returns The groups, in the order they run; a group of two or more contenders is a contest.
  */
 function groupsOf(cases: readonly SelectedCase[]): SelectedCase[][] {
-  const groups: SelectedCase[][] = [];
-  const contests = new Map<string, SelectedCase[]>();
-  for (const selected of cases) {
-    if (selected.contender === null) {
-      groups.push([selected]);
-      continue;
-    }
-    const benchmark = contestKey(selected);
-    const contest = contests.get(benchmark);
-    if (contest === undefined) {
-      const group = [selected];
-      contests.set(benchmark, group);
-      groups.push(group);
-    } else {
-      contest.push(selected);
-    }
-  }
-  return groups;
+  const groups = Map.groupBy(cases, (selected) =>
+    selected.contender === null ? selected : contestKey(selected),
+  );
+  return [...groups.values()];
 }
 
 /**
@@ -164,9 +151,6 @@ export function contestKey({
   return JSON.stringify([file, name]);
 }
 
-/** The significance level of a contest's family of pairs. */
-export const ALPHA = 0.05;
-
 /** Whether `group` holds two or more cases, which makes it a contest. */
 export function isContest(group: readonly SelectedCase[]): boolean {
   return group.length > 1;
@@ -179,8 +163,8 @@ export function isContest(group: readonly SelectedCase[]): boolean {
  * @param options - The resolved options, whose `measure` and `contestRepetitionCount` it reads.
  * @returns 1 for a lone case, and for a contest when `measure` holds no `time`, since repetitions
  *   only order timings and memory is read once; otherwise `contestRepetitionCount`, or when unset
- *   the smallest `n` with `4 / 2ⁿ ≤ ALPHA / pairs`, at which a pair can pass Holm's strictest step
- *   with one repetition dissenting.
+ *   one more than {@link fewestRepetitions}: the smallest `n` with `4 / 2ⁿ ≤ ALPHA / pairs`, at
+ *   which a pair can pass Holm's strictest step with one repetition dissenting.
  */
 export function repetitionsOf(
   size: number,
@@ -188,12 +172,7 @@ export function repetitionsOf(
 ): number {
   const { contestRepetitionCount } = options;
   if (size < 2 || !options.measure.includes("time")) return 1;
-  if (contestRepetitionCount !== undefined) return contestRepetitionCount;
-  const pairs = pairsOf(size);
-  for (let count = 1; ; count += 1) {
-    const pAtOneDissent = 4 / 2 ** count;
-    if (pAtOneDissent <= ALPHA / pairs) return count;
-  }
+  return contestRepetitionCount ?? fewestRepetitions(pairsOf(size)) + 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -309,15 +288,7 @@ export async function startEach<R extends ChildRequest>(
 ): Promise<{ options: ResolvedOptions; interrupted: boolean }> {
   const options = await resolveOptions(input);
   const { signal, startChild } = input;
-  const selection = await selectCases({
-    options,
-    files: input.files ?? [],
-    cwd: input.cwd,
-    signal,
-    findRuntime: input.findRuntime,
-    startChild,
-    onPlanned: input.onPlanned,
-  });
+  const selection = await selectCases({ ...input, options, files: input.files ?? [] });
   if (selection.status === "stopped") return { options, interrupted: true };
   const runtimes = selection.runtimes.filter(
     ({ runtime }) => handlers.startsOn?.(options, runtime) ?? true,

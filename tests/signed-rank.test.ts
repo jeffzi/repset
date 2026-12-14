@@ -99,6 +99,13 @@ describe("signedRankP", () => {
     expect(p).toBe(1);
   });
 
+  it("gives equal magnitudes their average rank", () => {
+    // Ranks 2, 2, 2, 4 and 5: 9 of the 32 sign assignments sum to 5 or less.
+    const p = signedRankP([1, 1, 1, 2, -3]);
+
+    expect(p).toBe(18 / 32);
+  });
+
   it.each(CASES.filter(({ name }) => name !== "untied, n = 6" && name !== "zeros, n = 12"))(
     "agrees with scipy on $name",
     ({ differences, p: expected }) => {

@@ -21,8 +21,7 @@
  * `top-level-await.ts` prints this module's processes table and builds its own comparisons from
  * the cells, paired log ratios and intervals here.
  */
-import { fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
-import { ALPHA } from "../../../src/schedule.js";
+import { ALPHA, fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
 import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { medianText, NOT_AVAILABLE, percent } from "../contests/report.js";
 import { binomialMasses } from "../contests/share-bound.js";

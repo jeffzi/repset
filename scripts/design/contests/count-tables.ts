@@ -3,7 +3,7 @@
  * count by count, and the rounds set aside for their end load. The module comment of `count.ts`
  * describes each table.
  */
-import { hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
+import { ALPHA, hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { pText, valueAt } from "../../../src/utils.js";
 import { TRIES_PER_RUN } from "./accepted-runs.js";
@@ -12,9 +12,6 @@ import { percent, percentOf, standardDeviation } from "./report.js";
 export const TABLES = ["counts", "ratios", "rounds", "rejected"] as const;
 
 export type TableName = (typeof TABLES)[number];
-
-/** The error rate the comparisons share, split evenly between them. */
-const FAMILY_ERROR = 0.05;
 
 /** The half-width a "no effect" claim needs its interval within. */
 export const MARGIN = 0.01;
@@ -87,7 +84,7 @@ function byCount(readings: readonly Reading[]): (readonly Reading[])[] {
 function comparisonsOf(groups: readonly (readonly Reading[])[]): Comparison[] {
   const largest = valueAt(groups, groups.length - 1);
   const others = groups.slice(0, -1);
-  const level = 1 - FAMILY_ERROR / others.length;
+  const level = 1 - ALPHA / others.length;
   return others.map((group) => {
     const logRatios = group.map((reading, index) =>
       Math.log(reading.median / valueAt(largest, index).median),

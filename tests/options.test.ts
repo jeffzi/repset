@@ -9,7 +9,6 @@ import {
   DEFAULT_MEASURE,
   DEFAULT_RUNTIMES,
   DEFAULT_TIMEOUT,
-  isMeasure,
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
@@ -61,14 +60,6 @@ const DEFAULTS = {
   filter: undefined,
   measure: DEFAULT_MEASURE,
 };
-
-describe("isMeasure", () => {
-  it("rejects a name that is neither time nor memory", () => {
-    const accepted = isMeasure("banana");
-
-    expect(accepted).toBe(false);
-  });
-});
 
 describe("resolveOptions", () => {
   describe("when no config is named", () => {

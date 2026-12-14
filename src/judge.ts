@@ -12,13 +12,14 @@ import type {
   Contest,
   ContestContender,
   ContestPair,
-  FailedResult,
   HeadlineTime,
   MeasuredResult,
   Result,
 } from "./report.js";
-import { ALPHA } from "./schedule.js";
 import { pairsOf, quantile, valueAt } from "./utils.js";
+
+/** The significance level of a contest's family of pairs. */
+export const ALPHA = 0.05;
 
 /**
  * The null distribution of the sum of the positive weights when each weight's sign is a fair coin
@@ -56,21 +57,11 @@ function ascendingOrder(values: readonly number[]): number[] {
  * @returns Each magnitude's doubled rank, in the input's order.
  */
 function doubledRanks(magnitudes: readonly number[]): number[] {
-  const order = ascendingOrder(magnitudes);
-  const ranks = magnitudes.map(() => 0);
-  let start = 0;
-  while (start < order.length) {
-    const magnitude = valueAt(magnitudes, valueAt(order, start));
-    let end = start;
-    while (end + 1 < order.length && valueAt(magnitudes, valueAt(order, end + 1)) === magnitude) {
-      end += 1;
-    }
-    for (let position = start; position <= end; position += 1) {
-      ranks[valueAt(order, position)] = start + end + 2;
-    }
-    start = end + 1;
-  }
-  return ranks;
+  const ascending = magnitudes.toSorted((left, right) => left - right);
+  // The first and last rank of a run of equal magnitudes sum to its doubled average rank.
+  return magnitudes.map(
+    (magnitude) => ascending.indexOf(magnitude) + 1 + (ascending.lastIndexOf(magnitude) + 1),
+  );
 }
 
 /**
@@ -193,29 +184,6 @@ export function isTimed(result: MeasuredResult): result is TimedResult {
 }
 
 /**
- * Orders two repetitions ascending. A contender's repetitions count from 1, so `null` never occurs;
- * it is accepted only because a measurement's `repetition` is typed as nullable.
- *
- * @param left - The first repetition.
- * @param right - The second repetition.
- * @returns A negative number when `left` comes first, zero when they are the same repetition, a
- *   positive number when `right` comes first.
- */
-function byRepetition(left: number | null, right: number | null): number {
-  return Number(left) - Number(right);
-}
-
-/**
- * Joins numbers with commas.
- *
- * @param values - The numbers to join, in order; `null` prints as `null`.
- * @returns The values joined by a comma and a space, or `none` when there are no values.
- */
-function listed(values: readonly (number | null)[]): string {
-  return values.length === 0 ? "none" : values.map(String).join(", ");
-}
-
-/**
  * The fewest repetitions for which a two-sided signed-rank p can reach `ALPHA` split over
  * `pairCount` pairs: the smallest integer `n` with `2 / 2ⁿ ≤ ALPHA / pairCount`.
  *
@@ -243,33 +211,25 @@ interface Verdict {
  * @param b - The contender in the numerator.
  * @returns One log ratio per repetition, in repetition order.
  * @throws RangeError When a broken invariant has one contender run a repetition the other did not;
- *   the message names both contenders and the repetitions each ran alone, ascending.
+ *   the message names both contenders.
  */
 export function logRatios(a: TimedResult, b: TimedResult): number[] {
-  const medians = new Map(
-    a.measurements.map(({ repetition, time }) => [repetition, time.stats.median]),
-  );
-  const differences: number[] = [];
-  const onlyB: (number | null)[] = [];
-  const inOrder = b.measurements.toSorted((left, right) =>
-    byRepetition(left.repetition, right.repetition),
-  );
-  for (const { repetition, time } of inOrder) {
-    const median = medians.get(repetition);
-    if (median === undefined) onlyB.push(repetition);
-    else differences.push(Math.log(time.stats.median / median));
+  // A repetition is `null` for a plain case alone, so a contender's always orders as a number.
+  const inOrder = ({ measurements }: TimedResult): TimedMeasurement[] =>
+    measurements.toSorted((left, right) => Number(left.repetition) - Number(right.repetition));
+  const denominators = inOrder(a);
+  const numerators = inOrder(b);
+  if (
+    numerators.length !== denominators.length ||
+    numerators.some(
+      ({ repetition }, index) => repetition !== valueAt(denominators, index).repetition,
+    )
+  ) {
+    throw new RangeError(`${a.id} and ${b.id} ran different repetitions`);
   }
-  const ranByB = new Set(b.measurements.map(({ repetition }) => repetition));
-  const onlyA = [...medians.keys()]
-    .filter((repetition) => !ranByB.has(repetition))
-    .toSorted(byRepetition);
-  if (onlyA.length > 0 || onlyB.length > 0) {
-    throw new RangeError(
-      `${a.id} and ${b.id} ran different repetitions: ${a.id} alone ran ${listed(onlyA)}; ` +
-        `${b.id} alone ran ${listed(onlyB)}`,
-    );
-  }
-  return differences;
+  return numerators.map(({ time }, index) =>
+    Math.log(time.stats.median / valueAt(denominators, index).time.stats.median),
+  );
 }
 
 /** A pair's ratio, the exp of the Hodges–Lehmann estimate of its per-repetition log ratios. */
@@ -394,8 +354,8 @@ function contenderOf(
  * @returns The contest's entry; when it is not judged, its contenders hold their times, memory and
  *   retained bytes with a `null` rank and ratio, and its `pairs` is empty.
  * @throws RangeError When two timed contenders of a judged contest ran different repetitions, the
- *   message naming both and the repetitions each ran alone, or when a broken invariant leaves a
- *   judged pair too few repetitions for its interval's level.
+ *   message naming both, or when a broken invariant leaves a judged pair too few repetitions for its
+ *   interval's level.
  */
 export function contestOf(results: readonly [Result, ...Result[]]): Contest {
   const [{ name, runtime }] = results;
@@ -404,10 +364,10 @@ export function contestOf(results: readonly [Result, ...Result[]]): Contest {
       measurements.flatMap(({ repetition }) => (repetition === null ? [] : [repetition])),
     ),
   );
-  const measured = results.filter((result): result is MeasuredResult => result.status === "ok");
+  const measured = results.filter((result) => result.status === "ok");
   const timed = measured.filter(isTimed);
   const failed = results
-    .filter((result): result is FailedResult => result.status === "failed")
+    .filter((result) => result.status === "failed")
     .map((result) => contenderOf(result));
   const pairCount = pairsOf(timed.length);
   const head = { name, params: {}, runtime, repetitionCount };

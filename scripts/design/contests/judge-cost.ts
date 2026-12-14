@@ -38,9 +38,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { signedRankInterval, signedRankP } from "../../../src/judge.js";
+import { ALPHA, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { ALPHA } from "../../../src/schedule.js";
 import { property, thrownMessage } from "../../../src/utils.js";
 import { CONSOLE_OUTPUT, countOption } from "./command.js";
 import { rejectedTable, rightAligned, triesOf } from "./count-tables.js";

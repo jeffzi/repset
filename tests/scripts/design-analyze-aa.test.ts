@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { analyzeAa } from "../../scripts/design/contests/analyze-aa.js";
-import { MIN_WINDOW } from "../../scripts/design/contests/report.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
 import type { Contest, ContestPair, MeasuredResult, Report } from "../../src/report.js";
 import {
@@ -110,27 +109,16 @@ function reportOfCells(cells: readonly Cell[], seed: number | null = null): Repo
 /** What `analyzeAa` is given beside the reports. */
 interface AnalyzeOptions {
   readonly table?: string;
-  readonly cells?: number;
 }
 
-/** The lines `analyzeAa` prints for `reports`, read from `kiwi-1.json` on, over windows of 7. */
+/** The lines `analyzeAa` prints for `reports`, read from `kiwi-1.json` on. */
 function analyzed(reports: readonly Report[], options: AnalyzeOptions = {}): string[] {
-  return analyzeAa(readReports(reports), {
-    paths: [],
-    window: 7,
-    floorFactors: FACTORS,
-    ...options,
-  });
+  return analyzeAa(readReports(reports), { paths: [], floorFactors: FACTORS, ...options });
 }
 
 /** The cell under `column` of table `table` for the one cell of `report`, on Node. */
-function cellOfTable(
-  report: Report,
-  table: string,
-  column: string,
-  cells?: number,
-): string | undefined {
-  const lines = analyzed([report], cells === undefined ? { table } : { table, cells });
+function cellOfTable(report: Report, table: string, column: string): string | undefined {
+  const lines = analyzed([report], { table });
   return cellAt(lines, column, "1", `node ${CONTEST}`);
 }
 
@@ -173,15 +161,13 @@ describe("analyze-aa", () => {
     });
   });
 
-  describe("when no cell count is given", () => {
-    it("sets the joint level over the report's own contests", () => {
-      const names = ["apple", "banana", "cherry"];
-      const report = reportOfCells(names.map((name) => cellOf(AGREEING, { name })));
+  it("names the joint level over the report's own contests in its header", () => {
+    const names = ["apple", "banana", "cherry"];
+    const report = reportOfCells(names.map((name) => cellOf(AGREEING, { name })));
 
-      const [header] = analyzed([report]);
+    const [header] = analyzed([report]);
 
-      expect(header).toMatch(/\/3$/u);
-    });
+    expect(header).toMatch(/\/3$/u);
   });
 
   describe("when a contender of a contest failed", () => {
@@ -198,24 +184,30 @@ describe("analyze-aa", () => {
     });
   });
 
-  describe("when an argument is not valid", () => {
-    it.each<{ problem: string; args: readonly string[]; named: readonly string[] }>([
-      {
-        problem: "a window that is not a number",
-        args: ["--window", "apple", "kiwi.json"],
-        named: ["apple"],
-      },
-      {
-        problem: "a window too short to pass, and the fewest repetitions that can",
-        args: ["--window", "3", "kiwi.json"],
-        named: [String(MIN_WINDOW), "3"],
-      },
-    ])("exits 2 naming $problem", { timeout: SPAWN_TIMEOUT_MS }, ({ args, named }) => {
-      const run = runScript("analyze-aa.ts", args);
+  describe("--floor-factors", () => {
+    it("prints the floors table for each factor it lists", { timeout: SPAWN_TIMEOUT_MS }, () => {
+      const path = reportFile(reportOfCells([cellOf(AGREEING)]));
+
+      const run = runScript("analyze-aa.ts", [
+        "--floor-factors",
+        "1.5,3",
+        "--table",
+        "floors",
+        path,
+      ]);
+
+      const [header] = tableRows(run.stdout.split("\n"));
+      expect(header).toStrictEqual(["report", "1.5×", "3×"]);
+    });
+
+    it.each([
+      { problem: "a word", factors: "7,banana" },
+      { problem: "zero", factors: "0.0" },
+    ])("exits 2 naming the factors when one is $problem", { timeout: SPAWN_TIMEOUT_MS }, (bad) => {
+      const run = runScript("analyze-aa.ts", ["--floor-factors", bad.factors, "kiwi.json"]);
 
       expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(/^analyze-aa\.ts: /u);
-      expect(firstLine(run.stderr)).toMatch(wordsInOrder(...named));
+      expect(firstLine(run.stderr)).toMatch(wordsInOrder("floor-factors", bad.factors));
     });
   });
 });
@@ -253,10 +245,14 @@ describe("analyze-aa's cells table", () => {
   });
 
   it("sets a cell's interval at 1 less 0.05 over the number of cells", () => {
-    const report = reportOfCells([cellOf(AGREEING)]);
+    const report = reportOfCells([
+      cellOf(AGREEING),
+      cellOf(AGREEING, { name: "banana" }),
+      cellOf(AGREEING, { runtime: "bun" }),
+    ]);
     const [low, high] = signedRankInterval(AGREEING, 1 - 0.05 / 3);
 
-    const lines = analyzed([report], { table: "cells", cells: 3 });
+    const lines = analyzed([report], { table: "cells" });
 
     const cell = `node ${CONTEST}`;
     expect([cellAt(lines, "low", "1", cell), cellAt(lines, "high", "1", cell)]).toStrictEqual([

@@ -1,8 +1,5 @@
-// The starts `start` takes, and the sample byte budgets `reading` sweeps around repset's own.
+// The sample byte budgets `reading` sweeps around repset's own.
 import { SAMPLE_BYTES } from "../../../dist/measure/memory-pairs.js";
-
-/** A start `start` takes: a whole number of 1 or more, without a leading zero. */
-export const START = /^[1-9]\d*$/u;
 
 /**
  * Returns `budgets` when it holds a budget below `bytes` and one above, so a sweep of them brackets

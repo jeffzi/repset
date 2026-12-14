@@ -1,7 +1,7 @@
 // The timer floor's factor: five contests, in each of which `slow` sums the same values as `base`
 // plus a few more, so that each gap sits at its own place among the timer floors at the factors 1,
-// 1.25, 1.5 and 2 that `analyze-gaps.ts --floor-factors` reads: one under the floor at 1, one
-// between the floors of each two neighboring factors, and one over the floor at 2.
+// 1.25, 1.5 and 2 that `analyze-gaps.ts` reads: one under the floor at 1, one between the floors of
+// each two neighboring factors, and one over the floor at 2.
 //
 // Sized for Node on the M2 Max, whose clock step is about 41 ns. A pair's floor at factor f is f
 // times the larger resolution per call over the smaller median. Warmup calibrates each sample to

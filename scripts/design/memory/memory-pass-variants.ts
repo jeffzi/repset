@@ -6,8 +6,7 @@
  * the pass alone, `alone`.
  *
  *   node --import tsx scripts/design/memory/memory-pass-variants.ts --measure <name>
- *     [--starts <list>] [--rounds <n>] [--wait-quiet [--allow-loaded]]
- *     [--out <dir> [--resume]] [--table <name>]
+ *     [--rounds <n>] [--wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/memory/memory-pass-variants.ts --from <dir> [--table <name>]
  *
  * The measures (memory records 4 and 5 in `docs/design/memory.md`):
@@ -15,8 +14,8 @@
  * - `collection`: the pass with repset's forced collection before each sample, `repset`, against
  *   `no-collection`, the pass with none, both doubling their samples up to 64 calls under repset's
  *   byte budget, as repset's pass does.
- * - `start`: the pass doubling its samples up to each calls per sample `--starts` lists, whole
- *   numbers of 1 or more (default 1,4,16,64), one variant per start, named by it.
+ * - `start`: the pass doubling its samples up to 1, 4, 16 and 64 calls per sample, one variant per
+ *   start, named by it.
  * - `reading`: on the bodies of `READING_BODIES`, the pass reading `heapUsed` around each sample,
  *   `heap-used`, which starts every body at 64 calls, against repset's own pass, `repset`, which
  *   doubles its samples up to 64 calls under its byte budget;
@@ -30,11 +29,11 @@
  *
  * The pass runs on Node alone, as Bun has no heap reading. `--rounds` sets how many accepted rounds
  * the series holds (default 59, at most 100): with none of 59 processes outside a body's band, the
- * exact bound on the share outside it is under 5 %.
- * Each round runs one process per body, timing and variant, the variants' order reversed in even
- * rounds. Rounds follow the rules of `count.ts`'s rounds: `--wait-quiet`, `--allow-loaded` and
- * `--resume` act on each round as they do there, a round rejected for its end load runs again, and
- * one rejected on its third try is lost and a further round takes its place.
+ * exact bound on the share outside it is under 5 %. Each round runs one process per body, timing
+ * and variant, the variants' order reversed in even rounds. Rounds follow the rules of `count.ts`'s
+ * rounds: `--wait-quiet` and `--resume` act on each round as they do there, a round rejected for
+ * its end load runs again, and one rejected on its third try is lost and a further round takes its
+ * place.
  *
  * A body that throws, or a process that exits non-zero or leaves no reading, is kept as failed with
  * its error and does not stop the series; a process that cannot start does. `--out` keeps, for each
@@ -92,7 +91,6 @@ import {
   acceptedRounds,
   checkRounds,
   childRunner,
-  distinctListOf,
   errorOf,
   failuresIn,
   inRoundOrder,
@@ -120,7 +118,7 @@ import {
   type Timing,
   TIMINGS,
 } from "./memory-pass-kept.js";
-import { SAMPLE_BUDGETS, START } from "./pass-start.js";
+import { SAMPLE_BUDGETS } from "./sample-budgets.js";
 
 /** Starts the series' children, each runtime on the executable looked up at its first child. */
 const runChild = childRunner();
@@ -128,8 +126,8 @@ const runChild = childRunner();
 const PROGRAM = "memory-pass-variants.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} --measure <name> [--starts <list>] [--rounds <n>]`,
-  "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
+  `usage: ${PROGRAM} --measure <name> [--rounds <n>] [--wait-quiet]`,
+  "         [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
 
@@ -137,22 +135,22 @@ const CHILD_ENTRY = fileURLToPath(new URL("memory-pass-variants-child.ts", impor
 
 const DEFAULT_PASS_ROUNDS = "59";
 
-const DEFAULT_STARTS = "1,4,16,64";
-
 /** The band's floor around a body's size, in bytes per call (memory record 12). */
 const BAND_FLOOR = 8;
 
 /** The band's fraction of a body's size (memory record 12). */
 const BAND_FRACTION = 0.002;
 
-/** `collection`'s variants, in an odd round's order: repset's own first. */
-const COLLECTION_VARIANTS = ["repset", "no-collection"];
-
 /**
- * `reading`'s variants on every body, in an odd round's order: each reading, then each again in a
+ * Each measure's variants on every body, in an odd round's order: `collection`'s with repset's own
+ * first, the calls per sample `start` starts at, and `reading`'s two readings, then each again in a
  * process started with {@link SEMI_SPACE_FLAG}.
  */
-const READING_VARIANTS = ["heap-used", "repset", "heap-used 1m", "repset 1m"];
+const VARIANTS: Readonly<Record<MeasureName, readonly string[]>> = {
+  collection: ["repset", "no-collection"],
+  start: ["1", "4", "16", "64"],
+  reading: ["heap-used", "repset", "heap-used 1m", "repset 1m"],
+};
 
 /** The flag that starts a process with a 1 MiB young-generation semi-space. */
 const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
@@ -203,8 +201,6 @@ interface VariantsInput extends RoundsInput {
 
 interface Measurement {
   readonly measure: MeasureName;
-  /** In an odd round's order, each different: `--starts`' for `start`. */
-  readonly variants: readonly string[];
   /** The accepted rounds the series holds, across which `reading` spreads its starts. */
   readonly rounds: number;
 }
@@ -218,34 +214,14 @@ function processName({ round, body, timing, variant }: Omit<KeptIdentity, "measu
  *
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
- * @throws Error naming `--measure` when it names no measure, `--starts` when the measure is not
- *   `start` or a start is not a whole number of 1 or more or comes twice, and `--rounds` when it is
- *   not a whole number from 1 to 100.
+ * @throws Error naming `--measure` when it names no measure, and `--rounds` when it is not a whole
+ *   number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const measure = measureNamed(valueOf("measure"), isMeasure, MEASURE_NAMES);
-  const variants = variantsOf(measure, valueOf("starts"));
   const rounds = valueOf("rounds") ?? DEFAULT_PASS_ROUNDS;
   checkRounds(rounds);
-  return { measure, variants, rounds: Number(rounds) };
-}
-
-/**
- * Reads the variants of a measure from `--starts`.
- *
- * @param measure - The measure.
- * @param starts - The value of `--starts`, `undefined` when absent.
- * @returns `collection`'s or `reading`'s variants, or the starts `--starts` lists,
- *   {@link DEFAULT_STARTS} when absent.
- * @throws Error naming `--starts` when the measure is not `start`, or a start is not a whole number
- *   of 1 or more or comes twice.
- */
-function variantsOf(measure: MeasureName, starts: string | undefined): readonly string[] {
-  if (measure !== "start") {
-    if (starts !== undefined) throw new Error("--starts applies to --measure start alone");
-    return measure === "collection" ? COLLECTION_VARIANTS : READING_VARIANTS;
-  }
-  return distinctListOf("starts", starts ?? DEFAULT_STARTS, START, "whole numbers of 1 or more");
+  return { measure, rounds: Number(rounds) };
 }
 
 /**
@@ -276,8 +252,9 @@ function sizeOf(measure: MeasureName, name: string): number | null {
   return bodiesOf(measure).find((body) => body.name === name)?.bytesPerCall ?? null;
 }
 
-/** The variants a series runs on `body`: its own, and on `reading`'s budget body the budgets too. */
-function variantsFor({ measure, variants }: Measurement, body: string): readonly string[] {
+/** The variants a measure runs on `body`: its own, and on `reading`'s budget body the budgets too. */
+function variantsFor(measure: MeasureName, body: string): readonly string[] {
+  const variants = VARIANTS[measure];
   return measure === "reading" && body === BUDGET_BODY
     ? [...variants, ...BUDGET_VARIANTS]
     : variants;
@@ -324,7 +301,7 @@ function measureRound(
   const { measure } = measurement;
   const fill = fillOf(measurement, round);
   const processes = bodiesOf(measure).flatMap(({ name: body }) => {
-    const ordered = inRoundOrder(variantsFor(measurement, body), round);
+    const ordered = inRoundOrder(variantsFor(measure, body), round);
     return TIMINGS.flatMap((timing) =>
       ordered.map((variant) => {
         const flags = flagsOf(variant);
@@ -337,12 +314,11 @@ function measureRound(
 
 /** Where a row sorts: its body's place in the bodies, its timing's, then its variant's. */
 function rowRank({ measure, body, timing, variant }: KeptIdentity): number[] {
-  const named =
-    measure === "collection" ? COLLECTION_VARIANTS : [...READING_VARIANTS, ...BUDGET_VARIANTS];
+  const named = [...VARIANTS[measure], ...BUDGET_VARIANTS];
   return [
     bodiesOf(measure).findIndex(({ name }) => name === body),
     TIMINGS.indexOf(timing),
-    measure === "start" ? Number(variant) : named.indexOf(variant),
+    named.indexOf(variant),
   ];
 }
 
@@ -621,13 +597,13 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     program: PROGRAM,
     usage: USAGE,
     defaultRounds: DEFAULT_PASS_ROUNDS,
-    options: ["measure", "starts"],
+    options: ["measure"],
     measurementOf,
     tables: TABLES,
     filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
-    headerLines: ({ measure, variants }) => [
-      `# measure ${measure}: variants ${variants.join(", ")}`,
+    headerLines: ({ measure }) => [
+      `# measure ${measure}: variants ${VARIANTS[measure].join(", ")}`,
       ...(measure === "reading" ? [`# ${BUDGET_BODY} also: ${BUDGET_VARIANTS.join(", ")}`] : []),
       `# timings ${TIMINGS.join(", ")}: runtime node`,
       ...wrapped(

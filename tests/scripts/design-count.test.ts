@@ -433,11 +433,6 @@ describe("runCount", () => {
         extra: ["--wait-quiet"],
         says: ["rounds", "under", "2.00", "rejected when", "3.00"],
       },
-      {
-        how: "--wait-quiet --allow-loaded",
-        extra: ["--wait-quiet", "--allow-loaded"],
-        says: ["rounds", "none rejected", "allow-loaded"],
-      },
     ])(
       "says in the header how rounds are judged by their end load, given $how",
       async ({ extra, says }) => {
@@ -516,31 +511,6 @@ describe("runCount", () => {
           return text.includes(run.out) || text.includes(root);
         }),
       ).toStrictEqual([]);
-    });
-  });
-
-  describe("with --wait-quiet and --allow-loaded", () => {
-    it("rejects no round that ends with the load at 5.00", async () => {
-      const run = await loadedCount([5], ["--wait-quiet", "--allow-loaded"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        reports: reportsIn(run.out).length,
-        rejected: readdirSync(run.out).includes("rejected"),
-      }).toStrictEqual({ status: 0, processes: 14, reports: 14, rejected: false });
-    });
-  });
-
-  describe("when --allow-loaded comes without --wait-quiet", () => {
-    it("returns 2 naming --allow-loaded before any process", async () => {
-      const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--allow-loaded"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: errorNames(run.errors, "--allow-loaded", "--wait-quiet"),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });
 

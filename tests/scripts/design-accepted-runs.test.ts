@@ -206,20 +206,17 @@ describe("runSeries", () => {
     });
   });
 
-  describe.each([{ given: [] }, { given: ["--wait-quiet", "--allow-loaded"] }])(
-    "given $given",
-    ({ given }) => {
-      it("accepts a run that ends with the load at 5.00", async () => {
-        const series = await machineSeries([5], given);
+  describe("without --wait-quiet", () => {
+    it("accepts a run that ends with the load at 5.00", async () => {
+      const series = await machineSeries([5], []);
 
-        expect({
-          status: series.status,
-          runs: series.runs.length,
-          files: runFilesIn(series.out),
-        }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
-      });
-    },
-  );
+      expect({
+        status: series.status,
+        runs: series.runs.length,
+        files: runFilesIn(series.out),
+      }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
+    });
+  });
 
   describe("with --resume", () => {
     /** Starts a series of three runs of `root`, then `extra`, whose second run is `second`, throwing by default, returning its out directory and arguments. */

@@ -4,7 +4,7 @@
  * `REPSET_CALLS_PER_SAMPLE`, one process per count and round, and prints three tables.
  *
  *   node --import tsx scripts/design/contests/count.ts [--counts <a>,<b>,...] [--rounds <n>]
- *     [--runtime <node|bun>] [--case <name>] [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]]
+ *     [--runtime <node|bun>] [--case <name>] [--wait-quiet] [--out <dir> [--resume]]
  *     [--table <name>]
  *   node --import tsx scripts/design/contests/count.ts --from <dir> [--table <name>]
  *
@@ -17,14 +17,12 @@
  * Rounds follow the rules of a `run.ts` series, the round as the unit. `--wait-quiet` waits before
  * every round until the one-minute load reads under 2.0 or 20 minutes pass; a round whose wait runs
  * out does not start, and a round that ends with the load at 3.0 or more, the quiet load and its
- * own, is rejected: its reports
- * move to `<dir>/rejected/round-NN-count-C-tryT.json`, and the round runs again, with the same
- * counts in the same order, after a new wait. A round rejected on its third try is lost and a
- * further round takes its place, within three tries per round asked. `--allow-loaded`, given with
- * `--wait-quiet` only, starts a round whose wait ran out and rejects no round. `--resume` continues
- * an `--out` directory after its last accepted round, when the commit and the arguments are those
- * of the first start, the tree is clean and `dist/` is current; without it, an `--out` that holds
- * any file is refused.
+ * own, is rejected: its reports move to `<dir>/rejected/round-NN-count-C-tryT.json`, and the round
+ * runs again, with the same counts in the same order, after a new wait. A round rejected on its
+ * third try is lost and a further round takes its place, within three tries per round asked.
+ * `--resume` continues an `--out` directory after its last accepted round, when the commit and the
+ * arguments are those of the first start, the tree is clean and `dist/` is current; without it, an
+ * `--out` that holds any file is refused.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, names each start's
  * time, commit with its tree and build marks, and arguments, the machine, the runtime versions, how
@@ -68,7 +66,7 @@ import {
   type RunEnd,
   throwSpawnError,
 } from "../../timing-checks/accuracy.js";
-import { CONSOLE_OUTPUT, countOption } from "./command.js";
+import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import {
   type KeptComparison,
   type Reading,
@@ -90,7 +88,7 @@ const PROGRAM = "count.ts";
 
 const USAGE = [
   `usage: ${PROGRAM} [--counts <a>,<b>,...] [--rounds <n>] [--runtime <node|bun>] [--case <name>]`,
-  "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
+  "         [--wait-quiet] [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
 
@@ -155,10 +153,8 @@ function processName(round: number, count: number): string {
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const countsText = valueOf("counts") ?? "2,4";
-  const counts = countsText.split(",").map((text) => countOption("--counts", text));
-  if (counts.length < 2 || new Set(counts).size !== counts.length) {
-    throw new Error(`--counts needs two or more different counts, got ${countsText}`);
-  }
+  const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
+  if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
   const runtime = valueOf("runtime") ?? "node";
   if (!isRuntime(runtime)) {
     throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${runtime}`);

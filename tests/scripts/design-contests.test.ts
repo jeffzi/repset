@@ -21,7 +21,6 @@ import {
   readReports,
   runScript,
   steadyAt,
-  tableRows,
   WIDE_RATIOS,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
@@ -92,44 +91,16 @@ describe("positionRatios", () => {
 });
 
 describe("analysisOptions", () => {
-  it("reads the floor factors in the order given, with the paths and the table", () => {
-    const options = analysisOptions(["kiwi", "fig"], {
-      floorFactors: "2, 1.5",
-      table: "fig",
-      paths: ["banana.json"],
-    });
-
-    expect(options).toStrictEqual({ paths: ["banana.json"], floorFactors: [2, 1.5], table: "fig" });
-  });
-
-  it.each([
-    { case: "an empty factor", floorFactors: "1,,7" },
-    { case: "a word", floorFactors: "7,banana" },
-    { case: "zero", floorFactors: "0.0" },
-  ])("throws naming the factors when one is $case", ({ floorFactors }) => {
-    const error = errorOf(() =>
-      analysisOptions([], { floorFactors, table: undefined, paths: ["banana.json"] }),
-    );
-
-    expect(error.message).toMatch(wordsInOrder("floor-factors", floorFactors));
-  });
-
   it("throws naming the tables when the one asked for is none of them", () => {
     const error = errorOf(() =>
-      analysisOptions(["kiwi", "fig"], {
-        floorFactors: "1",
-        table: "cherry",
-        paths: ["banana.json"],
-      }),
+      analysisOptions(["kiwi", "fig"], { table: "cherry", paths: ["banana.json"] }),
     );
 
     expect(error.message).toMatch(wordsInOrder("kiwi", "fig"));
   });
 
   it("throws when no report is named", () => {
-    expect(() => analysisOptions([], { floorFactors: "1", table: undefined, paths: [] })).toThrow(
-      Error,
-    );
+    expect(() => analysisOptions([], { table: undefined, paths: [] })).toThrow(Error);
   });
 });
 
@@ -152,7 +123,7 @@ describe("runAnalysis", () => {
     const status = runAnalysis(
       "banana.ts",
       "usage: banana.ts <report.json>",
-      (args) => ({ paths: args, floorFactors: [1] }),
+      (args) => ({ paths: args }),
       (reports) => reports.map(({ path }) => path),
     );
     return {
@@ -240,10 +211,9 @@ function gapReport(ratios: readonly number[], name = CONTEST): Report {
   });
 }
 
-/** The lines `analyzeGaps` prints for `reports`, read from `kiwi-1.json` on, at the floor factors 1, 1.25, 1.5 and 2. */
+/** The lines `analyzeGaps` prints for `reports`, read from `kiwi-1.json` on. */
 function analyzedGaps(reports: readonly Report[], table?: string): string[] {
-  const options = { paths: [], floorFactors: [1, 1.25, 1.5, 2] };
-  return analyzeGaps(readReports(reports), table === undefined ? options : { ...options, table });
+  return analyzeGaps(readReports(reports), { paths: [], table });
 }
 
 /** `report` with its one contest's pair calling `faster`, a tie on the repetitions when `null`; without a pair when `undefined`. */
@@ -379,23 +349,6 @@ describe("analyze-gaps's floors table", () => {
 
     expect(printed).toStrictEqual(["1", "0", "0 of 0", "-"]);
   });
-
-  it("prints a row per factor --floor-factors names", { timeout: SPAWN_TIMEOUT_MS }, () => {
-    const path = reportFile(gapReport(steadyAt(1.022)));
-
-    const run = runScript("analyze-gaps.ts", [
-      "--floor-factors",
-      "1.5,3",
-      "--table",
-      "floors",
-      path,
-    ]);
-
-    const factors = tableRows(run.stdout.split("\n"))
-      .slice(1)
-      .map((cells) => cells[1]);
-    expect(factors).toStrictEqual(["1.5×", "3×"]);
-  });
 });
 
 describe("analyze-gaps's line width", () => {
@@ -426,24 +379,15 @@ function contestReport(
 
 describe("the contest scripts' count options", () => {
   describe("when a count is not a whole number of 1 or more", () => {
-    it.each([
-      { script: "analyze-aa.ts", option: "--cells", value: "0", rest: ["kiwi.json"] },
-      { script: "count.ts", option: "--rounds", value: "0", rest: [] },
-      { script: "judge-cost.ts", option: "--runs", value: "0", rest: [] },
-    ])(
-      "exits 2 in $script, naming the script, $option and the value",
-      { timeout: SPAWN_TIMEOUT_MS },
-      ({ script, option, value, rest }) => {
-        const run = runScript(script, [option, value, ...rest]);
+    it("exits 2 naming the script, the option and the value", { timeout: SPAWN_TIMEOUT_MS }, () => {
+      const run = runScript("count.ts", ["--rounds", "0"]);
 
-        const line = firstLine(run.stderr);
-        expect({
-          status: run.status,
-          prefixed: line.startsWith(`${script}: `),
-          named: line.includes(option) && wordsInOrder(value).test(line.slice(script.length + 2)),
-        }).toStrictEqual({ status: 2, prefixed: true, named: true });
-      },
-    );
+      const line = firstLine(run.stderr);
+      expect({
+        status: run.status,
+        named: line.startsWith("count.ts: ") && wordsInOrder("rounds", 0).test(line),
+      }).toStrictEqual({ status: 2, named: true });
+    });
   });
 });
 

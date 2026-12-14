@@ -139,35 +139,14 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("--measure collection", () => {
-    it("returns 2 naming bun and the measure when bun is asked for, before any process", async () => {
-      const run = await variantsRun([...COLLECTION_ROUNDS, "--runtime", "node,bun"]);
+    it("runs on Node alone", async () => {
+      const run = await variantsRun(COLLECTION_ROUNDS);
 
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: errorNames(run.errors, "bun", "collection"),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
+      expect(new Set(run.processes.map(({ runtime }) => runtime))).toStrictEqual(new Set(["node"]));
     });
   });
 
   describe("--measure growth", () => {
-    it("runs the factors --factors lists", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "1", "--factors", "10,1000"]);
-
-      const factors = [...new Set(run.processes.map(({ variant }) => variant))].toSorted();
-      expect(factors).toStrictEqual(["10", "1000"]);
-    });
-
-    it("returns 2 naming --factors when the measure is not growth, before any process", async () => {
-      const run = await variantsRun([...COLLECTION_ROUNDS, "--factors", "10"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: errorNames(run.errors, "--factors"),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
-    });
-
     it("keeps a process that wrote no warmupMs as failed, with no reading and a null growth", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
@@ -186,19 +165,6 @@ describe("runTimingLoopVariants", () => {
         growth: property(failed, "growth"),
       }).toStrictEqual({ reading: null, growth: null });
     });
-
-    it.each(["1", "2.5"])(
-      "returns 2 naming --factors for %s, before any process",
-      async (factor) => {
-        const run = await variantsRun([...GROWTH, "--factors", `10,${factor}`]);
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: errorNames(run.errors, "--factors"),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      },
-    );
 
     it.each([
       { group: "applied", printed: [2, 6, 2000, 3, 55] },

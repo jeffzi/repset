@@ -199,11 +199,6 @@ describe("runSeries", () => {
     { problem: "the run count is 0", given: ["--runs", "0"], options: ["--runs"] },
     { problem: "--runs has no value", given: ["--runs"], options: ["--runs"] },
     {
-      problem: "--allow-loaded comes without --wait-quiet",
-      given: ["--allow-loaded"],
-      options: ["--allow-loaded"],
-    },
-    {
       problem: "--wait-quiet comes with --load",
       given: ["--wait-quiet", "--load", "2"],
       options: ["--wait-quiet", "--load"],
@@ -420,7 +415,6 @@ describe("runSeries", () => {
     it.each([
       { wait: [], loads: [0.5], ended: ["no wait"] },
       { wait: ["--wait-quiet"], loads: [3, 2, 1.9], ended: ["quiet at", "1.90"] },
-      { wait: ["--wait-quiet", "--allow-loaded"], loads: [5], ended: ["gave up at", "5.00"] },
     ])("says the quiet wait ended as $ended given $wait", async ({ wait, loads, ended }) => {
       const { header } = await firstHeader(wait, { clock: fakeClock(loads) });
 

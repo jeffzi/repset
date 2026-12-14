@@ -9,7 +9,7 @@ import {
   runBuiltProcess,
   runMemoryPassVariants,
 } from "../../scripts/design/memory/memory-pass-variants.js";
-import { budgetsAround } from "../../scripts/design/memory/pass-start.js";
+import { budgetsAround } from "../../scripts/design/memory/sample-budgets.js";
 import { isRecord, property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import {
@@ -122,11 +122,6 @@ function variantsRun(
 /** The keys a kept line shares with the process that wrote it. */
 const PROCESS_KEYS = ["round", "body", "timing", "variant"] as const;
 
-/** The distinct values `key` takes over `processes`, sorted. */
-function distinct(processes: readonly PassProcess[], key: "body" | "variant"): string[] {
-  return [...new Set(processes.map((process) => process[key]))].toSorted();
-}
-
 /** The numbers a cell holds, in the order printed. */
 function numbersIn(cell: string | undefined): number[] {
   return (cell?.match(/\d+(?:\.\d+)?/gu) ?? []).map(Number);
@@ -200,34 +195,9 @@ describe("runMemoryPassVariants", () => {
   });
 
   describe("--measure start", () => {
-    it("runs to status 0 without --starts", async () => {
-      const run = await variantsRun([...START, "--rounds", "1"]);
-
-      expect(run.status).toBe(0);
-    });
-
-    it("runs from the starts --starts lists", async () => {
-      const run = await variantsRun([...START, "--rounds", "1", "--starts", "2,8"]);
-
-      expect(distinct(run.processes, "variant")).toStrictEqual(["2", "8"]);
-    });
-
-    it.each(["0", "2.5"])(
-      "returns 2 naming --starts for 8,%s, before any process",
-      async (start) => {
-        const run = await variantsRun([...START, "--starts", `8,${start}`]);
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: errorNames(run.errors, "--starts"),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      },
-    );
-
     it("prints for a body of known size the processes within its band, the bound on their share, the widest miss and the calls they ended at", async () => {
       const run = await variantsRun(
-        [...START, "--rounds", "3", "--starts", "16"],
+        [...START, "--rounds", "3"],
         writingFor(
           (process) => process.body === "object" && process.timing === "alone",
           [
@@ -253,7 +223,7 @@ describe("runMemoryPassVariants", () => {
 
     it("prints for a body of no known size its lowest and highest reading in place of the share", async () => {
       const run = await variantsRun(
-        [...START, "--rounds", "3", "--starts", "16"],
+        [...START, "--rounds", "3"],
         writingFor(
           (process) => process.body === "array" && process.timing === "alone",
           [
@@ -271,12 +241,10 @@ describe("runMemoryPassVariants", () => {
     it.each(["in band", "lowest"])(
       "prints n/a under %s for a body of no known size whose every process failed",
       async (column) => {
-        const run = await variantsRun(
-          [...START, "--rounds", "1", "--starts", "16"],
-          (process, call) =>
-            process.body === "array" && process.timing === "alone"
-              ? { status: 1, written: { error: "RangeError: banana" } }
-              : MEASURED(process, call),
+        const run = await variantsRun([...START, "--rounds", "1"], (process, call) =>
+          process.body === "array" && process.timing === "alone"
+            ? { status: 1, written: { error: "RangeError: banana" } }
+            : MEASURED(process, call),
         );
 
         const cell = cellAt(tableOf(run.lines, "# start:"), column, "array", "alone", "16");
@@ -286,7 +254,7 @@ describe("runMemoryPassVariants", () => {
 
     it("prints for a body of known size whose process read nothing the processes within its band out of all", async () => {
       const run = await variantsRun(
-        [...START, "--rounds", "3", "--starts", "16"],
+        [...START, "--rounds", "3"],
         writingFor(
           (process) => process.body === "object" && process.timing === "alone",
           [40, null, 40].map((reading) => ({ reading, callsPerSample: 16, flaggedPairs: 0 })),
@@ -309,7 +277,7 @@ describe("runMemoryPassVariants", () => {
       const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
 
       const budgets = run.processes.filter((process) => !READING_VARIANTS.has(process.variant));
-      expect(distinct(budgets, "body")).toHaveLength(1);
+      expect(new Set(budgets.map(({ body }) => body)).size).toBe(1);
     });
 
     it("starts each round's processes (r - 1) / n of a 256 KiB young page along, rounded down to a whole 8-byte word", async () => {
@@ -443,7 +411,6 @@ describe("runMemoryPassVariants", () => {
   it.each([
     { args: ["--measure", "banana"], named: "banana" },
     { args: ["--rounds", "1"], named: "none" },
-    { args: [...COLLECTION_ROUNDS, "--starts", "8"], named: "--starts" },
   ])("returns 2 naming $named before any process for $args", async ({ args, named }) => {
     const run = await variantsRun(args);
 

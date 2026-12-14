@@ -52,8 +52,6 @@ export interface SeriesPlan {
   /** How many accepted units the series holds. */
   readonly runs: number;
   readonly waitQuiet: boolean;
-  /** Whether a unit starts after a wait that ran out, and is kept whatever its end load. */
-  readonly allowLoaded: boolean;
   readonly keepGoing: boolean;
   readonly resume: boolean;
   /** The arguments without `--out` and its value or `--resume`, which a resumed start must repeat. */
@@ -218,10 +216,9 @@ async function waitForQuiet(
   return { quiet: load < QUIET_LOAD, load };
 }
 
-/** Says how a quiet wait ended, `no wait` when the series did not wait. */
-export function waitEnded(wait: QuietWait | undefined): string {
-  if (wait === undefined) return "no wait";
-  return `${wait.quiet ? "quiet" : "gave up"} at ${loadText(wait.load)}`;
+/** Says at what load the quiet wait before a try ended, `no wait` when the series did not wait. */
+export function waitEnded({ quietLoad }: RunTarget): string {
+  return quietLoad === undefined ? "no wait" : `quiet at ${loadText(quietLoad)}`;
 }
 
 /** What every unit of a series shares: how it reads the load and the repository its header names. */
@@ -379,14 +376,14 @@ export function startOf(series: SeriesPlan, root: string): SeriesStart {
   return start;
 }
 
-/** One try of a unit of a series: its name, number and try, and how its quiet wait ended. */
+/** One try of a unit of a series: its name, number and try, and the load its quiet wait ended at. */
 export interface RunTarget {
   readonly name: string;
   readonly index: number;
   /** The try's number, 1 plus the unit's tries rejected so far. */
   readonly attempt: number;
-  /** How the quiet wait before the try ended; `undefined` when the series did not wait. */
-  readonly wait: QuietWait | undefined;
+  /** The load the quiet wait before the try ended at; `undefined` when the series did not wait. */
+  readonly quietLoad: number | undefined;
 }
 
 /** How one try of a unit ended: how its command ended and the one-minute load read after it. */
@@ -497,9 +494,9 @@ type TryEnd = "accepted" | "rejected" | "failed" | "stopped" | "not started";
  * @param index - The unit's number.
  * @param work - Measures the unit and prints.
  * @param context - The clock every unit shares, and whether a signal stopped the series.
- * @returns How the try ended; a try whose wait ran out does not start unless `--allow-loaded`, and a
- *   try during which a signal stopped the series is set aside whatever its exit status, as is a
- *   try that did not exit 0 unless its outcome keeps it as a failed unit.
+ * @returns How the try ended; a try whose wait ran out does not start, and a try during which a
+ *   signal stopped the series is set aside whatever its exit status, as is a try that did not exit
+ *   0 unless its outcome keeps it as a failed unit.
  * @throws The error `work.measure` throws, once the try's files are set aside as failed.
  * @throws The filesystem error from reading the rejected directory or setting a stopped or failed
  *   try's files aside.
@@ -512,7 +509,7 @@ async function tryRun(
 ): Promise<TryEnd> {
   const name = series.layout.nameOf(index);
   const wait = series.waitQuiet ? await waitForQuiet(work.print, context.clock) : undefined;
-  if (wait?.quiet === false && !series.allowLoaded) {
+  if (wait?.quiet === false) {
     work.printError(
       `${work.program}: ${name} did not start: the one-minute load reads ${loadText(wait.load)} after the wait`,
     );
@@ -520,7 +517,12 @@ async function tryRun(
   }
   work.print(`${name}: running`);
   const attempt = rejectedTriesOf(series, index) + 1;
-  const outcome = await measuredOrSetAside(series, work, { name, index, attempt, wait });
+  const outcome = await measuredOrSetAside(series, work, {
+    name,
+    index,
+    attempt,
+    quietLoad: wait?.load,
+  });
   return judged(series, index, work, context.stopped() ? undefined : outcome);
 }
 
@@ -550,9 +552,9 @@ async function measuredOrSetAside(
 
 /**
  * Judges a try that ran, setting it aside when a signal stopped the series during it, or when it
- * did not exit 0 and its outcome does not keep it as a failed unit. With `--wait-quiet` and without
- * `--allow-loaded`, a try that ends with the load at {@link END_LOAD} or above is rejected, a try
- * kept as a failed unit included.
+ * did not exit 0 and its outcome does not keep it as a failed unit. With `--wait-quiet`, a try that
+ * ends with the load at {@link END_LOAD} or above is rejected, a try kept as a failed unit
+ * included.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
@@ -576,7 +578,7 @@ function judged(
     return "stopped";
   }
   const { ended, endLoad } = outcome;
-  const endedLoaded = series.waitQuiet && !series.allowLoaded && endLoad >= END_LOAD;
+  const endedLoaded = series.waitQuiet && endLoad >= END_LOAD;
   if (ended.status !== 0 && outcome.keepsFailed === true) {
     if (endedLoaded) return "rejected";
     work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; kept in the set`);

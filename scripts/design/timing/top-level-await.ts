@@ -7,7 +7,7 @@
  * `square-roots`.
  *
  *   node --import tsx scripts/design/timing/top-level-await.ts [--rounds <n>] [--runtime <list>]
- *     [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]
+ *     [--wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/timing/top-level-await.ts --from <dir> [--table <name>]
  *
  * `--rounds` sets how many accepted rounds the comparison holds (default 12, at most 100);
@@ -91,7 +91,7 @@ import {
 const PROGRAM = "top-level-await.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} [--rounds <n>] [--runtime <list>] [--wait-quiet [--allow-loaded]]`,
+  `usage: ${PROGRAM} [--rounds <n>] [--runtime <list>] [--wait-quiet]`,
   "         [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");

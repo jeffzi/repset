@@ -1,10 +1,10 @@
 /**
  * What the probes that take one reading per fresh process share: reading `--runtime`, `--rounds`
- * and a list option of distinct entries, ordering a round's variants, starting a child on a runtime
- * with repset's child flags, reading what a child wrote to its reading file, and keeping one JSON
- * line per process in `<name>.jsonl` files, each accepted round marked by its `round-NN.json`, then
- * reading those lines back. A line whose round keeps no marker moves to `rejected/`, and no kept
- * line names an absolute path.
+ * and `--measure`, ordering a round's variants, starting a child on a runtime with repset's child
+ * flags, reading what a child wrote to its reading file, and keeping one JSON line per process in
+ * `<name>.jsonl` files, each accepted round marked by its `round-NN.json`, then reading those lines
+ * back. A line whose round keeps no marker moves to `rejected/`, and no kept line names an absolute
+ * path.
  */
 import { spawn } from "node:child_process";
 import {
@@ -24,7 +24,7 @@ import { DEFAULT_TIMEOUT, isRuntime } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, runEndOf, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
-import { countOption } from "../contests/command.js";
+import { countOption, distinctOption } from "../contests/command.js";
 import { roundName, roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
@@ -66,39 +66,12 @@ export function inRoundOrder<Item>(items: readonly Item[], round: number): reado
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
 export function runtimesOf(text: string): Runtime[] {
-  const names = text.split(",");
-  const unknown = names.filter((name) => !isRuntime(name));
-  if (unknown.length > 0) {
-    throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${unknown.join(", ")}`);
-  }
-  if (new Set(names).size !== names.length) throw new Error(`--runtime names one twice: ${text}`);
-  return names.filter((name) => isRuntime(name));
-}
-
-/**
- * Reads a list of option values that each match one pattern.
- *
- * @param option - The option's name, without its dashes.
- * @param text - The option's value, entries separated by commas.
- * @param pattern - What each entry matches.
- * @param needs - What the entries are, as the error says it.
- * @returns The entries, in the order given.
- * @throws Error naming the option when an entry does not match `pattern` or one comes twice.
- */
-export function distinctListOf(
-  option: string,
-  text: string,
-  pattern: RegExp,
-  needs: string,
-): string[] {
-  const entries = text.split(",");
-  if (!entries.every((entry) => pattern.test(entry))) {
-    throw new Error(`--${option} needs ${needs}, got ${text}`);
-  }
-  if (new Set(entries).size !== entries.length) {
-    throw new Error(`--${option} names one twice: ${text}`);
-  }
-  return entries;
+  return distinctOption("--runtime", text, (name) => {
+    if (!isRuntime(name)) {
+      throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${name}`);
+    }
+    return name;
+  });
 }
 
 /**

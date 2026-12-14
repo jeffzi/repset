@@ -5,17 +5,15 @@
  * repset's children get, and keeps every process's reading.
  *
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts [--runtime <a>,<b>]
- *     [--rounds <n>] [--load <n> | --wait-quiet [--allow-loaded]] [--out <dir> [--resume]]
- *     [--table <name>]
+ *     [--rounds <n>] [--load <n> | --wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --from <dir> [--table <name>]
  *
  * `--runtime` lists the runtimes (default node,bun); `--rounds` sets how many accepted rounds the
  * series holds (default 310); each round runs one process per runtime and body, the runtimes in the
  * order given and the bodies in the bench file's order. `--load` keeps that many busy workers
  * running beside every round, as `run.ts` does. Rounds follow the rules of `count.ts`'s rounds:
- * `--wait-quiet`, `--allow-loaded` and `--resume` act on each round as they do there, a round
- * rejected for its end load runs again, and one rejected on its third try is lost and a further
- * round takes its place.
+ * `--wait-quiet` and `--resume` act on each round as they do there, a round rejected for its end
+ * load runs again, and one rejected on its third try is lost and a further round takes its place.
  *
  * A body that throws, or a process that exits non-zero or leaves no reading, is kept as failed with
  * its error and does not stop the series; a process that cannot start does. `--out` keeps, for each
@@ -78,7 +76,7 @@ const runChild = childRunner();
 const PROGRAM = "measure-empty-body-ratio.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} [--runtime <a>,<b>] [--rounds <n>] [--load <n> | --wait-quiet [--allow-loaded]]`,
+  `usage: ${PROGRAM} [--runtime <a>,<b>] [--rounds <n>] [--load <n> | --wait-quiet]`,
   "         [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");

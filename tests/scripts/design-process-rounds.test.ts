@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import {
   checkRounds,
   childRunner,
-  distinctListOf,
   errorOf as processErrorOf,
   keptLinesIn,
   markRound,
@@ -89,16 +88,6 @@ describe("keptLinesIn", () => {
       const lines = keptLinesIn(dir, /\.jsonl$/u, roundOf, "kept");
 
       expect(lines).toStrictEqual([{ round: 1 }]);
-    });
-  });
-});
-
-describe("distinctListOf", () => {
-  describe("when an entry repeats", () => {
-    it("throws naming the option", () => {
-      expect(() => distinctListOf("kiwi", "a,a", /^[a-z]$/u, "letters")).toThrow(
-        wordsInOrder("kiwi"),
-      );
     });
   });
 });

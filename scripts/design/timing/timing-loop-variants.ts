@@ -4,8 +4,7 @@
  * `timing-loop-variants-child.ts` with the runtime flags repset's children get.
  *
  *   node --import tsx scripts/design/timing/timing-loop-variants.ts --measure <name>
- *     [--factors <list>] [--runtime <a>,<b>] [--rounds <n>] [--wait-quiet [--allow-loaded]]
- *     [--out <dir> [--resume]] [--table <name>]
+ *     [--rounds <n>] [--wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/timing/timing-loop-variants.ts --from <dir> [--table <name>]
  *
  * The measures, the first three on `walk-objects` and `square-roots`:
@@ -16,16 +15,16 @@
  *   through the shared-state sampler's loop, which has already run the body.
  * - `order`: the body run first, repset's order, against `empty-first`, repset's own empty run
  *   before it, and `collection-first`, repset's collection before the body's `setup`.
- * - `growth`, on `under-step` and `part-step`: the body run with the sampler's growth after a sample
- *   that read no clock change set to each factor `--factors` lists, whole numbers above 1 (default
- *   10,100,1000), one variant per factor, named by it. It is not compared with repset's own.
+ * - `growth`, on `under-step` and `part-step`: the body run with the sampler's growth after a
+ *   sample that read no clock change set to 10, 100 and 1000, one variant per factor, named by it.
+ *   It is not compared with repset's own.
  *
- * `--runtime` lists the runtimes (default node,bun, node for `collection`, which refuses bun);
- * `--rounds` sets how many accepted rounds the series holds (default 12, at most 100). Each round
- * runs one process per runtime, body and variant, the variants' order reversed in even rounds.
- * Rounds follow the rules of `count.ts`'s rounds: `--wait-quiet`, `--allow-loaded` and `--resume`
- * act on each round as they do there, a round rejected for its end load runs again, and one
- * rejected on its third try is lost and a further round takes its place.
+ * Every measure but `collection` runs on Node and on Bun. `--rounds` sets how many accepted rounds
+ * the series holds (default 12, at most 100). Each round runs one process per runtime, body and
+ * variant, the variants' order reversed in even rounds. Rounds follow the rules of `count.ts`'s
+ * rounds: `--wait-quiet` and `--resume` act on each round as they do there, a round rejected for
+ * its end load runs again, and one rejected on its third try is lost and a further round takes its
+ * place.
  *
  * A body that throws, or a process that exits non-zero or leaves no reading, is kept as failed with
  * its error and does not stop the series; a process that cannot start does. `--out` keeps, for each
@@ -80,7 +79,6 @@ import {
   checkRounds,
   childRunner,
   DEFAULT_ROUNDS,
-  distinctListOf,
   errorOf,
   failureIn,
   failuresIn,
@@ -92,7 +90,6 @@ import {
   type Places,
   ROUND_FILE,
   roundMarkerFile,
-  runtimesOf,
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
@@ -194,8 +191,8 @@ const runChild = childRunner();
 const PROGRAM = "timing-loop-variants.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} --measure <name> [--factors <list>] [--runtime <a>,<b>] [--rounds <n>]`,
-  "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
+  `usage: ${PROGRAM} --measure <name> [--rounds <n>] [--wait-quiet]`,
+  "         [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
 
@@ -206,7 +203,14 @@ const CHILD_ENTRY = fileURLToPath(new URL("timing-loop-variants-child.ts", impor
 /** Repset's own variant, which every other variant is compared with. */
 const REPSET = "repset";
 
-/** Each measure's bodies, its variants in an odd round's order, and the runtimes it runs on. */
+/** What a measure runs: its bodies, its variants in an odd round's order, and its runtimes. */
+interface MeasurePlan {
+  readonly bodies: readonly string[];
+  readonly variants: readonly string[];
+  readonly runtimes: readonly Runtime[];
+}
+
+/** The measures, by the name `--measure` takes. */
 const MEASURES = {
   collection: {
     bodies: ["walk-objects", "square-roots"],
@@ -228,15 +232,9 @@ const MEASURES = {
     variants: ["10", "100", "1000"],
     runtimes: RUNTIMES,
   },
-} as const satisfies Record<
-  string,
-  { bodies: readonly string[]; variants: readonly string[]; runtimes: readonly Runtime[] }
->;
+} as const satisfies Record<string, MeasurePlan>;
 
 type MeasureName = keyof typeof MEASURES;
-
-/** A factor `--factors` takes: a whole number above 1, without a leading zero. */
-const FACTOR = /^(?:[2-9]|[1-9]\d+)$/u;
 
 /** The header line that names the `growth` measure, as {@link variantsScript} writes it. */
 const GROWTH_HEADER = /^# measure growth:/mu;
@@ -278,10 +276,6 @@ interface VariantsInput extends RoundsInput {
 
 interface Measurement {
   readonly measure: MeasureName;
-  /** In the order given, each different. */
-  readonly runtimes: readonly Runtime[];
-  /** In an odd round's order, each different: `--factors`' for `growth`. */
-  readonly variants: readonly string[];
 }
 
 /** One kept line: a process of an accepted round, read or failed. */
@@ -312,55 +306,13 @@ function processName(round: number, runtime: Runtime, body: string, variant: str
  *
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
- * @throws Error naming `--measure` when it names no measure, or one that does not run on a runtime
- *   `--runtime` names; `--rounds` when it is not a whole number from 1 to 100; `--runtime` when it
- *   names a runtime twice or one not known; and `--factors` when the measure is not `growth` or a
- *   factor is not a whole number above 1 or comes twice.
+ * @throws Error naming `--measure` when it names no measure, and `--rounds` when it is not a whole
+ *   number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const measure = measureNamed(valueOf("measure"), isMeasure, Object.keys(MEASURES));
-  const variants = variantsOf(measure, valueOf("factors"));
   checkRounds(valueOf("rounds"));
-  const runtimes = runtimesFor(measure, valueOf("runtime"));
-  return { measure, runtimes, variants };
-}
-
-/**
- * Reads the variants of a measure from `--factors`.
- *
- * @param measure - The measure.
- * @param factors - The value of `--factors`, `undefined` when absent.
- * @returns The measure's variants, or the factors `--factors` lists.
- * @throws Error naming `--factors` when the measure is not `growth` or a factor is not a whole
- *   number above 1 or comes twice.
- */
-function variantsOf(measure: MeasureName, factors: string | undefined): readonly string[] {
-  if (factors === undefined) return MEASURES[measure].variants;
-  if (measure !== "growth") {
-    throw new Error(`--factors applies to --measure growth alone, not ${measure}`);
-  }
-  return distinctListOf("factors", factors, FACTOR, "whole numbers above 1");
-}
-
-/**
- * Reads the runtimes of a measure from `--runtime`.
- *
- * @param measure - The measure.
- * @param text - The value of `--runtime`, `undefined` when absent.
- * @returns The runtimes, in the order given; all the measure runs on when absent.
- * @throws Error naming `--runtime` when it names a runtime twice or one not known, and naming
- *   `--measure` when a runtime is one the measure does not run on.
- */
-function runtimesFor(measure: MeasureName, text: string | undefined): Runtime[] {
-  const allowed: readonly Runtime[] = MEASURES[measure].runtimes;
-  const runtimes = runtimesOf(text ?? allowed.join(","));
-  const refused = runtimes.filter((runtime) => !allowed.includes(runtime));
-  if (refused.length > 0) {
-    throw new Error(
-      `--measure ${measure} runs on ${allowed.join(", ")} alone, not ${refused.join(", ")}`,
-    );
-  }
-  return runtimes;
+  return { measure };
 }
 
 /**
@@ -419,14 +371,15 @@ function keptLineOf(variantProcess: VariantProcess, end: RunEnd, places: Places)
  * @throws The filesystem error from reading or writing the directory.
  */
 function measureRound(
-  { measure, runtimes, variants }: Measurement,
+  { measure }: Measurement,
   dir: string,
   round: number,
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
+  const { bodies, variants, runtimes }: MeasurePlan = MEASURES[measure];
   const ordered = inRoundOrder(variants, round);
   const processes = runtimes.flatMap((runtime) =>
-    MEASURES[measure].bodies.flatMap((body) =>
+    bodies.flatMap((body) =>
       ordered.map((variant) => ({ round, runtime, measure, body, variant })),
     ),
   );
@@ -601,16 +554,19 @@ function variantsScript(input: VariantsInput): RoundScript<Measurement, TableNam
     program: PROGRAM,
     usage: USAGE,
     defaultRounds: DEFAULT_ROUNDS,
-    options: ["measure", "runtime", "factors"],
+    options: ["measure"],
     measurementOf,
     tables: TABLES,
     filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
-    headerLines: ({ measure, runtimes, variants }) => [
-      `# measure ${measure}: variants ${variants.join(", ")}`,
-      `# runtimes ${runtimes.join(",")}: bodies ${MEASURES[measure].bodies.join(", ")}`,
-      `# bench ${BENCH_FILE}`,
-    ],
+    headerLines: ({ measure }) => {
+      const { bodies, variants, runtimes } = MEASURES[measure];
+      return [
+        `# measure ${measure}: variants ${variants.join(", ")}`,
+        `# runtimes ${runtimes.join(",")}: bodies ${bodies.join(", ")}`,
+        `# bench ${BENCH_FILE}`,
+      ];
+    },
     measure: (measurement, dir, round) => measureRound(measurement, dir, round, context),
     tablesOf,
     failuresOf,

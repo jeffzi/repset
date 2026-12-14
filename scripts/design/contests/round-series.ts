@@ -48,14 +48,13 @@ const ROUND_OPTIONS = {
   rounds: { type: "string" },
   out: { type: "string" },
   "wait-quiet": { type: "boolean" },
-  "allow-loaded": { type: "boolean" },
   resume: { type: "boolean" },
   from: { type: "string" },
   table: { type: "string" },
 } as const;
 
 /** The options of {@link ROUND_OPTIONS} that pick what to measure, which `--from` refuses. */
-const MEASURE_OPTIONS = ["rounds", "out", "wait-quiet", "allow-loaded", "resume"] as const;
+const MEASURE_OPTIONS = ["rounds", "out", "wait-quiet", "resume"] as const;
 
 /** What a measuring script of rounds measures, and how it keeps and prints its rounds. */
 export interface RoundScript<Measurement, Table extends string> {
@@ -154,7 +153,6 @@ interface Rounds {
   /** The directory that keeps each round's files, if any. */
   readonly out: string | undefined;
   readonly waitQuiet: boolean;
-  readonly allowLoaded: boolean;
   readonly resume: boolean;
   /** The arguments without `--out`, `--table` and their values or `--resume`. */
   readonly startArgs: readonly string[];
@@ -182,9 +180,9 @@ function stringOf(value: unknown): string | undefined {
  * @param defaultRounds - The rounds asked when `--rounds` is absent.
  * @param args - The command's arguments, which a resumed start must repeat.
  * @returns The rounds.
- * @throws Error naming the option when `--allow-loaded` comes without `--wait-quiet`, `--resume`
- *   without `--out`, `--load` above 0 with `--wait-quiet`, or `--rounds` or `--load` is not a whole
- *   number of 1, or of 0 for `--load`, or more.
+ * @throws Error naming the option when `--resume` comes without `--out`, `--load` above 0 with
+ *   `--wait-quiet`, or `--rounds` or `--load` is not a whole number of 1, or of 0 for `--load`, or
+ *   more.
  */
 function roundsOf(
   valueOf: (option: string) => unknown,
@@ -192,15 +190,14 @@ function roundsOf(
   args: readonly string[],
 ): Rounds {
   const waitQuiet = valueOf("wait-quiet") === true;
-  const allowLoaded = valueOf("allow-loaded") === true;
   const resume = valueOf("resume") === true;
   const out = stringOf(valueOf("out"));
   if (resume && out === undefined) throw new Error("--resume needs --out");
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
   const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
-  checkQuietOptions(waitQuiet, allowLoaded, load);
+  checkQuietOptions(waitQuiet, load);
   const startArgs = startArgsOf(args, START_ONLY_OPTIONS, true);
-  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs };
+  return { rounds, load, out, waitQuiet, resume, startArgs };
 }
 
 /**
@@ -345,15 +342,16 @@ function layoutOf<Measurement, Table extends string>(
 /** Says how the rounds are judged by their load, as a header line. */
 function judgingLine(rounds: Rounds): string {
   if (!rounds.waitQuiet) return "# rounds: no quiet wait, none rejected for its end load";
-  const quiet = `wait for a one-minute load under ${QUIET_LOAD.toFixed(2)}`;
-  if (rounds.allowLoaded) return `# rounds: ${quiet}, none rejected (--allow-loaded)`;
-  return `# rounds: ${quiet}, rejected when ending at ${END_LOAD.toFixed(2)} or above`;
+  return (
+    `# rounds: wait for a one-minute load under ${QUIET_LOAD.toFixed(2)}, ` +
+    `rejected when ending at ${END_LOAD.toFixed(2)} or above`
+  );
 }
 
 /** Names one try of a round as the header line `triesOf` reads back. */
 function tryLine(target: RunTarget, startLoad: number, endLoad: number): string {
   return (
-    `# round ${String(target.index)}, try ${String(target.attempt)}: ${waitEnded(target.wait)}, ` +
+    `# round ${String(target.index)}, try ${String(target.attempt)}: ${waitEnded(target)}, ` +
     `start load ${loadText(startLoad)}, end load ${loadText(endLoad)}\n`
   );
 }
@@ -385,7 +383,6 @@ async function measuredInto<Measurement, Table extends string>(
     out: dir,
     runs: rounds.rounds,
     waitQuiet: rounds.waitQuiet,
-    allowLoaded: rounds.allowLoaded,
     keepGoing: false,
     resume: rounds.resume,
     startArgs: rounds.startArgs,

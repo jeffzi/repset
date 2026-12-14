@@ -31,8 +31,8 @@
  * When the run fails, or the measure, body, timing or variant is not known, it writes
  * `{"error": "<phase>: <message>"}` and exits 1.
  *
- * It imports only built modules, the bodies and the start they share with the script, as repset's
- * own child does.
+ * It imports only built modules, and the bodies and the sample byte budgets it shares with the
+ * script, as repset's own child does.
  */
 import { writeFileSync } from "node:fs";
 
@@ -51,7 +51,7 @@ import {
   type SampleReading,
 } from "../../../dist/measure/memory-pairs.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
-import { SAMPLE_BUDGETS, START } from "./pass-start.js";
+import { SAMPLE_BUDGETS } from "./sample-budgets.js";
 
 /** What a process writes once its pass ran. */
 interface Written {
@@ -115,6 +115,9 @@ export function countingFlaggedPairs(
 function noCollection(): void {
   // The pass samples straight after the previous sample, with no collection.
 }
+
+/** A start `start` takes: a whole number of 1 or more, without a leading zero. */
+const START = /^[1-9]\d*$/u;
 
 /** The pass's settings under a variant: the collection before each sample, the calls it starts at. */
 interface PassSettings {

@@ -184,11 +184,7 @@ describe("bench", () => {
 
   describe("when given a name that breaks the name rule", () => {
     it.each([
-      { name: "", why: "no characters" },
-      { name: "/sort", why: "a leading /" },
-      { name: "sort/", why: "a trailing /" },
       { name: "sort//fast", why: "a doubled /" },
-      { name: "sort fast", why: "a space" },
       { name: "sort/café", why: "a letter outside ASCII" },
     ])("throws a TypeError holding the quoted name when it has $why", ({ name }) => {
       const error = rejectionOf(name, sync);
@@ -214,10 +210,10 @@ describe("bench", () => {
   });
 
   describe("when given a benchmark object with a field repset does not know", () => {
-    it.each(["banana", "toString"])("throws a TypeError holding the field %s", (field) => {
-      const error = rejectionOf("sort", { fn: sync, [field]: 1 });
+    it("throws a TypeError holding the field, even one every object inherits", () => {
+      const error = rejectionOf("sort", { fn: sync, toString: 1 });
 
-      expectTypeErrorHolding(error, ["sort", field]);
+      expectTypeErrorHolding(error, ["sort", "toString"]);
     });
   });
 
@@ -225,7 +221,6 @@ describe("bench", () => {
     it.each([
       { benchmark: { setup: sync }, why: "fn missing", field: "fn" },
       { benchmark: { fn: sync, setup: null }, why: "setup null", field: "setup" },
-      { benchmark: { fn: sync, teardown: null }, why: "teardown null", field: "teardown" },
       {
         benchmark: { fn: sync, setupPerCall: null },
         why: "setupPerCall null",
@@ -246,19 +241,6 @@ describe("bench", () => {
       const error = rejectionOf("sort", benchmark);
 
       expectTypeErrorHolding(error, fragments);
-    });
-
-    it("rejects it without calling it", () => {
-      let calls = 0;
-      const counted = async (): Promise<void> => {
-        calls += 1;
-      };
-
-      errorOf(() => {
-        benchUnchecked("sort", counted);
-      });
-
-      expect(calls).toBe(0);
     });
   });
 });

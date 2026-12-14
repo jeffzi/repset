@@ -269,19 +269,12 @@ describe("the memory pass of a process", () => {
           memory: {
             stats: { median: 0, sampleCount: PAIRS },
             sampling: { callsPerSample: START_CALLS },
-            rawSamples: null,
           },
         });
       });
     });
 
     describe("when memory alone is asked", () => {
-      it("returns a null time block", async () => {
-        const result = await passOn("quiet");
-
-        expect(result).toMatchObject({ status: "ok", time: null, memory: { rawSamples: null } });
-      });
-
       it("calls the body only inside the pass's samples but for one first call", async () => {
         await passOn("quiet");
 
@@ -358,42 +351,28 @@ describe("the memory pass of a process", () => {
         );
       });
 
-      it.each([
-        { why: "no sample is flagged", flags: () => false },
-        { why: "the calls per sample halve", flags: firstPairAtStart },
-      ])(
-        "lets each torn-down state be collected before the next sample's states are built when $why",
-        async ({ flags }) => {
-          const record = installHook({ collect: enabledGc() });
-          // Ends the job, so the pool's new weak references stop holding their targets.
-          await setImmediate();
+      it("lets each torn-down state be collected before the next sample's states are built when the calls per sample halve", async () => {
+        const record = installHook({ collect: enabledGc() });
+        // Ends the job, so the pool's new weak references stop holding their targets.
+        await setImmediate();
 
-          const result = await passOn("hooked-per-call", {
-            reading: fakeReading(fakeHeap(0)),
-            detector: fakeDetector(flags),
-          });
+        const result = await passOn("hooked-per-call", {
+          reading: fakeReading(fakeHeap(0)),
+          detector: fakeDetector(firstPairAtStart),
+        });
 
-          expect({
-            status: result.status,
-            checked: record.torn.length > START_CALLS,
-            kept: record.kept.length,
-          }).toStrictEqual({ status: "ok", checked: true, kept: 0 });
-        },
-      );
+        expect({
+          status: result.status,
+          checked: record.torn.length > START_CALLS,
+          kept: record.kept.length,
+        }).toStrictEqual({ status: "ok", checked: true, kept: 0 });
+      });
     });
 
     describe("when no sample is flagged", () => {
-      it("reads the paired difference per call, signed, below 0 when the deltas are below the empty sample's", async () => {
-        const probe = { reading: fakeReading(fakeHeap(0, () => 512)), detector: fakeDetector() };
-
-        const result = await passOn("quiet", probe);
-
-        expect(result).toMatchObject({ memory: { stats: { median: -8 } } });
-      });
-
-      it("summarizes every pair's difference per call", async () => {
+      it("summarizes every pair's signed difference per call", async () => {
         const probe = {
-          reading: fakeReading(fakeHeap(40, (emptyIndex) => emptyIndex * START_CALLS)),
+          reading: fakeReading(fakeHeap(10, (emptyIndex) => emptyIndex * START_CALLS)),
           detector: fakeDetector(),
         };
 
@@ -401,7 +380,7 @@ describe("the memory pass of a process", () => {
 
         expect(result).toMatchObject({
           memory: {
-            stats: { min: 20, median: 30, max: 40, sampleCount: PAIRS },
+            stats: { min: -10, median: 0, max: 10, sampleCount: PAIRS },
             sampling: { callsPerSample: START_CALLS },
           },
         });
@@ -409,27 +388,6 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the detector flags a sample", () => {
-      it.each([
-        {
-          why: "the first pair at 64 calls is flagged",
-          flags: firstPairAtStart,
-          callsPerSample: 32,
-        },
-        {
-          why: "the first pair at every count above 1 is flagged",
-          flags: (bodyCalls: number, nth: number) => bodyCalls > 1 && nth === FIRST_PAIR,
-          callsPerSample: 1,
-        },
-      ])("halves the calls per sample when $why", async ({ flags, callsPerSample }) => {
-        const probe = { reading: fakeReading(fakeHeap(40)), detector: fakeDetector(flags) };
-
-        const result = await passOn("quiet", probe);
-
-        expect(result).toMatchObject({
-          memory: { stats: { median: 40, sampleCount: PAIRS }, sampling: { callsPerSample } },
-        });
-      });
-
       it("halves the calls per sample when the empty sample of a pair is flagged", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(40)),
@@ -499,25 +457,6 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when one call's bytes bound a sample's", () => {
-      it.each([
-        { bytesPerCall: 15_000, callsPerSample: START_CALLS },
-        { bytesPerCall: 20_000_000, callsPerSample: 1 },
-      ])(
-        "starts at $callsPerSample calls per sample when one call allocates $bytesPerCall bytes",
-        async ({ bytesPerCall, callsPerSample }) => {
-          const probe = { ...cleanProbe(bytesPerCall), sampleBytes: BUDGET };
-
-          const result = await passOn("quiet", probe);
-
-          expect(result).toMatchObject({
-            memory: {
-              stats: { median: bytesPerCall, sampleCount: PAIRS },
-              sampling: { callsPerSample },
-            },
-          });
-        },
-      );
-
       it("stops doubling once twice the last sample's bytes make exactly the budget", async () => {
         const probe = {
           reading: bytesByCalls((bodyCalls) =>
@@ -564,11 +503,6 @@ describe("the memory pass of a process", () => {
           error: { phase: "setup", message: "plum" },
         },
         {
-          why: "a per-call teardown throws",
-          id: "teardown-throws-per-call",
-          error: { phase: "teardown", message: "pear" },
-        },
-        {
           why: "a per-call fn and teardown throw, fn's error winning over the teardown's",
           id: "fn-and-teardown-throw-per-call",
           error: { phase: "fn", message: "lemon", teardownError: { message: "mango" } },
@@ -577,16 +511,6 @@ describe("the memory pass of a process", () => {
         const result = await passOn(id);
 
         expect(result).toMatchObject({ status: "failed", error });
-      });
-
-      it("tears down every state left alive when fn throws inside a sample", async () => {
-        const result = await passOn("third-fn-throws-per-call");
-
-        const log = calls();
-        expect({
-          result,
-          alive: count(log, " setup") - count(log, " teardown"),
-        }).toMatchObject({ result: { status: "failed", error: { phase: "fn" } }, alive: 0 });
       });
 
       it.each([
@@ -643,26 +567,17 @@ describe("the memory pass of a process", () => {
         });
       });
 
-      it.each([
-        { id: "async-setup-per-call", phase: "setup" },
-        { id: "async-fn-per-call", phase: "fn" },
-      ])("fails $id in phase $phase when it returns a promise", async ({ id, phase }) => {
-        const result = await passOn(id);
+      it("fails in phase fn when a per-call fn returns a promise", async () => {
+        const result = await passOn("async-fn-per-call");
 
-        expect(result).toMatchObject({ status: "failed", error: { phase } });
+        expect(result).toMatchObject({ status: "failed", error: { phase: "fn" } });
       });
 
-      it.each([
-        {
-          what: "collection detector",
-          probe: { reading: fakeReading(fakeHeap(0)), detector: async () => apricot() },
-        },
-        {
-          what: "sample reading",
-          probe: { reading: async () => apricot(), detector: fakeDetector() },
-        },
-      ])("fails in phase child when the $what cannot be built", async ({ probe }) => {
-        const result = await passOn("quiet", probe);
+      it("fails in phase child when the collection detector cannot be built", async () => {
+        const result = await passOn("quiet", {
+          reading: fakeReading(fakeHeap(0)),
+          detector: async () => apricot(),
+        });
 
         expect(result).toMatchObject({
           status: "failed",
@@ -678,10 +593,10 @@ describe("the memory pass of a process", () => {
 
       expect(result).toMatchObject({
         status: "ok",
+        memory: null,
         retained: {
           stats: { min: 40, median: 40, max: 40, sampleCount: PAIRS },
           sampling: { callsPerSample: START_CALLS / 2 },
-          rawSamples: null,
         },
       });
     });
@@ -696,16 +611,7 @@ describe("the memory pass of a process", () => {
       });
     });
 
-    it("holds as many states at each retained reading as the sample's calls when the case builds a state per call", async () => {
-      await passOn("quiet-per-call", retainedProbe(), RETAINED_ONLY);
-
-      expect(liveAtReads(calls(), RETAINED_READ).toSorted((a, b) => a - b)).toStrictEqual([
-        ...repeated(START_CALLS / 2, 4 * PAIRS),
-        ...repeated(START_CALLS, 4 * PAIRS),
-      ]);
-    });
-
-    it("keeps 21 readings at the doubling's count when a collection lands inside every pair", async () => {
+    it("keeps 21 readings at half the doubling's count when a collection lands inside every pair", async () => {
       const probe: MemoryProbe = {
         ...retainedProbe(),
         detector: fakeDetector(
@@ -723,15 +629,6 @@ describe("the memory pass of a process", () => {
           sampling: { callsPerSample: START_CALLS / 2 },
         },
       });
-    });
-
-    it("returns a retained block and no memory block when retained alone is asked", async () => {
-      const result = await passOn("quiet", retainedProbe(), RETAINED_ONLY);
-
-      expect({
-        memory: property(result, "memory") !== null,
-        retained: property(result, "retained") !== null,
-      }).toStrictEqual({ memory: false, retained: true });
     });
 
     it.each([

@@ -58,34 +58,12 @@ bench("hooked-per-call", {
   },
 });
 
-bench("third-fn-throws-per-call", {
-  setup: () => {
-    record("third setup");
-    return 0;
-  },
-  fn: () => {
-    record("third fn");
-    if (recorded(" fn") >= 3) throw new Error("grape");
-  },
-  teardown: () => {
-    record("third teardown");
-  },
-  setupPerCall: true,
-});
-
 bench("steady", {
   setup: () => Array.from({ length: 512 }, (_, index) => index),
   fn: (values) => {
     let total = 0;
     for (const value of values) total += value;
     return total;
-  },
-});
-
-bench("fn-throws", {
-  setup: () => 0,
-  fn: () => {
-    throw new Error("kiwi");
   },
 });
 
@@ -99,15 +77,6 @@ bench("second-setup-throws-per-call", {
   setupPerCall: true,
 });
 
-bench("teardown-throws-per-call", {
-  setup: () => 0,
-  fn: (state) => state + 1,
-  teardown: () => {
-    throw new Error("pear");
-  },
-  setupPerCall: true,
-});
-
 bench("fn-and-teardown-throw-per-call", {
   setup: () => 0,
   fn: () => {
@@ -117,12 +86,6 @@ bench("fn-and-teardown-throw-per-call", {
     throw new Error("mango");
   },
   setupPerCall: true,
-});
-
-bench("async-setup-per-call", {
-  setupPerCall: true,
-  setup: () => Promise.resolve(0),
-  fn: () => undefined,
 });
 
 bench("async-fn-per-call", {

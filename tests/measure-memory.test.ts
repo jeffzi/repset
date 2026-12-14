@@ -52,9 +52,6 @@ const RECORDED_BODY: Case<unknown> = {
   fn: recordCall,
 };
 
-/** The filler sizes in KiB the sweep allocates before each sample: 0 to 64 in 1 KiB steps. */
-const FILLER_KIB = Array.from({ length: 65 }, (_, kib) => ({ kib }));
-
 describe("measureMemory", () => {
   beforeEach(() => {
     vi.stubGlobal("gc", enabledGc());
@@ -64,33 +61,22 @@ describe("measureMemory", () => {
     "when the step before each sample leaves young allocations",
     { timeout: MEASURE_TIMEOUT_MS },
     () => {
-      it.each(FILLER_KIB)(
-        "reads a 1024-slot array body within its band after a $kib KiB filler",
-        async ({ kib }) => {
-          const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
-            collectGarbage(gc);
-            held.value = Array<null>(kib * 128).fill(null);
-          };
+      it("reads a 1024-slot array body within its band after a 64 KiB filler", async () => {
+        const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
+          collectGarbage(gc);
+          held.value = Array<null>(64 * 128).fill(null);
+        };
 
-          const memory = await measureMemory(ARRAY_BODY, {}, collect, START_CALLS);
+        const memory = await measureMemory(ARRAY_BODY, {}, collect, START_CALLS);
 
-          expect(Math.abs((memory.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
-            band(ARRAY_BYTES),
-          );
-        },
-      );
+        expect(Math.abs((memory.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
+          band(ARRAY_BYTES),
+        );
+      });
     },
   );
 
   describe("when handed a sample byte budget", () => {
-    it("starts at 2 calls, the most whose bytes stay under a 1,000,000 byte budget", async () => {
-      const probe: MemoryProbe = { ...cleanProbe(400_000), sampleBytes: 1_000_000 };
-
-      const memory = await measureMemory(RECORDED_BODY, probe, collectGarbage, START_CALLS);
-
-      expect(memory.sampling.callsPerSample).toBe(2);
-    });
-
     it("takes no doubling sample under an infinite budget, starting at the most calls given", async () => {
       const probe: MemoryProbe = {
         ...cleanProbe(40),

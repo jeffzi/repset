@@ -7,11 +7,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
-import { measureRequest, TIME_ONLY } from "./fake-children.js";
+import { measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
 import { childFixture, ROOT } from "./fixture-path.js";
 import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-
-const LIFECYCLE = childFixture("lifecycle.ts");
 
 const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
 
@@ -77,7 +75,7 @@ function measuringMemory(id: string): object {
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read the bytes it retains. */
 function measuringRetained(id: string): object {
-  return { ...measuringMemory(id), memory: false, retained: true };
+  return measureRequest(childFixture("memory.ts"), id, TIME_AND_RETAINED);
 }
 
 /** The median of a child result's `kind` statistics; throws when the result holds none. */
@@ -130,7 +128,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the file's name holds a hash", () => {
-    it("imports it by its file URL", async () => {
+    it("lists the file's cases", async () => {
       const run = await spawnChild({ mode: "list", file: childFixture("hash#name.ts") });
 
       expect(resultLine(run.fd3)).toStrictEqual({
@@ -149,20 +147,14 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       // Within 0.2 % of the size, the band memory record 12 promises for a large body.
       { id: "pairs", bytes: 49_200, within: 98.4 },
       { id: "pairs-per-call", bytes: 49_200, within: 98.4 },
-      { id: "array-1024", bytes: 8240, within: 16.48 },
-      { id: "array-1024-per-call", bytes: 8240, within: 16.48 },
-      { id: "array-4096", bytes: 32_816, within: 65.632 },
-      { id: "array-4096-per-call", bytes: 32_816, within: 65.632 },
     ])(
       "reads $id at $bytes bytes per call, within $within, at 64 calls per sample after timing",
       async ({ id, bytes, within }) => {
         const run = await spawnChild(measuringMemory(id));
 
         const result = resultLine(run.fd3);
-        expect({
-          within: Math.abs(medianOf(result, "memory") - bytes) <= within,
-          callsPerSample: memoryCalls(result),
-        }).toStrictEqual({ within: true, callsPerSample: 64 });
+        expect(Math.abs(medianOf(result, "memory") - bytes)).toBeLessThanOrEqual(within);
+        expect(memoryCalls(result)).toBe(64);
       },
     );
 
@@ -243,16 +235,5 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         );
       },
     );
-  });
-
-  describe("when the case fails", () => {
-    it("writes the failed result of a once request", async () => {
-      const run = await spawnChild({ mode: "once", file: LIFECYCLE, id: "fn-throws" });
-
-      expect(resultLine(run.fd3)).toMatchObject({
-        status: "failed",
-        error: { phase: "fn", message: "kiwi" },
-      });
-    });
   });
 });

@@ -17,12 +17,7 @@ export function useCallList(): void {
   });
 }
 
-/**
- * The callbacks the fixtures recorded since the test began.
- *
- * @returns The live call list; pushing to it records a callback.
- * @throws {Error} When `useCallList` has not installed a call list for the running test.
- */
+/** The live list of the callbacks the fixtures recorded since the test began; throws when `useCallList` installed none. */
 export function calls(): unknown[] {
   const recorded: unknown = Reflect.get(globalThis, CALLS);
   if (!Array.isArray(recorded)) throw new Error("no call list installed");
@@ -72,23 +67,15 @@ export function samples(log: readonly unknown[], marker = READ): unknown[][] {
   );
 }
 
-/** The states alive at each reading recorded as `marker`: setups so far minus the states torn down. */
-export function liveAtReads(log: readonly unknown[], marker = READ): number[] {
-  return readIndices(log, marker).map((read) => {
+/** The states alive at each heap reading: setups so far minus the states torn down. */
+export function liveAtReads(log: readonly unknown[]): number[] {
+  return readIndices(log).map((read) => {
     const before = log.slice(0, read);
     return count(before, SETUP) - count(before, TEARDOWN);
   });
 }
 
-/**
- * A fake heap reading that records each read.
- *
- * @param bytesPerCall - The bytes the heap grows per recorded body call.
- * @param emptyExtra - Receives `n`, the count of earlier empty samples, and returns the extra bytes
- *   added at the second reading of the `n`-th empty sample, one that runs no body call; defaults to
- *   0.
- * @returns A reader that appends `READ` to the call list and returns the current fake heap size.
- */
+/** A fake heap size that records each read as `READ` and grows `bytesPerCall` per recorded body call, and `emptyExtra(n)` at the second reading of the `n`-th empty sample, counted from zero. */
 export function fakeHeap(
   bytesPerCall: number,
   emptyExtra: (emptyIndex: number) => number = () => 0,
@@ -107,16 +94,7 @@ export function fakeHeap(
   };
 }
 
-/**
- * A fake detector that flags a body sample or an empty sample, one with no body call.
- *
- * @param flags - Flags a body sample when it returns true; receives `calls`, the body calls the
- *   sample ran, and `nth`, the count of earlier body samples at that call count, the doubling
- *   sample at that count included.
- * @param flagsEmpty - Flags an empty sample when it returns true; receives `nth`, the count of
- *   earlier empty samples.
- * @returns A factory for a detector whose `stop` reports 1 when the sample is flagged, 0 otherwise.
- */
+/** A fake detector that flags a body sample of `calls` calls when `flags(calls, nth)` is true, `nth` counting the earlier body samples at that count, and the `nth` empty sample when `flagsEmpty(nth)` is. */
 export function fakeDetector(
   flags: (calls: number, nth: number) => boolean = () => false,
   flagsEmpty: (nth: number) => boolean = () => false,
@@ -150,12 +128,7 @@ export function fakeReading(heap: () => number): () => Promise<SampleReading> {
   });
 }
 
-/**
- * A fake reading that records each read as the fake heap does.
- *
- * @param bytes - Maps `sampleCalls`, the body calls in a sample, to the bytes the sample reads.
- * @returns A reading factory that records `READ` at start and stop, like the fake heap.
- */
+/** A fake reading that records `READ` at each sample's start and stop and reads `bytes(sampleCalls)` for its body calls. */
 export function bytesByCalls(bytes: (sampleCalls: number) => number): () => Promise<SampleReading> {
   return async () => ({
     start: () => {

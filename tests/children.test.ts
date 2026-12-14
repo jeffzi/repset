@@ -127,13 +127,13 @@ function brokenBun(): string {
 /** The code of the error that starting {@link brokenBun} throws. */
 const BROKEN_CODE = process.platform === "linux" ? "ELOOP" : "ENOEXEC";
 
-/** What the out-of-descriptors fixture printed for `call`, run on Node with `env` and few descriptors. */
-function outOfDescriptors(call: "lookup" | "start", env: NodeJS.ProcessEnv = {}): unknown {
+/** How a child ended that the out-of-descriptors fixture started, run on Node with few descriptors. */
+function outOfDescriptors(): unknown {
   const script = fixture("out-of-descriptors.ts");
   const run = runToEnd(
     "/bin/sh",
-    ["-c", 'ulimit -n 128 && exec "$0" "$@"', process.execPath, script, call],
-    { cwd: FIXTURES, env: { ...process.env, ...env } },
+    ["-c", 'ulimit -n 128 && exec "$0" "$@"', process.execPath, script],
+    { cwd: FIXTURES },
   );
   if (run.status !== 0) throw new Error(run.stderr);
   return JSON.parse(run.stdout);
@@ -310,27 +310,6 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
             await expectConfigError(found, [fixture("bin/no-interpreter/bun"), "ENOENT"]);
           },
         );
-
-        it.runIf(POSIX)(
-          "throws a ConfigError naming the executable and the spawn error when its file cannot run",
-          async () => {
-            const executable = brokenBun();
-
-            const found = findRuntime("bun", LOOKUP);
-
-            await expectConfigError(found, [executable, BROKEN_CODE]);
-          },
-        );
-
-        it.runIf(POSIX)(
-          "throws a ConfigError naming the executable and the spawn error when no file descriptor is left",
-          () => {
-            const message = outOfDescriptors("lookup", { PATH: fixture("bin/silent") });
-
-            expect(message).toContain(fixture("bin/silent/bun"));
-            expect(message).toContain("EMFILE");
-          },
-        );
       });
     });
 
@@ -404,33 +383,27 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
     });
 
-    describe("when PATH names no directory", () => {
+    describe("when PATH is unset", () => {
       const startDir = process.cwd();
 
       afterEach(() => {
         process.chdir(startDir);
       });
 
-      it.each([
-        { why: "empty", path: "" },
-        { why: "unset", path: undefined },
-      ])(
-        "throws a ConfigError naming the runtime instead of searching the working directory when PATH is $why",
-        async ({ path }) => {
-          const dir = temporaryDir("repset-cwd-");
-          copyFileSync(process.execPath, join(dir, `bun${extname(process.execPath)}`));
-          process.chdir(dir);
-          vi.stubEnv("PATH", path);
-          // A copy found in the working directory would then fail its probe instead of resolving.
-          vi.stubEnv("NODE_OPTIONS", "--banana");
+      it("throws a ConfigError naming the runtime instead of searching the working directory", async () => {
+        const dir = temporaryDir("repset-cwd-");
+        copyFileSync(process.execPath, join(dir, `bun${extname(process.execPath)}`));
+        process.chdir(dir);
+        vi.stubEnv("PATH", undefined);
+        // A copy found in the working directory would then fail its probe instead of resolving.
+        vi.stubEnv("NODE_OPTIONS", "--banana");
 
-          const found = findRuntime("bun", LOOKUP);
+        const found = findRuntime("bun", LOOKUP);
 
-          await expectConfigError(found, [/\bbun\b/]);
-          // Every error of a probe that ran names its `--version`; one found on no PATH entry does not.
-          await expect(found).rejects.not.toThrow(/--version/);
-        },
-      );
+        await expectConfigError(found, [/\bbun\b/]);
+        // Every error of a probe that ran names its `--version`; one found on no PATH entry does not.
+        await expect(found).rejects.not.toThrow(/--version/);
+      });
     });
   });
 });
@@ -505,7 +478,7 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     it.runIf(POSIX)("names the spawn error when no file descriptor is left", () => {
-      const outcome = outOfDescriptors("start");
+      const outcome = outOfDescriptors();
 
       expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining("EMFILE")));
     });

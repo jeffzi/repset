@@ -22,7 +22,9 @@
   },
   "dependencies": {
     "@jeffzi/epaulettes": "^0.2.0",
-    "commander": "^15.1.0"
+    "commander": "^15.1.0",
+    "es-module-lexer": "^3.0.5",
+    "import-meta-resolve": "^4.2.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.0",

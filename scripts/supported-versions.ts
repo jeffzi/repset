@@ -1,5 +1,5 @@
 /**
- * The weekly check of the Node and Bun versions repset supports.
+ * The weekly check of the Node and Bun versions and the Chromium milestones repset supports.
  *
  *   node --import tsx scripts/supported-versions.ts list
  *   node --import tsx scripts/supported-versions.ts report --plan <list's output, or ""> \
@@ -25,6 +25,8 @@ import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
 import { howRunEnded } from "./timing-checks/accuracy.js";
 import { spawnChild } from "./timing-gate/run.js";
 
+const CHROMIUM_LIST = "src/chromium-versions.json";
+
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
 const ISSUE_TITLE = "repset needs a change for a Node or Bun version";
 
@@ -45,9 +47,18 @@ interface TestedVersion {
   readonly allowNewerMajor: boolean;
 }
 
+/** One Chromium milestone to run the browser tests on. */
+interface TestedMilestone {
+  /** The name of the workflow job that runs the browser tests on this milestone. */
+  readonly name: string;
+  readonly milestone: number;
+}
+
 /** What `list` prints. */
 export interface Plan {
   readonly versions: readonly TestedVersion[];
+  /** Each milestone `src/chromium-versions.json` lists. */
+  readonly chromium: readonly TestedMilestone[];
   /** The newest stable release of each major above the supported one, as `node 27.0.0`. */
   readonly newMajors: readonly string[];
 }
@@ -129,16 +140,38 @@ function testedVersion(node: string, bun: string, allowNewerMajor: boolean): Tes
 }
 
 /**
+ * Lists the Chromium milestones the project supports.
+ *
+ * @param root - The project's root.
+ * @returns Each milestone `src/chromium-versions.json` lists, in its order.
+ * @throws Error from the filesystem when the list cannot be read.
+ * @throws Error naming the list when it is not JSON, or not an array of entries with a milestone.
+ */
+function testedMilestones(root: string): TestedMilestone[] {
+  const listed = parsedJson(readFileSync(join(root, CHROMIUM_LIST), "utf8"), CHROMIUM_LIST);
+  const milestones = Array.isArray(listed)
+    ? listed.map((entry) => property(entry, "milestone"))
+    : [];
+  if (milestones.length === 0 || !milestones.every((milestone) => isCount(milestone, 1))) {
+    throw new Error(`${CHROMIUM_LIST} does not list Chromium milestones`);
+  }
+  return milestones.map((milestone) => ({ name: `Chromium ${String(milestone)}`, milestone }));
+}
+
+/**
  * Lists the versions to run the suite on, and the majors repset does not support yet.
  *
  * @param root - The project's root, whose `mise.lock` pins the newest supported versions.
  * @param run - Runs mise.
  * @returns The oldest supported pair, the pinned pair, then the newest prerelease of the next Node
- *   major with the pinned Bun when there is one; and the new majors.
+ *   major with the pinned Bun when there is one; each Chromium milestone `src/chromium-versions.json`
+ *   lists; and the new majors.
  * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
  *   fails, or lists no release.
  * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
  * @throws Error from the filesystem or the TOML parser when `mise.lock` cannot be read.
+ * @throws Error naming `src/chromium-versions.json` when it is not a list of milestones, or from the
+ *   filesystem when it cannot be read.
  */
 export function listVersions(root: string, run: RunCommand = spawnChild): Plan {
   const lock = parse(readFileSync(join(root, LOCKFILE), "utf8"));
@@ -155,6 +188,7 @@ export function listVersions(root: string, run: RunCommand = spawnChild): Plan {
       testedVersion(node, bun, false),
       ...(next === undefined ? [] : [testedVersion(next.version, bun, true)]),
     ],
+    chromium: testedMilestones(root),
     newMajors: [...newMajorsOf("node", nodeReleases), ...newMajorsOf("bun", bunReleases)],
   };
 }
@@ -167,12 +201,18 @@ function isTestedVersion(value: unknown): value is TestedVersion {
   );
 }
 
+function isTestedMilestone(value: unknown): value is TestedMilestone {
+  return isRecord(value) && typeof value["name"] === "string" && isCount(value["milestone"], 1);
+}
+
 function isPlan(value: unknown): value is Plan {
   if (!isRecord(value)) return false;
-  const { versions, newMajors } = value;
+  const { versions, chromium, newMajors } = value;
   return (
     Array.isArray(versions) &&
     versions.every(isTestedVersion) &&
+    Array.isArray(chromium) &&
+    chromium.every(isTestedMilestone) &&
     Array.isArray(newMajors) &&
     newMajors.every((major) => typeof major === "string")
   );
@@ -260,6 +300,12 @@ function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[
   return { action: due ? "update" : "close", number };
 }
 
+/** One tested Node and Bun pair's or Chromium milestone's line in the summary. */
+interface Result {
+  readonly passed: boolean;
+  readonly line: string;
+}
+
 /**
  * Summarizes a run of the weekly check, and decides what to do with its issue.
  *
@@ -272,18 +318,27 @@ function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[
 export function reportResults(flags: ReportFlags): Report {
   const plan = readPlan(flags.plan);
   const jobs = readObjects(flags.jobs);
-  const { versions, newMajors }: Plan = plan ?? { versions: [], newMajors: [] };
+  const { versions, chromium, newMajors }: Plan = plan ?? {
+    versions: [],
+    chromium: [],
+    newMajors: [],
+  };
   const runLink = `[workflow run](${flags.runUrl})`;
 
-  const results = versions.map(({ name, allowNewerMajor }) => {
+  const result = (name: string, blocking: boolean): Result => {
     const job = jobs.find((candidate) => candidate["name"] === name);
     const passed = job?.["conclusion"] === "success";
     const jobUrl = job?.["url"];
     const url = typeof jobUrl === "string" ? jobUrl : flags.runUrl;
     const link = `[${passed ? "passed" : "failed"}](${url})`;
-    const note = !passed && allowNewerMajor ? " (does not block the pull request)" : "";
+    const note = !passed && !blocking ? " (does not block the pull request)" : "";
     return { passed, line: `- ${name}: ${link}${note}` };
-  });
+  };
+  const versionResults = versions.map(({ name, allowNewerMajor }) =>
+    result(name, !allowNewerMajor),
+  );
+  const chromiumResults = chromium.map(({ name }) => result(name, true));
+  const results = [...versionResults, ...chromiumResults];
 
   const problems: string[] = [];
   const listed: string[] = [];
@@ -292,7 +347,9 @@ export function reportResults(flags: ReportFlags): Report {
   } else {
     listed.push(
       "The test suite on each Node and Bun version:",
-      results.map(({ line }) => line).join("\n"),
+      versionResults.map(({ line }) => line).join("\n"),
+      "The browser tests on each Chromium milestone:",
+      chromiumResults.map(({ line }) => line).join("\n"),
     );
   }
   if (flags.updateResult !== "success") {

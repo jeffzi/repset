@@ -4,6 +4,7 @@
   "language": "en-US",
   "files": ["**/*.{ts,tsx,mts,cts,md}"],
   "words": [
+    "CHROMEHEADLESSSHELL",
     "epaulettes",
     "gymrat",
     "jeffzi",

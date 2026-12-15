@@ -11,7 +11,7 @@ import {
   HEAP_READING_RUNTIMES,
   hasHeapReading,
   RUNTIME_NAMES,
-  type Runtime,
+  type RuntimeEntry,
 } from "../measure/runtime.js";
 import { BYTE_MEASURES, type ByteMeasure, type Measure } from "../options.js";
 import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../report.js";
@@ -88,7 +88,7 @@ interface TableOptions {
    */
   readonly measure: readonly Measure[];
   /** The runtimes the run was asked for, those it skipped included. */
-  readonly runtimes: readonly Runtime[];
+  readonly runtimes: readonly RuntimeEntry[];
 }
 
 // ---------------------------------------------------------------------------
@@ -692,7 +692,7 @@ function stoppedContests(
 }
 
 /**
- * Formats the table of a run's results, one section per runtime in run order.
+ * Formats the table of a run's results, one section per entry of `runtimes` in run order.
  *
  * @param results - The results that finished, in run order.
  * @param contests - The contests that finished; their contenders' results show in a sub-table each.
@@ -707,9 +707,9 @@ export function formatTable(
   options: TableOptions,
 ): string {
   if (results.length === 0) return "";
-  const byRuntime = Map.groupBy(results, (result) => result.runtime.name);
-  const sections = [...byRuntime].map(([runtime, section]) => {
-    const finished = contests.filter((contest) => contest.runtime.name === runtime);
+  const byEntry = Map.groupBy(results, (result) => result.runtime.entry);
+  const sections = [...byEntry].map(([entry, section]) => {
+    const finished = contests.filter((contest) => contest.runtime.entry === entry);
     const stopped = stoppedContests(section, finished, options.contested);
     const contestById = new Map(
       [...finished, ...stopped].flatMap((contest) =>

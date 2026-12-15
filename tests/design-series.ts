@@ -55,8 +55,11 @@ export function repsetReportingOne(
     if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
     const report = reportPathIn(args);
     const written = results.map((result) => {
-      const [, id, runtime, status] = /^(.+)@(.+):(.+)$/u.exec(result) ?? [];
-      return { id, runtime: { name: runtime, version: "1" }, status };
+      const [, id = "", runtime = "", status] = /^([^@]+)@(.+):(.+)$/u.exec(result) ?? [];
+      const name = runtime.split("@")[0];
+      // A runtime written as one of `runtimes` is its entry; any other leaves the result with none.
+      const entry = runtimes.includes(runtime) ? { entry: runtime } : {};
+      return { id, runtime: { name, version: "1", ...entry }, status };
     });
     const options = { runtimes, measure };
     writeFileSync(report, JSON.stringify({ schema: 1, options, results: written, contests: [] }));

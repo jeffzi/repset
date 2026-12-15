@@ -48,7 +48,8 @@ holds. Every number is the run's.
       "file": "docs/snippets/concat.bench.ts",
       "runtime": {
         "name": "node",
-        "version": "26.15.0"
+        "version": "26.15.0",
+        "entry": "node"
       },
       "setupPerCall": false,
       "status": "ok",
@@ -101,7 +102,8 @@ holds. Every number is the run's.
       "params": {},
       "runtime": {
         "name": "node",
-        "version": "26.15.0"
+        "version": "26.15.0",
+        "entry": "node"
       },
       "repetitionCount": 7,
       "contenders": [
@@ -206,7 +208,7 @@ ends, so a file that a killed command leaves behind reads as partial.
 | `setupPerCall` | Whether every call got a state of its own                                                                   |
 | `params`       | Always `{}`                                                                                                 |
 | `file`         | The benchmark file, relative to the working directory                                                       |
-| `runtime`      | The runtime's `name` and `version`                                                                          |
+| `runtime`      | The runtime's `name`, its `version`, and the `entry` of `options.runtimes` it ran for, as written           |
 | `status`       | `"ok"` or `"failed"`                                                                                        |
 | `error`        | Why a failed case failed, or `null`                                                                         |
 | `time`         | `null` when time was not measured; otherwise an object with `unit` (`"ns/call"`), `median` and `resolution` |
@@ -295,7 +297,7 @@ its own `time`, `memory` and `retained`.
 | ----------------- | -------------------------------------------------- |
 | `name`            | The contest's name                                 |
 | `params`          | Always `{}`                                        |
-| `runtime`         | The runtime's `name` and `version`                 |
+| `runtime`         | The runtime's `name`, `version` and `entry`        |
 | `repetitionCount` | The repetitions the contest ran                    |
 | `contenders`      | One entry per contender, described below           |
 | `pairs`           | One entry per pair of contenders that did not fail |

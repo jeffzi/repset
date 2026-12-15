@@ -18,7 +18,7 @@ tasks:
     cmds:
       - mise install --locked
       - task: _deps
-      - task: browser
+      - task: _playwright-browser
       - "{{.MISE}} lefthook install"
 
   lock-tools:
@@ -35,8 +35,9 @@ tasks:
       # Vitest's type check covers scripts/, which imports the built entry, and the children tests
       # start a child from dist/.
       - task: build
-      # The Chromium tests fail when the browser build is missing.
-      - task: browser
+      # The Chromium tests fail when the browser build is missing. REPSET_TEST_CHROMIUM=<milestone>
+      # runs them on that milestone's build instead, which `task browser -- <milestone>` installs.
+      - task: _playwright-browser
       # pytest creates tests/scripts/__pycache__, which bumps that directory's mtime. Run it before
       # vitest so the coverage report is the newest file under tests/, or the quality check calls
       # the report stale.
@@ -45,13 +46,50 @@ tasks:
       - "{{.MISE}} npx vitest run {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--coverage{{end}}"
 
   browser:
-    desc: Install the Chromium build the installed playwright-core pins
+    desc:
+      Install the Chromium build the installed playwright-core pins, and the build repset lists for
+      each Chromium milestone after --
+    deps: [_deps]
+    cmds:
+      - task: _playwright-browser
+      - for:
+          var: CLI_ARGS
+        task: _milestone-browser
+        vars:
+          MILESTONE: "{{.ITEM}}"
+
+  # `test` and `install` call this one rather than `browser`, which would read their own arguments
+  # after -- as milestones.
+  _playwright-browser:
+    internal: true
     deps: [_deps]
     vars:
       PLAYWRIGHT_VERSION:
         sh: '{{.MISE}} node -p "require(''playwright-core/package.json'').version"'
     cmds:
       - "{{.MISE}} npx playwright-core@{{.PLAYWRIGHT_VERSION}} install chromium-headless-shell"
+
+  # Installs the build src/chromium-versions.json lists for MILESTONE where repset looks for it:
+  # .cache/puppeteer under the home directory, whatever Puppeteer's own settings say.
+  _milestone-browser:
+    internal: true
+    vars:
+      PUPPETEER_BROWSERS_VERSION:
+        sh: '{{.MISE}} node -p "require(''@puppeteer/browsers/package.json'').version"'
+      BUILD:
+        sh: >-
+          {{.MISE}} node -p "const listed = require('./src/chromium-versions.json').find(({
+          milestone }) => String(milestone) === '{{.MILESTONE}}'); if (listed === undefined) {
+          console.error('repset lists no build for Chromium {{.MILESTONE}}'); process.exit(1); }
+          listed.build"
+      BUILDS_DIRECTORY:
+        sh: >-
+          {{.MISE}} node -p "require('node:path').join(require('node:os').homedir(), '.cache',
+          'puppeteer')"
+    cmds:
+      - >-
+        {{.MISE}} npx @puppeteer/browsers@{{.PUPPETEER_BROWSERS_VERSION}} install
+        chrome-headless-shell@{{.BUILD}} --path {{shellQuote .BUILDS_DIRECTORY}}
 
   build:
     desc: Compile src/ to dist/

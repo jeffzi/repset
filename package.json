@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@jeffzi/epaulettes": "^0.2.0",
+    "@puppeteer/browsers": "3.3.2",
     "commander": "^15.1.0",
     "es-module-lexer": "^3.0.5",
     "import-meta-resolve": "^4.2.0",

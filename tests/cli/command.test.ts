@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Outcome } from "../../src/children.js";
 import { countFrom } from "../../src/cli/command-line.js";
+import { chromiumAt, NEWEST_MILESTONE, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   captured,
   clearShellEnv,
@@ -27,9 +28,12 @@ import {
   workspace,
 } from "../command-harness.js";
 import {
+  chromiumVersionOf,
   contender,
   failedOutcome,
   failsLoopInRepetitionTwo,
+  findChromiumBuilds,
+  found,
   listingStarter,
   measuredOutcome,
   ranOnce,
@@ -40,6 +44,16 @@ import {
 } from "../fake-children.js";
 import { fixturePath } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
+import { escapedPattern } from "../words-in-order.js";
+
+/** The oldest Chromium milestone, as a runtime entry. */
+const OLDEST_CHROMIUM = chromiumAt(OLDEST_MILESTONE);
+
+/** A run on plain Chromium and the oldest milestone, which names Chromium twice. */
+const CHROMIUM_TWICE = `chromium,${OLDEST_CHROMIUM}`;
+
+/** A run on Node and the oldest Chromium milestone, which names each runtime once. */
+const EACH_ONCE = `node,${OLDEST_CHROMIUM}`;
 
 /** The stack of the Error `sort/fast` throws. */
 const STACK = "Error: kiwi\n    at plum (sort.bench.ts:3:9)";
@@ -147,6 +161,16 @@ describe("main", () => {
     });
   });
 
+  describe("when --runtime names Chromium milestones", () => {
+    it("hands each runtime entry to the run as written, in the order given", async () => {
+      const entries = [chromiumAt(NEWEST_MILESTONE), "chromium", chromiumAt(OLDEST_MILESTONE)];
+
+      const { report } = await runWithReport(["--runtime", entries.join(",")]);
+
+      expect(report.options.runtimes).toStrictEqual(entries);
+    });
+  });
+
   describe("when debug is on", () => {
     it("keeps the config file's true when no flag is given", async () => {
       const { report } = await runWithReport(["--config", fixturePath("config", "debug-on.ts")]);
@@ -189,6 +213,25 @@ describe("main", () => {
         why: "an unknown --runtime name",
         args: ["--runtime", "node,banana"],
         named: ["node,banana"],
+      },
+      {
+        why: "a --runtime milestone newer than the newest supported",
+        args: ["--runtime", chromiumAt(NEWEST_MILESTONE + 1)],
+        named: [
+          chromiumAt(NEWEST_MILESTONE + 1),
+          String(OLDEST_MILESTONE),
+          String(NEWEST_MILESTONE),
+        ],
+      },
+      {
+        why: "a --runtime version that is not a whole number",
+        args: ["--runtime", `${chromiumAt(OLDEST_MILESTONE)}.0`],
+        named: [`${chromiumAt(OLDEST_MILESTONE)}.0`],
+      },
+      {
+        why: "a --runtime version on node",
+        args: ["--runtime", "node@24"],
+        named: ["node@24"],
       },
     ])(
       "exits 2 on $why, naming it on stderr, with nothing on stdout and no child",
@@ -335,6 +378,38 @@ describe("main", () => {
 
       expect(code).toBe(0);
     });
+
+    it("names each line's version when the run names a runtime more than once", async () => {
+      const plain = chromiumVersionOf("chromium");
+      const oldest = chromiumVersionOf(OLDEST_CHROMIUM);
+
+      const { stdout } = await command(
+        workspace(),
+        ["--once", "--runtime", CHROMIUM_TWICE, ...FILES],
+        { startChild: failsParse, findRuntime: findChromiumBuilds },
+      );
+
+      expect(linesOf(stdout)).toStrictEqual([
+        naming("chromium", plain, "sort/fast"),
+        naming("chromium", plain, "parse/fast", "fn", "kiwi"),
+        naming("chromium", oldest, "sort/fast"),
+        naming("chromium", oldest, "parse/fast", "fn", "kiwi"),
+      ]);
+    });
+
+    it("names no version when the run names each runtime once", async () => {
+      const versions = [found("node").version, chromiumVersionOf(OLDEST_CHROMIUM)];
+
+      const { stdout } = await command(workspace(), ["--once", "--runtime", EACH_ONCE, ...FILES], {
+        findRuntime: findChromiumBuilds,
+      });
+
+      const lines = linesOf(stdout);
+      expect({
+        count: lines.length,
+        versioned: lines.filter((line) => versions.some((version) => line.includes(version))),
+      }).toStrictEqual({ count: 4, versioned: [] });
+    });
   });
 
   describe("on a terminal stderr", () => {
@@ -416,6 +491,47 @@ describe("main", () => {
         });
 
         expect({ seen, final: screen(stderr.text) }).toStrictEqual({ seen: screens, final: [""] });
+      },
+    );
+
+    it.each([
+      {
+        run: "names Chromium twice, naming each runtime's version",
+        runtimes: CHROMIUM_TWICE,
+        on: [
+          `chromium ${chromiumVersionOf("chromium")}`,
+          `chromium ${chromiumVersionOf(OLDEST_CHROMIUM)}`,
+        ],
+      },
+      {
+        run: "names each runtime once, naming no version",
+        runtimes: EACH_ONCE,
+        on: ["node", "chromium"],
+      },
+    ])(
+      "shows each measuring child's runtime on its live line when the run $run",
+      async ({ runtimes, on }) => {
+        const stderr = terminalOf(80);
+        const seen: string[][] = [];
+
+        await command(workspace(), ["--runtime", runtimes, ...FILES], {
+          stderr,
+          findRuntime: findChromiumBuilds,
+          startChild: watching(stderr, seen, measuresAll),
+        });
+
+        const measuring = seen
+          .map((rows) => rows.at(-1) ?? "")
+          .filter((row) => row.includes("measuring"));
+        expect(measuring).toStrictEqual(
+          on.flatMap((runtime) =>
+            ["sort/fast", "parse/fast"].map((id) =>
+              expect.stringMatching(
+                new RegExp(`measuring ${escapedPattern(`${id} on ${runtime}`)}\\s*$`, "u"),
+              ),
+            ),
+          ),
+        );
       },
     );
 

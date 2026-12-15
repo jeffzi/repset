@@ -57,6 +57,15 @@ jobs:
         if: runner.os == 'Linux'
         run: task check-package
 
+      # The browser tests once more, on the oldest Chromium milestone repset lists. Last, so the
+      # coverage report Check reads stays the newest file under tests/.
+      - name: Test on the oldest Chromium milestone
+        if: runner.os == 'Linux'
+        run: |
+          oldest=$(mise exec -- node -p "Math.min(...require('./src/chromium-versions.json').map(({ milestone }) => milestone))")
+          task browser -- "$oldest"
+          REPSET_TEST_CHROMIUM="$oldest" mise exec -- npx vitest run tests/chromium.test.ts
+
   # The three timing checks share one job, one after the other, so no two measuring processes ever
   # run at once. The timing gate fails a pull request whose repset reads slower than its base
   # branch's on the same runner. The timing accuracy check against a bare loop prints its verdicts

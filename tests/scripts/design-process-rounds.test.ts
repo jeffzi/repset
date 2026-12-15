@@ -13,6 +13,7 @@ import {
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
+import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import type { FindRuntime } from "../fake-children.js";
@@ -156,7 +157,7 @@ function lookupOnce(executable: string): FindRuntime {
   return async (runtime) => {
     if (looked) throw new Error("looked up twice");
     looked = true;
-    return { runtime, executable, version: "1.0.0" };
+    return { runtime: entryRuntime(runtime), executable, version: "1.0.0" };
   };
 }
 

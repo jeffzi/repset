@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { chromium } from "playwright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { startChild as startBuiltChild } from "../dist/children.js";
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
@@ -18,6 +18,14 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
+import {
+  buildOf,
+  chromiumAt,
+  milestonesFor,
+  milestonesWithout,
+  NEWEST_MILESTONE,
+  OLDEST_MILESTONE,
+} from "./chromium-versions.js";
 import { expectConfigError } from "./config-error.js";
 import { type MeasureKinds, MEMORY_ONLY, measureRequest, RETAINED_ONLY } from "./fake-children.js";
 import { pageFixture, ROOT } from "./fixture-path.js";
@@ -44,6 +52,24 @@ const PLAYWRIGHT_VERSION: unknown = JSON.parse(
 const HEADLESS_SHELL: { revision: string; browserVersion: string } = JSON.parse(
   readFileSync(join(PLAYWRIGHT_DIR, "browsers.json"), "utf8"),
 ).browsers.find((entry: { name: string }) => entry.name === "chromium-headless-shell");
+
+const PUPPETEER_BROWSERS_VERSION: unknown = JSON.parse(
+  readFileSync(join(ROOT, "node_modules", "@puppeteer", "browsers", "package.json"), "utf8"),
+).version;
+
+const PLAYWRIGHT_MILESTONE = Number(HEADLESS_SHELL.browserVersion.split(".")[0]);
+
+/** The milestone `REPSET_TEST_CHROMIUM` names for the browser tests, unset for Playwright's build. */
+const TEST_MILESTONE = process.env["REPSET_TEST_CHROMIUM"];
+
+const TEST_CHROMIUM =
+  TEST_MILESTONE === undefined ? "chromium" : chromiumAt(Number(TEST_MILESTONE));
+
+const TEST_VERSION =
+  TEST_MILESTONE === undefined ? HEADLESS_SHELL.browserVersion : buildOf(Number(TEST_MILESTONE));
+
+/** The newest listed milestone with no build for Linux on Arm, if any. */
+const NO_LINUX_ARM_BUILD = milestonesWithout("linux-arm64").at(-1);
 
 /** How a runtime lookup is bounded when its launch must not be killed. */
 const LOOKUP = { timeout: KILL_AFTER_MS } as const;
@@ -109,7 +135,7 @@ let browser: FoundRuntime | undefined;
 
 /** Chromium as the lookup finds it, looked up once per file. */
 async function chromiumFound(): Promise<FoundRuntime> {
-  browser ??= await findRuntime("chromium", LOOKUP);
+  browser ??= await findRuntime(TEST_CHROMIUM, LOOKUP);
   return browser;
 }
 
@@ -184,8 +210,12 @@ async function headlessShellsOf(parent: number): Promise<number[]> {
   });
 }
 
-/** Kills this process's headless shell once it has run for {@link KILL_BROWSER_AFTER_MS}. */
+/**
+ * Kills this process's headless shell once it has run for {@link KILL_BROWSER_AFTER_MS}. The lookup
+ * runs first, so the browser it launches and closes is never the one killed.
+ */
 async function killBrowserSoon(): Promise<void> {
+  await chromiumFound();
   let shells = await headlessShellsOf(process.pid);
   while (shells.length === 0) {
     await delay(50);
@@ -259,6 +289,28 @@ function resultLines(ended: Ended): string[] {
   return report.results.map((result) => `${result.id} ${result.status} ${result.runtime.name}`);
 }
 
+/** Points the home directory at a fresh empty directory, returning where repset installs builds under it. */
+function emptyHome(): string {
+  const home = temporaryDir("repset-home-");
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  return join(home, ".cache", "puppeteer");
+}
+
+/** Makes this process report `platform` and `arch` until the test ends. */
+function runOn(platform: NodeJS.Platform, arch: NodeJS.Architecture): void {
+  const saved = {
+    platform: Object.getOwnPropertyDescriptor(process, "platform"),
+    arch: Object.getOwnPropertyDescriptor(process, "arch"),
+  };
+  Object.defineProperty(process, "platform", { value: platform, configurable: true });
+  Object.defineProperty(process, "arch", { value: arch, configurable: true });
+  onTestFinished(() => {
+    if (saved.platform !== undefined) Object.defineProperty(process, "platform", saved.platform);
+    if (saved.arch !== undefined) Object.defineProperty(process, "arch", saved.arch);
+  });
+}
+
 /**
  * A browsers directory holding, at the installed headless shell's path, a script that prints
  * `banana` on stderr and exits 1.
@@ -280,12 +332,12 @@ function brokenBrowsers(): string {
 
 describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("returns the version the browser reports", async () => {
-    const found = await findRuntime("chromium", LOOKUP);
+    const found = await findRuntime(TEST_CHROMIUM, LOOKUP);
 
     expect(found).toStrictEqual({
       runtime: "chromium",
       executable: expect.any(String),
-      version: HEADLESS_SHELL.browserVersion,
+      version: TEST_VERSION,
     });
   });
 
@@ -307,12 +359,55 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 });
 
+describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  it.each([
+    { why: "the oldest milestone's", milestone: OLDEST_MILESTONE },
+    { why: "the build of the milestone Playwright pins", milestone: PLAYWRIGHT_MILESTONE },
+  ])(
+    "throws a ConfigError naming the install command when $why build is missing",
+    async ({ milestone }) => {
+      const directory = emptyHome();
+
+      const found = findRuntime(chromiumAt(milestone), LOOKUP);
+
+      await expectConfigError(found, [
+        `npx @puppeteer/browsers@${String(PUPPETEER_BROWSERS_VERSION)} install chrome-headless-shell@${buildOf(milestone)} --path ${directory}`,
+      ]);
+    },
+  );
+
+  it.runIf(NO_LINUX_ARM_BUILD !== undefined)(
+    "throws a ConfigError naming the system and the oldest milestone with a build for it, when the milestone has none",
+    async () => {
+      emptyHome();
+      runOn("linux", "arm64");
+
+      const found = findRuntime(chromiumAt(NO_LINUX_ARM_BUILD ?? 0), LOOKUP);
+
+      await expectConfigError(found, [
+        /linux/iu,
+        /arm64/u,
+        new RegExp(`\\b${String(Math.min(...milestonesFor("linux-arm64")))}\\b`, "u"),
+      ]);
+    },
+  );
+
+  it("throws a ConfigError naming the system and that no listed milestone has a build for it, on a system no build exists for", async () => {
+    emptyHome();
+    runOn("freebsd", "x64");
+
+    const found = findRuntime(chromiumAt(NEWEST_MILESTONE), LOOKUP);
+
+    await expectConfigError(found, [/freebsd on x64/u, /no milestone repset lists has one/u]);
+  });
+});
+
 describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("names the runtime chromium in the result of a file that imports bench and defineConfig from repset", () => {
     const ended = command([
       pageFixture("fruit.ts"),
       "--runtime",
-      "chromium",
+      TEST_CHROMIUM,
       "--min-time",
       "20",
       "-o",
@@ -334,7 +429,7 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const ended = command([
       pageFixture("memory-contest.ts"),
       "--runtime",
-      "chromium",
+      TEST_CHROMIUM,
       "--measure",
       "time,memory",
       "--contest-repetition-count",
@@ -375,7 +470,7 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const ended = command([
       pageFixture("memory-contest.ts"),
       "--runtime",
-      "bun,chromium",
+      `bun,${TEST_CHROMIUM}`,
       "--measure",
       "memory",
       "-o",
@@ -432,7 +527,7 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
           CLI_ENTRY,
           pageFixture("endless.ts"),
           "--runtime",
-          "chromium",
+          TEST_CHROMIUM,
           "--min-time",
           "20",
           "--min-sample-count",
@@ -683,7 +778,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("after the request ends", () => {
     const endings: { why: string; act: () => Promise<unknown>; posix?: boolean }[] = [
-      { why: "a lookup", act: async () => findRuntime("chromium", LOOKUP) },
+      { why: "a lookup", act: async () => findRuntime(TEST_CHROMIUM, LOOKUP) },
       { why: "an answer", act: async () => inPage(onceOf("fruit.ts", "apple")) },
       { why: "a load failure", act: async () => inPage(listOf("node-import.ts")) },
       {

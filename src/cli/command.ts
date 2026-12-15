@@ -2,29 +2,24 @@
  * The `repset` command: reads the command line, runs, lists or runs once the selected cases, and
  * prints what a person or a tool reads, returning the exit code.
  */
-import {
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  type Stats,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import { styleText } from "node:util";
 
 import { CommanderError } from "commander";
 
-import { findRuntime as realFindRuntime, startChild as realStartChild } from "../children.js";
-import { ConfigError, failedWith, resolveOptions } from "../options.js";
-import type { Report } from "../report.js";
-import { packageVersion, run, type RunInput, runOnce } from "../run.js";
+import {
+  type FoundRuntime,
+  type LookupOptions,
+  findRuntime as realFindRuntime,
+  startChild as realStartChild,
+} from "../children.js";
+import { entryRuntime, type RuntimeEntry } from "../measure/runtime.js";
+import { ConfigError, resolveOptions } from "../options.js";
+import { packageVersion, run, runOnce } from "../run.js";
 import type { OnceInput } from "../schedule.js";
 import { type ChildFunctions, ListingError, selectCases, shownPath } from "../select.js";
-import { errorStack, isInstance, thrownMessage } from "../utils.js";
+import { errorStack, isInstance, thrownMessage, valueAt } from "../utils.js";
 import {
   type Command,
   commandLine,
@@ -35,6 +30,7 @@ import {
 } from "./command-line.js";
 import { type GuardedOutput, guardOutput, type WatchedOutput } from "./guarded-output.js";
 import { progressOn, type Progress } from "./progress.js";
+import { reportTarget, reportText, reportWrites, writeReportOrFail } from "./report-file.js";
 import { failureLines, formatTable, paint } from "./table.js";
 
 /** Where the command prints: `process.stdout` and `process.stderr` fit. */
@@ -167,151 +163,103 @@ function errorLine(message: string, color: boolean): string {
 // Child functions
 // ---------------------------------------------------------------------------
 
-/** A child starter that shows each child on the progress before it starts it. */
-function announcing(context: Context): typeof realStartChild {
+/** A runtime lookup that keeps each entry it looks up, and how a child's line names its runtime. */
+interface RuntimeNames {
+  readonly findRuntime: typeof realFindRuntime;
+  /**
+   * Names a runtime: by its name alone, or with its version too when the run looked up more than
+   * one entry on that runtime, so the lines of `chromium` and `chromium@160` tell apart.
+   */
+  readonly nameOf: (runtime: FoundRuntime) => string;
+}
+
+/**
+ * Wraps a runtime lookup to keep the entries it looks up. A run looks every runtime up before any
+ * child starts, so `nameOf` sees them all by the first child.
+ *
+ * @param find - The runtime lookup to wrap.
+ * @returns The wrapped lookup, and how a child's line names its runtime.
+ */
+function runtimeNames(find: typeof realFindRuntime): RuntimeNames {
+  const looked: RuntimeEntry[] = [];
+  function findRuntime(
+    entry: RuntimeEntry,
+    options: LookupOptions & { readonly signal?: undefined },
+  ): Promise<FoundRuntime>;
+  function findRuntime(
+    entry: RuntimeEntry,
+    options: LookupOptions,
+  ): Promise<FoundRuntime | undefined>;
+  async function findRuntime(
+    entry: RuntimeEntry,
+    options: LookupOptions,
+  ): Promise<FoundRuntime | undefined> {
+    looked.push(entry);
+    return find(entry, options);
+  }
+  return {
+    findRuntime,
+    nameOf: (runtime) => {
+      const entries = looked.filter((entry) => entryRuntime(entry) === runtime.runtime);
+      return entries.length > 1 ? `${runtime.runtime} ${runtime.version}` : runtime.runtime;
+    },
+  };
+}
+
+/**
+ * A child starter that shows each child on the progress before it starts it.
+ *
+ * @param context - The working directory, the progress and the child starter to wrap.
+ * @param nameOf - Names the runtime a running or measuring child starts on.
+ * @param shown - Receives that name for each running or measuring child, in start order.
+ * @returns The wrapped child starter.
+ */
+function announcing(
+  context: Context,
+  nameOf: RuntimeNames["nameOf"],
+  shown: string[],
+): typeof realStartChild {
   const { cwd, progress, startChild } = context;
   return async (runtime, request, options) => {
     if (request.mode === "list") {
       progress.starting(`listing ${shownPath(cwd, request.file)}`);
     } else {
       const verb = request.mode === "once" ? "running" : "measuring";
-      progress.starting(`${verb} ${request.id} on ${runtime.runtime}`);
+      const name = nameOf(runtime);
+      shown.push(name);
+      progress.starting(`${verb} ${request.id} on ${name}`);
     }
     return startChild(runtime, request, options);
   };
 }
 
-/** What a run, a once run and a selection take from the context alike. */
+/**
+ * What a run, a once run and a selection take from the context alike.
+ *
+ * @param context - The working directory, the stop signal, the progress and the child functions.
+ * @param shown - Receives the name of the runtime each running or measuring child starts on, as
+ *   its progress line shows it, in start order.
+ * @returns The working directory, the stop signal, the runtime lookup, the child starter that
+ *   shows each child on the progress, and the plan and debug failure callbacks.
+ */
 function childInput(
   context: Context,
+  shown: string[] = [],
 ): Pick<
   OnceInput,
   "cwd" | "signal" | "findRuntime" | "startChild" | "onPlanned" | "onDebugFailure"
 > {
+  const names = runtimeNames(context.findRuntime);
   return {
     cwd: context.cwd,
     signal: context.signal,
-    findRuntime: context.findRuntime,
-    startChild: announcing(context),
+    findRuntime: names.findRuntime,
+    startChild: announcing(context, names.nameOf, shown),
     onPlanned: (total) => {
       context.progress.planned(total);
     },
     onDebugFailure: ({ error, output }) => {
       context.progress.printing(failureText(error.stack, output));
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Report file
-// ---------------------------------------------------------------------------
-
-/** The report as a file or stdout holds it: JSON indented by two spaces, and a newline. */
-function reportText(report: Report): string {
-  return `${JSON.stringify(report, null, 2)}\n`;
-}
-
-/** What the command says first when the report file `shown` cannot be written. */
-function cannotWrite(shown: string): string {
-  return `cannot write the report to ${shown}`;
-}
-
-/**
- * Finds the file to write the report to. A symbolic link gives its target, as renaming a temporary
- * file over the link itself would replace the link.
- *
- * @param path - The report file as `--output` names it, as an absolute path.
- * @param shown - The report file as error messages show it.
- * @returns `path` with every symbolic link followed when something is there, and `path` itself when
- *   nothing is.
- * @throws {ConfigError} When `path` cannot be read, is a link whose target cannot be found, or
- *   leads to something that is neither a file nor a directory, such as a FIFO or a device. A
- *   directory is left for the first write to fail on.
- */
-function reportTarget(path: string, shown: string): string {
-  let target: string;
-  let found: Stats;
-  try {
-    if (lstatSync(path, { throwIfNoEntry: false }) === undefined) return path;
-    target = realpathSync(path);
-    found = statSync(target);
-  } catch (error) {
-    throw failedWith(cannotWrite(shown), error);
-  }
-  if (!found.isFile() && !found.isDirectory()) {
-    throw new ConfigError(`${cannotWrite(shown)}: it is not a regular file`);
-  }
-  return target;
-}
-
-/**
- * Writes `report` to `path` through a temporary file in the same directory renamed over it, so
- * the file always holds a whole report, creating the directory first when it is missing.
- *
- * @param path - The report file, as an absolute path.
- * @param report - The report to write.
- * @throws {Error} The error creating the directory or writing or renaming the file; the temporary
- *   file is removed first.
- */
-function writeReport(path: string, report: Report): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${String(process.pid)}.tmp`;
-  try {
-    writeFileSync(temporary, reportText(report));
-    renameSync(temporary, path);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw error;
-  }
-}
-
-/**
- * Writes `report` to `path` as {@link writeReport} does, turning any failure into the error the
- * command prints.
- *
- * @param path - The report file, as an absolute path.
- * @param shown - The report file as error messages show it.
- * @param report - The report to write.
- * @throws {ConfigError} When creating the directory or writing or renaming the file fails, its
- *   message naming `shown` and the failure.
- */
-function writeReportOrFail(path: string, shown: string, report: Report): void {
-  try {
-    writeReport(path, report);
-  } catch (error) {
-    throw failedWith(cannotWrite(shown), error);
-  }
-}
-
-/**
- * The callbacks that write the report while the run goes on, when `--output` names a file. Each
- * writes `interrupted` as `true`, so that the file reads as partial when the command is killed
- * before the caller writes the finished report over it.
- *
- * @param path - The report file, as an absolute path.
- * @param shown - The report file as error messages show it.
- * @returns `onSelected`, which writes the report's head and throws when that write fails, and
- *   `onResult`, which rewrites the report with each new result and the contest entries finished so
- *   far once `onSelected` ran and ignores a failed write: the caller writes the report once more
- *   when the run ends, which repairs the file or reports the failure.
- * @throws {ConfigError} From `onSelected`, when writing the report's head fails.
- */
-function reportWrites(path: string, shown: string): Pick<RunInput, "onSelected" | "onResult"> {
-  let current: Report | undefined;
-  return {
-    onSelected: (head) => {
-      current = { ...head, interrupted: true };
-      writeReportOrFail(path, shown, current);
-    },
-    onResult: (result, contests) => {
-      if (current === undefined) return;
-      current = { ...current, results: [...current.results, result], contests };
-      try {
-        writeReport(path, current);
-      } catch {
-        // The run goes on: the write when the run ends either repairs the file or reports the
-        // failure, so a failure here has nothing left to tell.
-      }
     },
   };
 }
@@ -422,11 +370,13 @@ const ONCE_INDENT = "  ";
  * @throws The stop signal's reason when it fires while the config file is loading.
  */
 async function once(command: Command, context: Context): Promise<number> {
-  const outcome = await runOnce({ ...command.input, ...childInput(context) });
+  const shown: string[] = [];
+  const outcome = await runOnce({ ...command.input, ...childInput(context, shown) });
   context.progress.stop();
   const color = context.colors.stdout;
-  for (const result of outcome.results) {
-    const ran = `${result.id} on ${result.runtime}`;
+  // A once run gives one result per child it started, in start order, the one it stopped excepted.
+  for (const [index, result] of outcome.results.entries()) {
+    const ran = `${result.id} on ${valueAt(shown, index)}`;
     if (result.status === "ok") {
       context.stdout.write(`${paint("green", "ok", color)} ${ran}\n`);
       continue;

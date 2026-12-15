@@ -8,7 +8,14 @@ import { extname, join } from "node:path";
 
 import type { ChildError, ChildRequest, Failed } from "./child-protocol.js";
 import { isFailed, type Mode, readResult, type ResultByMode } from "./child-result.js";
-import { type ProcessRuntime, type Runtime, runningRuntime } from "./measure/runtime.js";
+import {
+  entryMilestone,
+  entryRuntime,
+  type ProcessRuntime,
+  type Runtime,
+  type RuntimeEntry,
+  runningRuntime,
+} from "./measure/runtime.js";
 import { ConfigError, failedWith } from "./options.js";
 import { OutputTail } from "./output-tail.js";
 import { RESULT_FD } from "./result-fd.js";
@@ -101,9 +108,10 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  *
  * The runtime the parent runs on is its own executable, with the version from `process.versions`.
  * Bun is looked up by name on `PATH` and probed with `--version`, which is killed at `timeout` or
- * when `signal` fires. Chromium is the build Playwright launches, launched once to read its version.
+ * when `signal` fires. Plain `chromium` is the build Playwright launches, and `chromium@<milestone>`
+ * the build repset lists for that milestone, each launched once to read its version.
  *
- * @param runtime - The runtime to find.
+ * @param entry - The runtime entry to find.
  * @param options - How long the version probe or the launch may run, and the stop signal that ends
  *   it.
  * @returns The executable and the version it reports, without a leading `v`, or `undefined` when
@@ -112,23 +120,27 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing, or when
  *   the version is older than the oldest supported one, is a newer major while
  *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For Chromium, when
- *   its build is not installed, does not start, or runs past `timeout` while it launches.
+ *   its build is not installed, does not start, or runs past `timeout` while it launches, and for a
+ *   milestone, when it has no build for this system.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on.
  */
 export function findRuntime(
-  runtime: Runtime,
+  entry: RuntimeEntry,
   options: LookupOptions & { readonly signal?: undefined },
 ): Promise<FoundRuntime>;
 export function findRuntime(
-  runtime: Runtime,
+  entry: RuntimeEntry,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined>;
 export async function findRuntime(
-  runtime: Runtime,
+  entry: RuntimeEntry,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined> {
+  const runtime = entryRuntime(entry);
   // Checked before PATH: a `chromium` executable found there is never the build repset launches.
-  if (runtime === "chromium") return (await import("./chromium.js")).findChromium(options);
+  if (runtime === "chromium") {
+    return (await import("./chromium.js")).findChromium(entryMilestone(entry), options);
+  }
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
     if (version === undefined) throw new Error(`process.versions holds no ${runtime} version`);
@@ -272,7 +284,7 @@ export async function startChild<R extends ChildRequest>(
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
   if (runtime.runtime === "chromium")
-    return (await import("./chromium.js")).startPage(request, options);
+    return (await import("./chromium.js")).startPage(runtime.executable, request, options);
   const { nodeImport, entry = CHILD_ENTRY } = options;
   const tail = new OutputTail();
   const resultChunks: Buffer[] = [];

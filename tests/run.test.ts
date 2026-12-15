@@ -7,14 +7,18 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
 import { runOnce } from "../src/run.js";
+import { CHROMIUM_ENTRIES, chromiumAt, NEWEST_MILESTONE } from "./chromium-versions.js";
 import { expectConfigError } from "./config-error.js";
 import {
   answered,
   APPLE,
   BANANA,
+  chromiumVersionOf,
   contender,
   failedOutcome,
   findAny,
+  findChromiumBuilds,
+  type FindRuntime,
   found,
   listed,
   listingStarter,
@@ -52,6 +56,16 @@ const answersAsked = starter((request) => answered(request));
 /** A child starter that lists, then fails the run with a plain error if a measuring child starts. */
 const startsNoMeasuringChild = starter(() => {
   throw new Error("a measuring child started");
+});
+
+/** The version two Chromium entries report alike in a run on the same build. */
+const SHARED_VERSION = "160.0.8195.19";
+
+/** A runtime lookup that finds every Chromium entry at {@link SHARED_VERSION}. */
+const findOneBuild: FindRuntime = async (entry) => ({
+  runtime: "chromium",
+  executable: `/bin/${entry}`,
+  version: SHARED_VERSION,
 });
 
 /** One plain case, then the two contenders of the contest `concat`. */
@@ -141,7 +155,7 @@ describe("run", () => {
             contender: null,
             params: {},
             file: "../a.bench.ts",
-            runtime: { name: "node", version: found("node").version },
+            runtime: { name: "node", version: found("node").version, entry: "node" },
             setupPerCall: true,
             status: "ok",
             error: null,
@@ -245,6 +259,59 @@ describe("run", () => {
     });
   });
 
+  describe("when Chromium milestones are given", () => {
+    it("runs every case on each runtime entry's build, entry by entry in the order given", async () => {
+      const report = await runHere({
+        files: ["zeta.bench.ts", "a.bench.ts"],
+        runtimes: CHROMIUM_ENTRIES,
+        findRuntime: findChromiumBuilds,
+      });
+
+      expect(
+        report.results.map(({ id, runtime }) => `${runtime.name} ${runtime.version} ${id}`),
+      ).toStrictEqual(
+        CHROMIUM_ENTRIES.flatMap((entry) => [
+          `chromium ${chromiumVersionOf(entry)} zeta.bench.ts`,
+          `chromium ${chromiumVersionOf(entry)} a.bench.ts`,
+        ]),
+      );
+    });
+
+    it("records each runtime entry in the options as written", async () => {
+      const report = await runHere({ runtimes: CHROMIUM_ENTRIES, findRuntime: findChromiumBuilds });
+
+      expect(report.options.runtimes).toStrictEqual(CHROMIUM_ENTRIES);
+    });
+
+    it("judges each contest within its runtime entry, recording the entry on each result and contest, when two entries report the same version", async () => {
+      const entries = ["chromium", chromiumAt(NEWEST_MILESTONE)] as const;
+
+      const report = await runHere({
+        runtimes: entries,
+        findRuntime: findOneBuild,
+        startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
+      });
+
+      expect({
+        results: report.results.map(({ id, runtime }) => `${runtime.entry} ${id}`),
+        contests: report.contests.map(
+          ({ name, runtime, contenders }) =>
+            `${runtime.entry} ${name} ${contenders
+              .map(({ id }) => id)
+              .toSorted()
+              .join(" ")}`,
+        ),
+      }).toStrictEqual({
+        results: entries.flatMap((entry) => [
+          `${entry} apple`,
+          `${entry} concat/join`,
+          `${entry} concat/loop`,
+        ]),
+        contests: entries.map((entry) => `${entry} concat concat/join concat/loop`),
+      });
+    });
+  });
+
   describe("when a case fails", () => {
     it("gives a failed result when its child answers with a failure whose cleanup teardown failed too", async () => {
       const error = { phase: "fn", message: "kiwi", stack: "at fn", teardownError: MELON } as const;
@@ -259,7 +326,7 @@ describe("run", () => {
           contender: null,
           params: {},
           file: "zeta.bench.ts",
-          runtime: { name: "node", version: found("node").version },
+          runtime: { name: "node", version: found("node").version, entry: "node" },
           setupPerCall: false,
           status: "failed",
           error: { ...error, output: "plum\n" },

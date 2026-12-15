@@ -308,6 +308,11 @@ export function onBun(entry: Contest): Contest {
   return { ...entry, runtime: runtimeOf("bun") };
 }
 
+/** `item`, a result or a contest entry, as it would read run on `runtime`. */
+export function onRuntime<T extends Result | Contest>(item: T, runtime: Result["runtime"]): T {
+  return { ...item, runtime };
+}
+
 /** The lines of the table of `results` and `contests`, for an uncolored run on Node timed on an Apple M4 unless `options` says, the last one empty after the closing newline. */
 export function tableLines(
   results: readonly Result[],

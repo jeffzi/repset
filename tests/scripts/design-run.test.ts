@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
+import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   builtProject,
   changeTrackedFile,
@@ -584,6 +585,26 @@ describe("runSeries", () => {
     });
   });
 
+  describe("when a run on a Chromium milestone exits 1 with every listed case failed", () => {
+    it("keeps the run in the set as a failed run", async () => {
+      const args = seriesArgs("--runs", "1");
+      const out = outIn(args);
+
+      const series = await seriesStreams(
+        args,
+        repsetReportingOne([chromiumAt(OLDEST_MILESTONE)], ["banana@chromium:failed"]),
+      );
+
+      expect({
+        status: series.status,
+        files: runFilesIn(out),
+      }).toStrictEqual({
+        status: 2,
+        files: ["banana-01.json", "banana-01.txt"],
+      });
+    });
+  });
+
   describe("when a run's report cannot be kept", () => {
     it.each([
       { how: "exits 1 without its report", repset: repsetExitingWithoutReport(1) },
@@ -599,6 +620,17 @@ describe("runSeries", () => {
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
         repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["time", "memory"]),
+      },
+      {
+        how: "exits 1 with a failed case but no result for a listed case on a Chromium milestone",
+        repset: repsetReportingOne([chromiumAt(OLDEST_MILESTONE)], ["kiwi@chromium:failed"]),
+      },
+      {
+        how: "exits 1 with a failed case whose only result is under the first of two Chromium entries",
+        repset: repsetReportingOne(
+          ["chromium", chromiumAt(OLDEST_MILESTONE)],
+          ["banana@chromium:failed"],
+        ),
       },
       {
         how: "exits 1 with a failed case but no result on Node for a listed case, having measured memory alone on Node and Bun",

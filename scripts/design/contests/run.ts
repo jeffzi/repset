@@ -57,6 +57,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, parse } from "node:path";
 
+import { entryRuntime, type RuntimeEntry } from "../../../src/measure/runtime.js";
 import { firstFailedResult, type Report } from "../../../src/report.js";
 import { canRead } from "../../../src/run.js";
 import { thrownMessage } from "../../../src/utils.js";
@@ -271,6 +272,16 @@ function runFilesIn(name: string, out: string): string[] {
  */
 const REPSET_CASE_FAILED = 1;
 
+/** Whether a result's runtime ran the entry `entry`: by its entry, or by name in a report that names none. */
+function ranOn(
+  runtime: { readonly name: string; readonly entry?: string },
+  entry: RuntimeEntry,
+): boolean {
+  return runtime.entry === undefined
+    ? runtime.name === entryRuntime(entry)
+    : runtime.entry === entry;
+}
+
 /**
  * Tells whether a run that did not exit 0 stays in the set as a failed run. The report's options
  * also name a runtime that could read nothing of what the run measured, where no child started.
@@ -302,7 +313,7 @@ async function keptAsFailed(
   const measuredOn = runtimes.filter((runtime) => canRead(runtime, measure));
   return measuredOn.every((runtime) =>
     ids.every((id) =>
-      report.results.some((result) => result.id === id && result.runtime.name === runtime),
+      report.results.some((result) => result.id === id && ranOn(result.runtime, runtime)),
     ),
   );
 }

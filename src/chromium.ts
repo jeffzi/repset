@@ -1,19 +1,25 @@
 /**
- * The parent side of a Chromium page: finding the browser build Playwright launches, and running one
- * request in a fresh browser, page and page server.
+ * The parent side of a Chromium page: finding the browser build Playwright launches or the build
+ * repset lists for a milestone, and running one request in a fresh browser, page and page server.
  *
  * `children` imports this module only when a run selects Chromium, and this module imports
- * `playwright-core` only when it launches, so a run without Chromium loads neither.
+ * `playwright-core` only when it launches, so a run without Chromium loads neither. It imports
+ * `@puppeteer/browsers` only to find a milestone's build, so a run on plain `chromium` never loads
+ * it.
  */
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { extname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import type { BrowserPlatform } from "@puppeteer/browsers";
 import type { Browser, BrowserType, CDPSession, LaunchOptions, Page } from "playwright-core";
 
 import type { ChildError, ChildRequest } from "./child-protocol.js";
 import { checkResult, isFailed } from "./child-result.js";
 import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "./children.js";
+import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
 import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
 import { SAMPLE_LOOP } from "./measure/memory-pairs.js";
 import { ConfigError } from "./options.js";
@@ -38,6 +44,16 @@ const LAUNCH: LaunchOptions = {
   args: ["--js-flags=--expose-gc"],
 };
 
+/** Chrome for Testing's name for each platform `@puppeteer/browsers` detects. */
+const DOWNLOAD_PLATFORMS: Readonly<Record<BrowserPlatform, string>> = {
+  linux: "linux64",
+  linux_arm: "linux-arm64",
+  mac: "mac-x64",
+  mac_arm: "mac-arm64",
+  win32: "win32",
+  win64: "win64",
+};
+
 /** Playwright's launch error for a build that is not installed, naming the path it looked at. */
 const MISSING_BUILD = /Executable doesn't exist at (.+)$/mu;
 
@@ -55,26 +71,81 @@ type Bounded<T> =
 // ---------------------------------------------------------------------------
 
 /**
- * Finds the Chromium build Playwright launches, by launching it once.
+ * Finds a Chromium build by launching it once: the build Playwright launches, or the build repset
+ * lists for `milestone`, installed under `.cache/puppeteer` in the home directory.
  *
+ * @param milestone - The milestone whose listed build to find, or `undefined` for Playwright's.
  * @param options - How long the launch may take, and the stop signal that ends it.
- * @returns The build and the version the browser reports, or `undefined` when the stop signal fired
- *   first.
- * @throws {@link ConfigError} When the build is not installed, naming the command that installs
- *   it, when it does not start, with Playwright's reason, or when the launch runs past `timeout`.
+ * @returns The build, as {@link startPage} takes it, and the version the browser reports, or
+ *   `undefined` when the stop signal fired first.
+ * @throws {@link ConfigError} When the milestone has no build for this system, naming the oldest
+ *   milestone that has one, when the build is not installed, naming the command that installs it,
+ *   when it does not start, with Playwright's reason, or when the launch runs past `timeout`.
+ * @throws Error When repset lists no build for `milestone`, or when the installed package whose
+ *   install command a missing build names has no readable version.
  */
-export async function findChromium(options: LookupOptions): Promise<FoundRuntime | undefined> {
+export async function findChromium(
+  milestone: number | undefined,
+  options: LookupOptions,
+): Promise<FoundRuntime | undefined> {
   if (options.signal?.aborted === true) return undefined;
-  const launching = launch(options.timeout);
+  const executable = milestone === undefined ? BUILD : await milestoneBuild(milestone);
+  const launching = launch(executable, options.timeout);
   const ended = await bounded(launching, options);
   await closeLate(launching);
   if (ended.kind === "done")
-    return { runtime: "chromium", executable: BUILD, version: ended.value.version() };
+    return { runtime: "chromium", executable, version: ended.value.version() };
   if (ended.kind === "stopped") return undefined;
   if (ended.kind === "timeout") {
     throw new ConfigError(`Chromium did not start within its ${String(ended.timeout)} ms timeout`);
   }
   throw await launchError(ended.error);
+}
+
+/**
+ * Finds the executable of the build repset lists for `milestone`.
+ *
+ * @param milestone - A milestone repset lists.
+ * @returns The executable's path.
+ * @throws {@link ConfigError} When the milestone has no build for this system, or its build is not
+ *   installed.
+ * @throws Error When repset lists no build for `milestone`, or when the installed
+ *   `@puppeteer/browsers` has no readable version.
+ */
+async function milestoneBuild(milestone: number): Promise<string> {
+  const listed = CHROMIUM_VERSIONS.find((version) => version.milestone === milestone);
+  if (listed === undefined) throw new Error(`repset lists no build for Chromium ${milestone}`);
+  const browsers = await import("@puppeteer/browsers");
+  const platform = browsers.detectBrowserPlatform();
+  const download = platform === undefined ? undefined : DOWNLOAD_PLATFORMS[platform];
+  if (platform === undefined || download === undefined || !listed.platforms.includes(download)) {
+    throw new ConfigError(noBuildText(milestone, download));
+  }
+  const directory = join(homedir(), ".cache", "puppeteer");
+  const executable = browsers.computeExecutablePath({
+    browser: browsers.Browser.CHROMEHEADLESSSHELL,
+    buildId: listed.build,
+    cacheDir: directory,
+    platform,
+  });
+  if (existsSync(executable)) return executable;
+  const version = await installedVersion("@puppeteer/browsers");
+  throw new ConfigError(
+    `the build of Chromium ${milestone} is not installed at ${executable}: install it with npx @puppeteer/browsers@${version} install chrome-headless-shell@${listed.build} --path ${directory}`,
+  );
+}
+
+/** Says that Chromium `milestone` has no build for this system, naming the oldest listed milestone that has one. */
+function noBuildText(milestone: number, download: string | undefined): string {
+  const system = `${process.platform} on ${process.arch}`;
+  const withBuild = CHROMIUM_VERSIONS.filter(
+    ({ platforms }) => download !== undefined && platforms.includes(download),
+  ).map((version) => version.milestone);
+  const oldest =
+    withBuild.length === 0
+      ? "no milestone repset lists has one"
+      : `the oldest milestone with one is ${Math.min(...withBuild)}`;
+  return `Chromium ${milestone} has no build for ${system}: ${oldest}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -84,6 +155,7 @@ export async function findChromium(options: LookupOptions): Promise<FoundRuntime
 /**
  * Runs one request in a fresh browser and page, which a fresh page server feeds the benchmark file.
  *
+ * @param executable - The build to launch, as {@link findChromium} found it.
  * @param request - What the page is asked to do.
  * @param options - The request's timeout, the caller's stop signal, and the file the page imports
  *   in place of the page entry beside this module.
@@ -95,6 +167,7 @@ export async function findChromium(options: LookupOptions): Promise<FoundRuntime
  * @throws Error When the page server cannot start.
  */
 export async function startPage<R extends ChildRequest>(
+  executable: string,
   request: R,
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
@@ -102,7 +175,7 @@ export async function startPage<R extends ChildRequest>(
   if (options.signal?.aborted === true) return { status: "stopped", output: tail.text() };
   const entry = options.entry ?? PAGE_ENTRY;
   const server = await startPageServer({ file: request.file, cwd: process.cwd(), entry });
-  const launching = launch(options.timeout);
+  const launching = launch(executable, options.timeout);
   try {
     const ended = await bounded(answered({ launching, server, entry, request, tail }), options);
     // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
@@ -127,11 +200,20 @@ const LAUNCH_GRACE_MS = 1000;
  */
 const disconnections = new WeakMap<Browser, Promise<void>>();
 
-/** Launches the build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds. */
-async function launch(timeout: number): Promise<Browser> {
+/**
+ * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds.
+ *
+ * @param executable - {@link BUILD} for the build Playwright launches, or another build's path.
+ * @param timeout - How long the caller waits for the launch, in milliseconds.
+ * @returns The browser.
+ * @throws Error What Playwright throws when the build is missing, does not start or runs past its
+ *   own timeout.
+ */
+async function launch(executable: string, timeout: number): Promise<Browser> {
   const playwright: { chromium: BrowserType } = await import("playwright-core");
   const browser = await playwright.chromium.launch({
     ...LAUNCH,
+    ...(executable === BUILD ? {} : { executablePath: executable }),
     timeout: timeout + LAUNCH_GRACE_MS,
   });
   disconnections.set(
@@ -354,7 +436,7 @@ async function launchError(error: unknown): Promise<ConfigError> {
   const missing = MISSING_BUILD.exec(message);
   if (missing === null)
     return new ConfigError(`Chromium did not start: ${message}`, { cause: error });
-  const version = await playwrightVersion();
+  const version = await installedVersion("playwright-core");
   return new ConfigError(
     `the Chromium build playwright-core ${version} launches is not installed at ${missing[1] ?? ""}: install it with npx playwright-core@${version} install ${BUILD}`,
     { cause: error },
@@ -366,12 +448,18 @@ function clean(message: string): string {
   return stripVTControlCharacters(message);
 }
 
-/** The installed `playwright-core`'s version, as its `package.json` holds it. */
-async function playwrightVersion(): Promise<string> {
+/**
+ * The installed version of a package, as its `package.json` holds it.
+ *
+ * @param name - The package's name.
+ * @returns Its version.
+ * @throws Error When its `package.json` cannot be read or holds no version.
+ */
+async function installedVersion(name: string): Promise<string> {
   const manifest: unknown = JSON.parse(
-    await readFile(new URL(import.meta.resolve("playwright-core/package.json")), "utf8"),
+    await readFile(new URL(import.meta.resolve(`${name}/package.json`)), "utf8"),
   );
   const version = property(manifest, "version");
-  if (typeof version !== "string") throw new Error("playwright-core's package.json has no version");
+  if (typeof version !== "string") throw new Error(`${name}'s package.json has no version`);
   return version;
 }

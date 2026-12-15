@@ -4,6 +4,25 @@ export const RUNTIMES = ["node", "bun", "chromium"] as const;
 
 export type Runtime = (typeof RUNTIMES)[number];
 
+/** A runtime as `runtimes` names it: a runtime, or `chromium@<milestone>` for one Chromium milestone. */
+export type RuntimeEntry = Runtime | `chromium@${number}`;
+
+/** The runtime a runtime entry runs on. */
+export function entryRuntime(entry: RuntimeEntry): Runtime {
+  return RUNTIMES.find((runtime) => runtime === entry) ?? "chromium";
+}
+
+/**
+ * The Chromium milestone a runtime entry names.
+ *
+ * @param entry - The runtime entry.
+ * @returns The milestone of a `chromium@<milestone>` entry, or `undefined` for a plain runtime.
+ */
+export function entryMilestone(entry: RuntimeEntry): number | undefined {
+  const at = entry.indexOf("@");
+  return at === -1 ? undefined : Number(entry.slice(at + 1));
+}
+
 /** The runtimes whose children run as processes, started from an executable on `PATH`. */
 export const PROCESS_RUNTIMES = ["node", "bun"] as const satisfies readonly Runtime[];
 

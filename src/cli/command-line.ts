@@ -3,7 +3,7 @@ import { createHelpConfig } from "@jeffzi/epaulettes";
 import { Option, Command as Parser } from "commander";
 
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../measure/measure.js";
-import { RUNTIMES } from "../measure/runtime.js";
+import { RUNTIMES, type RuntimeEntry } from "../measure/runtime.js";
 import {
   CONFIG_NAMES,
   ConfigError,
@@ -12,7 +12,10 @@ import {
   DEFAULT_RUNTIMES,
   DEFAULT_TIMEOUT,
   MEASURES,
+  NEWEST_CHROMIUM,
+  OLDEST_CHROMIUM,
   type OptionsInput,
+  runtimeEntry,
 } from "../options.js";
 import { describe, isCount, quotedList } from "../utils.js";
 import type { Colors, Output } from "./command.js";
@@ -43,7 +46,8 @@ const OPTIONS: readonly (readonly [flags: string, help: string, conflicts?: read
     ["--filter <regex>", "Run only the cases whose id matches this regular expression"],
     [
       "--runtime <list>",
-      `Runtimes to run on, comma-separated, in this order: ${RUNTIMES.join(", ")} ` +
+      `Runtimes to run on, comma-separated, in this order: ${RUNTIMES.join(", ")}, or ` +
+        `chromium@<milestone> for a Chromium milestone from ${OLDEST_CHROMIUM} to ${NEWEST_CHROMIUM} ` +
         `(default: ${DEFAULT_RUNTIMES.join(",")})`,
     ],
     [
@@ -188,6 +192,28 @@ function nameList<T extends string>(
   return names;
 }
 
+/**
+ * Reads the runtime entries of `--runtime`.
+ *
+ * @param text - The comma-separated list, or `undefined` when the flag is absent.
+ * @returns The entries in the order given, or `undefined` when the flag is absent.
+ * @throws {@link ConfigError} When an entry names no runtime, gives a version to a runtime other
+ *   than chromium, or gives chromium a milestone that is not a whole number or that repset does not
+ *   list.
+ */
+function runtimeList(text: string | undefined): RuntimeEntry[] | undefined {
+  if (text === undefined) return undefined;
+  return text.split(",").map((entry) => {
+    const checked = runtimeEntry("--runtime", entry);
+    if (checked === undefined) {
+      throw new ConfigError(
+        `--runtime must list ${quotedList(RUNTIMES, "and")} or "chromium@<milestone>", got ${describe(text)}`,
+      );
+    }
+    return checked;
+  });
+}
+
 /** The help's closing text: the examples, then where the README lives. */
 function helpEpilogue(color: boolean): string {
   const width = Math.max(...EXAMPLES.map(([example]) => example.length));
@@ -292,7 +318,7 @@ export function parseCommand(args: readonly string[], parser: Parser): Command {
     input: {
       files: parser.args.length > 0 ? parser.args : undefined,
       filter: text("filter"),
-      runtimes: nameList("runtime", RUNTIMES, text("runtime")),
+      runtimes: runtimeList(text("runtime")),
       minTime: decimal("min-time", text("minTime")),
       minSampleCount: decimal("min-sample-count", text("minSampleCount")),
       contestRepetitionCount: decimal("contest-repetition-count", text("contestRepetitionCount")),

@@ -17,6 +17,7 @@ import {
   flatStats,
   measured,
   onBun,
+  onRuntime,
   processesAt,
   rowIndex,
   type Runtime,
@@ -538,6 +539,51 @@ describe("formatTable", () => {
 
       const nine = lines.findIndex((line) => /^concat\b.*\b9 repetitions$/u.test(line));
       expect(nine).toBeGreaterThan(headingIndex(lines, "bun"));
+    });
+  });
+
+  describe("when two runtime entries ran the same exact version", () => {
+    it("sections each entry under its own heading, its cases and contests under no other", () => {
+      const version = "160.0.8195.19";
+      const [plain, pinned] = ["chromium", "chromium@160"] as const;
+      const runOn = (entry: typeof plain | typeof pinned): Result["runtime"] => ({
+        name: "chromium",
+        version,
+        entry,
+      });
+      const results = [
+        measured("apple", "chromium", flatStats(812)),
+        ...judgedResults("concat", ["join", "loop"]),
+      ].map((result) => onRuntime(result, runOn(plain)));
+      const pinnedResults = [
+        measured("banana", "chromium", flatStats(812)),
+        ...judgedResults("concat", ["join", "loop"]),
+      ].map((result) => onRuntime(result, runOn(pinned)));
+      const contests = [
+        onRuntime(judgedContest("concat", 8, ["join", "loop"]), runOn(plain)),
+        onRuntime(judgedContest("concat", 9, ["join", "loop"]), runOn(pinned)),
+      ];
+
+      const lines = tableLines([...results, ...pinnedResults], contests, {
+        runtimes: [plain, pinned],
+      });
+
+      const heading = `chromium ${version} · Apple M4`;
+      const headings = lines.flatMap((line, index) => (line === heading ? [index] : []));
+      const order = [
+        headings[0] ?? -1,
+        rowIndex(lines, "apple"),
+        lines.findIndex((line) => /^concat\b.*\b8 repetitions$/u.test(line)),
+        headings[1] ?? -1,
+        rowIndex(lines, "banana"),
+        lines.findIndex((line) => /^concat\b.*\b9 repetitions$/u.test(line)),
+      ];
+      expect({
+        headings: headings.length,
+        joinRows: lines.filter((line) => line.startsWith("join ")).length,
+      }).toStrictEqual({ headings: 2, joinRows: 2 });
+      expect(order).not.toContain(-1);
+      expect(order).toStrictEqual(order.toSorted((a, b) => a - b));
     });
   });
 

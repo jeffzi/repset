@@ -4,19 +4,17 @@
  * seeded draw of log ratios, timed in rounds, and prints the median seconds per count.
  *
  *   node --import tsx scripts/design/contests/judge-cost.ts [--repetitions <n>,...] [--rounds <n>]
- *     [--runs <k>] [--seed <n>] [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]]
- *     [--table <name>]
+ *     [--wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/contests/judge-cost.ts --from <dir> [--table <name>]
  *
  * `--repetitions` lists different counts (default 200,800); `--rounds` sets how many accepted
- * rounds the timing holds (default 5); `--runs` sets how many times each round times each count
- * (default 1). `--seed` (default 7) fixes the draw: one draw of log ratios per count, each ratio
- * taken from a SHA-256 of the seed, the count and its place, so two starts with one seed judge the
- * same ratios. The judging's cost depends on their number, not their values.
+ * rounds the timing holds (default 5), each timing each count once. The seed is fixed: one draw of
+ * log ratios per count, each ratio taken from a SHA-256 of the seed, the count and its place, so
+ * every start judges the same ratios. The judging's cost depends on their number, not their values.
  *
- * Rounds follow the rules of `count.ts`'s rounds: `--wait-quiet`, `--allow-loaded` and `--resume`
- * act on each round as they do there, a round rejected for its end load runs again, and one
- * rejected on its third try is lost and a further round takes its place.
+ * Rounds follow the rules of `count.ts`'s rounds: `--wait-quiet` and `--resume` act on each round
+ * as they do there, a round rejected for its end load runs again, and one rejected on its third try
+ * is lost and a further round takes its place.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, is the one `count.ts`
  * keeps, with the seed. The tables, in order:
@@ -38,11 +36,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { signedRankInterval, signedRankP } from "../../../src/judge.js";
+import { ALPHA, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { ALPHA } from "../../../src/schedule.js";
 import { property, thrownMessage } from "../../../src/utils.js";
-import { CONSOLE_OUTPUT, countOption } from "./command.js";
+import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import { rejectedTable, rightAligned, triesOf } from "./count-tables.js";
 import {
   type RoundScript,
@@ -56,8 +53,8 @@ import {
 const PROGRAM = "judge-cost.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} [--repetitions <n>,...] [--rounds <n>] [--runs <k>] [--seed <n>]`,
-  "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
+  `usage: ${PROGRAM} [--repetitions <n>,...] [--rounds <n>] [--wait-quiet]`,
+  "         [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
 
@@ -88,8 +85,6 @@ interface CostInput extends RoundsInput {
 interface Measurement {
   /** In the order given, each different. */
   readonly repetitions: readonly number[];
-  readonly runs: number;
-  readonly seed: number;
   /** One draw of log ratios per count, in the order of `repetitions`. */
   readonly ratios: readonly (readonly number[])[];
 }
@@ -97,6 +92,9 @@ interface Measurement {
 function timingFile(round: number, repetitions: number): string {
   return valueReportFile(round, "repetitions", repetitions);
 }
+
+/** Fixes the draw of log ratios. */
+const SEED = 7;
 
 /** The values a 32-bit digest prefix takes, which scale it to a uniform draw in [0, 1). */
 const UINT32_VALUES = 2 ** 32;
@@ -110,43 +108,32 @@ const RATIO_RANGE = 0.1;
 const MS_PER_SECOND = 1000;
 
 /**
- * Draws `count` log ratios of a few percent, most of them positive, from `seed`: each the same
- * for the same seed, count and place, whatever the other counts drawn.
+ * Draws `count` log ratios of a few percent, most of them positive, from {@link SEED}: each the
+ * same for the same count and place, whatever the other counts drawn.
  *
- * @param seed - The seed.
  * @param count - How many ratios to draw.
  * @returns The ratios.
  */
-function drawnRatios(seed: number, count: number): number[] {
+function drawnRatios(count: number): number[] {
   return Array.from({ length: count }, (_, place) => {
-    const digest = createHash("sha256").update(`${String(seed)}:${String(count)}:${String(place)}`);
+    const digest = createHash("sha256").update(`${String(SEED)}:${String(count)}:${String(place)}`);
     const uniform = digest.digest().readUInt32BE(0) / UINT32_VALUES;
     return (uniform - ZERO_RATIO_DRAW) * RATIO_RANGE;
   });
 }
 
 /**
- * Reads the timing to measure from its options, each at its default when absent.
+ * Reads the timing to measure from its options.
  *
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The timing, its ratios drawn.
- * @throws Error naming the option when `--repetitions` does not hold different whole numbers of 1
- *   or more, `--runs` is not one, or `--seed` is not a whole number.
+ * @throws Error naming `--repetitions` when it does not hold different whole numbers of 1 or more.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  const repetitionsText = valueOf("repetitions") ?? "200,800";
-  const repetitions = repetitionsText.split(",").map((text) => countOption("--repetitions", text));
-  if (new Set(repetitions).size !== repetitions.length) {
-    throw new Error(`--repetitions needs different counts, got ${repetitionsText}`);
-  }
-  const runs = countOption("--runs", valueOf("runs") ?? "1");
-  const seed = countOption("--seed", valueOf("seed") ?? "7", 0);
-  return {
-    repetitions,
-    runs,
-    seed,
-    ratios: repetitions.map((count) => drawnRatios(seed, count)),
-  };
+  const repetitions = distinctOption("--repetitions", valueOf("repetitions") ?? "200,800", (text) =>
+    countOption("--repetitions", text),
+  );
+  return { repetitions, ratios: repetitions.map((count) => drawnRatios(count)) };
 }
 
 /**
@@ -165,8 +152,8 @@ function judgingSeconds(ratios: readonly number[]): number {
 }
 
 /**
- * Runs one try of a round: times each count's judging `runs` times, in the order given, and keeps
- * each count's timings in `dir`.
+ * Runs one try of a round: times each count's judging once, in the order given, and keeps each
+ * count's timing in `dir`.
  *
  * @param measurement - The timing and its ratios.
  * @param dir - The directory that keeps the timings.
@@ -183,16 +170,16 @@ function measureRound(
 ): void {
   for (const [at, count] of measurement.repetitions.entries()) {
     const ratios = measurement.ratios[at] ?? [];
-    let seconds: number[];
+    let seconds: number;
     try {
-      seconds = Array.from({ length: measurement.runs }, () => timeJudging(ratios));
+      seconds = timeJudging(ratios);
     } catch (error) {
       throw new Error(
         `round ${String(round)}, judging ${String(count)} repetitions: ${thrownMessage(error)}`,
         { cause: error },
       );
     }
-    const kept = { repetitions: count, seconds };
+    const kept = { repetitions: count, seconds: [seconds] };
     writeFileSync(join(dir, timingFile(round, count)), `${JSON.stringify(kept)}\n`);
   }
 }
@@ -202,7 +189,7 @@ function measureRound(
  *
  * @param path - The file `--out` kept it in.
  * @param repetitions - The count its name gives.
- * @returns Its seconds, one per run.
+ * @returns Its seconds.
  * @throws Error naming `path` when it cannot be read, is not JSON, or does not hold `repetitions`
  *   and one or more seconds.
  */
@@ -279,14 +266,14 @@ function costScript(timeJudging: TimeJudging): RoundScript<Measurement, TableNam
     program: PROGRAM,
     usage: USAGE,
     defaultRounds: "5",
-    options: ["repetitions", "runs", "seed"],
+    options: ["repetitions"],
     measurementOf,
     tables: TABLES,
     filesOf: (measurement, round) =>
       measurement.repetitions.map((count) => timingFile(round, count)),
     filePattern: TIMING_FILE,
-    headerLines: ({ seed }) => [
-      `# seed ${String(seed)}: one draw of log ratios per repetition count, ` +
+    headerLines: () => [
+      `# seed ${String(SEED)}: one draw of log ratios per repetition count, ` +
         `judged at level ${String(LEVEL)}`,
     ],
     measure: (measurement, dir, round) => {

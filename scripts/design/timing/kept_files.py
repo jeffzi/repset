@@ -61,10 +61,7 @@ def _side(value: object, name: str) -> Side:
         msg = f"{name} {value!r} is not a side"
         raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
     numbers = {key: reports.finite(value[key], f"{name}.{key}") for key in SIDE_FIELDS}
-    calls = value["callsPerSample"]
-    if isinstance(calls, bool) or not isinstance(calls, int):
-        msg = f"{name}.callsPerSample {calls!r} is not a whole number"
-        raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
+    reports.whole(value["callsPerSample"], f"{name}.callsPerSample")
     return Side(numbers["median"], numbers["mean"], numbers["sd"])
 
 
@@ -82,14 +79,6 @@ def _reading(line: Mapping[str, Any]) -> Reading | None:
         return None
     reports.finite(line["clockStepNs"], "clockStepNs")
     return Reading(_side(line["measured"], "measured"), _side(line["empty"], "empty"))
-
-
-def _round(line: Mapping[str, Any]) -> int:
-    value = line["round"]
-    if isinstance(value, bool) or not isinstance(value, int):
-        msg = f"round {value!r} is not a whole number"
-        raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
-    return value
 
 
 def _json_object(text: str) -> dict[str, Any]:
@@ -113,7 +102,7 @@ def _read_kept(path: Path, cell: KeptCell, rounds: Collection[int]) -> None:
         try:
             line = _json_object(text_line)
             reading = _reading(line)
-            accepted = _round(line) in rounds
+            accepted = reports.whole(line["round"], "round") in rounds
         except (ValueError, KeyError, TypeError) as error:
             msg = f"{path} is not a kept file of the probe: line {number}: {error}"
             raise reports.ReportError(msg) from error
@@ -125,7 +114,7 @@ def _read_kept(path: Path, cell: KeptCell, rounds: Collection[int]) -> None:
 
 
 def load_kept(directories: Sequence[Path]) -> dict[CellKey, KeptCell]:
-    """Reads each directory's kept files per directory, runtime and body, as the probe counts them.
+    """Reads each directory's kept files per directory, runtime and body.
 
     A line whose round keeps no `round-NN.json` in its directory is dropped, as the probe drops it.
 

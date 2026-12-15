@@ -5,17 +5,15 @@
  * repset's children get, and keeps every process's reading.
  *
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts [--runtime <a>,<b>]
- *     [--rounds <n>] [--load <n> | --wait-quiet [--allow-loaded]] [--out <dir> [--resume]]
- *     [--table <name>]
+ *     [--rounds <n>] [--load <n> | --wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --from <dir> [--table <name>]
  *
  * `--runtime` lists the runtimes (default node,bun); `--rounds` sets how many accepted rounds the
  * series holds (default 310); each round runs one process per runtime and body, the runtimes in the
  * order given and the bodies in the bench file's order. `--load` keeps that many busy workers
  * running beside every round, as `run.ts` does. Rounds follow the rules of `count.ts`'s rounds:
- * `--wait-quiet`, `--allow-loaded` and `--resume` act on each round as they do there, a round
- * rejected for its end load runs again, and one rejected on its third try is lost and a further
- * round takes its place.
+ * `--wait-quiet` and `--resume` act on each round as they do there, a round rejected for its end
+ * load runs again, and one rejected on its third try is lost and a further round takes its place.
  *
  * A body that throws, or a process that exits non-zero or leaves no reading, is kept as failed with
  * its error and does not stop the series; a process that cannot start does. `--out` keeps, for each
@@ -31,25 +29,23 @@
  * `rejected/<runtime>-<body>.jsonl`, which `--from` and `--resume` never read. No kept file names an
  * absolute path: an error's paths under the repository or `--out` are cut to relative ones.
  *
- * The header, kept as `header.txt` in `--out` and printed before the tables, is the one `count.ts`
- * keeps, with the busy workers and the runtimes. The tables, in order:
+ * The header, kept as `header.txt` in `--out` and printed before the table, is the one `count.ts`
+ * keeps, with the busy workers and the runtimes. The one table, `rejected`, lists each try rejected
+ * for its end load, and each round lost, with each try's start and end load; it prints only when a
+ * round was rejected. `empty_body_ratio.py` reads the kept lines and counts each body's processes.
  *
- * - `processes`: for each runtime and body, the processes kept and how many failed.
- * - `rejected`: each try rejected for its end load, and each round lost, with each try's start and
- *   end load; printed only when a round was rejected.
- *
- * `--table` prints one of them alone, without the header; `--from` prints the same header and
- * tables from a kept directory without measuring. It exits 0 once printed, and 2 on bad arguments,
+ * `--table` prints the table alone, without the header; `--from` prints the same header and table
+ * from a kept directory without measuring. It exits 0 once printed, and 2 on bad arguments,
  * a directory it may not use, an unreadable kept file or header, a wait that ran out, tries spent
  * short of the rounds asked, a process that cannot start, or, once printed, when a process it just
  * measured failed, naming each; `--from` names a kept failed process and still exits 0.
  */
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
-import { aligned, isCount, property } from "../../../src/utils.js";
+import { isCount, property } from "../../../src/utils.js";
 import type { RunEnd } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -59,15 +55,12 @@ import {
   acceptedRounds,
   childRunner,
   errorOf,
-  exitedCleanly,
   failureIn,
   failuresIn,
-  keepProcess,
+  keepRound,
   keptLinesIn,
-  markRound,
   parsedKeptLine,
   type Places,
-  READING_FILE,
   ROUND_FILE,
   roundMarkerFile,
   runtimesOf,
@@ -81,7 +74,7 @@ const runChild = childRunner();
 const PROGRAM = "measure-empty-body-ratio.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} [--runtime <a>,<b>] [--rounds <n>] [--load <n> | --wait-quiet [--allow-loaded]]`,
+  `usage: ${PROGRAM} [--runtime <a>,<b>] [--rounds <n>] [--load <n> | --wait-quiet]`,
   "         [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
@@ -106,7 +99,7 @@ const BODIES = [
   "per-call-nothing",
 ] as const;
 
-const TABLES = ["processes", "rejected"] as const;
+const TABLES = ["rejected"] as const;
 
 type TableName = (typeof TABLES)[number];
 
@@ -211,7 +204,7 @@ function readingIn(written: unknown): KeptOutcome | undefined {
 function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): KeptLine {
   const { round, runtime, body, readingPath } = ratioProcess;
   const written = writtenAt(readingPath);
-  const read = exitedCleanly(end) ? readingIn(written) : undefined;
+  const read = end.status === 0 ? readingIn(written) : undefined;
   const outcome = read ?? {
     measured: null,
     empty: null,
@@ -233,26 +226,17 @@ function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): Ke
  * @throws The error {@link setAsideUnaccepted} throws.
  * @throws The filesystem error from reading or writing the directory.
  */
-async function measureRound(
-  measurement: Measurement,
+function measureRound(
+  { runtimes }: Measurement,
   dir: string,
   round: number,
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
-  setAsideUnaccepted(dir);
-  const readingPath = join(dir, READING_FILE);
-  const places = { root: context.root, dir: resolve(dir) };
-  for (const runtime of measurement.runtimes) {
-    for (const body of BODIES) {
-      await keepProcess(
-        { round, runtime, body, readingPath },
-        context.runProcess,
-        (ratioProcess, end) => keptLineOf(ratioProcess, end, places),
-        join(dir, keptFile(runtime, body)),
-      );
-    }
-  }
-  markRound(dir, round, measurement.runtimes.length * BODIES.length);
+  const processes = runtimes.flatMap((runtime) => BODIES.map((body) => ({ round, runtime, body })));
+  return keepRound(
+    { dir, round, processes },
+    { ...context, lineOf: keptLineOf, fileOf: ({ runtime, body }) => keptFile(runtime, body) },
+  );
 }
 
 /** What one kept line says of its process: both sides and the clock step, or the error. */
@@ -319,56 +303,17 @@ function keptLines(dir: string): KeptLine[] {
   return keptLinesIn(dir, KEPT_FILE, keptLineFrom, keptFile("node", "<body>"));
 }
 
-/** Where `runtime` and `body` sort: by runtime, then in the bench file's order. */
-function rankOf(runtime: string, body: string): number {
-  const bodyIndex = BODIES.findIndex((name) => name === body);
-  return RUNTIMES.findIndex((name) => name === runtime) * (BODIES.length + 1) + bodyIndex;
-}
-
 /**
- * Builds the processes table: for each runtime and body, the processes kept and those that failed.
+ * Reads the rounds `dir` keeps and builds the table's printer.
  *
- * @param lines - Every kept line.
- * @param rounds - How many rounds are kept.
- * @returns The table's lines, headed by the count of accepted rounds.
- */
-function processesTable(lines: readonly KeptLine[], rounds: number): string[] {
-  const groups = [...Map.groupBy(lines, ({ runtime, body }) => `${runtime} ${body}`).values()];
-  const rows = groups
-    .map((group) => {
-      const [first] = group;
-      const runtime = first?.runtime ?? "";
-      const body = first?.body ?? "";
-      const failed = group.filter(({ error }) => error !== null).length;
-      return {
-        rank: rankOf(runtime, body),
-        cells: [runtime, body, String(group.length), String(failed)],
-      };
-    })
-    .toSorted((left, right) => left.rank - right.rank)
-    .map(({ cells }) => cells);
-  return [
-    `# one process per runtime and body each round, over ${String(rounds)} accepted rounds`,
-    ...aligned(["runtime", "body", "processes", "failed"], rows),
-  ];
-}
-
-/**
- * Reads what `dir` keeps and builds each table's printer.
- *
- * @param dir - The directory `--out` kept the lines in.
+ * @param dir - The directory `--out` kept the rounds in.
  * @param header - The header kept in `dir`.
- * @returns Each table's printer by name; one prints no line when it has none.
- * @throws Error naming the kept file that is missing or unreadable (see {@link keptLines}).
+ * @returns The table's printer, which prints no line when no round was rejected.
  * @throws The filesystem error from listing `dir`.
  */
 function tablesOf(dir: string, header: string): Record<TableName, () => string[]> {
-  const lines = keptLines(dir);
   const accepted = acceptedRounds(dir);
-  return {
-    processes: () => processesTable(lines, accepted.size),
-    rejected: () => rejectedTable(accepted, triesOf(header)),
-  };
+  return { rejected: () => rejectedTable(accepted, triesOf(header)) };
 }
 
 /**
@@ -426,7 +371,7 @@ function ratioScript(input: RatioInput): RoundScript<Measurement, TableName> {
 }
 
 /**
- * Runs the series the arguments ask for, or reads a kept one, and prints its tables (see the module
+ * Runs the series the arguments ask for, or reads a kept one, and prints its table (see the module
  * comment).
  *
  * @param args - The command's arguments.

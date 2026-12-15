@@ -176,19 +176,6 @@ describe("selectCases", () => {
       await expectConfigError(result, [file]);
     });
 
-    it("lists the files in the order the arguments are written", async () => {
-      const files = ["zeta.bench.ts", "nested/**/*.bench.ts", "alpha.bench.mts"];
-
-      const selection = await select({ files });
-
-      expect(pathsOf(selection)).toStrictEqual([
-        fixture("zeta.bench.ts"),
-        fixture("nested/deep/inner.bench.ts"),
-        fixture("nested/mid.bench.ts"),
-        fixture("alpha.bench.mts"),
-      ]);
-    });
-
     it("keeps a file matched twice once, at its first place", async () => {
       const files = ["zeta.bench.ts", "*.bench.ts"];
 

@@ -84,7 +84,7 @@ body a call of its own without adding time.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:232`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:233`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
@@ -106,7 +106,7 @@ nearest whole step.
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
-nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:162-164`), so
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:166-168`), so
 a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
 through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
 samples span 200 clock steps only when the count is large enough.
@@ -128,7 +128,7 @@ every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift un
 ruled out there.
 
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
-count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:190-204`). The next sample
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:194-208`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
 shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
 clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
@@ -160,7 +160,7 @@ Calibration, lightly loaded and on the runner:
 
 ```text
 Calibration: calls per sample, median sample's span in clock steps, warmup, timing
-runtime  body               n    calls  span   lowest  warmup    max     ms    count
+runtime  body               n    calls  span   lowest  warmup    max     ms
 bun      aa-100us           200  1      3724   3630    1616      1652    1000
 bun      aa-1us             200  7      214.4  214.4   27995.5   28037   1000
 bun      aa-50ns            200  72     204.3  201.2   29319     29665   1000
@@ -186,7 +186,7 @@ node     aa-setup-per-call  200  4      240.9  237.8   1000      1000    1000
 
 ```text
 Calibration: calls per sample, median sample's span in clock steps, warmup, timing
-runtime  body               n    calls  span   lowest  warmup    max     ms    count
+runtime  body               n    calls  span   lowest  warmup    max     ms
 bun      aa-100us           200  1      3527   735.6   1701      1986    1000
 bun      aa-1us             200  7      217.5  204.6   27484.5   39239   1000
 bun      aa-50ns            200  68     205.3  199.6   29310.5   202473  1000
@@ -430,7 +430,7 @@ spans under 200 clock steps. It grows the count and times again, up to three att
 clock steps during timing. repset checks each attempt after it ends, outside the timing loop. An
 attempt whose median sample spans under 200 clock steps is discarded. So is one that filled its
 buffer before both `minTime` and `minSampleCount` had passed; an attempt that fills it later is kept
-(`isKept`, `src/measure/sampler.ts:443-451`). The count grows from that attempt's shortest sample,
+(`isKept`, `src/measure/sampler.ts:447-455`). The count grows from that attempt's shortest sample,
 and repset collects and times again. A third short attempt fails the case in phase `calibration`. So
 does a count that would pass a cap set by the shortest body repset can time, 0.1 ns per call.
 
@@ -642,8 +642,8 @@ walk-objects  node     repset     100        3513.67  0
 ```text
 # slow counts against repset: Fisher's p, power at 0.05/2, rounds for 80 % power
 body          runtime  variant    slow      repset    p     power  rounds
-square-roots  node     full-only  0 of 100  0 of 100  1.00  0.000  200
-walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  200
+square-roots  node     full-only  0 of 100  0 of 100  1.00  0.000  >200
+walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  >200
 ```
 
 <!-- /docs -->
@@ -1247,13 +1247,13 @@ walk-objects  node     repset            100        3513.67  0
 ```text
 # slow counts against repset: Fisher's p, power at 0.05/8, rounds for 80 % power
 body          runtime  variant           slow       repset    p        power  rounds
-square-roots  bun      collection-first  0 of 100   0 of 100  1.00     0.000  200
-square-roots  bun      empty-first       0 of 100   0 of 100  1.00     0.000  200
-walk-objects  bun      collection-first  0 of 100   0 of 100  1.00     0.000  200
-walk-objects  bun      empty-first       0 of 100   0 of 100  1.00     0.000  200
-square-roots  node     collection-first  0 of 100   0 of 100  1.00     0.000  200
-square-roots  node     empty-first       0 of 100   0 of 100  1.00     0.000  200
-walk-objects  node     collection-first  4 of 100   0 of 100  0.121    0.019  200
+square-roots  bun      collection-first  0 of 100   0 of 100  1.00     0.000  >200
+square-roots  bun      empty-first       0 of 100   0 of 100  1.00     0.000  >200
+walk-objects  bun      collection-first  0 of 100   0 of 100  1.00     0.000  >200
+walk-objects  bun      empty-first       0 of 100   0 of 100  1.00     0.000  >200
+square-roots  node     collection-first  0 of 100   0 of 100  1.00     0.000  >200
+square-roots  node     empty-first       0 of 100   0 of 100  1.00     0.000  >200
+walk-objects  node     collection-first  4 of 100   0 of 100  0.121    0.019  >200
 walk-objects  node     empty-first       15 of 100  0 of 100  3.46e-5  0.973  75
 ```
 
@@ -1381,8 +1381,8 @@ the child exited before the send called back.
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:394`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/child.ts:136`).
+collector (`exposedGc`, `src/measure/measure.ts:393`). A child that runs a case once, without timing
+it, needs none (`runOnce`, `src/answer.ts:125`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -1395,8 +1395,8 @@ read a different heap ([vision principle 8, Diagnose loudly](../../VISION.md#pri
 
 A child process loads only what measuring needs: the measuring code, the `bench` function, the code
 that talks to the parent, a few generic helpers and Node built-ins. A benchmark file that imports
-`bench` from the package entry also loads `options.js`, since the entry exports its `defineConfig`
-(`src/index.ts:2`). `options.js` imports `node:fs`, `node:path` and `node:url`.
+`bench` from the package entry also loads the entry itself, which imports only the `bench` function
+at run time (`src/index.ts:9`). The code that reads config files stays out of the child.
 
 **Why.** Under Bun, loaded module code moves timed calls even when it never runs, in either
 direction. No report set holds that measurement, so its size is on the list of figures
@@ -1410,7 +1410,7 @@ On Node, repset counts the `gc` performance entries that fall inside the timing 
 two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
 minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
 parts of a collection, not collections of their own, so it leaves them out
-(`src/measure/collections.ts:8-21,99-102`). Under Bun, it counts none.
+(`src/measure/collections.ts:8-21,101-104`). Under Bun, it counts none.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 so repset starts no observer there and reports no collections.

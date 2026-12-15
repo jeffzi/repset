@@ -61,15 +61,18 @@ describe("READING_BODIES", () => {
 });
 
 describe("a body that returns its result", () => {
-  it.each(["object", "array", "past-young"])("%s returns a value after its setup", (name) => {
-    const body = bodyNamed([...BODIES, ...READING_BODIES], name);
+  it.each([
+    { name: "object", value: { a: VALUES_SUM, b: 1 } },
+    { name: "array", value: Array.from({ length: 1024 }, () => 0) },
+  ])("$name returns the value it builds", ({ name, value }) => {
+    const result = callOf(bodyNamed(BODIES, name));
 
-    expect(callOf(body)).toBeDefined();
+    expect(result).toStrictEqual(value);
   });
 });
 
 describe("a body that keeps its result in the sink", () => {
-  it.each(["per-call", "pairs", "array-1024", "call-1024"])("%s runs after its setup", (name) => {
+  it.each(["per-call", "pairs", "array-1024", "call-1024"])("%s returns nothing", (name) => {
     const body = bodyNamed([...BODIES, ...READING_BODIES], name);
 
     expect(callOf(body)).toBeUndefined();

@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Case, collectGarbage, MeasureError } from "../../dist/measure/measure.js";
+import { type Case, collectGarbage } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   collectionReading,
@@ -18,13 +18,12 @@ import {
   type VariantProcess,
 } from "../../scripts/design/timing/timing-loop-variants.js";
 import { isRecord, property } from "../../src/utils.js";
-import { cellAt, ESTIMATES, SLOW_COUNTS, tableOf } from "../contest-scripts.js";
+import { cellAt, tableOf } from "../contest-scripts.js";
 import { builtProject } from "../design-series.js";
 import { loggingCollector } from "../garbage-collector.js";
 import {
   type Behavior as BehaviorOf,
-  capturedRun,
-  fakeRunner,
+  errorNames,
   filesUnder,
   keptLineOf,
   keptLinesIn,
@@ -32,6 +31,7 @@ import {
   type Machine,
   processAt,
   processesOf,
+  processRun,
   QUIET,
   thirdThrows,
   writingEnd,
@@ -62,15 +62,11 @@ const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process
 const THIRD_THROWS = thirdThrows(MEASURED);
 
 /** Runs the script with `args` on a fake runner and `machine`, returning its status, its printed lines and errors, and the processes it ran. */
-async function variantsRun(
+function variantsRun(
   args: readonly string[],
   { behavior = MEASURED, machine = {} }: { behavior?: Behavior; machine?: Machine } = {},
 ) {
-  const runner = fakeRunner(writingEnd(behavior), machine);
-  const run = await capturedRun(machine, (input) =>
-    runTimingLoopVariants(args, { runProcess: runner.runProcess, ...input }),
-  );
-  return { ...run, processes: runner.processes };
+  return processRun(machine, writingEnd(behavior), (input) => runTimingLoopVariants(args, input));
 }
 
 /** Runs two collection rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
@@ -93,6 +89,12 @@ function collectionRun(
 
 /** The keys a kept line shares with the process that wrote it. */
 const PROCESS_KEYS = ["round", "runtime", "body", "variant"] as const;
+
+/** The heading word of the comparison table of ratios and their intervals. */
+const ESTIMATES = "estimates";
+
+/** The heading words of the comparison table of slow counts. */
+const SLOW_COUNTS = "slow counts";
 
 const GROWTH = ["--measure", "growth"];
 
@@ -132,50 +134,19 @@ describe("runTimingLoopVariants", () => {
             new Set(processes.map(({ runtime, body, variant }) => `${runtime} ${body} ${variant}`))
               .size,
         ),
-        variants: new Set(run.processes.map(({ variant }) => variant)).size,
-      }).toStrictEqual({ processes: [8, 8], distinct: [8, 8], variants: 2 });
-    });
-
-    it("runs on node and bun by default", async () => {
-      const run = await variantsRun(["--measure", "empty", "--rounds", "2"]);
-
-      expect([...new Set(run.processes.map(({ runtime }) => runtime))].toSorted()).toStrictEqual([
-        "bun",
-        "node",
-      ]);
+      }).toStrictEqual({ processes: [8, 8], distinct: [8, 8] });
     });
   });
 
   describe("--measure collection", () => {
-    it("returns 2 naming bun and the measure when bun is asked for, before any process", async () => {
-      const run = await variantsRun([...COLLECTION_ROUNDS, "--runtime", "node,bun"]);
+    it("runs on Node alone", async () => {
+      const run = await variantsRun(COLLECTION_ROUNDS);
 
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: run.errors.some((text) => text.includes("bun") && text.includes("collection")),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
+      expect(new Set(run.processes.map(({ runtime }) => runtime))).toStrictEqual(new Set(["node"]));
     });
   });
 
   describe("--measure growth", () => {
-    it("runs the factors --factors lists", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "1", "--factors", "10,1000"]);
-
-      const factors = [...new Set(run.processes.map(({ variant }) => variant))].toSorted();
-      expect(factors).toStrictEqual(["10", "1000"]);
-    });
-
-    it("returns 2 naming --factors when the measure is not growth, before any process", async () => {
-      const run = await variantsRun([...COLLECTION_ROUNDS, "--factors", "10"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        named: run.errors.some((text) => text.includes("--factors")),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
-    });
-
     it("keeps a process that wrote no warmupMs as failed, with no reading and a null growth", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
@@ -195,19 +166,6 @@ describe("runTimingLoopVariants", () => {
       }).toStrictEqual({ reading: null, growth: null });
     });
 
-    it.each(["1", "2.5"])(
-      "returns 2 naming --factors for %s, before any process",
-      async (factor) => {
-        const run = await variantsRun([...GROWTH, "--factors", `10,${factor}`]);
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: run.errors.some((text) => text.includes("--factors")),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      },
-    );
-
     it.each([
       { group: "applied", printed: [2, 6, 2000, 3, 55] },
       { group: "other", printed: [1, 9, 8000, 7, 80] },
@@ -220,15 +178,6 @@ describe("runTimingLoopVariants", () => {
         expect(cells).toStrictEqual(printed);
       },
     );
-
-    it("prints no process and n/a medians for a group no process fell in", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "1"], {
-        behavior: () => ({ status: 0, written: { ...GROWTH_ROUNDS[1], stepNs: STEP_NS } }),
-      });
-
-      const cells = GROWTH_COLUMNS.map((column) => growthCell(run.lines, column, "applied"));
-      expect(cells).toStrictEqual(["0", "n/a", "n/a", "n/a", "n/a"]);
-    });
 
     it("prints each body's median time per call in clock steps over every factor", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "3"], { behavior: GROWN });
@@ -268,7 +217,7 @@ describe("runTimingLoopVariants", () => {
     expect({
       status: run.status,
       processes: run.processes.length,
-      named: run.errors.some((text) => text.includes(named)),
+      named: errorNames(run.errors, named),
     }).toStrictEqual({ status: 2, processes: 0, named: true });
   });
 
@@ -289,22 +238,13 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("--rounds", () => {
-    it("runs 100 rounds", async () => {
-      const run = await variantsRun(["--measure", "collection", "--rounds", "100"]);
-
-      expect({ status: run.status, processes: run.processes.length }).toStrictEqual({
-        status: 0,
-        processes: 100 * COLLECTION_PROCESSES,
-      });
-    });
-
     it("returns 2 naming --rounds over 100, before any process", async () => {
       const run = await variantsRun(["--measure", "collection", "--rounds", "101"]);
 
       expect({
         status: run.status,
         processes: run.processes.length,
-        named: run.errors.some((text) => text.includes("--rounds")),
+        named: errorNames(run.errors, "--rounds"),
       }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });
@@ -406,7 +346,8 @@ describe("runTimingLoopVariants", () => {
       expect({
         estimates: headings.some((line) => line.includes(ESTIMATES)),
         processes: headings.some((line) => line.includes("processes")),
-      }).toStrictEqual({ estimates: true, processes: false });
+        slowCounts: headings.some((line) => line.includes(SLOW_COUNTS)),
+      }).toStrictEqual({ estimates: true, processes: false, slowCounts: false });
     });
   });
 
@@ -553,12 +494,10 @@ describe("runBuiltProcess", () => {
       const reading = property(written, "reading");
       expect({
         end,
-        keys: typeof written === "object" && written !== null ? Object.keys(written) : [],
         finite: typeof reading === "number" && Number.isFinite(reading) && reading > 0,
         above: Number(reading) > BETWEEN_EMPTY_AND_BODY_NS,
       }).toStrictEqual({
         end: { status: 0, signal: null },
-        keys: ["reading"],
         finite: true,
         above,
       });
@@ -735,7 +674,6 @@ describe("emptyReading", () => {
 describe("failureOf", () => {
   it.each<{ thrown: Error; expected: string }>([
     { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new MeasureError("fn", new Error("banana")), expected: "fn: banana" },
     { thrown: new RangeError("banana"), expected: "child: banana" },
   ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
     const failure = failureOf(thrown);

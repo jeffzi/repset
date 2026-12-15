@@ -74,27 +74,13 @@ def untied_cdf(n: int, c: int) -> Fraction:
 
 
 def scipy_untied_p(n: int, c: int) -> float:
-    """Returns scipy's exact two-sided p for ranks 1..n whose negative rank sum is c.
-
-    Args:
-        n: The number of ranks.
-        c: The negative rank sum.
-
-    Returns:
-        scipy's exact two-sided `wilcoxon` p value for those signed ranks.
-
-    Raises:
-        ValueError: When no subset of ranks 1..n sums to c.
-    """
+    """Returns scipy's exact two-sided p for ranks 1..n whose negative rank sum is c."""
     values = list(range(1, n + 1))
     remaining = c
     for r in range(n, 0, -1):
         if r <= remaining:
             values[r - 1] = -r
             remaining -= r
-    if remaining != 0:
-        msg = f"{c} is not a sum of distinct ranks up to {n}"
-        raise ValueError(msg)
     return float(stats.wilcoxon(values, method="exact").pvalue)
 
 
@@ -109,8 +95,7 @@ def critical(n: int, level: float) -> int:
         level: The confidence level, such as 0.95.
 
     Returns:
-        The largest c whose two-sided untied tail stays within 1 - level, or 0 when no exact
-        interval exists at this n and level.
+        The largest c for which the two-sided untied tail at c - 1 stays within 1 - level.
 
     Raises:
         RuntimeError: When scipy's exact p value disagrees with the untied tail.
@@ -122,13 +107,12 @@ def critical(n: int, level: float) -> int:
             found = c
         else:
             break
-    if found:
-        for c in (found - 1, found):
-            ours = min(1.0, float(2 * untied_cdf(n, c)))
-            theirs = scipy_untied_p(n, c)
-            if abs(ours - theirs) > SCIPY_AGREEMENT_RTOL * theirs:
-                msg = f"n = {n}, c = {c}: our p {ours} disagrees with scipy's {theirs}"
-                raise RuntimeError(msg)
+    for c in (found - 1, found):
+        ours = min(1.0, float(2 * untied_cdf(n, c)))
+        theirs = scipy_untied_p(n, c)
+        if abs(ours - theirs) > SCIPY_AGREEMENT_RTOL * theirs:
+            msg = f"n = {n}, c = {c}: our p {ours} disagrees with scipy's {theirs}"
+            raise RuntimeError(msg)
     return found
 
 
@@ -144,15 +128,13 @@ def p_value(d: list[float]) -> float:
         d: The differences.
 
     Returns:
-        The two-sided exact p value, or 1.0 when every difference is zero.
+        The two-sided exact p value.
 
     Raises:
         RuntimeError: When n is past `SCIPY_EXACT_MAX_N` and scipy's p is not above
             `MIN_P_PAST_EXACT_MAX_N`, or when the untied p disagrees with scipy's.
     """
     nonzero = np.array([x for x in d if x != 0])
-    if len(nonzero) == 0:
-        return 1.0
     magnitudes = np.abs(nonzero)
     ranks = stats.rankdata(magnitudes)
     if len(np.unique(magnitudes)) == len(magnitudes):
@@ -192,25 +174,22 @@ def case(name: str, d: list[float]) -> Case:
         d: The case's differences.
 
     Returns:
-        The case, with its interval at `LEVEL` when an exact one exists at this n.
+        The case, with its interval at `LEVEL`.
 
     Raises:
         RuntimeError: When scipy's exact p value disagrees with the untied tail at a critical
-            value, or when n is past `SCIPY_EXACT_MAX_N` and scipy's p is not above
-            `MIN_P_PAST_EXACT_MAX_N`.
+            value or with the case's own untied p, or when n is past `SCIPY_EXACT_MAX_N` and
+            scipy's p is not above `MIN_P_PAST_EXACT_MAX_N`.
     """
     w = walsh(d)
     m = len(w)
-    intervals: list[Interval] = []
     c = critical(len(d), LEVEL)
-    if c:
-        intervals.append({"level": LEVEL, "low": w[c - 1], "high": w[m - c]})
     return {
         "name": name,
         "differences": d,
         "p": p_value(d),
         "estimate": statistics.median(w),
-        "intervals": intervals,
+        "intervals": [{"level": LEVEL, "low": w[c - 1], "high": w[m - c]}],
     }
 
 

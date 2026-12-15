@@ -1,5 +1,5 @@
 Calibration: calls per sample, median sample's span in clock steps, warmup, timing
-runtime  body              n   calls  span   lowest  warmup  max    ms    count
+runtime  body              n   calls  span   lowest  warmup  max    ms
 bun      counter           59  3822   203.2  202.2   29543   29723  1000
 bun      nothing           0   n/a    n/a    n/a     n/a     n/a    n/a
 bun      object-1          59  2702   205.3  204.3   22654   23124  1000

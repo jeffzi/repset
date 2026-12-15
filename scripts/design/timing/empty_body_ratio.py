@@ -7,7 +7,7 @@ Give it the `--out` directories of `measure-empty-body-ratio.ts`: each holds, pe
 body's (`empty`), or the process's `error`. Each directory holds one CPU and load, so a body on one
 runtime in one directory is a cell, never pooled with another directory's; a row names its
 directory by its last path component. A line counts only when its round keeps a `round-NN.json` in
-that directory, as the probe counts it. The header and the `rejected/` folder are not read.
+that directory, the mark of an accepted round. The header and the `rejected/` folder are not read.
 `--table <name>` prints one table alone; with no `--table`, every table prints, the confirmation
 only when `--decision` is given:
 
@@ -335,10 +335,7 @@ def contradicting_count(processes: int, counts: int) -> int:
     Returns:
         k, from 1 to `processes` + 1.
     """
-    level = CONFIRMATION_LEVEL / counts
-    return next(
-        k for k in range(processes + 2) if stats.binom.sf(k - 1, processes, TAIL_SHARE) <= level
-    )
+    return int(stats.binom.isf(CONFIRMATION_LEVEL / counts, processes, TAIL_SHARE)) + 1
 
 
 def _removed_runtimes(placement: Placement) -> set[str]:
@@ -379,42 +376,20 @@ def _counts(
     decided_runtimes = _removed_runtimes(decided)
     counted = []
     for directory, runtime in cell_locations(other.cells):
-        nothing = other.cells.get((directory, runtime, kind.nothing))
-        if nothing is not None and nothing.readings:
-            ratios = list(map(ratio_of, nothing.readings))
-            counted.append(
-                (
-                    directory,
-                    runtime,
-                    kind.nothing,
-                    sum(ratio >= threshold for ratio in ratios),
-                    len(ratios),
-                )
-            )
-        other_pure = other.pure.get((directory, runtime))
-        if kind.pure and other_pure and other_pure.on_removed_side and runtime in decided_runtimes:
-            ratios = list(map(ratio_of, other_pure.removed))
-            counted.append(
-                (
-                    directory,
-                    runtime,
-                    kind.pure,
-                    sum(ratio >= threshold for ratio in ratios),
-                    len(ratios),
-                )
-            )
-        placing = other.cells.get((directory, runtime, kind.placing))
-        if placing is not None and placing.readings:
-            ratios = list(map(ratio_of, placing.readings))
-            counted.append(
-                (
-                    directory,
-                    runtime,
-                    kind.placing,
-                    sum(ratio < threshold for ratio in ratios),
-                    len(ratios),
-                )
-            )
+        bodies = {
+            body: cell.readings
+            for body in (kind.nothing, kind.placing)
+            if (cell := other.cells.get((directory, runtime, body))) is not None
+        }
+        pure = other.pure.get((directory, runtime))
+        if kind.pure and pure and pure.on_removed_side and runtime in decided_runtimes:
+            bodies[kind.pure] = pure.removed
+        for body in filter(None, (kind.nothing, kind.pure, kind.placing)):
+            readings = bodies.get(body)
+            if readings:
+                at_or_above = sum(ratio_of(reading) >= threshold for reading in readings)
+                wrong = len(readings) - at_or_above if body == kind.placing else at_or_above
+                counted.append((directory, runtime, body, wrong, len(readings)))
     return counted
 
 

@@ -6,24 +6,20 @@
  *   runs a contender failed in counted apart; the realized gap over every repetition of every run,
  *   with the per-repetition spread, the repetitions far from that gap, and each tied run's
  *   per-repetition ratios.
- * - `floors`: per floor factor, the windows of the default repetition count in every run, how many
- *   show a verdict at that factor (the window's test passes and its estimate clears the timer floor
- *   at that factor), how many of those name `base` as slower, and the exact 95 % upper bound on that
- *   wrong share.
+ * - `floors`: per floor factor (1, 1.25, 1.5 and 2 timer resolutions per call; 1.25 is the judge's
+ *   own floor), the windows of the default repetition count in every run, how many show a verdict at
+ *   that factor (the window's test passes and its estimate clears the timer floor at that factor),
+ *   how many of those name `base` as slower, and the exact 95 % upper bound on that wrong share.
  *
- *   node --import tsx scripts/design/contests/analyze-gaps.ts [--floor-factors <list>]
- *     [--table <name>] <report.json>...
+ *   node --import tsx scripts/design/contests/analyze-gaps.ts [--table <name>] <report.json>...
  *
- * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to show a
- * verdict (default `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table
- * alone.
+ * `--table` prints that table alone.
  */
 import { parseArgs } from "node:util";
 
-import { hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
+import { ALPHA, hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
-import { ALPHA } from "../../../src/schedule.js";
 import { aligned, pText, wrapped } from "../../../src/utils.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 import {
@@ -31,9 +27,8 @@ import {
   type AnalysisOptions,
   cellName,
   clearsFloor,
-  DEFAULT_FLOOR_FACTORS,
-  DEFAULT_WINDOW,
   estimateLine,
+  FLOOR_FACTORS,
   percent,
   percentOf,
   type ReadReport,
@@ -61,7 +56,7 @@ const TABLES = ["calls", "floors"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-const USAGE = "usage: analyze-gaps.ts [--floor-factors <list>] [--table <name>] <report.json>...";
+const USAGE = "usage: analyze-gaps.ts [--table <name>] <report.json>...";
 
 /** How a contest called its pair, against the contender known to be faster. */
 type GapCall = "faster" | "slower" | "tie" | "failed";
@@ -126,9 +121,7 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
   const call = callOf(pair, base.id);
   cell.calls[call] += 1;
   const resolution = resolutionPerCall(base, slow);
-  cell.windows.push(
-    ...readWindows(ratios, DEFAULT_WINDOW).map((window) => ({ window, resolution })),
-  );
+  cell.windows.push(...readWindows(ratios).map((window) => ({ window, resolution })));
   if (pair === undefined) return;
   cell.ratios.push(...ratios);
   if (call === "tie") {
@@ -204,12 +197,11 @@ function cellLines(key: string, cell: Cell): string[] {
  * factor's floor, those naming `base` slower, and the exact bound on that wrong share.
  *
  * @param cells - The contests, keyed by runtime and name.
- * @param factors - The timer resolutions per call a window's gap must exceed.
  * @returns The table's lines.
  */
-function floorsTable(cells: ReadonlyMap<string, Cell>, factors: readonly number[]): string[] {
+function floorsTable(cells: ReadonlyMap<string, Cell>): string[] {
   const rows = [...cells].flatMap(([key, cell]) =>
-    factors.map((factor) => {
+    FLOOR_FACTORS.map((factor) => {
       const verdicts = cell.windows.filter(({ window, resolution }) =>
         clearsFloor(window, factor, resolution),
       );
@@ -231,7 +223,7 @@ function floorsTable(cells: ReadonlyMap<string, Cell>, factors: readonly number[
  * Analyzes the reports of the known-gaps and floor benches.
  *
  * @param reports - The reports, one per run, each with the path it was read from.
- * @param options - The floor factors and the one table to print.
+ * @param options - The one table to print.
  * @returns The run count and each run's path, then each table, or the one asked for, under its
  *   name.
  * @throws Error listing the tables' names when the table asked for is none of them.
@@ -243,7 +235,7 @@ export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOpt
   const cells = cellsOf(reports);
   const tables: Record<TableName, () => string[]> = {
     calls: () => [...cells].flatMap(([key, cell]) => cellLines(key, cell)),
-    floors: () => floorsTable(cells, options.floorFactors),
+    floors: () => floorsTable(cells),
   };
   return [
     `# ${reports.length} runs`,
@@ -258,7 +250,7 @@ export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOpt
  * @param args - The arguments after the script's path.
  * @returns The options.
  * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
- * @throws Error When a floor factor is not a number above 0, or no report is named.
+ * @throws Error When no report is named.
  * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseGapsArgs(args: readonly string[]): AnalysisOptions {
@@ -266,12 +258,10 @@ function parseGapsArgs(args: readonly string[]): AnalysisOptions {
     args: [...args],
     allowPositionals: true,
     options: {
-      "floor-factors": { type: "string", default: DEFAULT_FLOOR_FACTORS },
       table: { type: "string" },
     },
   });
   return analysisOptions(TABLES, {
-    floorFactors: parsed.values["floor-factors"],
     table: parsed.values.table,
     paths: parsed.positionals,
   });

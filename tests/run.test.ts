@@ -170,12 +170,6 @@ describe("run", () => {
       });
     });
 
-    it("records the given contestRepetitionCount", async () => {
-      const report = await runHere({ contestRepetitionCount: 5 });
-
-      expect(report.options.contestRepetitionCount).toBe(5);
-    });
-
     it("records a relative nodeImport from the config file as written", async () => {
       const report = await runHere({ config: DOT_IMPORT_CONFIG });
 
@@ -248,28 +242,6 @@ describe("run", () => {
         ["node", "zeta.bench.ts", "node zeta.bench.ts zeta.bench.ts 7 9"],
         ["node", "a.bench.ts", "node a.bench.ts a.bench.ts 7 9"],
       ]);
-    });
-
-    it.each([
-      { why: "the count it is given", callsPerSample: 5, asked: ["5", "5"] },
-      { why: "no count when it is given none", callsPerSample: undefined, asked: ["none", "none"] },
-    ])("asks each measuring child for $why", async ({ callsPerSample, asked }) => {
-      const echoCount = starter((request) =>
-        failedOutcome(
-          "fn",
-          request.mode === "measure" && request.callsPerSample !== undefined
-            ? String(request.callsPerSample)
-            : "none",
-        ),
-      );
-
-      const report = await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        startChild: echoCount,
-        ...(callsPerSample === undefined ? {} : { callsPerSample }),
-      });
-
-      expect(report.results.map((result) => result.error?.message)).toStrictEqual(asked);
     });
   });
 

@@ -43,11 +43,13 @@ jobs:
         run: task test
 
       # The diff first: a rewritten file also fails check's coverage step with misleading advice.
+      # --intent-to-add makes it show the files check created too, such as a new design table.
       - name: Check
         if: runner.os == 'Linux'
         run: |
           status=0
           task check || status=$?
+          git add --intent-to-add --all
           git diff --exit-code
           exit "$status"
 
@@ -101,20 +103,18 @@ jobs:
       - name: Timing gate
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$EVENT" = pull_request ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             base=$(git rev-parse --verify 'HEAD^1^{commit}')
-          elif [ "$REF" = refs/heads/main ]; then
+          elif [ "$GITHUB_REF" = refs/heads/main ]; then
             if ! base=$(git rev-parse --verify --quiet "$BEFORE^{commit}"); then
               echo "::error::the push's previous tip $BEFORE does not resolve to a commit"
               exit 1
             fi
           else
             if ! base=$(git merge-base origin/main HEAD); then
-              echo "::error::no merge base with origin/main for $REF"
+              echo "::error::no merge base with origin/main for $GITHUB_REF"
               exit 1
             fi
           fi

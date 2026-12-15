@@ -150,11 +150,8 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
  *   be written.
  */
 export function generateTables(generation: Generation): number {
-  let failed = false;
-  for (const table of generation.tables) {
-    if (!generateTable(generation, table)) failed = true;
-  }
-  return failed ? 2 : 0;
+  const results = generation.tables.map((table) => generateTable(generation, table));
+  return results.includes(false) ? 2 : 0;
 }
 
 /** A table of `script` per name in `tables`, each read from `name` with `args`. */
@@ -180,9 +177,7 @@ const AA_SETS = ["aa-m2-light-1", "aa-m2-light-2", "aa-m2-load8", "aa-m2-load16"
 const EMPTY_BODY_CELLS = ["m2-light", "m2-load16", "runner"];
 const BENCH_SETS = ["empty-body-ratio-bench-m2", "empty-body-ratio-bench-runner"];
 
-const COUNT_TABLES = ["counts", "ratios", "rounds", "rejected"];
-const VARIANT_TABLES = ["processes", "estimates", "slow-counts", "rejected"];
-const TOP_LEVEL_AWAIT_TABLES = ["processes", "estimates", "rounds", "rejected"];
+const COUNT_TABLES = ["counts", "ratios"];
 
 /** One set per runtime and `count.bench.ts` case, named `<kind>-<runtime>-<case>`. */
 function countSets(kind: string, cases: readonly string[]): string[] {
@@ -239,77 +234,60 @@ function cellsOf(set: string): Argument[] {
   return EMPTY_BODY_CELLS.map((path) => ({ set, path }));
 }
 
-/** The probe's own tables per cell of `set`, and `empty_body_ratio.py`'s over its cells. */
-function probeTables(
-  set: string,
-  analysis: readonly string[],
-  extra: readonly Argument[],
-): DesignTable[] {
-  return [
-    ...EMPTY_BODY_CELLS.flatMap((path) =>
-      tablesOf(
-        `${TIMING}/measure-empty-body-ratio.ts`,
-        ["processes", "rejected"],
-        `${set}-${path}`,
-        ["--from", { set, path }],
-      ),
-    ),
-    ...tablesOf(`${TIMING}/empty_body_ratio.py`, analysis, set, [...cellsOf(set), ...extra]),
-  ];
-}
-
-/** The tables of the sets a pilot sized, and of their pilots. */
-function pilotedTables(prefix: string): DesignTable[] {
-  return [
-    ...COUNT_PAIR_SETS.flatMap((set) =>
-      keptTables(`${CONTESTS}/count.ts`, COUNT_TABLES, `${prefix}${set}`),
-    ),
-    ...VARIANT_SETS.flatMap((set) =>
-      keptTables(`${TIMING}/timing-loop-variants.ts`, VARIANT_TABLES, `${prefix}${set}`),
-    ),
-    ...keptTables(
-      `${TIMING}/top-level-await.ts`,
-      TOP_LEVEL_AWAIT_TABLES,
-      `${prefix}top-level-await`,
-    ),
-  ];
-}
-
-/** Every table the design records embed. */
+/**
+ * The tables the design records and the sets' READMEs embed, the same tables of the other sets but the
+ * pilots, and the tables of the sets still to be measured, which no document embeds yet.
+ */
 const TABLES: readonly DesignTable[] = [
   ...tablesOf(`${CONTESTS}/simulate.py`, ["1", "4", "5", "8"], `seed-${SEED}`, ["--seed", SEED]),
   ...AA_SETS.flatMap((set) => aaTables(set)),
   ...["gaps-m2", "floor-m2"].flatMap((set) =>
     tablesOf(`${CONTESTS}/analyze-gaps.ts`, ["calls", "floors"], set, [{ reportsOf: set }]),
   ),
-  ...pilotedTables(""),
-  ...pilotedTables("pilot-"),
-  ...COUNT_SWEEP_SETS.flatMap((set) => keptTables(`${CONTESTS}/count.ts`, COUNT_TABLES, set)),
-  ...keptTables(`${CONTESTS}/judge-cost.ts`, ["timings", "rejected"], "judge-cost-m2"),
+  ...[...COUNT_PAIR_SETS, ...COUNT_SWEEP_SETS].flatMap((set) =>
+    keptTables(`${CONTESTS}/count.ts`, COUNT_TABLES, set),
+  ),
+  ...VARIANT_SETS.flatMap((set) =>
+    keptTables(`${TIMING}/timing-loop-variants.ts`, ["processes", "estimates", "slow-counts"], set),
+  ),
+  ...keptTables(`${TIMING}/top-level-await.ts`, ["processes", "estimates"], "top-level-await"),
+  ...keptTables(`${CONTESTS}/judge-cost.ts`, ["timings"], "judge-cost-m2"),
   ...BENCH_SETS.flatMap((set) => benchTables(set)),
-  ...probeTables("empty-body-ratio-decision", ["cells", "placement"], []),
-  ...probeTables(
-    "empty-body-ratio-confirmation",
+  ...tablesOf(
+    `${TIMING}/measure-empty-body-ratio.ts`,
+    ["rejected"],
+    "empty-body-ratio-decision-m2-light",
+    ["--from", { set: "empty-body-ratio-decision", path: "m2-light" }],
+  ),
+  ...tablesOf(
+    `${TIMING}/empty_body_ratio.py`,
+    ["cells", "placement"],
+    "empty-body-ratio-decision",
+    cellsOf("empty-body-ratio-decision"),
+  ),
+  ...tablesOf(
+    `${TIMING}/empty_body_ratio.py`,
     ["cells", "placement", "confirmation"],
-    ["--decision", ...cellsOf("empty-body-ratio-decision")],
+    "empty-body-ratio-confirmation",
+    [
+      ...cellsOf("empty-body-ratio-confirmation"),
+      "--decision",
+      ...cellsOf("empty-body-ratio-decision"),
+    ],
   ),
   ...keptTables(
     `${TIMING}/timing-loop-variants.ts`,
-    ["processes", "steps", "growth", "rejected"],
+    ["steps", "growth"],
     "timing-loop-variants-growth",
   ),
   ...keptTables(
     `${MEMORY}/memory-pass-variants.ts`,
-    ["collection", "rejected"],
+    ["collection"],
     "memory-pass-variants-collection",
   ),
-  ...keptTables(
-    `${MEMORY}/memory-pass-variants.ts`,
-    ["start", "rejected"],
-    "memory-pass-variants-start",
-  ),
+  ...keptTables(`${MEMORY}/memory-pass-variants.ts`, ["start"], "memory-pass-variants-start"),
   ...["memory-pass-variants-reading", "memory-pass-variants-reading-runner"].flatMap((set) =>
-    keptTables(`${MEMORY}/memory-pass-variants.ts`, ["reading", "rejected"], set),
+    keptTables(`${MEMORY}/memory-pass-variants.ts`, ["reading"], set),
   ),
   ...tablesOf(`${MEMORY}/memory_spread.py`, ["time-memory"], "memory-spread-time-and-memory", [
     { reportsOf: "memory-spread-time-and-memory" },

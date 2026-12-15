@@ -6,15 +6,16 @@
  * that name with `--from`.
  */
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 
 import { isReport } from "../src/report.js";
 import { parsedJson } from "../src/utils.js";
 import { REPORTS_DIR } from "./check-coverage-fresh.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
+import { fileText } from "./read-report.js";
 import { type CommandRun, howRunEnded, throwSpawnError } from "./timing-checks/accuracy.js";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -79,11 +80,6 @@ function filesIn(dir: string): string[] {
     .toSorted();
 }
 
-function textOf(path: string): string {
-  const bytes = readFileSync(path);
-  return (path.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8");
-}
-
 /** `line` with each JSON escape as the character it stands for and each color code as a space. */
 function decodedLine(line: string): string {
   const decoded = line.replaceAll(JSON_ESCAPE, (escape) => String(JSON.parse(`"${escape}"`)));
@@ -111,7 +107,7 @@ function holdsAbsolutePath(line: string): boolean {
  */
 function refuseAbsolutePaths(files: readonly string[], named: (path: string) => string): void {
   for (const path of files) {
-    const lines = textOf(path).split(/\r?\n/);
+    const lines = fileText(path).split(/\r?\n/);
     const index = lines.findIndex((line) => holdsAbsolutePath(line));
     if (index !== -1) {
       throw new Error(
@@ -127,8 +123,7 @@ function refuseAbsolutePaths(files: readonly string[], named: (path: string) => 
  * @param reportsDir - The directory holding each set as a child directory.
  * @param set - The set's name.
  * @returns The set's directory.
- * @throws Error naming `set` when no directory directly under `reportsDir` has that name, or when
- *   the name holds a `\`, which separates directories on Windows.
+ * @throws Error naming `set` when no directory directly under `reportsDir` has that name.
  * @throws Error from the filesystem when `reportsDir` cannot be read.
  */
 function setDirectory(reportsDir: string, set: string): string {
@@ -136,9 +131,7 @@ function setDirectory(reportsDir: string, set: string): string {
   const exists = readdirSync(reportsDir, { withFileTypes: true }).some(
     (entry) => entry.name === set && entry.isDirectory(),
   );
-  if (!exists || set.includes("\\")) {
-    throw new Error(`no report set "${set}" in ${reportsDir}`);
-  }
+  if (!exists) throw new Error(`no report set "${set}" in ${reportsDir}`);
   return join(reportsDir, set);
 }
 
@@ -177,12 +170,10 @@ export function prepareDesignReports(args: readonly string[], input: PrepareInpu
         refuseAbsolutePaths(files, named);
         const formatted = files
           .filter(
-            (path) =>
-              path.endsWith(".json") &&
-              isReport(parsedJson(readFileSync(path, "utf8"), named(path))),
+            (path) => path.endsWith(".json") && isReport(parsedJson(fileText(path), named(path))),
           )
           .map((path) => {
-            const run = input.runOxfmt(readFileSync(path, "utf8"), path);
+            const run = input.runOxfmt(fileText(path), path);
             if (run.status !== 0) {
               throw new Error(`${howRunEnded(`oxfmt on ${named(path)}`, run)}:\n${run.stderr}`);
             }

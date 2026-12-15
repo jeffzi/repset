@@ -1,5 +1,5 @@
 Calibration: calls per sample, median sample's span in clock steps, warmup, timing
-runtime  body               n    calls   span   lowest  warmup   max     ms    count
+runtime  body               n    calls   span   lowest  warmup   max     ms
 bun      aa-100us           200  1       3816   960.3   1433.5   1843    1000
 bun      aa-1us             200  7       223.6  204.8   24402    25830   1000
 bun      aa-50ns            200  69      204.3  201.3   27007.5  29284   1000

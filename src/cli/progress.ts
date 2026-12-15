@@ -47,6 +47,7 @@ function linePerChild(stderr: Output): Progress {
 /**
  * Progress as one live line on a terminal: `[i/n]`, then what the running child does, behind an
  * animated indicator. The line is cut to the terminal's width, so erasing its row erases all of it.
+ * On a terminal that reports no width, or 0 columns as some pseudo-terminals do, the line is uncut.
  * The indicator's timer is unreferenced: it never keeps the process alive.
  *
  * @param stderr - The terminal the line shows on.
@@ -60,8 +61,9 @@ function liveLine(stderr: Output, color: boolean): Progress {
   let frame = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
   const draw = (): void => {
+    const width = stderr.columns ?? 0;
     // The last column stays empty: a row filled to it wraps on some terminals.
-    let room = (stderr.columns ?? Number.POSITIVE_INFINITY) - 1;
+    let room = width > 0 ? width - 1 : Number.POSITIVE_INFINITY;
     const kept: string[] = [];
     for (const { segment } of GRAPHEMES.segment(
       `${FRAMES[frame]} [${started}/${total}] ${doing}`,

@@ -78,10 +78,7 @@ export function sortedRows(rows: readonly (readonly string[])[]): string[] {
   return rows.map((row) => row.join("\t")).toSorted((left, right) => left.localeCompare(right));
 }
 
-/**
- * The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`; throws
- * when the table has no such column.
- */
+/** The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`. */
 export function cellAt(
   lines: readonly string[],
   column: string,
@@ -100,12 +97,6 @@ export function rowAt(lines: readonly string[], ...keys: string[]): string[] | u
     .map((line) => line.trim().split(/\s{2,}/u))
     .find((cells) => keys.every((key, index) => cells[index] === key));
 }
-
-/** The heading word of the comparison table of ratios and their intervals. */
-export const ESTIMATES = "estimates";
-
-/** The heading words of the comparison table of slow counts. */
-export const SLOW_COUNTS = "slow counts";
 
 /** A log ratio's printed percentage of b over a, as the estimates tables print it. */
 export function ratioPercent(logRatio: number): string {

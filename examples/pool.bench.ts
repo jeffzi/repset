@@ -44,13 +44,11 @@ bench("vectors", {
       for (let index = 0; index < VECTORS_PER_CALL; index++) {
         allocated.push({ x: index, y: -index });
       }
-      return allocated;
     },
     pool: ({ taken }) => {
       for (let index = 0; index < VECTORS_PER_CALL; index++) {
         taken.push(acquire(index, -index));
       }
-      return taken;
     },
   },
   teardown: ({ taken }) => {

@@ -51,19 +51,6 @@ describe("bench", () => {
         },
       });
     });
-
-    it("rejects a contender whose parameter type differs from what setup returns", () => {
-      assertCompiles(() => {
-        bench("sort", {
-          setup: () => [3, 1, 2],
-          fn: {
-            quick: (values: number[]) => values.length,
-            // @ts-expect-error -- merge takes a string, setup returns numbers
-            merge: (text: string) => text.length,
-          },
-        });
-      });
-    });
   });
 
   describe("when there is no setup", () => {

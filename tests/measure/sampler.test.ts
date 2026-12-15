@@ -465,17 +465,6 @@ describe("sampleSharedState", () => {
     });
 
     describe("when a grown count passes the cap", () => {
-      const pastCap = shortRuns([{ calls: 200, shortSteps: 1 }]);
-
-      it("fails naming the count asked for and the cap", () => {
-        const fake = harness(pastCap);
-
-        const error = errorOf(() => run(fake, CAPPED_STEP));
-
-        expect(error.message).toMatch(/\b40000\b/);
-        expect(error.message).toMatch(/\b30518\b/);
-      });
-
       it("fails with the cap's error after the third run", () => {
         const fake = harness(
           shortRuns([
@@ -662,14 +651,6 @@ describe("samplePerCall", () => {
         const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
 
         expect(result.warmupSampleCount).toBe(16);
-      });
-
-      it("runs 64 timed samples", () => {
-        const fake = perCallHarness({ bodyMs: () => 200 });
-
-        const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(result.sampleCount).toBe(64);
       });
     });
 

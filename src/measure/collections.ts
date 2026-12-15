@@ -52,9 +52,11 @@ export function observeCollections(): CollectionObserver | undefined {
   ) {
     return undefined;
   }
-  const entries: PerformanceEntry[] = [];
+  // Each delivery is kept whole: spreading one into `push` arguments overflows the call stack when it
+  // holds many entries, and copying entry by entry would cost time while samples are timed.
+  const deliveries: PerformanceEntry[][] = [];
   const observer = new PerformanceObserver((list) => {
-    entries.push(...list.getEntries());
+    deliveries.push(list.getEntries());
   });
   observer.observe({ entryTypes: ["gc"] });
   return {
@@ -63,11 +65,11 @@ export function observeCollections(): CollectionObserver | undefined {
       // after that: two timer turns guarantee the loop has passed its check phase between them.
       await nextTurn();
       await nextTurn();
-      entries.push(...observer.takeRecords());
+      deliveries.push(observer.takeRecords());
       return summarizeCollections(
-        entries.filter(
-          (entry) => entry.startTime >= timing.startMs && entry.startTime < timing.endMs,
-        ),
+        deliveries
+          .flat()
+          .filter((entry) => entry.startTime >= timing.startMs && entry.startTime < timing.endMs),
       );
     },
     disconnect: () => {

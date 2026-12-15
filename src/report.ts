@@ -208,7 +208,11 @@ export interface Report {
   readonly repset: string;
   /** When the run was called, as an ISO 8601 time. */
   readonly startedAt: string;
-  /** Whether the stop signal ended the run before every case ran. */
+  /**
+   * Whether the run ended before every case ran, stopped by a signal or by a failed write to stdout
+   * or stderr. The file `--output` names holds `true` until the run ends, so a file left by a
+   * killed command reads as partial.
+   */
   readonly interrupted: boolean;
   readonly options: ReportOptions;
   readonly host: Host;

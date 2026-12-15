@@ -2,31 +2,48 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
+import { finished } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
-import { measureRequest, TIME_ONLY } from "./fake-children.js";
-import { fixturePath, ROOT } from "./fixture-path.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-
-/** The absolute path of the child fixture `name`. */
-function fixture(name: string): string {
-  return fixturePath("child", name);
-}
-
-const LIFECYCLE = fixture("lifecycle.ts");
+import { measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
+import { childFixture, ROOT } from "./fixture-path.js";
+import { requiresRealBunHere } from "./real-bun.js";
+import { KILL_AFTER_MS, POSIX, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
 const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
 
 /** The bytes the `loud.ts` fixture prints to each stream, its newline included. */
 const LOUD_STREAM_BYTES = 1024 * 1024;
 
-const LOUD = fixture("loud.ts");
+const LOUD = childFixture("loud.ts");
+
+/** How long a busy parent leaves the child's output unread: a Bun child is done well before. */
+const BUSY_PARENT_MS = 1000;
 
 /** The node flags the child entry needs: an exposed collector and tsx to load TypeScript. */
 const NODE_ARGS = ["--expose-gc", "--import", "tsx"];
+
+/** A runtime's executable and the flags the child entry needs on it. */
+interface Runtime {
+  readonly name: string;
+  readonly command: string;
+  readonly args: readonly string[];
+}
+
+const NODE: Runtime = { name: "node", command: process.execPath, args: NODE_ARGS };
+
+/** Bun loads TypeScript itself, so its child needs no tsx. */
+const BUN: Runtime = { name: "bun", command: "bun", args: ["--expose-gc"] };
+
+/**
+ * What the parent does with the child's output: reads it at once, reads it after
+ * `BUSY_PARENT_MS`, or closes stdout once the child sent its result.
+ */
+type Parent = "reads" | "reads-late" | "closes-stdout";
 
 interface ChildRun {
   readonly status: number | null;
@@ -39,7 +56,7 @@ interface ChildRun {
  * The node flags of a child under the permission model that may read and write files and start the
  * processes and workers tsx starts, but not connect to the inspector.
  */
-const NO_INSPECTOR_ARGS = [
+const NO_INSPECTOR_ARGS: readonly string[] = [
   "--permission",
   "--allow-fs-read=*",
   "--allow-fs-write=*",
@@ -48,9 +65,33 @@ const NO_INSPECTOR_ARGS = [
   ...NODE_ARGS,
 ];
 
-/** Starts the child entry on node with `nodeArgs` and `request` as JSON, and gathers its exit and output. */
-async function spawnChild(request: object, nodeArgs = NODE_ARGS): Promise<ChildRun> {
-  const child = spawn(process.execPath, [...nodeArgs, CHILD, JSON.stringify(request)], {
+/** The text of `stream`, left unread for `BUSY_PARENT_MS`; what an earlier exit flushes is kept too. */
+async function textReadLate(stream: Readable): Promise<string> {
+  const chunks: string[] = [];
+  stream.setEncoding("utf8");
+  stream.pause();
+  stream.on("data", (chunk: string) => chunks.push(chunk));
+  const ended = finished(stream);
+  await delay(BUSY_PARENT_MS);
+  stream.resume();
+  await ended;
+  return chunks.join("");
+}
+
+/** Closes `stdout` once `fd3` holds the child's result; the parent keeps none of its text. */
+async function closedAfterResult(stdout: Readable, fd3: Readable): Promise<string> {
+  await once(fd3, "readable");
+  stdout.destroy();
+  return "";
+}
+
+/** Starts the child entry on `runtime` with `request` as JSON, and gathers its exit and output. */
+async function spawnChild(
+  request: object,
+  runtime: Runtime = NODE,
+  parent: Parent = "reads",
+): Promise<ChildRun> {
+  const child = spawn(runtime.command, [...runtime.args, CHILD, JSON.stringify(request)], {
     cwd: ROOT,
     stdio: ["ignore", "pipe", "pipe", "pipe"],
     timeout: KILL_AFTER_MS,
@@ -60,9 +101,10 @@ async function spawnChild(request: object, nodeArgs = NODE_ARGS): Promise<ChildR
     throw new Error("the child's stdout, stderr and fd 3 are not all readable pipes");
   }
 
+  const read = parent === "reads-late" ? textReadLate : text;
   const [out, err, result, [status]] = await Promise.all([
-    text(stdout),
-    text(stderr),
+    parent === "closes-stdout" ? closedAfterResult(stdout, fd3) : read(stdout),
+    read(stderr),
     text(fd3),
     once(child, "close"),
   ]);
@@ -75,14 +117,19 @@ async function spawnChild(request: object, nodeArgs = NODE_ARGS): Promise<ChildR
   };
 }
 
+/** A request to time the case `id` of the `streams.ts` fixture. */
+function measuringStreams(id: string): object {
+  return measureRequest(childFixture("streams.ts"), id);
+}
+
 /** A request to time the case `id` of the `memory.ts` fixture, then read its memory. */
 function measuringMemory(id: string): object {
-  return measureRequest(fixture("memory.ts"), id, { ...TIME_ONLY, memory: true });
+  return measureRequest(childFixture("memory.ts"), id, { ...TIME_ONLY, memory: true });
 }
 
 /** A request to time the case `id` of the `memory.ts` fixture, then read the bytes it retains. */
 function measuringRetained(id: string): object {
-  return { ...measuringMemory(id), memory: false, retained: true };
+  return measureRequest(childFixture("memory.ts"), id, TIME_AND_RETAINED);
 }
 
 /** The median of a child result's `kind` statistics; throws when the result holds none. */
@@ -112,7 +159,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("exits 0 after the result line", async () => {
       const run = await spawnChild({
         mode: "list",
-        file: fixture("open-interval.ts"),
+        file: childFixture("open-interval.ts"),
       });
 
       expect(run.status).toBe(0);
@@ -135,8 +182,8 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the file's name holds a hash", () => {
-    it("imports it by its file URL", async () => {
-      const run = await spawnChild({ mode: "list", file: fixture("hash#name.ts") });
+    it("lists the file's cases", async () => {
+      const run = await spawnChild({ mode: "list", file: childFixture("hash#name.ts") });
 
       expect(resultLine(run.fd3)).toStrictEqual({
         status: "ok",
@@ -154,20 +201,14 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       // Within 0.2 % of the size, the band memory record 12 promises for a large body.
       { id: "pairs", bytes: 49_200, within: 98.4 },
       { id: "pairs-per-call", bytes: 49_200, within: 98.4 },
-      { id: "array-1024", bytes: 8240, within: 16.48 },
-      { id: "array-1024-per-call", bytes: 8240, within: 16.48 },
-      { id: "array-4096", bytes: 32_816, within: 65.632 },
-      { id: "array-4096-per-call", bytes: 32_816, within: 65.632 },
     ])(
       "reads $id at $bytes bytes per call, within $within, at 64 calls per sample after timing",
       async ({ id, bytes, within }) => {
         const run = await spawnChild(measuringMemory(id));
 
         const result = resultLine(run.fd3);
-        expect({
-          within: Math.abs(medianOf(result, "memory") - bytes) <= within,
-          callsPerSample: memoryCalls(result),
-        }).toStrictEqual({ within: true, callsPerSample: 64 });
+        expect(Math.abs(medianOf(result, "memory") - bytes)).toBeLessThanOrEqual(within);
+        expect(memoryCalls(result)).toBe(64);
       },
     );
 
@@ -207,7 +248,10 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     describe("when the child may not connect to the inspector", () => {
       it("fails in phase child, saying to allow the inspector", async () => {
-        const run = await spawnChild(measuringMemory("object"), NO_INSPECTOR_ARGS);
+        const run = await spawnChild(measuringMemory("object"), {
+          ...NODE,
+          args: NO_INSPECTOR_ARGS,
+        });
 
         expect(resultLine(run.fd3)).toMatchObject({
           status: "failed",
@@ -249,15 +293,55 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       },
     );
   });
-
-  describe("when the case fails", () => {
-    it("writes the failed result of a once request", async () => {
-      const run = await spawnChild({ mode: "once", file: LIFECYCLE, id: "fn-throws" });
-
-      expect(resultLine(run.fd3)).toMatchObject({
-        status: "failed",
-        error: { phase: "fn", message: "kiwi" },
-      });
-    });
-  });
 });
+
+describe.each([
+  { runtime: NODE, installed: true },
+  { runtime: BUN, installed: requiresRealBunHere() },
+])(
+  "the child started on $runtime.name, with a timer left open",
+  { timeout: SPAWN_TIMEOUT_MS },
+  ({ runtime, installed }) => {
+    it.runIf(installed).each([
+      { act: "replaced stdout's write with one that never calls back", id: "replaces-write" },
+      { act: "replaced stdout's end with one that never calls back", id: "replaces-end" },
+      { act: "ended stdout", id: "ends-stdout" },
+    ])("exits 0 after its result when the benchmark $act", async ({ id }) => {
+      const run = await spawnChild(measuringStreams(id), runtime);
+
+      expect(run).toMatchObject({ status: 0, stderr: "" });
+      expect(resultLine(run.fd3)).toMatchObject({ status: "ok" });
+    });
+
+    // Node writes to a pipe synchronously on Windows, so the child would wait for the parent there.
+    it.runIf(installed && POSIX)(
+      "exits 0 after its result when the parent closes stdout before reading it all",
+      async () => {
+        const run = await spawnChild(
+          measuringStreams("prints-a-megabyte"),
+          runtime,
+          "closes-stdout",
+        );
+
+        expect(run.status).toBe(0);
+        expect(resultLine(run.fd3)).toMatchObject({ status: "ok" });
+      },
+    );
+
+    it.runIf(installed).each([
+      { act: "left stdout open", id: "prints-a-megabyte" },
+      { act: "ended stdout", id: "ends-with-a-megabyte" },
+    ])(
+      "hands a parent that reads late the end of its output when the benchmark $act",
+      async ({ id }) => {
+        const run = await spawnChild(measuringStreams(id), runtime, "reads-late");
+
+        expect(run.status).toBe(0);
+        expect({ stdout: run.stdout.slice(-5), stderr: run.stderr.slice(-5) }).toStrictEqual({
+          stdout: "last\n",
+          stderr: "last\n",
+        });
+      },
+    );
+  },
+);

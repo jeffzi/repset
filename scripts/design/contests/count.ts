@@ -1,10 +1,10 @@
 /**
  * Measures how the calls per sample move one body's reading, which backs contests record 9 and
  * timing record 4: runs one case of `count.bench.ts` at two or more counts fixed through
- * `REPSET_CALLS_PER_SAMPLE`, one process per count and round, and prints three tables.
+ * `REPSET_CALLS_PER_SAMPLE`, one process per count and round, and prints four tables.
  *
  *   node --import tsx scripts/design/contests/count.ts [--counts <a>,<b>,...] [--rounds <n>]
- *     [--runtime <node|bun>] [--case <name>] [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]]
+ *     [--runtime <node|bun>] [--case <name>] [--wait-quiet] [--out <dir> [--resume]]
  *     [--table <name>]
  *   node --import tsx scripts/design/contests/count.ts --from <dir> [--table <name>]
  *
@@ -17,14 +17,12 @@
  * Rounds follow the rules of a `run.ts` series, the round as the unit. `--wait-quiet` waits before
  * every round until the one-minute load reads under 2.0 or 20 minutes pass; a round whose wait runs
  * out does not start, and a round that ends with the load at 3.0 or more, the quiet load and its
- * own, is rejected: its reports
- * move to `<dir>/rejected/round-NN-count-C-tryT.json`, and the round runs again, with the same
- * counts in the same order, after a new wait. A round rejected on its third try is lost and a
- * further round takes its place, within three tries per round asked. `--allow-loaded`, given with
- * `--wait-quiet` only, starts a round whose wait ran out and rejects no round. `--resume` continues
- * an `--out` directory after its last accepted round, when the commit and the arguments are those
- * of the first start, the tree is clean and `dist/` is current; without it, an `--out` that holds
- * any file is refused.
+ * own, is rejected: its reports move to `<dir>/rejected/round-NN-count-C-tryT.json`, and the round
+ * runs again, with the same counts in the same order, after a new wait. A round rejected on its
+ * third try is lost and a further round takes its place, within three tries per round asked.
+ * `--resume` continues an `--out` directory after its last accepted round, when the commit and the
+ * arguments are those of the first start, the tree is clean and `dist/` is current; without it, an
+ * `--out` that holds any file is refused.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, names each start's
  * time, commit with its tree and build marks, and arguments, the machine, the runtime versions, how
@@ -55,21 +53,19 @@
  * process that fails, naming it.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { isRuntime } from "../../../src/options.js";
 import { quotedList } from "../../../src/utils.js";
 import {
-  CLI,
+  repsetArgs,
   repsetEnv,
   repsetReading,
   type RunEnd,
   throwSpawnError,
-  TS_LOADER,
 } from "../../timing-checks/accuracy.js";
-import { CONSOLE_OUTPUT, countOption } from "./command.js";
+import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import {
   type KeptComparison,
   type Reading,
@@ -79,6 +75,7 @@ import {
   triesOf,
 } from "./count-tables.js";
 import {
+  keptReportPath,
   type RoundScript,
   valueReportFile,
   roundsIn,
@@ -91,7 +88,7 @@ const PROGRAM = "count.ts";
 
 const USAGE = [
   `usage: ${PROGRAM} [--counts <a>,<b>,...] [--rounds <n>] [--runtime <node|bun>] [--case <name>]`,
-  "         [--wait-quiet [--allow-loaded]] [--out <dir> [--resume]] [--table <name>]",
+  "         [--wait-quiet] [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
 
@@ -103,8 +100,8 @@ const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as con
 const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
 /**
- * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the set
- * is prepared for publishing.
+ * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the
+ * set is prepared for publishing.
  */
 const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
 
@@ -156,10 +153,8 @@ function processName(round: number, count: number): string {
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const countsText = valueOf("counts") ?? "2,4";
-  const counts = countsText.split(",").map((text) => countOption("--counts", text));
-  if (counts.length < 2 || new Set(counts).size !== counts.length) {
-    throw new Error(`--counts needs two or more different counts, got ${countsText}`);
-  }
+  const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
+  if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
   const runtime = valueOf("runtime") ?? "node";
   if (!isRuntime(runtime)) {
     throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${runtime}`);
@@ -227,12 +222,6 @@ async function measureRound(
   }
 }
 
-/** The path of kept report `name` in `dir`: its `.gz` when the set was prepared for publishing. */
-function keptReportPath(dir: string, name: string): string {
-  const compressed = join(dir, `${name}.gz`);
-  return existsSync(compressed) ? compressed : join(dir, name);
-}
-
 /**
  * Reads what a directory keeps: every accepted round's report at every count, and every try its
  * header names.
@@ -267,18 +256,7 @@ function runBuiltRepset(countProcess: CountProcess): RunEnd {
   const { round, count, runtime, caseName, reportPath } = countProcess;
   const run = spawnSync(
     process.execPath,
-    [
-      CLI,
-      BENCH_FILE,
-      "--runtime",
-      runtime,
-      "--filter",
-      `^${caseName}$`,
-      "--node-import",
-      TS_LOADER,
-      "--output",
-      reportPath,
-    ],
+    repsetArgs([BENCH_FILE, "--runtime", runtime, "--filter", `^${caseName}$`], reportPath),
     { env: repsetEnv(count), stdio: ["ignore", "ignore", "inherit"] },
   );
   throwSpawnError(processName(round, count), run.error);

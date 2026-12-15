@@ -9,7 +9,6 @@ import {
   DEFAULT_MEASURE,
   DEFAULT_RUNTIMES,
   DEFAULT_TIMEOUT,
-  isMeasure,
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
@@ -62,14 +61,6 @@ const DEFAULTS = {
   measure: DEFAULT_MEASURE,
 };
 
-describe("isMeasure", () => {
-  it("rejects a name that is neither time nor memory", () => {
-    const accepted = isMeasure("banana");
-
-    expect(accepted).toBe(false);
-  });
-});
-
 describe("resolveOptions", () => {
   describe("when no config is named", () => {
     it("gives the defaults when the working directory holds no config file", async () => {
@@ -111,7 +102,7 @@ describe("resolveOptions", () => {
     });
   });
 
-  describe("when the config file cannot be imported", () => {
+  describe("when the config file throws as it is read", () => {
     it("rejects a top-level throw, naming the file and carrying its message", async () => {
       const result = resolveHere({ config: "top-level-throw.ts" });
 
@@ -122,6 +113,26 @@ describe("resolveOptions", () => {
       const result = resolveHere({ config: "getter-throws.ts" });
 
       await expectConfigError(result, ["getter-throws.ts", "pear"]);
+    });
+  });
+
+  describe("when a signal that has not fired is given", () => {
+    it("rejects a config file that throws, naming the file and carrying its message", async () => {
+      const { signal } = new AbortController();
+
+      const result = resolveOptions({ cwd: FIXTURES, config: "top-level-throw.ts" }, signal);
+
+      await expectConfigError(result, ["top-level-throw.ts", "banana"]);
+    });
+  });
+
+  describe("when the signal fired before the config file loads", () => {
+    it("rejects with the signal's reason", async () => {
+      const reason = new Error("banana");
+
+      const resolving = resolveOptions({ cwd: fixture("found") }, AbortSignal.abort(reason));
+
+      await expect(resolving).rejects.toBe(reason);
     });
   });
 
@@ -185,7 +196,7 @@ describe("resolveOptions", () => {
       { options: { timeout: 0 }, option: "timeout", shown: "0" },
       { options: { timeout: 2.5 }, option: "timeout", shown: "2.5" },
       { options: { timeout: 2_147_483_648 }, option: "timeout", shown: "2147483648" },
-      { options: { filter: "(" }, option: "filter", shown: "(" },
+      { options: { filter: "(" }, option: "filter", shown: '"("' },
     ])(
       "rejects $option $shown, naming the option and the value",
       async ({ options, option, shown }) => {

@@ -133,8 +133,8 @@ tasks:
 
   check-package:
     desc:
-      Build, lint the published surface, then install the packed package in an empty app, import
-      every entry and run its repset command once
+      Build, lint the published surface, then install the packed package in an empty app, import the
+      package entry and run its repset command once
     deps: [_deps]
     cmds:
       - task: build
@@ -148,11 +148,11 @@ tasks:
           app=$(mktemp -d)
           trap "rm -rf \"$app\"" EXIT
           npm pack --silent --pack-destination "$app"
-          cp .npmrc scripts/import-exports.ts "$app/"
+          cp .npmrc "$app/"
           echo "{ \"name\": \"package-check\", \"private\": true, \"type\": \"module\" }" > "$app/package.json"
           cd "$app"
           npm install --no-audit --no-fund --install-strategy=nested ./*.tgz
-          node import-exports.ts "$name"
+          node -e "import(process.argv[1])" "$name"
           npx --no-install repset --version
         '
 

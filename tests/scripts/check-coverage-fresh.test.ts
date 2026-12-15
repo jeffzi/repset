@@ -79,6 +79,22 @@ describe("checkCoverageFresh", () => {
     });
   });
 
+  it.each([
+    { input: "src", why: "src/ itself, as when a file in it was deleted" },
+    { input: "src/measure", why: "a directory below src/" },
+    { input: "vitest.config.ts", why: "the Vitest config" },
+  ])("throws naming $input when the only newer input is $why", ({ input }) => {
+    const dir = createProject({ "src/measure/clock.ts": OLDER }, COVERAGE_MTIME);
+    const later = COVERAGE_MTIME + 100;
+    utimesSync(join(dir, input), later, later);
+
+    const check = (): void => {
+      checkCoverageFresh(dir);
+    };
+
+    expect(check).toThrow(` ${input} `);
+  });
+
   describe("when a script source is newer than the coverage report", () => {
     it("throws naming the source by its path from the project root", () => {
       const source = "scripts/design/contests/count.ts";

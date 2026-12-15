@@ -3,12 +3,7 @@ import { runInNewContext } from "node:vm";
 
 import { property } from "../src/utils.js";
 
-/**
- * Exposes V8's garbage collector by enabling the `--expose-gc` flag for the whole process.
- *
- * @returns A function that runs a major garbage collection when called.
- * @throws {Error} When V8 exposes no `gc` function after the flag is set.
- */
+/** Sets `--expose-gc` for the whole process and returns a function that runs a major collection. */
 export function enabledGc(): () => void {
   setFlagsFromString("--expose-gc");
   const gc: unknown = runInNewContext("gc");

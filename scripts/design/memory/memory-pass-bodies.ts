@@ -128,15 +128,8 @@ export const BODIES: readonly PassBody[] = [
   },
 ];
 
-/**
- * The lengths of the `reading` bodies' arrays, kept outside the bodies so a call allocates nothing
- * else: about 2, 8, 32 and 96 KiB, the largest still under the 128 KiB past which an array goes to
- * the large-object space instead of the young generation.
- */
-const SLOTS_256 = { length: 256 };
-const SLOTS_1024 = { length: ARRAY_LENGTH };
-const SLOTS_4096 = { length: 4096 };
-const SLOTS_12288 = { length: 12_288 };
+/** The length of the `pairs` body's array, kept outside it so a call allocates nothing else. */
+const PAIRS_LENGTH = { length: ARRAY_LENGTH };
 
 /** The two-field objects a `objects` call allocates. */
 const MANY_OBJECTS = 100_000;
@@ -171,23 +164,23 @@ function arrayBytes(slots: number): number {
 }
 
 /**
- * A shared-state body that builds an array of `slots.length` slots of `null` per call. It fills
- * with `null`: `Array.from` on `slots` stores `undefined`, which on Node 26.14 and later moves a new
+ * A shared-state body that builds an array of `length` slots of `null` per call. It fills with
+ * `null`: `Array.from` on a length stores `undefined`, which on Node 26.14 and later moves a new
  * array to a double store, a second allocation that {@link arrayBytes} does not count.
  *
  * @param name - The body's name.
- * @param slots - Holds the array's length.
+ * @param length - The array's length.
  * @returns The body.
  */
-function arrayBody(name: string, slots: { readonly length: number }): PassBody {
+function arrayBody(name: string, length: number): PassBody {
   return {
     name,
-    bytesPerCall: arrayBytes(slots.length),
+    bytesPerCall: arrayBytes(length),
     benchmark: {
       kind: "sharedState",
       setup: () => undefined,
       fn: () => {
-        sink.value = Array<null>(slots.length).fill(null);
+        sink.value = Array<null>(length).fill(null);
       },
     },
   };
@@ -215,11 +208,22 @@ function storeObjects(count: number): readonly object[] {
   return ring;
 }
 
-/** A shared-state body that stores `count` fresh two-field objects per call. */
-function objectsBody(name: string, count: number): PassBody {
+/**
+ * A shared-state body that stores `count` fresh two-field objects per call.
+ *
+ * @param name - The body's name.
+ * @param count - The objects a call stores.
+ * @param bytesPerCall - The bytes a call allocates, `null` to leave them unknown.
+ * @returns The body.
+ */
+function objectsBody(
+  name: string,
+  count: number,
+  bytesPerCall: number | null = OBJECT_BYTES * count,
+): PassBody {
   return {
     name,
-    bytesPerCall: OBJECT_BYTES * count,
+    bytesPerCall,
     benchmark: {
       kind: "sharedState",
       setup: () => undefined,
@@ -231,11 +235,12 @@ function objectsBody(name: string, count: number): PassBody {
 /**
  * The `reading` measure's bodies: `pairs`, the shape the suite pins at 49 200 bytes per call (1024
  * two-field objects in an array created at its final length); single arrays of about 2, 8, 32 and
- * 96 KiB and the 8 KiB one per call; `past-young`, which allocates past the young generation within
- * one call; and `numbers`, 62 000 heap numbers per call, `objects-10k`, 10 000 objects per call,
- * and `objects`, 100 000 objects per call, which repset's sample byte budget starts below 64 calls.
- * `past-young`'s size is left unknown: the table prints its readings, which the collections inside
- * each sample move.
+ * 96 KiB, the largest still under the 128 KiB past which an array goes to the large-object space
+ * instead of the young generation, and the 8 KiB one per call; `past-young`, which allocates past
+ * the young generation within one call; and `numbers`, 62 000 heap numbers per call, `objects-10k`,
+ * 10 000 objects per call, and `objects`, 100 000 objects per call, which repset's sample byte
+ * budget starts below 64 calls. `past-young`'s size is left unknown: the table prints its readings,
+ * which the collections inside each sample move.
  */
 export const READING_BODIES: readonly PassBody[] = [
   {
@@ -245,14 +250,14 @@ export const READING_BODIES: readonly PassBody[] = [
       kind: "sharedState",
       setup: () => undefined,
       fn: () => {
-        sink.value = Array.from(SLOTS_1024, nextPair);
+        sink.value = Array.from(PAIRS_LENGTH, nextPair);
       },
     },
   },
-  arrayBody("array-256", SLOTS_256),
-  arrayBody("array-1024", SLOTS_1024),
-  arrayBody("array-4096", SLOTS_4096),
-  arrayBody("array-12288", SLOTS_12288),
+  arrayBody("array-256", 256),
+  arrayBody("array-1024", ARRAY_LENGTH),
+  arrayBody("array-4096", 4096),
+  arrayBody("array-12288", 12_288),
   {
     name: "call-1024",
     bytesPerCall: arrayBytes(ARRAY_LENGTH),
@@ -264,15 +269,7 @@ export const READING_BODIES: readonly PassBody[] = [
       },
     },
   },
-  {
-    name: "past-young",
-    bytesPerCall: null,
-    benchmark: {
-      kind: "sharedState",
-      setup: () => undefined,
-      fn: () => storeObjects(PAST_YOUNG_OBJECTS),
-    },
-  },
+  objectsBody("past-young", PAST_YOUNG_OBJECTS, null),
   {
     name: "numbers",
     bytesPerCall: HEAP_NUMBER_BYTES * HEAP_NUMBERS,

@@ -35,6 +35,7 @@ import { observeCollections, type TimingWindow } from "../../../dist/measure/col
 import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
+  type Collector,
   collectGarbage,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
@@ -47,8 +48,6 @@ import {
 } from "../../../dist/measure/measure.js";
 import { type SamplerResult, sampleSharedState } from "../../../dist/measure/sampler.js";
 import { timerResolutionMs } from "../../../dist/utils.js";
-
-type Collector = NonNullable<typeof globalThis.gc>;
 
 /** The sampling every run of a process shares: the clock, its resolution and the timing minimums. */
 interface Sampling {
@@ -314,10 +313,7 @@ const MEASURES: ReadonlyMap<string, Measure> = new Map<string, Measure>([
  * @throws MeasureError in phase `child` when no collector is exposed, or when Bun is running but
  *   `bun:jsc` cannot be loaded.
  */
-// fallow-ignore-next-line code-duplication -- empty-body-ratio-child.ts readies the same way; a child loads only built modules, so neither can import the other's copy
-async function readiedCollector(
-  benchmark: Case<unknown>,
-): Promise<NonNullable<typeof globalThis.gc>> {
+async function readiedCollector(benchmark: Case<unknown>): Promise<Collector> {
   const gc = exposedGc();
   const noInline = await runtimeNoInline();
   noInline?.(benchmark.fn);

@@ -12,16 +12,7 @@
     "tests/**/*.test-d.ts"
   ],
   "ignoreExportsUsedInFile": true,
-  "ignoreDependencies": [
-    "@arethetypeswrong/cli",
-    "cspell",
-    "fallow",
-    "markdownlint-cli2",
-    "oxfmt",
-    "oxlint",
-    "oxlint-tsgolint",
-    "publint"
-  ],
+  "ignoreDependencies": ["@arethetypeswrong/cli", "publint"],
   "duplicates": { "ignore": ["tests/**"] },
   "rules": { "duplicate-exports": "off" },
   "health": {

@@ -13,19 +13,19 @@
  * - `position`: the position effect read off `orderInRepetition`, per cell at the joint level, then
  *   pooled over each report's cells on one runtime, at `1 − 0.05` over the number of pooled rows.
  *
- *   node --import tsx scripts/design/contests/analyze-aa.ts [--cells <n>] [--window <n>]
- *     [--floor-factors <list>] [--table <name>] <report.json>...
+ *   node --import tsx scripts/design/contests/analyze-aa.ts [--floor-factors <list>]
+ *     [--table <name>] <report.json>...
  *
- * `--cells` is the joint family's size (default: the report's own contests, one per body and
- * runtime); `--window` is the repetitions in one window of the windows and floors tables (default: the count
- * repset runs for a two-contender contest that measures time and sets no count);
- * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to count (default
- * `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table alone.
+ * The joint family of a report is its own contests, one per body and runtime. A window holds the
+ * repetitions repset runs for a two-contender contest that measures time and sets no count.
+ * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to count
+ * (default `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table alone.
  */
 import { basename } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  ALPHA,
   gapOf,
   hodgesLehmann,
   logRatios,
@@ -36,17 +36,14 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
-import { ALPHA } from "../../../src/schedule.js";
 import { aligned, pText } from "../../../src/utils.js";
-import { countOption } from "./command.js";
+import { distinctOption } from "./command.js";
 import {
   analysisOptions,
   type AnalysisOptions,
   cellName,
   clearsFloor,
-  DEFAULT_FLOOR_FACTORS,
-  DEFAULT_WINDOW,
-  MIN_WINDOW,
+  FLOOR_FACTORS,
   percent,
   percentOf,
   positionRatios,
@@ -64,18 +61,11 @@ const TABLES = ["cells", "timer", "windows", "floors", "position"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-const USAGE =
-  "usage: analyze-aa.ts [--cells <n>] [--window <n>] [--floor-factors <list>] [--table <name>]" +
-  " <report.json>...";
+const USAGE = "usage: analyze-aa.ts [--floor-factors <list>] [--table <name>] <report.json>...";
 
 interface AaOptions extends AnalysisOptions {
-  /**
-   * The joint family's size, which sets the intervals' level `1 − ALPHA / cells`; `undefined` takes
-   * each report's number of contests.
-   */
-  readonly cells?: number | undefined;
-  /** The repetitions in one window of the windows and floors tables. */
-  readonly window: number;
+  /** The timer resolutions per call a passing window's gap must exceed, one count per factor. */
+  readonly floorFactors: readonly number[];
 }
 
 /** One A/A cell's readings: a two-contender contest on one runtime, both contenders timed. */
@@ -135,7 +125,6 @@ function pairIds(contest: Contest): { readonly a: string; readonly b: string } {
  * @param contest - The contest, on one runtime.
  * @param place - The report's place among the reports, from 1.
  * @param level - The intervals' level.
- * @param window - The repetitions in one window of the windows and floors tables.
  * @returns The cell, or `undefined` when a contender failed.
  * @throws RangeError When the contest does not have exactly two contenders, or its two contenders
  *   ran different repetitions.
@@ -143,11 +132,7 @@ function pairIds(contest: Contest): { readonly a: string; readonly b: string } {
 function cellOf(
   report: Report,
   contest: Contest,
-  {
-    place,
-    level,
-    window,
-  }: { readonly place: number; readonly level: number; readonly window: number },
+  { place, level }: { readonly place: number; readonly level: number },
 ): Cell | undefined {
   const ids = pairIds(contest);
   const a = timedContender(report, contest, ids.a);
@@ -169,7 +154,7 @@ function cellOf(
     pairs: contest.pairs,
     medians: processes.map(({ time }) => time.stats.median),
     retried: processes.filter(({ time }) => time.sampling.timingAttemptCount > 1).length,
-    windows: readWindows(ratios, window),
+    windows: readWindows(ratios),
   };
 }
 
@@ -178,14 +163,13 @@ function cellOf(
  *
  * @param read - The report, with the path it was read from.
  * @param place - The report's place among the reports, from 1.
- * @param options - The joint family's size and the windows' repetitions.
  * @returns The header lines, naming each cell a contender failed in, and the other cells.
  * @throws RangeError When a contest does not have exactly two contenders, or its two contenders ran
  *   different repetitions.
  */
-function reportCells(read: ReadReport, place: number, options: AaOptions): ReportCells {
+function reportCells(read: ReadReport, place: number): ReportCells {
   const { path, report } = read;
-  const count = options.cells ?? report.contests.length;
+  const count = report.contests.length;
   const level = 1 - ALPHA / count;
   const failed = report.results.filter((result) => result.status === "failed").length;
   const header = [
@@ -194,7 +178,7 @@ function reportCells(read: ReadReport, place: number, options: AaOptions): Repor
   ];
   const cells: Cell[] = [];
   for (const contest of report.contests) {
-    const cell = cellOf(report, contest, { place, level, window: options.window });
+    const cell = cellOf(report, contest, { place, level });
     if (cell === undefined) {
       header.push(`# report ${place}: ${cellName(contest)}: a contender failed`);
     } else {
@@ -214,9 +198,7 @@ function verdictOf(cell: Cell): string {
   return listed(
     cell.pairs.map((pair) => {
       if (pair.faster === null) return `tie ${pair.tie ?? ""}`.trimEnd();
-      if (pair.faster === cell.ids.a) return "a faster";
-      if (pair.faster === cell.ids.b) return "b faster";
-      return `${pair.faster} faster`;
+      return pair.faster === cell.ids.a ? "a faster" : "b faster";
     }),
   );
 }
@@ -338,8 +320,7 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * Analyzes A/A contest reports.
  *
  * @param reports - The reports, each with the path it was read from.
- * @param options - The joint family's size, the windows' repetitions, the floor factors, and the
- *   one table to print.
+ * @param options - The floor factors and the one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
  * @throws Error listing the tables' names when the table asked for is none of them.
  * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
@@ -347,7 +328,7 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  */
 export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
   const names = tableNames(TABLES, options.table);
-  const read = reports.map((report, index) => reportCells(report, index + 1, options));
+  const read = reports.map((report, index) => reportCells(report, index + 1));
   const cells = read.flatMap((report) => report.cells);
   const tables: Record<TableName, () => string[]> = {
     cells: () => cellsTable(cells),
@@ -360,14 +341,30 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
 }
 
 /**
+ * Reads `--floor-factors`.
+ *
+ * @param text - The comma-separated factors.
+ * @returns The factors, in the order given.
+ * @throws Error naming `text` when a factor is not a number above 0 or comes twice.
+ */
+function floorFactorsOption(text: string): number[] {
+  return distinctOption("--floor-factors", text, (entry) => {
+    const factor = Number(entry);
+    if (!Number.isFinite(factor) || factor <= 0) {
+      throw new Error(`--floor-factors needs numbers above 0, separated by commas, got ${text}`);
+    }
+    return factor;
+  });
+}
+
+/**
  * Parses the command's arguments.
  *
  * @param args - The arguments after the script's path.
  * @returns The options.
  * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
- * @throws Error saying what is wrong when `--cells` or `--window` is not a whole number of 1 or
- *   more, the window is under `MIN_WINDOW`, the fewest repetitions that can pass, a floor factor
- *   is not a number above 0, or no report is named.
+ * @throws Error saying what is wrong when a floor factor is not a number above 0 or comes twice, or
+ *   no report is named.
  * @throws Error listing the tables' names when `--table` names none of them.
  */
 function parseAaArgs(args: readonly string[]): AaOptions {
@@ -375,26 +372,15 @@ function parseAaArgs(args: readonly string[]): AaOptions {
     args: [...args],
     allowPositionals: true,
     options: {
-      cells: { type: "string" },
-      window: { type: "string", default: String(DEFAULT_WINDOW) },
-      "floor-factors": { type: "string", default: DEFAULT_FLOOR_FACTORS },
+      "floor-factors": { type: "string", default: FLOOR_FACTORS.join(",") },
       table: { type: "string" },
     },
   });
-  const { cells: cellsText } = parsed.values;
-  const cells = cellsText === undefined ? undefined : countOption("--cells", cellsText);
-  const window = countOption("--window", parsed.values.window);
-  if (window < MIN_WINDOW) {
-    throw new Error(
-      `--window needs ${MIN_WINDOW} or more, the fewest repetitions that can pass, got ${window}`,
-    );
-  }
   const shared = analysisOptions(TABLES, {
-    floorFactors: parsed.values["floor-factors"],
     table: parsed.values.table,
     paths: parsed.positionals,
   });
-  return { ...shared, cells, window };
+  return { ...shared, floorFactors: floorFactorsOption(parsed.values["floor-factors"]) };
 }
 
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage

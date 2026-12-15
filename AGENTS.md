@@ -40,8 +40,8 @@ this file. It is gitignored for personal, machine-specific preferences and never
   report.
 - `task fixtures` — regenerate `tests/fixtures/signed-rank.json` from
   `scripts/signed-rank-fixtures.py`, with the Python and scipy that `mise.lock` and `uv.lock` pin
-- `task check-package` — pack the package, install it in an empty app, import every entry and run
-  the installed `repset --version` once, which loads the command's static imports. CI runs it.
+- `task check-package` — pack the package, install it in an empty app, import the package entry and
+  run the installed `repset --version` once, which loads the command's static imports. CI runs it.
 - `task -x timing-gate -- <base> <head>` — compare repset's timings at two revisions with gymrat,
   run from the head checkout. gymrat builds each revision in its own worktree, then alternates their
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and
@@ -49,9 +49,10 @@ this file. It is gitignored for personal, machine-specific preferences and never
   ten time metrics gate, at 12 samples (`gymrat.toml`). Without `-x`, Task replaces every failing
   status with its own 201. The gate exits 0 when no regression is confirmed, 1 only when the same
   metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
-  document could not be saved, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a
-  directory to keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in
-  `verdict.txt`. gymrat is not in `mise.toml` or on PyPI: install it with
+  document could not be saved, an earlier run's could not be removed, or the arguments were wrong.
+  `TIMING_GATE_OUTPUT_DIR` names a directory to keep each compare's JSON document in, and the
+  verdict, `pass` or `regressed`, in `verdict.txt`; a run first removes those files of an earlier
+  run. gymrat is not in `mise.toml` or on PyPI: install it with
   `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
   `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that

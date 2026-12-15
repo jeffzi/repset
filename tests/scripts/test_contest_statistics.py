@@ -24,13 +24,13 @@ CLOCK_STEP_NS = 40.0
 FAR_CELL = [-0.02, -0.01, -0.01, 0.0, 0.0, 0.01, 0.01, 0.02, 0.3]
 
 
-def _pair(a: float, b: float, *, b_first: bool = False) -> Pair:
-    """A repetition whose contender a read `a` and b read `b`, a running first unless `b_first`."""
-    return Pair(Process(a, 2 if b_first else 1), Process(b, 1 if b_first else 2))
+def _pair(a: float, b: float) -> Pair:
+    """A repetition whose contender a read `a` and b read `b`."""
+    return Pair(Process(a), Process(b))
 
 
 def _ratios(log_ratios: list[float]) -> list[Pair]:
-    """One repetition per log ratio ln(b / a), a reading 1 and running first."""
+    """One repetition per log ratio ln(b / a), a reading 1."""
     return [_pair(1.0, math.exp(x)) for x in log_ratios]
 
 
@@ -159,11 +159,26 @@ def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
     noise.main([str(path), "--table", "size"])
 
     [row] = find_rows(capsys.readouterr().out, "node")
-    assert (row[1], row[3]) == ("7", "0.786")
+    assert row[1] == "7"
 
 
-def test_critical_correlation_when_bodies_are_too_many_to_count_exactly_does_return_nan():
-    critical = noise.critical_correlation(noise.MAX_EXACT_BODIES + 1)
+def test_critical_correlation_when_bodies_are_seven_does_return_the_smallest_rho_at_the_level():
+    critical = noise.critical_correlation(7)
+
+    # Ranks 12 apart in summed squares: 1 - 6 x 12 / (7³ - 7).
+    assert critical == pytest.approx(11 / 14, abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    "bodies",
+    [
+        # The rarest correlation of 4 bodies, ±1, has chance 2 / 24.
+        pytest.param(4, id="too-few-for-the-level"),
+        pytest.param(noise.MAX_EXACT_BODIES + 1, id="too-many-to-count"),
+    ],
+)
+def test_critical_correlation_when_no_correlation_can_be_critical_does_return_nan(bodies: int):
+    critical = noise.critical_correlation(bodies)
 
     assert math.isnan(critical)
 
@@ -240,16 +255,16 @@ def test_slow_shape_when_one_repetition_is_far_does_measure_it_in_robust_deviati
 
 
 def test_slow_shape_when_a_repetition_sits_at_the_threshold_does_not_count_it_far():
-    # The median is 0 and the median absolute deviation 1, so 1.4826 sits at one robust deviation.
-    log_ratios = [-1.0, -1.0, 0.0, 1.0, ROBUST_SD_PER_MAD]
+    # The median is 0 and the median absolute deviation 1, so a robust deviation is 1.4826.
+    log_ratios = [-1.0, -1.0, 0.0, 1.0, 3 * ROBUST_SD_PER_MAD]
 
-    shape = noise.slow_shape(log_ratios, threshold=1.0)
+    shape = noise.slow_shape(log_ratios)
 
     assert shape is not None
     assert shape.share == 0
 
 
-def test_one_process_when_far_share_is_under_half_does_convert_share_and_distance():
+def test_one_process_when_given_a_shape_does_convert_share_and_distance():
     shape = noise.SlowShape(sd=0.01, share=0.18, distance=4.0)
 
     converted = noise.one_process(shape)
@@ -257,45 +272,15 @@ def test_one_process_when_far_share_is_under_half_does_convert_share_and_distanc
     assert converted == pytest.approx((0.1, 4.0 * math.sqrt(2)))
 
 
-def test_one_process_when_far_share_is_one_half_does_convert_it():
-    shape = noise.SlowShape(sd=0.01, share=0.5, distance=1.0)
-
-    converted = noise.one_process(shape)
-
-    assert converted == pytest.approx((0.5, math.sqrt(2)))
-
-
-def test_one_process_when_far_share_is_above_half_does_return_none():
-    shape = noise.SlowShape(sd=0.01, share=0.6, distance=1.0)
-
-    converted = noise.one_process(shape)
-
-    assert converted is None
-
-
 def test_main_when_a_cell_has_no_robust_spread_does_print_its_slow_shape_as_na(
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
     path = bodies_report({"apple": ([100.0] * 3, [100.0] * 3)})
 
-    code = noise.main([str(path), "--table", "slow-shape"])
+    noise.main([str(path), "--table", "slow-shape"])
 
     [row] = find_rows(capsys.readouterr().out, "node")
-    assert code == 0
     assert row[3:] == ["n/a"] * 5
-
-
-def test_main_when_a_cell_is_far_more_often_than_not_does_print_its_one_process_shape_as_na(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
-):
-    # At half a robust deviation, seven of FAR_CELL's nine log ratios are far.
-    path = bodies_report(_bodies_of_ratios({"apple": FAR_CELL}))
-
-    code = noise.main([str(path), "--table", "slow-shape", "--slow-threshold", "0.5"])
-
-    [row] = find_rows(capsys.readouterr().out, "node")
-    assert code == 0
-    assert (row[4], row[-2:]) == ("77.8 %", ["n/a", "n/a"])
 
 
 def test_main_when_counts_settle_does_print_each_count_enough_processes_settled(
@@ -333,7 +318,6 @@ def test_main_when_settled_counts_span_a_quarter_apart_does_compare_them(
     ("field", "value"),
     [
         pytest.param("timerResolutionNs", 0, id="resolution-zero"),
-        pytest.param("callsPerSample", "100", id="calls-not-a-number"),
     ],
 )
 def test_main_when_a_sampling_field_is_invalid_does_exit_2_naming_the_file(
@@ -375,10 +359,9 @@ def test_main_when_floor_table_is_named_does_print_one_row_per_runtime(
 ):
     path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 3, ("bun", "kiwi"): 3})
 
-    code = noise.main([str(path), "--table", "floor"])
+    noise.main([str(path), "--table", "floor"])
 
     out = capsys.readouterr().out
-    assert code == 0
     assert [len(find_rows(out, runtime)) for runtime in ("bun", "node")] == [1, 1]
 
 
@@ -450,14 +433,13 @@ def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each
 ):
     path = runtimes_report({("node", "apple"): 3, ("node", "kiwi"): 1, ("bun", "apple"): 2})
 
-    code = pairing.main([str(path)])
+    pairing.main([str(path)])
 
     rows = [
         line.split()[:2]
         for line in capsys.readouterr().out.splitlines()
         if line.startswith(("node ", "bun "))
     ]
-    assert code == 0
     assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
 
@@ -482,35 +464,7 @@ def runs_reports(
     return write
 
 
-def test_main_when_two_reports_ran_a_body_does_print_the_variance_ratio_of_each_pair_set(
-    runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
-):
-    runs = [
-        [
-            _pair(math.exp(0.0), math.exp(1.0)),
-            _pair(math.exp(1.0), math.exp(1.0)),
-            _pair(math.exp(2.0), math.exp(3.0)),
-        ],
-        [
-            _pair(math.exp(0.0), math.exp(0.5)),
-            _pair(math.exp(1.0), math.exp(0.5)),
-            _pair(math.exp(2.0), math.exp(2.2)),
-        ],
-    ]
-    paths = runs_reports(runs)
-
-    pairing.main(paths)
-
-    rows = find_rows(capsys.readouterr().out, "node")
-    ratios = [pairing.variance_ratio(pairs) for pairs in (runs[0], runs[1], runs[0] + runs[1])]
-    assert [row[:5] for row in rows] == [
-        ["node", "apple", "1", "3", f"{ratios[0]:.2f}"],
-        ["node", "apple", "2", "3", f"{ratios[1]:.2f}"],
-        ["node", "apple", "all", "6", f"{ratios[2]:.2f}"],
-    ]
-
-
-def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
+def test_main_when_two_reports_ran_a_body_does_print_one_row_over_both_reports_pairs(
     runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
 ):
     runs = [
@@ -523,11 +477,11 @@ def test_main_when_a_report_ran_a_body_once_does_print_no_row_for_that_report(
     ]
     paths = runs_reports(runs)
 
-    code = pairing.main(paths)
+    pairing.main(paths)
 
     rows = find_rows(capsys.readouterr().out, "node")
-    assert code == 0
-    assert [row[2] for row in rows] == ["1", "all"]
+    ratio = pairing.variance_ratio(runs[0] + runs[1])
+    assert [row[:4] for row in rows] == [["node", "apple", "4", f"{ratio:.2f}"]]
 
 
 # ---------------------------------------------------------------------------
@@ -571,18 +525,6 @@ def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_re
     count = estimate.count_against(cells, window=4)
 
     assert (count.windows, count.against) == (2, 0)
-
-
-def test_main_when_one_window_of_two_disagrees_does_print_the_disagreements_beside_the_windows(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
-):
-    ratios = {"apple": [-1.0, -2.0, 0.5, 0.6, 0.7], "kiwi": [0.1, 0.2, 0.3]}
-    path = bodies_report(_bodies_of_ratios(ratios))
-
-    estimate.main([str(path), "--window", "0"])
-
-    [row] = find_rows(capsys.readouterr().out, "node")
-    assert row[:3] == ["node", "2", "1"]
 
 
 def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(

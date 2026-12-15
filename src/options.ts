@@ -2,10 +2,6 @@
  * Resolves the options a run uses from the caller's options, the config file and the defaults.
  *
  * Every failure is a {@link ConfigError}: the command exits 2 on that class and on nothing else.
- *
- * Every measuring child loads the package entry, which re-exports {@link Config} and
- * {@link defineConfig} from here, so this module imports at run time only what a measuring child
- * loads already: Node builtins, the `measure` modules and the generic helpers in `utils`.
  */
 
 import { statSync } from "node:fs";
@@ -14,7 +10,7 @@ import { pathToFileURL } from "node:url";
 
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "./measure/measure.js";
 import { RUNTIMES, type Runtime } from "./measure/runtime.js";
-import { describe, property, quotedList, thrownMessage } from "./utils.js";
+import { describe, isCount, property, quotedList, thrownMessage } from "./utils.js";
 
 /** What a run can measure of each case. */
 export const MEASURES = ["time", "memory", "retained"] as const;
@@ -53,11 +49,6 @@ export interface Config {
    * `retained` is the bytes each further call leaves alive.
    */
   readonly measure?: readonly Measure[] | undefined;
-}
-
-/** Returns `config` unchanged: it types a config file, and {@link resolveOptions} checks it. */
-export function defineConfig(config: Config): Config {
-  return config;
 }
 
 /**
@@ -122,6 +113,9 @@ export interface ResolvedOptions {
 
 type OptionName = keyof Config;
 
+/** The options of {@link Config}, every key present. */
+type CheckedConfig = { readonly [K in OptionName]: Config[K] };
+
 /** The config files repset looks for in the directory it starts in, when no option names one. */
 export const CONFIG_NAMES: readonly string[] = [
   "repset.config.ts",
@@ -129,19 +123,6 @@ export const CONFIG_NAMES: readonly string[] = [
   "repset.config.js",
   "repset.config.mjs",
 ];
-
-/** Every key of {@link Config}: a key missing here fails to compile. */
-const OPTION_KEYS: Readonly<Record<OptionName, true>> = {
-  include: true,
-  runtimes: true,
-  minTime: true,
-  minSampleCount: true,
-  contestRepetitionCount: true,
-  debug: true,
-  timeout: true,
-  nodeImport: true,
-  measure: true,
-};
 
 /** The largest delay a Node timer keeps; a larger one fires after 1 ms. */
 const MAX_TIMEOUT = 2_147_483_647;
@@ -190,12 +171,52 @@ function isPlainObject(value: unknown): value is Readonly<Record<string, unknown
   return prototype === Object.prototype || prototype === null;
 }
 
-async function loadConfig(file: string): Promise<Readonly<Record<string, unknown>>> {
+/**
+ * Waits for `loading` unless `signal` fires first. An import cannot be cancelled, so a load that was
+ * given up goes on, and its end is ignored.
+ *
+ * @param loading - The load to wait for.
+ * @param signal - The stop signal, or `undefined` to wait however long `loading` takes.
+ * @returns What `loading` resolves to.
+ * @throws What `loading` rejects with, or the signal's reason when it fires first.
+ */
+async function unlessStopped<T>(loading: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return loading;
+  const stopped = Promise.withResolvers<never>();
+  const stop = (): void => {
+    stopped.reject(signal.reason);
+  };
+  signal.addEventListener("abort", stop);
+  if (signal.aborted) stop();
+  try {
+    // Racing subscribes to both promises at once, so neither one's later rejection is unhandled.
+    return await Promise.race([stopped.promise, loading]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+/**
+ * Imports the config file and reads the options its default export sets.
+ *
+ * @param file - The config file, as an absolute path.
+ * @param signal - Gives the load up when it fires.
+ * @returns The options the file sets, each one known but its value unchecked.
+ * @throws {@link ConfigError} When the file fails to import, has no plain-object default export, has
+ *   a default export whose values cannot be read, or sets an unknown key.
+ * @throws The signal's reason when it fires before the import ends.
+ */
+async function loadConfig(
+  file: string,
+  signal: AbortSignal | undefined,
+): Promise<Readonly<Record<string, unknown>>> {
   let namespace: unknown;
   try {
     // A file URL, unlike a path, imports a Windows path or a name holding `#` or `?`.
-    namespace = await import(pathToFileURL(file).href);
+    namespace = await unlessStopped(import(pathToFileURL(file).href), signal);
   } catch (error) {
+    // A stopped load is not a broken config file, so it gets no `ConfigError`.
+    signal?.throwIfAborted();
     throw failedWith(`cannot load the config file ${file}`, error);
   }
   const exported = property(namespace, "default");
@@ -211,8 +232,9 @@ async function loadConfig(file: string): Promise<Readonly<Record<string, unknown
   } catch (error) {
     throw failedWith(`cannot read the config file ${file}`, error);
   }
+  const known = checkedConfig({});
   for (const [key, value] of entries) {
-    if (value !== undefined && !Object.hasOwn(OPTION_KEYS, key)) {
+    if (value !== undefined && !Object.hasOwn(known, key)) {
       throw new ConfigError(`the config file ${file} sets ${key}, which is not an option`);
     }
   }
@@ -240,54 +262,26 @@ export function isRuntime(value: unknown): value is Runtime {
   return RUNTIMES.some((runtime) => runtime === value);
 }
 
-/** Every runtime repset runs on, each quoted: `"node" and "bun"`. */
-export const QUOTED_RUNTIMES = quotedList(RUNTIMES, "and");
-
-/** An option that lists names of a closed set: its key, what one name is, and the set. */
-interface NameOption<T> {
-  readonly option: string;
-  readonly noun: string;
-  readonly quoted: string;
-  readonly isName: (value: unknown) => value is T;
-}
-
-/** Checks an option that lists at least one name of a closed set, each name once. */
-function checkedNames<T>(
-  { option, noun, quoted, isName }: NameOption<T>,
+/** Checks an option that lists at least one of `accepted`, each a `noun`, and none twice. */
+function checkedNames<T extends string>(
+  option: string,
+  noun: string,
+  accepted: readonly T[],
   value: unknown,
 ): readonly T[] {
   if (!Array.isArray(value)) throw invalid(option, `an array of ${noun}s`, value);
   const names: readonly unknown[] = value;
   if (names.length === 0) throw new ConfigError(`${option} must name at least one ${noun}, got []`);
   const checked: T[] = [];
-  for (const name of names) {
-    if (!isName(name)) throw invalid(option, `an array of ${quoted}`, name);
+  for (const entry of names) {
+    const name = accepted.find((known) => known === entry);
+    if (name === undefined) {
+      throw invalid(option, `an array of ${quotedList(accepted, "and")}`, entry);
+    }
     if (checked.includes(name)) throw new ConfigError(`${option} names ${describe(name)} twice`);
     checked.push(name);
   }
   return checked;
-}
-
-function checkedRuntimes(value: unknown): readonly Runtime[] {
-  return checkedNames(
-    { option: "runtimes", noun: "runtime", quoted: QUOTED_RUNTIMES, isName: isRuntime },
-    value,
-  );
-}
-
-/** Whether `value` names something a run can measure. */
-export function isMeasure(value: unknown): value is Measure {
-  return MEASURES.some((measure) => measure === value);
-}
-
-/** Everything a run can measure, each quoted: `"time" and "memory" and "retained"`. */
-export const QUOTED_MEASURES = quotedList(MEASURES, "and");
-
-function checkedMeasure(value: unknown): readonly Measure[] {
-  return checkedNames(
-    { option: "measure", noun: "measure", quoted: QUOTED_MEASURES, isName: isMeasure },
-    value,
-  );
 }
 
 function checkedMinTime(value: unknown): number {
@@ -298,14 +292,14 @@ function checkedMinTime(value: unknown): number {
 }
 
 function checkedPositiveInteger(option: string, value: unknown): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+  if (!isCount(value, 1)) {
     throw invalid(option, "an integer of 1 or more", value);
   }
   return value;
 }
 
 function checkedTimeout(value: unknown): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_TIMEOUT) {
+  if (!isCount(value, 1) || value > MAX_TIMEOUT) {
     throw invalid("timeout", `an integer from 1 to ${MAX_TIMEOUT}`, value);
   }
   return value;
@@ -334,10 +328,20 @@ function given<T>(value: unknown, check: (value: unknown) => T): T | undefined {
   return value === undefined ? undefined : check(value);
 }
 
-function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): Config {
+/**
+ * Checks each option `values` holds.
+ *
+ * @param values - The options as the config file or the caller gave them.
+ * @returns Every option, `undefined` for one that `values` does not hold. Its keys are the names a
+ *   config file may set, so an option left out here fails to compile and is refused as unknown.
+ * @throws {@link ConfigError} When an option is invalid.
+ */
+function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): CheckedConfig {
   return {
     include: given(values.include, checkedInclude),
-    runtimes: given(values.runtimes, checkedRuntimes),
+    runtimes: given(values.runtimes, (value) =>
+      checkedNames("runtimes", "runtime", RUNTIMES, value),
+    ),
     minTime: given(values.minTime, checkedMinTime),
     minSampleCount: given(values.minSampleCount, (value) =>
       checkedPositiveInteger("minSampleCount", value),
@@ -348,7 +352,7 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
     debug: given(values.debug, (value) => checkedBoolean("debug", value)),
     timeout: given(values.timeout, checkedTimeout),
     nodeImport: given(values.nodeImport, (value) => checkedString("nodeImport", value)),
-    measure: given(values.measure, checkedMeasure),
+    measure: given(values.measure, (value) => checkedNames("measure", "measure", MEASURES, value)),
   };
 }
 
@@ -381,14 +385,19 @@ function resolvedNodeImport(
  * `./` or `../` becomes the file URL of that path beside the config file.
  *
  * @param options - The caller's options, the config to read and the working directory.
+ * @param signal - Gives up loading the config file when it fires; none by default.
  * @returns The checked and merged options.
  * @throws {@link ConfigError} When the config file is missing, ambiguous, cannot be read though its
  *   path exists, fails to import, has no plain-object default export, has a default export whose
  *   values cannot be read, or sets an unknown key, or when any value is invalid.
+ * @throws The signal's reason when it fires before the config file is loaded.
  */
-export async function resolveOptions(options: OptionsInput): Promise<ResolvedOptions> {
+export async function resolveOptions(
+  options: OptionsInput,
+  signal?: AbortSignal,
+): Promise<ResolvedOptions> {
   const file = configPath(options);
-  const fromFile = file === undefined ? {} : checkedConfig(await loadConfig(file));
+  const fromFile: Config = file === undefined ? {} : checkedConfig(await loadConfig(file, signal));
   const caller = checkedConfig(options);
   const merged = <K extends OptionName>(key: K): Config[K] => caller[key] ?? fromFile[key];
   return {

@@ -155,15 +155,13 @@ jobs:
         env:
           PLAN: ${{ needs.versions.outputs.plan }}
           UPDATE_RESULT: ${{ needs.update.result }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_URL:
-            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh run view "$RUN_ID" --json jobs --jq .jobs >"$RUNNER_TEMP/jobs.json"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh run view "$GITHUB_RUN_ID" --json jobs --jq .jobs >"$RUNNER_TEMP/jobs.json"
           gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             >"$RUNNER_TEMP/issues.json"
           node --import tsx scripts/supported-versions.ts report --plan "$PLAN" \
-            --update-result "$UPDATE_RESULT" --run-url "$RUN_URL" \
+            --update-result "$UPDATE_RESULT" --run-url "$run_url" \
             --jobs "$RUNNER_TEMP/jobs.json" --issues "$RUNNER_TEMP/issues.json" >"$RUNNER_TEMP/report.json"
           jq --raw-output .summary "$RUNNER_TEMP/report.json" |
             tee "$RUNNER_TEMP/summary.md" "$GITHUB_STEP_SUMMARY"

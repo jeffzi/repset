@@ -30,6 +30,28 @@ export function countOption(option: string, text: string, least = 1): number {
 }
 
 /**
+ * Reads a command-line option's list of different values, separated by commas.
+ *
+ * @param option - The option the list belongs to, which the error names.
+ * @param text - The list.
+ * @param read - Reads one entry, throwing an error when it is not valid.
+ * @returns The values, in the order given.
+ * @throws Error naming `option` and `text` when two entries read the same value, or the error
+ *   `read` throws.
+ */
+export function distinctOption<Value>(
+  option: string,
+  text: string,
+  read: (entry: string) => Value,
+): Value[] {
+  const values = text.split(",").map((entry) => read(entry));
+  if (new Set(values).size !== values.length) {
+    throw new Error(`${option} names one twice: ${text}`);
+  }
+  return values;
+}
+
+/**
  * Reads `--table`.
  *
  * @param text - The name given.
@@ -44,16 +66,13 @@ export function tableOption<Name extends string>(text: string, names: readonly N
 }
 
 /**
- * Checks the options that wait for a quiet machine against `--load`.
+ * Checks `--wait-quiet` against `--load`.
  *
  * @param waitQuiet - Whether `--wait-quiet` is given.
- * @param allowLoaded - Whether `--allow-loaded` is given.
  * @param load - The busy workers `--load` asks for.
- * @throws Error naming the options when `--allow-loaded` comes without `--wait-quiet`, or
- *   `--wait-quiet` with a `--load` above 0.
+ * @throws Error naming the options when `--wait-quiet` comes with a `--load` above 0.
  */
-export function checkQuietOptions(waitQuiet: boolean, allowLoaded: boolean, load: number): void {
-  if (allowLoaded && !waitQuiet) throw new Error("--allow-loaded needs --wait-quiet");
+export function checkQuietOptions(waitQuiet: boolean, load: number): void {
   if (load > 0 && waitQuiet) {
     throw new Error("--load above 0 refuses --wait-quiet, whose wait would read the workers' load");
   }

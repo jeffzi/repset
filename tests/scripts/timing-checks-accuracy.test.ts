@@ -39,6 +39,7 @@ import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { READING } from "../repset-reading.js";
 import { cpu } from "../run-here.js";
 import { runToEnd } from "../run-to-end.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -79,7 +80,7 @@ describe("judgeScenario", () => {
 
     const verdict = judgeScenario(skewed, () => skewed);
 
-    expect(verdict.first.gap).toBeCloseTo(0.05, 10);
+    expect(verdict.rounds[0]?.summary.gap).toBeCloseTo(0.05, 10);
   });
 
   it("reports the first round's exact sign-flip p over the paired differences", () => {
@@ -88,7 +89,7 @@ describe("judgeScenario", () => {
 
     const verdict = judgeScenario(mostlyHigher, () => mostlyHigher);
 
-    expect(verdict.first.pValue).toBe(4 / 4096);
+    expect(verdict.rounds[0]?.summary.pValue).toBe(4 / 4096);
   });
 
   describe("when every pair differs by a millionth of its per-call resolution or less", () => {
@@ -101,7 +102,7 @@ describe("judgeScenario", () => {
 
       const verdict = judgeScenario(nearTies, noConfirmation);
 
-      expect(verdict.first.pValue).toBe(1);
+      expect(verdict.rounds[0]?.summary.pValue).toBe(1);
     });
   });
 
@@ -238,7 +239,7 @@ function runBaseline(env: NodeJS.ProcessEnv): BaselineRun {
   };
 }
 
-describe("the baseline case", () => {
+describe("the baseline case", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when a count is not decimal digits", () => {
     it.each([
       { count: "calls per sample", variable: BASELINE_CALLS_VAR },
@@ -311,12 +312,12 @@ describe("checkCount", () => {
   );
 
   describe.each([
-    { countMode: "one-call", callsPerSample: 1, fixed: false },
-    { countMode: "one-call", callsPerSample: 2, fixed: true },
-    { countMode: "calibrated", callsPerSample: 512, fixed: true },
+    { countMode: "one-call", callsPerSample: 1, fixed: false, reported: "1 calibrated" },
+    { countMode: "one-call", callsPerSample: 2, fixed: true, reported: "2 fixed" },
+    { countMode: "calibrated", callsPerSample: 512, fixed: true, reported: "512 fixed" },
   ] as const)(
-    "when a $countMode scenario reports $callsPerSample calls, fixed $fixed",
-    ({ countMode, callsPerSample, fixed }) => {
+    "when a $countMode scenario reports a count of $reported",
+    ({ countMode, callsPerSample, fixed, reported }) => {
       it("throws naming the scenario and the count", () => {
         const scenario: Scenario = { runtime: "node", countMode, body: "each" };
 
@@ -324,7 +325,7 @@ describe("checkCount", () => {
           checkCount(SCENARIO_NAME, scenario, samplingAt(callsPerSample, fixed));
         });
 
-        expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, String(callsPerSample)));
+        expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, reported));
       });
     },
   );
@@ -668,7 +669,7 @@ describe("repsetReading", () => {
   });
 });
 
-describe("readRepsetRun", () => {
+describe("readRepsetRun", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("reads the built command's one result at the fixed count", () => {
     const file = join(temporaryDir("check-timing-accuracy-"), "fruit.bench.ts");
     writeFileSync(
@@ -716,7 +717,7 @@ describe("roundLines", () => {
       const summary = (round: string, ...figures: readonly string[]): unknown =>
         expect.stringMatching(wordsInOrder("kiwi", round, ...figures));
 
-      const lines = roundLines("kiwi", verdict, [first, confirmation], {
+      const lines = roundLines("kiwi", verdict.rounds, {
         baseline: "plum",
         repset: "fig",
       });
@@ -745,7 +746,7 @@ describe("roundLines", () => {
       };
       const verdict = judgeScenario(round, () => round);
 
-      const [summary] = roundLines("kiwi", verdict, [round], {
+      const [summary] = roundLines("kiwi", verdict.rounds, {
         baseline: "baseline",
         repset: "repset",
       });
@@ -753,17 +754,4 @@ describe("roundLines", () => {
       expect(summary).toContain(relative);
     },
   );
-
-  describe("when a confirmation round was taken but the verdict holds no confirmation", () => {
-    it("throws naming the scenario", () => {
-      const round = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
-      const verdict = judgeScenario(round, noConfirmation);
-
-      const error = errorOf(() =>
-        roundLines("kiwi", verdict, [round, round], { baseline: "baseline", repset: "repset" }),
-      );
-
-      expect(error.message).toMatch(/\bkiwi\b/u);
-    });
-  });
 });

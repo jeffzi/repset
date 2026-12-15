@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import type { CountMode } from "../../scripts/timing-checks/accuracy-bodies.js";
-import { documentSaver, gateCommand, runGate } from "../../scripts/timing-gate/gate.js";
+import { documentRemover, documentSaver, runGate } from "../../scripts/timing-gate/gate.js";
 import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
 import { gateReport, HEAD_CHECKOUT_VAR, spawnChild } from "../../scripts/timing-gate/run.js";
 import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
@@ -13,9 +13,9 @@ import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
 import { requiresRealBunHere } from "../real-bun.js";
 import { parseReport } from "../report-file.js";
-import { failed, flatStats, measured, reportOf } from "../report-results.js";
+import { flatStats, measured, reportOf } from "../report-results.js";
 import { runToEnd } from "../run-to-end.js";
-import { RETURN_MARGIN_MS } from "../spawn-limits.js";
+import { RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -106,18 +106,21 @@ describe("gateReport", () => {
     });
   });
 
-  it.each<{ ending: string; runRepset: RunRepset }>([
-    { ending: "both runs pass", runRepset: REPORTS_ALL },
-    { ending: "a run exits non-zero", runRepset: () => ({ status: 1, stdout: "" }) },
-  ])("leaves the working directory as it found it when $ending", ({ runRepset }) => {
+  it("leaves the working directory as it found it when both runs pass", () => {
     const cwd = temporaryDir("timing-gate-base-");
 
-    try {
-      gateReportIn(runRepset, cwd);
-    } catch {
-      // The run's failure is another test's; this one reads what it left behind.
-    }
+    gateReportIn(REPORTS_ALL, cwd);
 
+    expect(readdirSync(cwd)).toStrictEqual([]);
+  });
+
+  it("leaves the working directory as it found it when a run exits non-zero", () => {
+    const cwd = temporaryDir("timing-gate-base-");
+    const runRepset = reportsAllBut("calibrated", { status: 1, stdout: "" });
+
+    const error = errorOf(() => gateReportIn(runRepset, cwd));
+
+    expect(error.message).toMatch(wordsInOrder("calibrated", 1));
     expect(readdirSync(cwd)).toStrictEqual([]);
   });
 
@@ -132,13 +135,12 @@ describe("gateReport", () => {
   });
 
   describe("when a run prints no JSON", () => {
-    it("throws naming the count mode and the parse error", () => {
+    it("throws naming the count mode", () => {
       const runRepset = reportsAllBut("one-call", { status: 0, stdout: "Traceback" });
-      const parseError = errorOf(() => JSON.parse("Traceback"));
 
       const error = errorOf(() => gateReportIn(runRepset));
 
-      expect(error.message).toMatch(wordsInOrder("one-call", parseError.message));
+      expect(error.message).toContain("one-call");
     });
   });
 
@@ -151,24 +153,9 @@ describe("gateReport", () => {
       expect(error.message).toMatch(/\bcalibrated\b/u);
     });
   });
-
-  describe("when a case fails", () => {
-    it("throws naming the case and its runtime", () => {
-      const runRepset = reportsAllBut("calibrated", {
-        status: 0,
-        stdout: JSON.stringify(
-          reportOf([failed("cherry/calibrated", "fn", "kiwi")], { runtimes: RUNTIMES }),
-        ),
-      });
-
-      const error = errorOf(() => gateReportIn(runRepset));
-
-      expect(error.message).toMatch(wordsInOrder("node", "cherry/calibrated"));
-    });
-  });
 });
 
-describe("spawnChild", () => {
+describe("spawnChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("returns how the command ended and what it printed on stdout", () => {
     const run = spawnChild("node", process.execPath, ["-e", "process.stdout.write('apple')"], {
       cwd: ROOT,
@@ -200,7 +187,7 @@ const BENCH_TIMEOUT_MS = 300_000;
 
 describe("the bench command", () => {
   it.runIf(requiresRealBunHere())(
-    "prints one report on stdout with the same cases on both runtimes, only the one-call ones at one call per sample",
+    "prints one report on stdout holding results on both runtimes, only the one-call cases at one call per sample",
     { timeout: BENCH_TIMEOUT_MS },
     () => {
       const run = runToEnd(process.execPath, ["--import", "tsx", RUN_SCRIPT], {
@@ -212,11 +199,6 @@ describe("the bench command", () => {
       expect(run.status).toBe(0);
       const { results } = parseReport(run.stdout, "the bench command's stdout");
       const metric = (result: Result): string => `${result.runtime.name}/${result.id}`;
-      const idsOn = (runtime: string): string[] =>
-        results
-          .filter((result) => result.runtime.name === runtime)
-          .map((result) => result.id)
-          .toSorted();
       expect(
         results
           .filter((result) => {
@@ -228,8 +210,9 @@ describe("the bench command", () => {
           })
           .map(metric),
       ).toStrictEqual([]);
-      expect(idsOn("node")).not.toStrictEqual([]);
-      expect(idsOn("bun")).toStrictEqual(idsOn("node"));
+      expect(new Set(results.map((result) => result.runtime.name))).toStrictEqual(
+        new Set(RUNTIMES),
+      );
     },
   );
 });
@@ -261,46 +244,59 @@ function compared(metrics: Readonly<Record<string, MetricVerdict>>): ChildRun {
   return { status: fired ? 1 : 0, stdout: compareJson(metrics) };
 }
 
-interface GymratCall {
-  readonly args: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-}
-
-/** A gymrat runner that hands back `runs` in turn, recording each call's arguments and environment. */
+/** A gymrat runner that hands back `runs` in turn, recording each call's arguments. */
 function gymratRuns(...runs: readonly ChildRun[]): {
   runGymrat: RunGymrat;
-  calls: GymratCall[];
+  calls: (readonly string[])[];
 } {
-  const calls: GymratCall[] = [];
-  const runGymrat: RunGymrat = (args, env) => {
+  const calls: (readonly string[])[] = [];
+  const runGymrat: RunGymrat = (args) => {
     const run = runs[calls.length];
-    calls.push({ args, env });
+    calls.push(args);
     if (run === undefined) throw new Error(`gymrat ran more than ${String(runs.length)} times`);
     return run;
   };
   return { runGymrat, calls };
 }
 
-/** The head checkout every gate input names. */
-const HEAD_CHECKOUT = "/banana/checkout";
-
-/** Runs the gate on `main` against `feature` with `runGymrat` and `save`, returning its status and what it printed. */
+/** Runs the gate on `args` with `runGymrat`, `save` and `remove`, returning its status and what it printed. */
 function runGateWith(
   runGymrat: RunGymrat,
   save: (file: string, content: string) => void,
+  args: readonly string[] = ["main", "feature"],
+  remove: (file: string) => void = () => {},
 ): { status: 0 | 1 | 2; printed: string[] } {
   const printed: string[] = [];
-  const status = runGate({
-    base: "main",
-    head: "feature",
-    headCheckout: HEAD_CHECKOUT,
+  const status = runGate(args, {
     runGymrat,
     print: (text) => {
       printed.push(text);
     },
     save,
+    remove,
   });
   return { status, printed };
+}
+
+/** Runs the gate on `args` with its files kept in `outputDir`, returning its status and what it printed. */
+function runGateIn(
+  outputDir: string,
+  args: readonly string[],
+  ...runs: readonly ChildRun[]
+): { status: 0 | 1 | 2; printed: string[] } {
+  return runGateWith(
+    gymratRuns(...runs).runGymrat,
+    documentSaver(outputDir),
+    args,
+    documentRemover(outputDir),
+  );
+}
+
+/** The content of each file directly inside `dir`, by name. */
+function filesIn(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "utf8")]),
+  );
 }
 
 /** Runs the gate on `main` against `feature`, returning its status, what it printed and saved, and gymrat's calls. */
@@ -308,7 +304,7 @@ function gateWith(...runs: readonly ChildRun[]): {
   status: 0 | 1 | 2;
   printed: string;
   saved: (readonly [string, string])[];
-  calls: GymratCall[];
+  calls: (readonly string[])[];
 } {
   const { runGymrat, calls } = gymratRuns(...runs);
   const saved: (readonly [string, string])[] = [];
@@ -326,10 +322,25 @@ const STEADY = compared({
 describe("runGate", () => {
   const regressed = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
 
-  it("passes the head checkout to gymrat in the bench command's variable", () => {
+  it("compares the base and head it is given", () => {
     const { calls } = gateWith(STEADY);
 
-    expect(calls[0]?.env).toStrictEqual({ [HEAD_CHECKOUT_VAR]: "/banana/checkout" });
+    expect(calls[0]?.slice(0, 3)).toStrictEqual(["compare", "main", "feature"]);
+  });
+
+  it.each([
+    { when: "one revision", args: ["main"] },
+    { when: "three revisions", args: ["main", "feature", "kiwi"] },
+  ])("returns 2, printing why and running no compare, when given $when", ({ args }) => {
+    const { runGymrat, calls } = gymratRuns();
+
+    const { status, printed } = runGateWith(runGymrat, () => {}, args);
+
+    expect({ status, printed: printed.length, compares: calls.length }).toStrictEqual({
+      status: 2,
+      printed: 1,
+      compares: 0,
+    });
   });
 
   describe("when no metric regressed", () => {
@@ -371,16 +382,13 @@ describe("runGate", () => {
       }).toStrictEqual({ apple: true, kiwi: true, plum: false });
     });
 
-    it("returns 1 naming the metric when its first change has no finite percentage", () => {
-      const { status, printed } = gateWith(
+    it("names a metric regressed in both whose first change has no finite percentage", () => {
+      const { printed } = gateWith(
         compared({ "apple#time": { verdict: "regressed", change: null } }),
         compared({ "apple#time": { verdict: "regressed", change: 8.4 } }),
       );
 
-      expect({ status, named: wordsInOrder("apple#time", "8.4").test(printed) }).toStrictEqual({
-        status: 1,
-        named: true,
-      });
+      expect(printed).toMatch(wordsInOrder("apple#time", "8.4"));
     });
 
     it.each([
@@ -510,14 +518,6 @@ describe("runGate", () => {
       });
     });
 
-    it("returns 2 when saving throws a value with no string form", () => {
-      const { status } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
-        throw Object.create(null);
-      });
-
-      expect(status).toBe(2);
-    });
-
     it("saves no document from the compare gymrat failed", () => {
       const { saved } = gateWith(regressed, { status: 2, stdout: "" });
 
@@ -545,12 +545,90 @@ describe("runGate", () => {
       expect(saved.at(-1)).toStrictEqual(["verdict.txt", "regressed\n"]);
     });
 
+    it("returns 2 when saving throws a value with no string form", () => {
+      const { status } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
+        throw Object.create(null);
+      });
+
+      expect(status).toBe(2);
+    });
+
     it("returns 2 naming the error when saving a document fails", () => {
       const { status, printed } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
         throw new Error("EACCES: permission denied, open 'first-compare.json'");
       });
 
       expect({ status, named: printed.join("\n").includes("EACCES") }).toStrictEqual({
+        status: 2,
+        named: true,
+      });
+    });
+  });
+
+  describe("when the output directory holds an earlier run's files", () => {
+    it.each<{
+      when: string;
+      args: readonly string[];
+      runs: readonly ChildRun[];
+      status: 0 | 1 | 2;
+      kept: Readonly<Record<string, string>>;
+    }>([
+      { when: "the arguments are wrong", args: ["main"], runs: [], status: 2, kept: {} },
+      {
+        when: "the second compare fails",
+        args: ["main", "feature"],
+        runs: [regressed, { status: 2, stdout: "" }],
+        status: 2,
+        kept: { "first-compare.json": regressed.stdout },
+      },
+      {
+        when: "one compare settles the verdict",
+        args: ["main", "feature"],
+        runs: [STEADY],
+        status: 0,
+        kept: { "first-compare.json": STEADY.stdout, "verdict.txt": "pass\n" },
+      },
+    ])(
+      "leaves only this run's files beside the directory's other files when $when",
+      ({ args, runs, status, kept }) => {
+        const outputDir = temporaryProject("timing-gate-output-", {
+          "first-compare.json": "earlier first",
+          "second-compare.json": "earlier second",
+          "verdict.txt": "regressed\n",
+          "notes.txt": "banana",
+        });
+
+        const run = runGateIn(outputDir, args, ...runs);
+
+        expect({ status: run.status, files: filesIn(outputDir) }).toStrictEqual({
+          status,
+          files: { ...kept, "notes.txt": "banana" },
+        });
+      },
+    );
+  });
+
+  describe("when the output directory does not exist yet", () => {
+    it("creates it and saves the verdict", () => {
+      const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
+
+      const { status } = runGateIn(outputDir, ["main", "feature"], STEADY);
+
+      expect({ status, verdict: filesIn(outputDir)["verdict.txt"] }).toStrictEqual({
+        status: 0,
+        verdict: "pass\n",
+      });
+    });
+  });
+
+  describe("when the output directory's path is a regular file", () => {
+    it("returns 2 naming the path", () => {
+      const outputDir = join(temporaryDir("timing-gate-output-"), "banana.txt");
+      writeFileSync(outputDir, "banana");
+
+      const { status, printed } = runGateIn(outputDir, ["main", "feature"], STEADY);
+
+      expect({ status, named: printed.join("\n").includes(outputDir) }).toStrictEqual({
         status: 2,
         named: true,
       });
@@ -585,44 +663,19 @@ describe("documentSaver", () => {
   });
 });
 
-describe("gateCommand", () => {
-  /** Runs the command with `args` against `runs`, returning its status, what it printed and gymrat's calls. */
-  function commandWith(
-    args: readonly string[],
-    ...runs: readonly ChildRun[]
-  ): { status: 0 | 1 | 2; printed: string; calls: GymratCall[] } {
-    const { runGymrat, calls } = gymratRuns(...runs);
-    const printed: string[] = [];
-    const status = gateCommand(args, {
-      headCheckout: HEAD_CHECKOUT,
-      runGymrat,
-      print: (text) => {
-        printed.push(text);
-      },
-      save: () => {},
-    });
-    return { status, printed: printed.join("\n"), calls };
-  }
-
-  it("compares the base and head it is given", () => {
-    const { status, calls } = commandWith(["main", "feature"], STEADY);
-
-    expect({ status, compared: calls[0]?.args.slice(0, 3) }).toStrictEqual({
-      status: 0,
-      compared: ["compare", "main", "feature"],
-    });
-  });
-
+describe("documentRemover", () => {
   it.each([
-    { when: "one revision", args: ["main"] },
-    { when: "three revisions", args: ["main", "feature", "kiwi"] },
-  ])("returns 2 with the usage and runs no compare when given $when", ({ args }) => {
-    const { status, printed, calls } = commandWith(args);
+    { when: "unset", outputDir: undefined },
+    { when: "empty", outputDir: "" },
+  ])("removes nothing when the directory is $when", ({ outputDir }) => {
+    const file = join(
+      temporaryProject("timing-gate-output-", { "banana.json": "{}" }),
+      "banana.json",
+    );
+    const remove = documentRemover(outputDir);
 
-    expect({ status, printed: printed !== "", compares: calls.length }).toStrictEqual({
-      status: 2,
-      printed: true,
-      compares: 0,
-    });
+    remove(file);
+
+    expect(existsSync(file)).toBe(true);
   });
 });

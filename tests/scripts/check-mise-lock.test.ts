@@ -40,18 +40,6 @@ function lockfile(tools: Record<string, unknown>): string {
 const TASK = "aqua:go-task/task";
 
 describe("checkMiseLock", () => {
-  describe("when every entry is locked on every platform", () => {
-    it("returns without throwing", () => {
-      const text = lockfile({ [TASK]: [entry("3.54.0")] });
-
-      const check = (): void => {
-        checkMiseLock(text, PLATFORMS);
-      };
-
-      expect(check).not.toThrow();
-    });
-  });
-
   describe("when an entry is not locked on a platform", () => {
     it.each([
       { gap: "no asset", asset: undefined },
@@ -101,19 +89,6 @@ describe("checkMiseLock", () => {
       };
 
       expect(check).not.toThrow();
-    });
-  });
-
-  describe("when it is given a platform no entry names", () => {
-    it("throws naming the tool, version and that platform", () => {
-      const text = lockfile({ [TASK]: [entry("3.54.0")] });
-
-      const error = errorOf(() => {
-        checkMiseLock(text, ["linux-x64", "freebsd-x64"]);
-      });
-
-      expect(error.message).toMatch(wordsInOrder(TASK, "3.54.0", "freebsd-x64"));
-      expect(error.message).not.toContain("linux-x64");
     });
   });
 

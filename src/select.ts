@@ -132,12 +132,9 @@ function benchmarkFiles(options: ResolvedOptions, files: readonly string[], cwd:
  * @throws {@link ConfigError} Naming the first id two cases share and the files that register it.
  */
 function checkUniqueIds(cases: readonly SelectedCase[]): void {
-  const seen = new Set<string>();
-  const repeated = cases.find(({ id }) => {
-    if (seen.has(id)) return true;
-    seen.add(id);
-    return false;
-  });
+  const repeated = cases.find(
+    ({ id }, index) => cases.findIndex((listed) => listed.id === id) < index,
+  );
   if (repeated === undefined) return;
   const files = new Set(cases.filter(({ id }) => id === repeated.id).map(({ file }) => file));
   throw new ConfigError(

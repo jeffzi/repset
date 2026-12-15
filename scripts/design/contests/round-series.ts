@@ -1,8 +1,12 @@
 /**
  * Runs a measuring script's rounds into a directory, or reads a directory it kept, and prints the
- * header and the tables: what `count.ts`, `judge-cost.ts` and `measure-empty-body-ratio.ts` share.
- * Their module comments describe the options every such script takes and the rules its rounds
- * follow; a script that takes `--load` runs its rounds beside busy workers as `run.ts` does.
+ * header and the tables: what the scripts that measure in rounds share, `count.ts` and
+ * `judge-cost.ts` beside this file, `measure-empty-body-ratio.ts`, `timing-loop-variants.ts` and
+ * `top-level-await.ts` under `timing/`, and `memory-pass-variants.ts` under `memory/`. Their module
+ * comments describe the options every such script takes and the rules its rounds follow; a script
+ * that takes `--load` runs its rounds beside busy workers as `run.ts` does. The header line of a try
+ * during which a signal stopped the series ends in `, stopped`, so the tables do not count it as a
+ * try rejected for its end load.
  */
 import {
   appendFileSync,
@@ -48,14 +52,13 @@ const ROUND_OPTIONS = {
   rounds: { type: "string" },
   out: { type: "string" },
   "wait-quiet": { type: "boolean" },
-  "allow-loaded": { type: "boolean" },
   resume: { type: "boolean" },
   from: { type: "string" },
   table: { type: "string" },
 } as const;
 
 /** The options of {@link ROUND_OPTIONS} that pick what to measure, which `--from` refuses. */
-const MEASURE_OPTIONS = ["rounds", "out", "wait-quiet", "allow-loaded", "resume"] as const;
+const MEASURE_OPTIONS = ["rounds", "out", "wait-quiet", "resume"] as const;
 
 /** What a measuring script of rounds measures, and how it keeps and prints its rounds. */
 export interface RoundScript<Measurement, Table extends string> {
@@ -154,7 +157,6 @@ interface Rounds {
   /** The directory that keeps each round's files, if any. */
   readonly out: string | undefined;
   readonly waitQuiet: boolean;
-  readonly allowLoaded: boolean;
   readonly resume: boolean;
   /** The arguments without `--out`, `--table` and their values or `--resume`. */
   readonly startArgs: readonly string[];
@@ -182,9 +184,9 @@ function stringOf(value: unknown): string | undefined {
  * @param defaultRounds - The rounds asked when `--rounds` is absent.
  * @param args - The command's arguments, which a resumed start must repeat.
  * @returns The rounds.
- * @throws Error naming the option when `--allow-loaded` comes without `--wait-quiet`, `--resume`
- *   without `--out`, `--load` above 0 with `--wait-quiet`, or `--rounds` or `--load` is not a whole
- *   number of 1, or of 0 for `--load`, or more.
+ * @throws Error naming the option when `--resume` comes without `--out`, `--load` above 0 with
+ *   `--wait-quiet`, or `--rounds` or `--load` is not a whole number of 1, or of 0 for `--load`, or
+ *   more.
  */
 function roundsOf(
   valueOf: (option: string) => unknown,
@@ -192,15 +194,14 @@ function roundsOf(
   args: readonly string[],
 ): Rounds {
   const waitQuiet = valueOf("wait-quiet") === true;
-  const allowLoaded = valueOf("allow-loaded") === true;
   const resume = valueOf("resume") === true;
   const out = stringOf(valueOf("out"));
   if (resume && out === undefined) throw new Error("--resume needs --out");
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
   const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
-  checkQuietOptions(waitQuiet, allowLoaded, load);
+  checkQuietOptions(waitQuiet, load);
   const startArgs = startArgsOf(args, START_ONLY_OPTIONS, true);
-  return { rounds, load, out, waitQuiet, allowLoaded, resume, startArgs };
+  return { rounds, load, out, waitQuiet, resume, startArgs };
 }
 
 /**
@@ -290,6 +291,12 @@ export function valuesIn(dir: string, pattern: RegExp): number[] {
   return [...new Set(matchesIn(dir, pattern).map((match) => Number(match[2])))];
 }
 
+/** The path of kept report `name` in `dir`: its `.gz` when the set was prepared for publishing. */
+export function keptReportPath(dir: string, name: string): string {
+  const compressed = join(dir, `${name}.gz`);
+  return existsSync(compressed) ? compressed : join(dir, name);
+}
+
 /** The script's name without its extension, which names its series and its temporary directory. */
 function seriesNameOf(script: { readonly program: string }): string {
   return basename(script.program, ".ts");
@@ -332,10 +339,13 @@ function layoutOf<Measurement, Table extends string>(
     wrapsArguments: true,
     nameOf: (round) => `round ${String(round)}`,
     filesOf: (round) => script.filesOf(measurement, round),
-    acceptedIn: () =>
-      roundsIn(dir, script.filePattern).filter((round) =>
+    keptIn: () => ({
+      accepted: roundsIn(dir, script.filePattern).filter((round) =>
         script.filesOf(measurement, round).every((file) => existsSync(join(dir, file))),
       ),
+      failed: [],
+      unreadable: [],
+    }),
     usedIn: () => (existsSync(dir) ? readdirSync(dir) : []),
     loadsOf: (round, attempt) =>
       loadsOf(readFileSync(join(dir, HEADER_FILE), "utf8"), round, attempt),
@@ -345,16 +355,28 @@ function layoutOf<Measurement, Table extends string>(
 /** Says how the rounds are judged by their load, as a header line. */
 function judgingLine(rounds: Rounds): string {
   if (!rounds.waitQuiet) return "# rounds: no quiet wait, none rejected for its end load";
-  const quiet = `wait for a one-minute load under ${QUIET_LOAD.toFixed(2)}`;
-  if (rounds.allowLoaded) return `# rounds: ${quiet}, none rejected (--allow-loaded)`;
-  return `# rounds: ${quiet}, rejected when ending at ${END_LOAD.toFixed(2)} or above`;
+  return (
+    `# rounds: wait for a one-minute load under ${QUIET_LOAD.toFixed(2)}, ` +
+    `rejected when ending at ${END_LOAD.toFixed(2)} or above`
+  );
 }
 
-/** Names one try of a round as the header line `triesOf` reads back. */
-function tryLine(target: RunTarget, startLoad: number, endLoad: number): string {
+/**
+ * Names one try of a round as a header line, which `triesOf` reads back unless the try was stopped.
+ *
+ * @param target - The round, its try and how its quiet wait ended.
+ * @param loads - The one-minute load at the try's start and end.
+ * @param stopped - Whether a signal stopped the series during the try, which the line then ends in.
+ * @returns The line, ending in a line break.
+ */
+function tryLine(
+  target: RunTarget,
+  loads: { readonly start: number; readonly end: number },
+  stopped: boolean,
+): string {
   return (
-    `# round ${String(target.index)}, try ${String(target.attempt)}: ${waitEnded(target.wait)}, ` +
-    `start load ${loadText(startLoad)}, end load ${loadText(endLoad)}\n`
+    `# round ${String(target.index)}, try ${String(target.attempt)}: ${waitEnded(target)}, ` +
+    `start load ${loadText(loads.start)}, end load ${loadText(loads.end)}${stopped ? ", stopped" : ""}\n`
   );
 }
 
@@ -385,7 +407,6 @@ async function measuredInto<Measurement, Table extends string>(
     out: dir,
     runs: rounds.rounds,
     waitQuiet: rounds.waitQuiet,
-    allowLoaded: rounds.allowLoaded,
     keepGoing: false,
     resume: rounds.resume,
     startArgs: rounds.startArgs,
@@ -403,7 +424,8 @@ async function measuredInto<Measurement, Table extends string>(
       const startLoad = context.loadBeforeWorkers ?? clock.load();
       await script.measure(measurement, dir, target.index);
       const endLoad = clock.load();
-      appendFileSync(headerPath, tryLine(target, startLoad, endLoad));
+      const loads = { start: startLoad, end: endLoad };
+      appendFileSync(headerPath, tryLine(target, loads, context.stopped()));
       return { ended: { status: 0 }, endLoad };
     };
   const workOf = (context: SeriesContext) => ({

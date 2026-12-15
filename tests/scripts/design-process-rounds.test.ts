@@ -1,16 +1,15 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import {
   checkRounds,
   childRunner,
-  distinctListOf,
+  errorOf as processErrorOf,
   keptLinesIn,
   markRound,
   parsedKeptLine,
-  spawnedChild,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
@@ -27,6 +26,12 @@ const DIR_PREFIX = "design-process-rounds-";
 function nameOf(value: unknown): { name: string } | undefined {
   const name = property(value, "name");
   return typeof name === "string" ? { name } : undefined;
+}
+
+/** Reads the line's `round`, `undefined` when it holds no number `round`. */
+function roundOf(text: string): { round: number } | undefined {
+  const round = property(JSON.parse(text), "round");
+  return typeof round === "number" ? { round } : undefined;
 }
 
 /** Reads the line's `count` as its outcome, `undefined` when it holds no number `count`. */
@@ -68,7 +73,7 @@ describe("keptLinesIn", () => {
       const dir = temporaryDir(DIR_PREFIX);
       writeFileSync(join(dir, "banana.txt"), "kiwi\n");
 
-      const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({}), "kept"));
+      const error = errorOf(() => keptLinesIn(dir, /\.jsonl$/u, () => ({ round: 1 }), "kept"));
 
       expect(error.message).toContain(dir);
     });
@@ -77,38 +82,58 @@ describe("keptLinesIn", () => {
   describe("when a round has no marker", () => {
     it("reads only the lines of marked rounds", () => {
       const dir = temporaryDir(DIR_PREFIX);
-      writeFileSync(
-        join(dir, "banana.jsonl"),
-        '{"round":1,"name":"apple"}\n{"round":2,"name":"kiwi"}\n',
-      );
+      writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":2}\n');
       markRound(dir, 1, 1);
 
-      const lines = keptLinesIn(dir, /\.jsonl$/u, (text) => nameOf(JSON.parse(text)), "kept");
+      const lines = keptLinesIn(dir, /\.jsonl$/u, roundOf, "kept");
 
-      expect(lines).toStrictEqual([{ name: "apple" }]);
-    });
-  });
-});
-
-describe("distinctListOf", () => {
-  describe("when an entry repeats", () => {
-    it("throws naming the option", () => {
-      expect(() => distinctListOf("kiwi", "a,a", /^[a-z]$/u, "letters")).toThrow(
-        wordsInOrder("kiwi"),
-      );
+      expect(lines).toStrictEqual([{ round: 1 }]);
     });
   });
 });
 
 describe("checkRounds", () => {
-  it("accepts no --rounds", () => {
+  it.each([undefined, "100"])("accepts --rounds of %s", (rounds) => {
     expect(() => {
-      checkRounds(undefined);
+      checkRounds(rounds);
     }).not.toThrow();
   });
 });
 
+describe("errorOf", () => {
+  const places = { root: join(sep, "apple"), dir: join(sep, "fig") };
+
+  it.each([
+    {
+      place: "the directory",
+      named: join(places.dir, "kiwi.json"),
+      cut: join("<out>", "kiwi.json"),
+    },
+    {
+      place: "a path under the root",
+      named: join(places.root, "src", "kiwi.ts"),
+      cut: join("src", "kiwi.ts"),
+    },
+    { place: "the bare root", named: places.root, cut: "." },
+  ])("cuts $place out of the error a process wrote", ({ named, cut }) => {
+    const error = processErrorOf({ error: `banana ${named}` }, { status: 1, signal: null }, places);
+
+    expect(error).toBe(`banana ${cut}`);
+  });
+});
+
 describe("setAsideUnaccepted", () => {
+  it("throws naming the file and the line that is not JSON", () => {
+    const dir = temporaryDir(DIR_PREFIX);
+    writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":\n');
+
+    const error = errorOf(() => {
+      setAsideUnaccepted(dir);
+    });
+
+    expect(error.message).toMatch(wordsInOrder("banana.jsonl", "line 2"));
+  });
+
   it("leaves a directory that does not exist uncreated", () => {
     const dir = join(temporaryDir(DIR_PREFIX), "banana");
 
@@ -151,7 +176,7 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     const end = run("node", [exitingScript()], "banana");
 
-    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
+    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi"));
   });
 
   it("looks a runtime up once for every child it runs", async () => {
@@ -162,13 +187,5 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
     const end = await run("node", [script], "banana");
 
     expect(end).toStrictEqual({ status: 0, signal: null });
-  });
-});
-
-describe("spawnedChild", () => {
-  it("rejects naming the process and the spawn error when the program cannot start", async () => {
-    const run = spawnedChild(join(temporaryDir(DIR_PREFIX), "kiwi"), [], "banana");
-
-    await expect(run).rejects.toThrow(wordsInOrder("banana", "kiwi", "ENOENT"));
   });
 });

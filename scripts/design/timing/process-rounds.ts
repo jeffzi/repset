@@ -1,10 +1,10 @@
 /**
  * What the probes that take one reading per fresh process share: reading `--runtime`, `--rounds`
- * and a list option of distinct entries, ordering a round's variants, starting a child on a runtime
- * with repset's child flags, reading what a child wrote to its reading file, and keeping one JSON
- * line per process in `<name>.jsonl` files, each accepted round marked by its `round-NN.json`, then
- * reading those lines back. A line whose round keeps no marker moves to `rejected/`, and no kept
- * line names an absolute path.
+ * and `--measure`, ordering a round's variants, starting a child on a runtime with repset's child
+ * flags, reading what a child wrote to its reading file, and keeping one JSON line per process in
+ * `<name>.jsonl` files, each accepted round marked by its `round-NN.json`, then reading those lines
+ * back. A line whose round keeps no marker moves to `rejected/`, and no kept line names an absolute
+ * path.
  */
 import { spawn } from "node:child_process";
 import {
@@ -16,22 +16,22 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/children.js";
 import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT, isRuntime } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, TS_LOADER } from "../../timing-checks/accuracy.js";
+import { howRunEnded, type RunEnd, runEndOf, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
-import { countOption } from "../contests/command.js";
+import { countOption, distinctOption } from "../contests/command.js";
 import { roundName, roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
 export const ROUND_FILE = /^round-(\d+)\.json$/u;
 
 /** Where a process writes its reading in the directory, removed once the reading is kept. */
-export const READING_FILE = "reading.json";
+const READING_FILE = "reading.json";
 
 /** A file of kept lines, by its extension: rejected rounds' lines leave every file that matches. */
 const LINES_FILE = /\.jsonl$/u;
@@ -66,39 +66,32 @@ export function inRoundOrder<Item>(items: readonly Item[], round: number): reado
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
 export function runtimesOf(text: string): Runtime[] {
-  const names = text.split(",");
-  const unknown = names.filter((name) => !isRuntime(name));
-  if (unknown.length > 0) {
-    throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${unknown.join(", ")}`);
-  }
-  if (new Set(names).size !== names.length) throw new Error(`--runtime names one twice: ${text}`);
-  return names.filter((name) => isRuntime(name));
+  return distinctOption("--runtime", text, (name) => {
+    if (!isRuntime(name)) {
+      throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${name}`);
+    }
+    return name;
+  });
 }
 
 /**
- * Reads a list of option values that each match one pattern.
+ * Reads the measure `--measure` names.
  *
- * @param option - The option's name, without its dashes.
- * @param text - The option's value, entries separated by commas.
- * @param pattern - What each entry matches.
- * @param needs - What the entries are, as the error says it.
- * @returns The entries, in the order given.
- * @throws Error naming the option when an entry does not match `pattern` or one comes twice.
+ * @param text - The value of `--measure`, `undefined` when absent.
+ * @param isMeasure - Whether a name is one of the script's measures.
+ * @param names - The script's measures, as the error lists them.
+ * @returns The measure.
+ * @throws Error naming `--measure` and every name in `names` when `text` is not one of them.
  */
-export function distinctListOf(
-  option: string,
-  text: string,
-  pattern: RegExp,
-  needs: string,
-): string[] {
-  const entries = text.split(",");
-  if (!entries.every((entry) => pattern.test(entry))) {
-    throw new Error(`--${option} needs ${needs}, got ${text}`);
+export function measureNamed<Name extends string>(
+  text: string | undefined,
+  isMeasure: (name: string) => name is Name,
+  names: readonly string[],
+): Name {
+  if (text === undefined || !isMeasure(text)) {
+    throw new Error(`--measure needs ${quotedList(names, "or")}, got ${text ?? "none"}`);
   }
-  if (new Set(entries).size !== entries.length) {
-    throw new Error(`--${option} names one twice: ${text}`);
-  }
-  return entries;
+  return text;
 }
 
 /**
@@ -137,11 +130,6 @@ export function writtenAt(path: string): unknown {
   }
 }
 
-/** Whether a process exited 0 on its own. */
-export function exitedCleanly(end: RunEnd): boolean {
-  return end.status === 0 && (end.signal ?? null) === null;
-}
-
 /**
  * Names why a process left no reading.
  *
@@ -153,18 +141,13 @@ export function exitedCleanly(end: RunEnd): boolean {
 export function errorOf(written: unknown, end: RunEnd, places: Places): string {
   const error = property(written, "error");
   if (typeof error === "string") return relativeIn(error, places);
-  return exitedCleanly(end)
+  return end.status === 0
     ? "the process exited 0 without a reading"
     : howRunEnded("the process", end);
 }
 
-/**
- * Parses a kept line without throwing, so a line that is not JSON reaches its caller to be named.
- *
- * @param text - The line.
- * @returns The parsed value, or `undefined` when `text` is not JSON.
- */
-function parsedLine(text: string): unknown {
+/** The value `text` holds as JSON; `undefined` when it is not JSON. */
+function jsonIn(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -186,7 +169,7 @@ export function parsedKeptLine<Identity extends object, Outcome extends object>(
   identityOf: (value: unknown) => Identity | undefined,
   outcomeOf: (value: unknown, identity: Identity) => Outcome | undefined,
 ): (Identity & Outcome) | undefined {
-  const value = parsedLine(text);
+  const value = jsonIn(text);
   const identity = identityOf(value);
   if (identity === undefined) return undefined;
   const outcome = outcomeOf(value, identity);
@@ -213,6 +196,11 @@ export function nonEmptyLines(path: string): string[] {
     .filter((line) => line !== "");
 }
 
+/** The error that line `at`, counted from 0, of the kept file `name` is not a kept line. */
+function notKeptLine(name: string, at: number): Error {
+  return new Error(`${name}, line ${String(at + 1)}: not a kept line`);
+}
+
 /**
  * Reads the kept lines of the rounds `dir` keeps as accepted, by their marker files; a line whose
  * round keeps no marker is left out.
@@ -227,7 +215,7 @@ export function nonEmptyLines(path: string): string[] {
  *   line.
  * @throws The filesystem error from reading `dir` or a kept file.
  */
-export function keptLinesIn<Line>(
+export function keptLinesIn<Line extends { readonly round: number }>(
   dir: string,
   pattern: RegExp,
   lineFrom: (text: string, name: string) => Line | undefined,
@@ -239,34 +227,62 @@ export function keptLinesIn<Line>(
   return names.flatMap((name) =>
     nonEmptyLines(join(dir, name)).flatMap((text, at) => {
       const line = lineFrom(text, name);
-      if (line === undefined) throw new Error(`${name}, line ${String(at + 1)}: not a kept line`);
-      return accepted.has(Number(property(parsedLine(text), "round"))) ? [line] : [];
+      if (line === undefined) throw notKeptLine(name, at);
+      return accepted.has(line.round) ? [line] : [];
     }),
   );
 }
 
+/** One try of a round: the directory that keeps its lines, its number, and the processes it runs. */
+interface RoundTry<Planned> {
+  readonly dir: string;
+  readonly round: number;
+  /** In the order they run, each without the path it writes its reading to. */
+  readonly processes: readonly Planned[];
+}
+
+/** How a series runs a process and keeps what it left. */
+interface ProcessKeeper<Planned> {
+  /** The repository, absolute, whose paths an error loses. */
+  readonly root: string;
+  readonly runProcess: (process: Planned & WithReading) => RunEnd | Promise<RunEnd>;
+  /** Turns a process and how it ended into its kept line. */
+  readonly lineOf: (process: Planned & WithReading, end: RunEnd, places: Places) => object;
+  /** Names the file a process's line goes to. */
+  readonly fileOf: (process: Planned) => string;
+}
+
+/** Where a process writes its reading. */
+interface WithReading {
+  readonly readingPath: string;
+}
+
 /**
- * Runs one process and keeps its line: clears the reading file, runs the process, turns what it
- * left into its kept line, clears the reading file again, and appends the line to `keptPath`.
+ * Runs one try of a round: sets aside the lines of unaccepted rounds, runs each process in turn and
+ * appends its line as it ends, then writes the round's marker file.
  *
- * @param process - The process, with the path it writes its reading to.
- * @param runProcess - Runs the process.
- * @param lineOf - Turns the process and how it ended into its kept line.
- * @param keptPath - The file the line goes to.
- * @throws Error from `runProcess` when the process cannot start.
- * @throws The filesystem error from clearing the reading or appending the line.
+ * @param roundTry - The directory, the round and its processes.
+ * @param keeper - Runs each process and turns what it left into its kept line.
+ * @throws Error from `keeper.runProcess` when a process cannot start.
+ * @throws The error {@link setAsideUnaccepted} throws.
+ * @throws The filesystem error from reading or writing the directory.
  */
-export async function keepProcess<Process extends { readonly readingPath: string }>(
-  process: Process,
-  runProcess: (process: Process) => RunEnd | Promise<RunEnd>,
-  lineOf: (process: Process, end: RunEnd) => object,
-  keptPath: string,
+export async function keepRound<Planned extends object>(
+  { dir, round, processes }: RoundTry<Planned>,
+  { root, runProcess, lineOf, fileOf }: ProcessKeeper<Planned>,
 ): Promise<void> {
-  rmSync(process.readingPath, { force: true });
-  const end = await runProcess(process);
-  const line = lineOf(process, end);
-  rmSync(process.readingPath, { force: true });
-  appendFileSync(keptPath, `${JSON.stringify(line)}\n`);
+  setAsideUnaccepted(dir);
+  const readingPath = join(dir, READING_FILE);
+  const places = { root, dir: resolve(dir) };
+  for (const planned of processes) {
+    const process = { ...planned, readingPath };
+    rmSync(readingPath, { force: true });
+    const end = await runProcess(process);
+    const line = lineOf(process, end, places);
+    rmSync(readingPath, { force: true });
+    appendFileSync(join(dir, fileOf(planned)), `${JSON.stringify(line)}\n`);
+  }
+  markRound(dir, round, processes.length);
 }
 
 /**
@@ -310,7 +326,7 @@ export function markRound(dir: string, round: number, processes: number): void {
  * so one cut short between the two steps is kept twice rather than lost.
  *
  * @param dir - The directory that keeps the lines.
- * @throws SyntaxError When a kept line is not JSON.
+ * @throws Error naming the file and the line when a kept line is not JSON.
  * @throws The filesystem error from reading or writing a kept file or the rejected directory.
  */
 export function setAsideUnaccepted(dir: string): void {
@@ -320,8 +336,10 @@ export function setAsideUnaccepted(dir: string): void {
     const path = join(dir, name);
     const kept: string[] = [];
     const aside: string[] = [];
-    for (const line of nonEmptyLines(path)) {
-      const round = Number(property(JSON.parse(line), "round"));
+    for (const [at, line] of nonEmptyLines(path).entries()) {
+      const value = jsonIn(line);
+      if (value === undefined) throw notKeptLine(name, at);
+      const round = Number(property(value, "round"));
       (accepted.has(round) ? kept : aside).push(line);
     }
     if (aside.length === 0) continue;
@@ -386,13 +404,5 @@ export function spawnedChild(
   name: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<RunEnd> {
-  const child = spawn(executable, args, { env, stdio: ["ignore", "ignore", "inherit"] });
-  return new Promise((resolveEnd, reject) => {
-    child.once("error", (error) => {
-      reject(new Error(`${name} cannot start: ${error.message}`, { cause: error }));
-    });
-    child.once("close", (status, signal) => {
-      resolveEnd({ status, signal });
-    });
-  });
+  return runEndOf(name, spawn(executable, args, { env, stdio: ["ignore", "ignore", "inherit"] }));
 }

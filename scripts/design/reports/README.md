@@ -2,8 +2,9 @@
 
 Each directory here is one report set: the starts of one command line at one commit, with the files
 it kept. The design records under `docs/design/` read these sets through the tables
-`task design-tables` writes to `scripts/design/tables/`, one table per script, set and table name. A
-table changes only through its script or its set.
+`task design-tables` writes to `scripts/design/tables/`, as `<script>-<set>-<table>.txt`. Each
+script prints its other tables from a kept set on request. A table changes only through its script
+or its set.
 
 Every set's header names its commit, with a clean tree and a current `dist/`, the machine, the
 arguments, and each run's or round's quiet wait and its start and end one-minute load. A set

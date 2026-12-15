@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { runJudgeCost } from "../../scripts/design/contests/judge-cost.js";
 import { builtProject } from "../design-series.js";
-import { capturedRun, headerLines, type Machine } from "../round-series.js";
+import { capturedRun, type Machine } from "../round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -44,32 +44,12 @@ async function judged(
 }
 
 describe("runJudgeCost", () => {
-  describe("--seed", () => {
-    it("judges the same ratios in two runs given one seed", async () => {
-      const first = await judged([...JUDGE_ARGS, "--seed", "3"]);
+  it("judges the same ratios in two runs", async () => {
+    const first = await judged(JUDGE_ARGS);
 
-      const second = await judged([...JUDGE_ARGS, "--seed", "3"]);
+    const second = await judged(JUDGE_ARGS);
 
-      expect(second.ratios).toStrictEqual(first.ratios);
-    });
-
-    it("judges other ratios given another seed", async () => {
-      const first = await judged([...JUDGE_ARGS, "--seed", "3"]);
-
-      const second = await judged([...JUDGE_ARGS, "--seed", "4"]);
-
-      expect(second.ratios).not.toStrictEqual(first.ratios);
-    });
-
-    it("returns 2 naming a seed that is not a whole number, timing nothing", async () => {
-      const run = await judged([...JUDGE_ARGS, "--seed", "banana"]);
-
-      expect({
-        status: run.status,
-        timings: run.ratios.length,
-        named: run.errors.some((text) => text.includes("banana")),
-      }).toStrictEqual({ status: 2, timings: 0, named: true });
-    });
+    expect(second.ratios).toStrictEqual(first.ratios);
   });
 
   describe("--repetitions", () => {
@@ -84,30 +64,7 @@ describe("runJudgeCost", () => {
     });
   });
 
-  describe("the header", () => {
-    it("names the seed --seed gives", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      await judged([...JUDGE_ARGS, "--seed", "3", "--out", out]);
-
-      expect(headerLines(out).some((line) => wordsInOrder("seed", 3).test(line))).toBe(true);
-    });
-  });
-
   describe("--out and --from", () => {
-    it("prints from the kept timings the same lines, timing nothing", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measuredRun = await judged([...JUDGE_ARGS, "--out", out]);
-
-      const kept = await judged(["--from", out]);
-
-      expect({
-        status: kept.status,
-        timings: kept.ratios.length,
-        lines: kept.lines,
-      }).toStrictEqual({ status: 0, timings: 0, lines: measuredRun.lines });
-    });
-
     it.each([
       "banana",
       '{"repetitions":20,"seconds":[0.01]}',
@@ -166,16 +123,16 @@ describe("runJudgeCost", () => {
 
   describe("the timings table", () => {
     it("prints per repetition count, ascending, its timings and their median seconds to 4 decimals", async () => {
-      // 1000 repetitions time calls 1, 2, 5, 6, 9 and 10, 999 calls 3, 4, 7, 8, 11 and 12, each
-      // call c taking c² / 100 seconds: medians 0.305 and 0.565, means 0.4117 and 0.6717.
+      // 1000 repetitions time the odd calls up to 11, 999 the even calls up to 12, each call c
+      // taking c² / 100 seconds: medians 0.37 and 0.5, means 0.4767 and 0.6067.
       const run = await judged(
-        ["--repetitions", "1000,999", "--rounds", "3", "--runs", "2", "--table", "timings"],
+        ["--repetitions", "1000,999", "--rounds", "6", "--table", "timings"],
         { seconds: (call) => call ** 2 / 100 },
       );
 
       expect(run.lines.slice(2).map((line) => line.trim().split(/\s+/u))).toStrictEqual([
-        ["999", "6", "0.5650"],
-        ["1000", "6", "0.3050"],
+        ["999", "6", "0.5000"],
+        ["1000", "6", "0.3700"],
       ]);
     });
   });

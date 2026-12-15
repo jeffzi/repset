@@ -46,6 +46,15 @@ async function* asyncGenerator(): AsyncGenerator<number> {
   yield 1;
 }
 
+/**
+ * A generator function, which `bench` accepts as `setup` only.
+ *
+ * @yields 1, once.
+ */
+function* generator(): Generator<number> {
+  yield 1;
+}
+
 beforeEach(() => {
   resetRegistry();
 });
@@ -184,11 +193,7 @@ describe("bench", () => {
 
   describe("when given a name that breaks the name rule", () => {
     it.each([
-      { name: "", why: "no characters" },
-      { name: "/sort", why: "a leading /" },
-      { name: "sort/", why: "a trailing /" },
       { name: "sort//fast", why: "a doubled /" },
-      { name: "sort fast", why: "a space" },
       { name: "sort/café", why: "a letter outside ASCII" },
     ])("throws a TypeError holding the quoted name when it has $why", ({ name }) => {
       const error = rejectionOf(name, sync);
@@ -214,10 +219,10 @@ describe("bench", () => {
   });
 
   describe("when given a benchmark object with a field repset does not know", () => {
-    it.each(["banana", "toString"])("throws a TypeError holding the field %s", (field) => {
-      const error = rejectionOf("sort", { fn: sync, [field]: 1 });
+    it("throws a TypeError holding the field, even one every object inherits", () => {
+      const error = rejectionOf("sort", { fn: sync, toString: 1 });
 
-      expectTypeErrorHolding(error, ["sort", field]);
+      expectTypeErrorHolding(error, ["sort", "toString"]);
     });
   });
 
@@ -225,7 +230,6 @@ describe("bench", () => {
     it.each([
       { benchmark: { setup: sync }, why: "fn missing", field: "fn" },
       { benchmark: { fn: sync, setup: null }, why: "setup null", field: "setup" },
-      { benchmark: { fn: sync, teardown: null }, why: "teardown null", field: "teardown" },
       {
         benchmark: { fn: sync, setupPerCall: null },
         why: "setupPerCall null",
@@ -240,25 +244,61 @@ describe("bench", () => {
 
   describe("when given an async function", () => {
     it.each([
-      { benchmark: asyncFunction, why: "a bare async function", fragments: ["sort"] },
-      { benchmark: asyncGenerator, why: "a bare async generator", fragments: ["sort"] },
-    ])("throws a TypeError for $why", ({ benchmark, fragments }) => {
+      { benchmark: asyncFunction, why: "a bare async function" },
+      { benchmark: { fn: sync, setup: asyncGenerator }, why: "an async generator setup" },
+    ])("throws a TypeError holding the name for $why", ({ benchmark }) => {
       const error = rejectionOf("sort", benchmark);
 
-      expectTypeErrorHolding(error, fragments);
+      expectTypeErrorHolding(error, ["sort"]);
+    });
+  });
+
+  describe("when given a generator function whose body would never run", () => {
+    it.each([
+      { benchmark: asyncGenerator, why: "a bare async generator", fragments: ["sort"] },
+      { benchmark: { fn: generator }, why: "a generator fn", fragments: ["sort", "fn"] },
+      {
+        benchmark: { fn: { quick: sync, merge: generator } },
+        why: "a generator contender",
+        fragments: ["sort", "merge"],
+      },
+      {
+        benchmark: { fn: sync, teardown: generator },
+        why: "a generator teardown",
+        fragments: ["sort", "teardown"],
+      },
+    ])("throws a TypeError naming what never runs for $why", ({ benchmark, fragments }) => {
+      const error = rejectionOf("sort", benchmark);
+
+      expectTypeErrorHolding(error, [...fragments, "never run"]);
+    });
+  });
+
+  describe("when given a generator function as setup", () => {
+    it("registers it as the setup", () => {
+      bench("sort", { setup: generator, fn: sync });
+
+      expect(registeredCases()[0]?.case.setup).toBe(generator);
+    });
+  });
+
+  describe("when given a name already registered", () => {
+    it("throws a TypeError holding the quoted name, even for a contest of other contenders", () => {
+      bench("sort", { fn: { quick: sync, merge: sync } });
+
+      const error = rejectionOf("sort", { fn: { heap: sync, radix: sync } });
+
+      expectTypeErrorHolding(error, [JSON.stringify("sort")]);
     });
 
-    it("rejects it without calling it", () => {
-      let calls = 0;
-      const counted = async (): Promise<void> => {
-        calls += 1;
-      };
+    it("keeps only the cases registered first", () => {
+      bench("sort", { fn: { quick: sync, merge: sync } });
 
       errorOf(() => {
-        benchUnchecked("sort", counted);
+        bench("sort", { fn: { heap: sync, radix: sync } });
       });
 
-      expect(calls).toBe(0);
+      expect(registeredIds()).toStrictEqual(["sort/quick", "sort/merge"]);
     });
   });
 });

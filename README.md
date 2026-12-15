@@ -371,9 +371,10 @@ join      │    2 │ 3.31× ±1 % │ 8.46 µs
   cover every pair, so each interval widens.
 - **Repetitions** default to the fewest at which one repetition may disagree and repset can still
   judge the pair: 7 for two contenders, 8 for three, 12 for eight. `--contest-repetition-count` sets
-  another count.
+  another count. A run that does not measure `time` runs each contest once and ignores that count.
 - **`not judged`** replaces the verdict when a contest has too few repetitions: under 6 for two
-  contenders, 7 for three or 11 for eight. It also does when fewer than two contenders finished.
+  contenders, 7 for three or 11 for eight. It also does when fewer than two contenders finished, or
+  when a contender that finished has a process whose median is 0, which leaves no ratio to compare.
 
 Each repetition starts one process per contender, and each process takes as long as one plain case.
 Judging's cost grows with the cube of the repetitions: about 0.1 seconds per pair at 200
@@ -408,11 +409,14 @@ export default defineConfig({
 | `runtimes`               | `--runtime`                  | `("node" \| "bun")[]`                  | Runtimes to run on, in this order                                                                                                      | `["node"]`                       |
 | `minTime`                | `--min-time`                 | number, 0 or more                      | The fewest milliseconds to time each case for                                                                                          | `1000`                           |
 | `minSampleCount`         | `--min-sample-count`         | integer, 1 or more                     | The fewest samples to take of each case                                                                                                | `64`                             |
-| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                     | Repetitions each contest runs                                                                                                          | by contest size                  |
+| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                     | Repetitions each contest runs; ignored without `time`                                                                                  | by contest size                  |
 | `timeout`                | `--timeout`                  | integer, 1 to 2147483647               | Milliseconds one process may run before its case fails                                                                                 | `600000`                         |
 | `nodeImport`             | `--node-import`              | `string`                               | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun ignores it | none                             |
 | `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]` | What to measure of each case: any of `time`, `memory` and `retained`                                                                   | `["time"]`                       |
 | `debug`                  | `-d`, `--debug`              | `boolean`                              | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                | `false`                          |
+
+At a count fixed by `REPSET_CALLS_PER_SAMPLE`, a case can stop before `minTime`, when its sample
+buffer fills.
 
 A flag on the command line overrides the file: `npx repset --runtime node` runs Node alone.
 
@@ -427,7 +431,8 @@ to stderr. The report holds the readings behind the table, and more:
 - `contests[]` has one entry per contest and runtime, with each contender's `rank` and `ratio` and a
   verdict per pair, with the ratio's confidence interval as two bounds.
 
-A run that does not measure `time` skips Bun, so `results` and `contests` hold no Bun entry.
+A run that does not measure `time` measures nothing on Bun, so `results` and `contests` hold no Bun
+entry. Bun must still be installed when `runtimes` lists it.
 
 Every key is always present, with `null` where a value does not apply, so a script checks `schema`
 rather than each key. The keys changed after 0.3.0 while `schema` stayed `1`, so also check

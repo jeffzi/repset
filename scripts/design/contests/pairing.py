@@ -5,8 +5,8 @@
 One table, `variance`, for record 1. Per body and runtime: the variance of the paired log ratio,
 ln(b / a) of one repetition, over the variance of an unpaired one, each process of `b` against
 `a`'s process of another repetition; under 1 when a repetition's processes share noise. Beside it,
-the correlation of the two contenders' log medians within a repetition. Each body has one row per
-report, numbered in the order given, and one row, `all`, pooling every report's repetitions.
+the correlation of the two contenders' log medians within a repetition. Each body has one row,
+pooling every report's repetitions.
 
 Usage: uv run --locked scripts/design/contests/pairing.py <report>... [--table variance]
 """
@@ -17,7 +17,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import reports
-from reports import Pair, Processes
+from reports import Pair
 
 if TYPE_CHECKING:
     import argparse
@@ -72,22 +72,10 @@ def within_correlation(pairs: Sequence[Pair]) -> float:
         return math.nan
 
 
-def _of_report(cells: Processes, index: int) -> Processes:
-    return {
-        cell: {
-            repetition: process
-            for repetition, process in processes.items()
-            if repetition.report == index
-        }
-        for cell, processes in cells.items()
-    }
-
-
-def _row(runtime: str, body: str, report: str, pairs: Sequence[Pair]) -> list[str]:
+def _row(runtime: str, body: str, pairs: Sequence[Pair]) -> list[str]:
     return [
         runtime,
         body,
-        report,
         str(len(pairs)),
         f"{variance_ratio(pairs):.2f}",
         f"{within_correlation(pairs):+.2f}",
@@ -95,28 +83,15 @@ def _row(runtime: str, body: str, report: str, pairs: Sequence[Pair]) -> list[st
 
 
 def _variance_table(options: argparse.Namespace) -> str:
-    cells = reports.load(options.reports)
-    pooled = reports.by_runtime(reports.require_pairs(cells, options.reports))
-    runs = [
-        reports.by_runtime(reports.require_pairs(_of_report(cells, index), [path]))
-        for index, path in enumerate(options.reports)
+    pooled = reports.by_runtime(reports.load_pairs(options.reports))
+    rows = [
+        _row(runtime, body, pairs)
+        for runtime, bodies in sorted(pooled.items())
+        for body, pairs in sorted(reports.repeated(runtime, bodies).items())
     ]
-    rows: list[list[str]] = []
-    for runtime, bodies in sorted(pooled.items()):
-        for body, pairs in sorted(reports.repeated(runtime, bodies).items()):
-            by_report = [
-                (str(number), run.get(runtime, {}).get(body, []))
-                for number, run in enumerate(runs, 1)
-            ]
-            rows += [
-                _row(runtime, body, report, kept)
-                for report, kept in [*by_report, ("all", pairs)]
-                if len(kept) >= reports.MIN_REPETITIONS
-            ]
     header = [
         "runtime",
         "body",
-        "report",
         "repetitions",
         "paired/unpaired variance",
         "within-repetition corr",
@@ -139,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     Returns:
         0 on success; 2 when a file cannot be read, is not a repset report or is the report of an
-        interrupted run, when a report holds no repetition with both contenders of a body, or when
+        interrupted run, when no report holds a repetition with both contenders of a body, or when
         no body on a runtime ran two or more repetitions of both contenders. The error goes to
         stderr.
 

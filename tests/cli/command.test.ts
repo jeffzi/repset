@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { readdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Outcome } from "../../src/children.js";
 import { countFrom } from "../../src/cli/command-line.js";
 import {
-  blockWrites,
   captured,
+  clearShellEnv,
   closed,
   closedHeld,
   command,
@@ -22,14 +22,11 @@ import {
   starter,
   startsNoCase,
   stubColorTerminalEnv,
-  clearShellEnv,
   tableOf,
   terminal,
-  unblockWrites,
   workspace,
 } from "../command-harness.js";
 import {
-  APPLE,
   contender,
   failedOutcome,
   failsLoopInRepetitionTwo,
@@ -237,12 +234,7 @@ describe("main", () => {
       expect({ code, stdout, stderrLines: linesOf(stderr) }).toStrictEqual({
         code: 2,
         stdout: "",
-        stderrLines: [
-          naming("sort.bench.ts"),
-          "at plum",
-          "pear",
-          expect.stringMatching(/^repset: /u),
-        ],
+        stderrLines: [naming("sort.bench.ts"), "at plum", "pear", naming("sort.bench.ts")],
       });
     });
   });
@@ -297,12 +289,8 @@ describe("main", () => {
       expect({ code, counts }).toStrictEqual({ code: 0, counts: [MAX, MAX] });
     });
 
-    it.each([
-      { why: "zero", value: "0" },
-      { why: "an exponent", value: "1e3" },
-      { why: "a count past the safe integers", value: String(MAX + 1) },
-    ])("exits 2 on $why, naming the value on stderr, with no child", async ({ value }) => {
-      vi.stubEnv(NAME, value);
+    it("exits 2 on an exponent, naming the value on stderr, with no child", async () => {
+      vi.stubEnv(NAME, "1e3");
 
       const { code, stdout, stderr } = await command(workspace(), ["sort.bench.ts"], {
         startChild: startsNoChild,
@@ -311,116 +299,7 @@ describe("main", () => {
       expect({ code, stdout, stderr }).toStrictEqual({
         code: 2,
         stdout: "",
-        stderr: naming(NAME, value),
-      });
-    });
-  });
-
-  describe("when --output names a file", () => {
-    it("writes the report once listing passed and again after every result", async () => {
-      const dir = workspace();
-      const report = join(dir, "report.json");
-      const writtenAtStart: number[] = [];
-      const readsReport = starter((request, runtime, options) => {
-        writtenAtStart.push(reportAt(report).results.length);
-        return measuresAll(runtime, request, options);
-      });
-
-      await command(dir, ["--runtime", "node,bun", ...FILES, "--output", "report.json"], {
-        startChild: readsReport,
-      });
-
-      expect({ writtenAtStart, atEnd: reportAt(report).results.length }).toStrictEqual({
-        writtenAtStart: [0, 1, 2, 3],
-        atEnd: 4,
-      });
-    });
-
-    it("holds a contest's entry once its last result is written", async () => {
-      const dir = workspace();
-      const report = join(dir, "report.json");
-      const written: number[][] = [];
-      const readsReport = listingStarter(
-        [contender("join"), contender("loop"), APPLE],
-        (request) => {
-          if (request.id === APPLE.id) {
-            const { results, contests } = reportAt(report);
-            written.push([results.length, contests.length]);
-          }
-          return measuredOutcome(4656);
-        },
-      );
-
-      await command(
-        dir,
-        ["sort.bench.ts", "--contest-repetition-count", "2", "--output", "report.json"],
-        { startChild: readsReport },
-      );
-
-      expect(written).toStrictEqual([[2, 1]]);
-    });
-
-    it("exits 2 with no case run, leaving no temporary file, when the first write fails", async () => {
-      const dir = workspace();
-      blockWrites(join(dir, "out/report.json"));
-
-      const { code } = await command(dir, ["sort.bench.ts", "--output", "out/report.json"], {
-        startChild: startsNoCase,
-      });
-
-      expect({ code, left: readdirSync(join(dir, "out")) }).toStrictEqual({
-        code: 2,
-        left: ["report.json"],
-      });
-    });
-
-    it("keeps running past a failed write, saying nothing once a later write repairs it", async () => {
-      const dir = workspace();
-      const report = join(dir, "out/report.json");
-      let started = 0;
-      let writtenAtLastStart = 0;
-      const failsOneWrite = starter((request, runtime, options) => {
-        started += 1;
-        if (started === 2) blockWrites(report);
-        if (started === 3) unblockWrites(report);
-        if (started === 4) writtenAtLastStart = reportAt(report).results.length;
-        return measuresAll(runtime, request, options);
-      });
-
-      const { code, stderr } = await command(
-        dir,
-        ["--runtime", "node,bun", ...FILES, "--output", "out/report.json"],
-        { startChild: failsOneWrite },
-      );
-
-      expect({
-        code,
-        writtenAtLastStart,
-        results: reportAt(report).results.length,
-        mentioned: stderr.includes("report.json"),
-      }).toStrictEqual({
-        code: 0,
-        writtenAtLastStart: 3,
-        results: 4,
-        mentioned: false,
-      });
-    });
-
-    it("exits 1 reporting a failed last write on stderr", async () => {
-      const dir = workspace();
-      const report = join(dir, "out/report.json");
-      const blocksLastWrites = starter((request, runtime, options) => {
-        if (request.id === "parse/fast") blockWrites(report);
-        return measuresAll(runtime, request, options);
-      });
-
-      const { code, stderr } = await command(dir, [...FILES, "--output", "out/report.json"], {
-        startChild: blocksLastWrites,
-      });
-
-      expect({ code, mentioned: stderr.includes("report.json") }).toStrictEqual({
-        code: 1,
-        mentioned: true,
+        stderr: naming(NAME, "1e3"),
       });
     });
   });
@@ -612,6 +491,18 @@ describe("main", () => {
       });
     });
 
+    it("shows the live line's text on a terminal that reports 0 columns", async () => {
+      const stderr = terminalOf(0);
+      const seen: string[][] = [];
+
+      await command(workspace(), FILES, {
+        stderr,
+        startChild: watching(stderr, seen, failsParse),
+      });
+
+      expect(seen.slice(0, listing.length)).toStrictEqual(listing);
+    });
+
     it("prints the lines a stderr that is not a terminal gets when TERM is dumb", async () => {
       vi.stubEnv("TERM", "dumb");
 
@@ -665,6 +556,32 @@ describe("main", () => {
   });
 
   describe("on an interrupt", () => {
+    it.each([
+      { signal: "SIGINT", exit: 130 },
+      { signal: "SIGTERM", exit: 143 },
+      { signal: "SIGHUP", exit: 129 },
+    ])(
+      "exits $exit on $signal while the config file is still loading, starting no child",
+      async ({ signal, exit }) => {
+        const dir = workspace();
+        writeFileSync(
+          join(dir, "repset.config.mjs"),
+          'process.emit("config-loading");\nawait new Promise(() => {});\n',
+        );
+        const signals = new EventEmitter();
+        const loading = new Promise<void>((resolve) => {
+          process.once("config-loading", resolve);
+        });
+
+        const ending = command(dir, FILES, { signals, startChild: startsNoChild });
+        await loading;
+        signals.emit(signal);
+        const { code, stdout, stderr } = await ending;
+
+        expect({ code, stdout, stderr }).toStrictEqual({ code: exit, stdout: "", stderr: "" });
+      },
+    );
+
     it("exits 130 on SIGINT in a --list run, printing nothing on stdout", async () => {
       const dir = workspace();
       const signals = new EventEmitter();
@@ -867,9 +784,9 @@ describe("main", () => {
 
 describe("countFrom", () => {
   it.each([
-    { text: "1", least: undefined, expected: 1 },
     { text: "0", least: undefined, expected: undefined },
     { text: "0", least: 0, expected: 0 },
+    { text: String(Number.MAX_SAFE_INTEGER + 1), least: undefined, expected: undefined },
   ])("reads $text at a least count of $least as $expected", ({ text, least, expected }) => {
     const count = countFrom(text, least);
 

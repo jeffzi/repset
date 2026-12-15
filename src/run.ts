@@ -429,6 +429,7 @@ function requireReading(options: ResolvedOptions): void {
  *   `onResult` or `onDropped` throws, once a child has finished; or what starting a child throws.
  * @throws `ConfigError` When the options are invalid, the selection fails, or `measure` holds no
  *   `time` while no runtime in `runtimes` has a heap reading, before any measuring child starts.
+ * @throws The stop signal's reason when it fires while the config file is loading.
  */
 export async function run(input: RunInput): Promise<Report> {
   const startedAt = new Date().toISOString();
@@ -494,6 +495,7 @@ export async function run(input: RunInput): Promise<Report> {
  *   child starts.
  * @throws {@link Error} What `onPlanned` throws, before the first child of its phase starts, or
  *   what starting a child throws.
+ * @throws The stop signal's reason when it fires while the config file is loading.
  */
 export async function runOnce(input: OnceInput): Promise<OnceRun> {
   const results: OnceResult[] = [];

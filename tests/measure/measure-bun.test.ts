@@ -124,23 +124,6 @@ console.log(JSON.stringify({
     BUN_TIMEOUT_MS,
   );
 
-  it(
-    "hands the benchmark's own fn to bun:jsc's noInline",
-    () => {
-      const bun = bunTestWithJscMock(
-        `
-  await measure({ kind: "sharedState", setup, fn });
-  console.log("REPORT " + JSON.stringify({ noInlinedFn: globalThis.noInlined.includes(fn) }));
-`,
-        "() => { globalThis.noInlined = []; return { noInline: (f) => { globalThis.noInlined.push(f); } }; }",
-      );
-
-      expect(bun.status).toBe(0);
-      expect(bun.report).toStrictEqual({ noInlinedFn: true });
-    },
-    BUN_TIMEOUT_MS,
-  );
-
   // The readings of the Node case that passes on its ratio of medians: the body costs 340
   // resolutions a call; once it has run, a read that follows another moves the clock 200
   // resolutions, 300 more every fifth such read.

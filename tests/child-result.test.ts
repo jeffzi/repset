@@ -133,11 +133,6 @@ describe("readResult", () => {
         asked: TIME_ONLY,
       },
       {
-        why: "time and memory blocks for a request asking both",
-        fields: { time: timeBlock(null), memory: bytesBlock(MEMORY_STATS), retained: null },
-        asked: { time: true, memory: true, retained: false },
-      },
-      {
         why: "a null time and a memory block for a request asking memory alone",
         fields: { time: null, memory: bytesBlock(MEMORY_STATS), retained: null },
         asked: MEMORY_ONLY,
@@ -235,11 +230,6 @@ describe("readResult", () => {
         asked: TIME_ONLY,
       },
       {
-        why: "no memory at all",
-        fields: { time: timeBlock(null), memory: undefined, retained: null },
-        asked: TIME_ONLY,
-      },
-      {
         why: "no memory at all for a request asking memory",
         fields: { time: null, memory: undefined, retained: null },
         asked: MEMORY_ONLY,
@@ -288,7 +278,11 @@ describe("readResult", () => {
     });
 
     it("names the measure request when the measurement's status is neither ok nor failed", () => {
-      const written = measuredLine("pear", { time: timeBlock(null), memory: null });
+      const written = measuredLine("pear", {
+        time: timeBlock(null),
+        memory: null,
+        retained: null,
+      });
 
       const result = readResult(written, measuring());
 

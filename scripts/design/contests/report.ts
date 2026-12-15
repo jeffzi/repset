@@ -2,9 +2,10 @@
  * The reading of repset reports that the contest analysis scripts share: each contender's process
  * medians per repetition, the per-repetition log ratios the contest judges, the windows of the
  * default repetition count those ratios are read in, how the scripts print an estimate, and how
- * each script's command line reads its reports, its floor factors and its table.
+ * each script's command line reads its reports and its table.
  */
 import {
+  ALPHA,
   fewestRepetitions,
   gapOf,
   hodgesLehmann,
@@ -13,9 +14,9 @@ import {
   signedRankP,
   type TimedResult,
 } from "../../../src/judge.js";
-import type { CaseMeasurement, Contest, Report } from "../../../src/report.js";
+import type { Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
-import { ALPHA, repetitionsOf } from "../../../src/schedule.js";
+import { repetitionsOf } from "../../../src/schedule.js";
 import { pText } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
@@ -23,10 +24,10 @@ import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 /**
  * The fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
  */
-export const MIN_WINDOW = fewestRepetitions(1);
+const MIN_WINDOW = fewestRepetitions(1);
 
 /** The repetitions repset runs for a two-contender contest that measures time and sets no count. */
-export const DEFAULT_WINDOW = repetitionsOf(2, { measure: ["time"] });
+const WINDOW = repetitionsOf(2, { measure: ["time"] });
 
 /** What a table prints where a statistic has no value. */
 export const NOT_AVAILABLE = "n/a";
@@ -36,8 +37,8 @@ export function medianText(values: readonly number[], digits: number): string {
   return values.length === 0 ? NOT_AVAILABLE : medianOf(values).toFixed(digits);
 }
 
-/** The timer resolutions per call a window's gap is held to when `--floor-factors` is not given. */
-export const DEFAULT_FLOOR_FACTORS = "1,1.25,1.5,2";
+/** The timer resolutions per call a window's gap is held to; 1.25 is the judge's own floor. */
+export const FLOOR_FACTORS: readonly number[] = [1, 1.25, 1.5, 2];
 
 /** One window of a contest's log ratios, read as a contest of its own would be. */
 export interface Window {
@@ -57,8 +58,6 @@ export interface ReadReport {
 export interface AnalysisOptions {
   /** The report files to read. */
   readonly paths: readonly string[];
-  /** The timer resolutions per call a passing window's gap must exceed, one count per factor. */
-  readonly floorFactors: readonly number[];
   /** The one table to print; `undefined` prints them all. */
   readonly table?: string | undefined;
 }
@@ -66,17 +65,6 @@ export interface AnalysisOptions {
 /** A contest's name on its runtime, as the analysis scripts name its cell. */
 export function cellName(contest: Contest): string {
   return `${contest.runtime.name} ${contest.name}`;
-}
-
-/** A contender's process that ran in a repetition and timed its case. */
-interface TimedProcess extends CaseMeasurement {
-  readonly repetition: number;
-  readonly time: NonNullable<CaseMeasurement["time"]>;
-}
-
-/** Whether `measurement` is a contender's process that timed its case. */
-function isTimedProcess(measurement: CaseMeasurement): measurement is TimedProcess {
-  return measurement.repetition !== null && measurement.time !== null;
 }
 
 /**
@@ -124,43 +112,41 @@ export function timedContender(
  *   repetition order.
  */
 export function positionRatios(report: Report, contest: Contest): number[] {
-  const first = new Map<number, number>();
-  const second = new Map<number, number>();
-  for (const result of timedContenders(report, contest)) {
-    for (const measurement of result.measurements) {
-      if (!isTimedProcess(measurement)) continue;
-      const order = measurement.orderInRepetition;
-      if (order === 1) first.set(measurement.repetition, measurement.time.stats.median);
-      if (order === 2) second.set(measurement.repetition, measurement.time.stats.median);
+  const first = new Map<number | null, number>();
+  const second = new Map<number | null, number>();
+  for (const { measurements } of timedContenders(report, contest)) {
+    for (const { repetition, orderInRepetition, time } of measurements) {
+      if (orderInRepetition === 1) first.set(repetition, time.stats.median);
+      if (orderInRepetition === 2) second.set(repetition, time.stats.median);
     }
   }
   const ratios: number[] = [];
-  for (const [repetition, atFirst] of [...first].toSorted(([x], [y]) => x - y)) {
+  // Every process of a contest that formed ran in a numbered repetition, so `Number` changes none.
+  for (const [repetition, atFirst] of [...first].toSorted(([x], [y]) => Number(x) - Number(y))) {
     const atSecond = second.get(repetition);
     if (atSecond !== undefined) ratios.push(Math.log(atSecond / atFirst));
   }
   return ratios;
 }
 
-/** The disjoint windows of `window` ratios, from the first, the remainder dropped. */
-function windowsOf(ratios: readonly number[], window: number): number[][] {
+/** The disjoint windows of {@link WINDOW} ratios, from the first, the remainder dropped. */
+function windowsOf(ratios: readonly number[]): number[][] {
   const windows: number[][] = [];
-  for (let start = 0; start + window <= ratios.length; start += window) {
-    windows.push(ratios.slice(start, start + window));
+  for (let start = 0; start + WINDOW <= ratios.length; start += WINDOW) {
+    windows.push(ratios.slice(start, start + WINDOW));
   }
   return windows;
 }
 
 /**
- * Reads the disjoint windows of log ratios, each as a contest of its own would be.
+ * Reads the disjoint windows of {@link WINDOW} log ratios, each as a contest of its own would be.
  *
- * @param ratios - The per-repetition log ratios, in repetition order.
- * @param window - The repetitions in one window; the ratios left over after the last full window
- *   are dropped.
+ * @param ratios - The per-repetition log ratios, in repetition order; those left over after the
+ *   last full window are dropped.
  * @returns Each window's estimate, and whether it can pass and passes `p ≤ ALPHA`.
  */
-export function readWindows(ratios: readonly number[], window: number): Window[] {
-  return windowsOf(ratios, window).map((slice) => ({
+export function readWindows(ratios: readonly number[]): Window[] {
+  return windowsOf(ratios).map((slice) => ({
     estimate: hodgesLehmann(slice),
     passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
     passing: signedRankP(slice) <= ALPHA,
@@ -173,42 +159,24 @@ export function clearsFloor(window: Window, factor: number, resolution: number):
 }
 
 /**
- * Reads `--floor-factors`.
- *
- * @param text - The comma-separated factors.
- * @returns The factors, in the order given.
- * @throws Error naming `text` when a factor is not a number above 0.
- */
-function floorFactorsOption(text: string): number[] {
-  const factors = text.split(",").map(Number);
-  if (factors.some((factor) => !Number.isFinite(factor) || factor <= 0)) {
-    throw new Error(`--floor-factors needs numbers above 0, separated by commas, got ${text}`);
-  }
-  return factors;
-}
-
-/**
  * Reads the options every analysis script's command line holds.
  *
  * @param tables - The script's table names.
- * @param values - `--floor-factors` and `--table` as given, and the positional arguments.
- * @returns The report paths, the floor factors and the table.
- * @throws Error naming `--floor-factors`' text when a factor is not a number above 0, or saying no
- *   report is named when there is no path.
+ * @param values - `--table` as given, and the positional arguments.
+ * @returns The report paths and the table.
+ * @throws Error saying no report is named when there is no path.
  * @throws Error listing `tables` when `--table` names none of them.
  */
 export function analysisOptions(
   tables: readonly string[],
   values: {
-    readonly floorFactors: string;
     readonly table: string | undefined;
     readonly paths: readonly string[];
   },
 ): AnalysisOptions {
-  const floorFactors = floorFactorsOption(values.floorFactors);
   if (values.table !== undefined) tableOption(values.table, tables);
   if (values.paths.length === 0) throw new Error("no report named");
-  return { paths: values.paths, floorFactors, table: values.table };
+  return { paths: values.paths, table: values.table };
 }
 
 /**

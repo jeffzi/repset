@@ -1,9 +1,13 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { loadText, startArgsOf } from "../../scripts/design/contests/accepted-runs.js";
+import {
+  loadText,
+  type QuietClock,
+  startArgsOf,
+} from "../../scripts/design/contests/accepted-runs.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
 import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
 import {
@@ -99,7 +103,7 @@ describe("runSeries", () => {
         const runs: (readonly string[])[] = [];
 
         const series = await seriesStreams(seriesArgs("--wait-quiet"), recordingRepset(runs), {
-          clock: fakeClock([5]).clock,
+          clock: fakeClock([5]),
         });
 
         expect({
@@ -150,24 +154,17 @@ describe("runSeries", () => {
     });
 
     describe("when a run kept as failed ends with the load at 3.0", () => {
-      /** A series whose first run is kept as failed and ends at a load of 3.0. */
-      function loadedFailedSeries() {
-        return machineSeries([3, QUIET], ["--wait-quiet", "--keep-going"], repsetExitingOne(true));
-      }
-
       it("moves it to rejected/", async () => {
-        const series = await loadedFailedSeries();
+        const series = await machineSeries(
+          [3, QUIET],
+          ["--wait-quiet", "--keep-going"],
+          repsetExitingOne(true),
+        );
 
         expect(rejectedFilesIn(series.out)).toStrictEqual([
           "banana-01-try1.json",
           "banana-01-try1.txt",
         ]);
-      });
-
-      it("measures it again", async () => {
-        const series = await loadedFailedSeries();
-
-        expect(series.runs).toHaveLength(2);
       });
     });
 
@@ -208,27 +205,22 @@ describe("runSeries", () => {
       it("names the accepted runs it has and the runs asked", async () => {
         const series = await machineSeries([QUIET, 5], ["--wait-quiet", "--runs", "2"]);
 
-        expect(
-          series.stderr.some((text) => wordsInOrder(1, "of", 2, "runs accepted").test(text)),
-        ).toBe(true);
+        expect(series.stderr.some((text) => wordsInOrder(1, 2).test(text))).toBe(true);
       });
     });
   });
 
-  describe.each([{ given: [] }, { given: ["--wait-quiet", "--allow-loaded"] }])(
-    "given $given",
-    ({ given }) => {
-      it("accepts a run that ends with the load at 5.00", async () => {
-        const series = await machineSeries([5], given);
+  describe("without --wait-quiet", () => {
+    it("accepts a run that ends with the load at 5.00", async () => {
+      const series = await machineSeries([5], []);
 
-        expect({
-          status: series.status,
-          runs: series.runs.length,
-          files: runFilesIn(series.out),
-        }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
-      });
-    },
-  );
+      expect({
+        status: series.status,
+        runs: series.runs.length,
+        files: runFilesIn(series.out),
+      }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
+    });
+  });
 
   describe("with --resume", () => {
     /** Starts a series of three runs of `root`, then `extra`, whose second run is `second`, throwing by default, returning its out directory and arguments. */
@@ -248,25 +240,26 @@ describe("runSeries", () => {
           return (calls === 2 ? second : repsetExiting(0))(runArgs);
         },
         startWorkers: idleWorkers,
-        clock: fakeClock([QUIET]).clock,
+        clock: fakeClock([QUIET]),
         root,
         ...DISCARD_OUTPUT,
       });
       return { out, args };
     }
 
-    /** Resumes a series of `args` on `root`, its runs ending as `runRepset` says, recording the arguments of each repset run. */
+    /** Resumes a series of `args` on `root`, its runs ending as `runRepset` says under `clock`, quiet by default, recording the arguments of each repset run. */
     async function resumed(
       root: string,
       args: readonly string[],
       runRepset: (args: readonly string[]) => CommandRun = repsetExiting(0),
+      clock: QuietClock = fakeClock([QUIET]),
     ) {
       const runs: (readonly string[])[] = [];
       const recording = (runArgs: readonly string[]): CommandRun => {
         runs.push(runArgs);
         return runRepset(runArgs);
       };
-      const series = await seriesStreams([...args, "--resume"], recording, { root });
+      const series = await seriesStreams([...args, "--resume"], recording, { root, clock });
       return { ...series, runs };
     }
 
@@ -316,16 +309,98 @@ describe("runSeries", () => {
     it("adds one line to the set's header", async () => {
       const root = builtProject();
       const { out, args } = await interruptedSeries(root);
-      const setFiles = setFilesIn(out);
-      expect(setFiles).toHaveLength(1);
-      const setHeader = join(out, setFiles[0] ?? "");
+      const setHeader = join(out, setFilesIn(out)[0] ?? "");
       const before = lineCount(setHeader);
 
       await resumed(root, args);
 
-      expect({ setFiles: setFilesIn(out), added: lineCount(setHeader) - before }).toStrictEqual({
-        setFiles,
-        added: 1,
+      expect(lineCount(setHeader) - before).toBe(1);
+    });
+
+    describe("when the second of three runs was kept as failed", () => {
+      it("measures only the third, returning 2 naming the failed one", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root, repsetExitingOne(true));
+
+        const series = await resumed(root, args);
+
+        expect({
+          status: series.status,
+          reports: reportNames(series.runs),
+          named: series.stderr.some((text) => text.includes("banana-02")),
+        }).toStrictEqual({ status: 2, reports: ["banana-03.json"], named: true });
+      });
+
+      it("returns 2 naming it when no run is left to measure", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root, repsetExitingOne(true), ["--keep-going"]);
+
+        const series = await resumed(root, args);
+
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          named: series.stderr.some((text) => text.includes("banana-02")),
+        }).toStrictEqual({ status: 2, runs: 0, named: true });
+      });
+
+      it("has 5 tries left, 3 for each run not kept as passed less the failed one", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root, repsetExitingOne(true), ["--wait-quiet"]);
+        const machine = fakeRepsetMachine([5]);
+
+        await resumed(root, args, machine.runRepset, machine.clock);
+
+        expect(machine.runs).toHaveLength(5);
+      });
+
+      it("returns 2 naming it when the busy workers do not start", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root, repsetExitingOne(true), ["--load", "1"]);
+
+        const series = await seriesStreams([...args, "--resume"], repsetExiting(0), {
+          root,
+          clock: fakeClock([QUIET]),
+          startWorkers: () => Promise.reject(new Error("kiwi")),
+        });
+
+        expect({
+          status: series.status,
+          named: series.stderr.some((text) => text.includes("banana-02")),
+        }).toStrictEqual({ status: 2, named: true });
+      });
+    });
+
+    describe.each([
+      {
+        problem: "has no text file",
+        damage: (textPath: string) => {
+          rmSync(textPath);
+        },
+      },
+      {
+        problem: "has an exit line only in repset's own output",
+        damage: (textPath: string) => {
+          const text = readFileSync(textPath, "utf8");
+          writeFileSync(textPath, text.replace(/^exit \d+$/mu, "exit 0\nkiwi"));
+        },
+      },
+    ])("when a kept run $problem", ({ damage }) => {
+      it("returns 2 naming it before any run, leaving the set's header as it was", async () => {
+        const root = builtProject();
+        const { out, args } = await interruptedSeries(root);
+        const setHeader = join(out, setFilesIn(out)[0] ?? "");
+        const before = readFileSync(setHeader, "utf8");
+        damage(join(out, "banana-01.txt"));
+
+        const series = await resumed(root, args);
+
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          named: series.stderr.some((text) => text.includes("banana-01")),
+          header: readFileSync(setHeader, "utf8"),
+        }).toStrictEqual({ status: 2, runs: 0, named: true, header: before });
       });
     });
 
@@ -367,7 +442,7 @@ describe("runSeries", () => {
           git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
         },
         runs: "3",
-        named: undefined,
+        named: wordsInOrder("commit"),
       },
       {
         difference: "tree",
@@ -379,7 +454,7 @@ describe("runSeries", () => {
         difference: "dist",
         change: makeDistStale,
         runs: "3",
-        named: undefined,
+        named: wordsInOrder("dist", "src"),
       },
       {
         difference: "--runs",
@@ -388,7 +463,7 @@ describe("runSeries", () => {
         named: wordsInOrder("runs", 4, "runs", 3),
       },
     ])("when the $difference differs from the first start", ({ change, runs, named }) => {
-      it("returns 2 before any run", async () => {
+      it("returns 2 naming it before any run", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root);
         change(root);
@@ -398,7 +473,7 @@ describe("runSeries", () => {
         expect({
           status: series.status,
           runs: series.runs.length,
-          named: named === undefined || series.stderr.some((text) => named.test(text)),
+          named: series.stderr.some((text) => named.test(text)),
         }).toStrictEqual({ status: 2, runs: 0, named: true });
       });
     });

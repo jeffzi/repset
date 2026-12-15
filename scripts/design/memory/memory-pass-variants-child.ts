@@ -6,7 +6,7 @@
  *   node <repset's child flags> [<node flags>] memory-pass-variants-child.ts <measure> <body>
  *     <timing> <variant> <fill bytes> <reading file>
  *
- * It runs the pass through the built package, `measureMemory` with repset's sample reading and
+ * It runs the pass through the built package, `readHeap` with repset's sample reading and
  * collection detector, after repset's timing of the body for `after-timing`, and alone for `alone`.
  * The variants:
  *
@@ -31,25 +31,32 @@
  * When the run fails, or the measure, body, timing or variant is not known, it writes
  * `{"error": "<phase>: <message>"}` and exits 1.
  *
- * It imports only built modules, the bodies and the start they share with the script, as repset's
- * own child does.
+ * It imports only built modules, and the bodies and the sample byte budgets it shares with the
+ * script, as repset's own child does.
  */
 import { writeFileSync } from "node:fs";
 
 import type { MeasuredBytes } from "../../../dist/child-protocol.js";
 import {
-  type CollectionDetector,
   gcProfilerDetector,
-  measureMemory,
-  PASS_CALLS,
+  type MemoryProbe,
+  readHeap,
   sampledHeapReading,
-  type SampleReading,
 } from "../../../dist/child.js";
-import { type Case, collectGarbage, failedIn, measure } from "../../../dist/measure/measure.js";
+import {
+  type Case,
+  type Collector,
+  collectGarbage,
+  failedIn,
+  measure,
+} from "../../../dist/measure/measure.js";
+import {
+  type CollectionDetector,
+  PASS_CALLS,
+  type SampleReading,
+} from "../../../dist/measure/memory-pairs.js";
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
-import { SAMPLE_BUDGETS, START } from "./pass-start.js";
-
-type Collector = NonNullable<typeof globalThis.gc>;
+import { SAMPLE_BUDGETS } from "./sample-budgets.js";
 
 /** What a process writes once its pass ran. */
 interface Written {
@@ -113,6 +120,9 @@ export function countingFlaggedPairs(
 function noCollection(): void {
   // The pass samples straight after the previous sample, with no collection.
 }
+
+/** A start `start` takes: a whole number of 1 or more, without a leading zero. */
+const START = /^[1-9]\d*$/u;
 
 /** The pass's settings under a variant: the collection before each sample, the calls it starts at. */
 interface PassSettings {
@@ -303,7 +313,7 @@ interface PassRequest {
  * @param request - The measure, body, timing, variant and fill.
  * @returns What the pass read.
  * @throws Error naming what is not known: the measure, variant, body, timing or `reading`'s fill.
- * @throws MeasureError from the timing or the pass, as `measure` and `measureMemory` throw it.
+ * @throws MeasureError from the timing or the pass, as `measure` and `readHeap` throw it.
  */
 async function passReading({
   measureName,
@@ -402,6 +412,25 @@ function pairsStartReading(
 }
 
 /**
+ * Reads the bytes a case allocates per call with repset's pass.
+ *
+ * @param benchmark - The case to read.
+ * @param probe - The readings' and the detector's builders, and the sample byte budget.
+ * @param settings - The collection before each sample and the calls per sample the pass starts at.
+ * @returns The pass's `memory` block.
+ * @throws MeasureError from the pass, as `readHeap` throws it.
+ */
+async function memoryOf(
+  benchmark: Case<unknown>,
+  probe: MemoryProbe,
+  settings: PassSettings,
+): Promise<MeasuredBytes> {
+  const { memory } = await readHeap(benchmark, { memory: true, retained: false }, probe, settings);
+  if (memory === null) throw new Error("the pass read no memory block");
+  return memory;
+}
+
+/**
  * Runs the `reading` pass once on a case, with the variant's sample reading and repset's collection
  * detector, timing the pass alone.
  *
@@ -412,7 +441,7 @@ function pairsStartReading(
  * @returns What the pass read, the calls per sample its pairs started at, its wall time in
  *   milliseconds, and the process's peak resident memory in bytes.
  * @throws Error naming the timing when it is not known.
- * @throws MeasureError from the timing or the pass, as `measure` and `measureMemory` throw it.
+ * @throws MeasureError from the timing or the pass, as `measure` and `readHeap` throw it.
  */
 export async function readingPassOf(
   benchmark: Case<unknown>,
@@ -424,15 +453,14 @@ export async function readingPassOf(
   const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
   const pairsStart = pairsStartReading(callCount.calls, settings.reading);
   const began = performance.now();
-  const memory = await measureMemory(
+  const memory = await memoryOf(
     callCount.benchmark,
     {
       reading: pairsStart.reading,
       detector: flagCount.detector,
       sampleBytes: settings.sampleBytes,
     },
-    settings.collect,
-    settings.startCalls,
+    settings,
   );
   const wallMs = performance.now() - began;
   return {
@@ -460,22 +488,17 @@ function writtenOf(memory: MeasuredBytes, counting: FlagCount): Written {
  * @param settings - The collection before each sample and the calls per sample the pass starts at.
  * @returns What the pass read.
  * @throws Error naming the timing when it is not known.
- * @throws MeasureError from the timing or the pass, as `measure` and `measureMemory` throw it.
+ * @throws MeasureError from the timing or the pass, as `measure` and `readHeap` throw it.
  */
 export async function passReadingOf(
   benchmark: Case<unknown>,
   timing: string,
-  { collect, startCalls }: PassSettings,
+  settings: PassSettings,
 ): Promise<Written> {
   await timeFirst(benchmark, timing);
   const callCount = countingCalls(benchmark);
   const flagCount = countingFlaggedPairs(gcProfilerDetector, callCount.calls);
-  const memory = await measureMemory(
-    callCount.benchmark,
-    { detector: flagCount.detector },
-    collect,
-    startCalls,
-  );
+  const memory = await memoryOf(callCount.benchmark, { detector: flagCount.detector }, settings);
   return writtenOf(memory, flagCount);
 }
 

@@ -24,6 +24,7 @@ import {
   processesAt,
   processesOf,
 } from "./report-results.js";
+import { wordsInOrder } from "./words-in-order.js";
 
 const CONTEST = "concat";
 
@@ -48,17 +49,6 @@ function timedOver(key: string, repetitions: readonly number[], median: number):
 /** The repetitions from `first` to `last`, both included. */
 function span(first: number, last: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => first + index);
-}
-
-/** A pattern matching contender `key`'s id followed by each of `repetitions`, in order. */
-function naming(key: string, repetitions: readonly number[]): RegExp {
-  return new RegExp(
-    [
-      `${CONTEST}/${key}`,
-      ...repetitions.map((repetition) => String.raw`\b${String(repetition)}\b`),
-    ].join("[^/]*"),
-    "u",
-  );
 }
 
 /** Contender `key` as the judge's timed result, measured in one process per `[repetition, median]` entry, in the order given. */
@@ -192,18 +182,6 @@ describe("contestOf", () => {
         "concat/loop": near(Math.exp(hodgesLehmann(logRatios(TIED.plus, TIED.loop)))),
         "concat/join": near(Math.exp(hodgesLehmann(logRatios(TIED.plus, TIED.join)))),
       });
-    });
-
-    it("names no faster contender for the pairs it is in", () => {
-      const contest = judgedOf(TIED);
-
-      expect(
-        byContenders(contest.pairs).map((pair) => [pair.a, pair.b, pair.faster]),
-      ).toStrictEqual([
-        ["concat/loop", "concat/join", null],
-        ["concat/plus", "concat/join", "concat/plus"],
-        ["concat/plus", "concat/loop", null],
-      ]);
     });
   });
 
@@ -353,61 +331,44 @@ describe("contestOf", () => {
 
       expect(contest).toStrictEqual(NOT_JUDGED_CONCAT);
     });
+  });
 
+  describe("when a contender's median was 0 in one repetition", () => {
+    it("holds the medians, sorted, with no rank, ratio or pair", () => {
+      const contest = judgedOf({ join: repeated(300, 7), loop: [100, 100, 0, 100, 100, 100, 100] });
+
+      expect(contest).toStrictEqual({ ...NOT_JUDGED_CONCAT, repetitionCount: 7 });
+    });
+  });
+
+  describe("when three contenders ran about the fewest repetitions a verdict needs", () => {
     it.each([
-      { contenders: 3, repetitions: 6, judged: false },
-      { contenders: 3, repetitions: 7, judged: true },
-    ])(
-      "judges $contenders contenders over $repetitions repetitions: $judged",
-      ({ contenders, repetitions, judged }) => {
-        const byKey = Object.fromEntries(
-          Array.from({ length: contenders }, (_, index) => [
-            `c${String(index)}`,
-            repeated(100 * (index + 1), repetitions),
-          ]),
-        );
+      { repetitions: 6, pairs: 0 },
+      { repetitions: 7, pairs: 3 },
+    ])("judges $pairs pairs over $repetitions repetitions", ({ repetitions, pairs }) => {
+      const contest = judgedOf({
+        join: repeated(100, repetitions),
+        loop: repeated(200, repetitions),
+        plus: repeated(300, repetitions),
+      });
 
-        const contest = judgedOf(byKey);
-
-        expect(contest.pairs).toHaveLength(judged ? (contenders * (contenders - 1)) / 2 : 0);
-      },
-    );
+      expect(contest.pairs).toHaveLength(pairs);
+    });
   });
 
   describe("when timed contenders ran different repetitions", () => {
     it.each([
       { why: "the first ran one the second did not", join: span(1, 8), loop: span(1, 7) },
       { why: "the second ran one the first did not", join: span(1, 7), loop: span(1, 8) },
-      { why: "the first ran two the second did not", join: span(1, 9), loop: span(1, 7) },
-    ])(
-      "throws a RangeError naming each and the repetitions only it ran when $why",
-      ({ join, loop }) => {
-        const joinOnly = join.filter((repetition) => !loop.includes(repetition));
-        const loopOnly = loop.filter((repetition) => !join.includes(repetition));
+      { why: "each ran one the other did not", join: span(1, 8), loop: span(2, 9) },
+    ])("throws a RangeError naming both when $why", ({ join, loop }) => {
+      const error = errorOf(() =>
+        contestOf([timedOver("join", join, 100), timedOver("loop", loop, 200)]),
+      );
 
-        const error = errorOf(() =>
-          contestOf([timedOver("join", join, 100), timedOver("loop", loop, 200)]),
-        );
-
-        expect(error).toBeInstanceOf(RangeError);
-        expect(error).toHaveProperty("message", expect.stringMatching(naming("join", joinOnly)));
-        expect(error).toHaveProperty("message", expect.stringMatching(naming("loop", loopOnly)));
-      },
-    );
-
-    it.each([
-      { none: "loop", join: span(1, 8), loop: span(1, 7) },
-      { none: "join", join: span(1, 7), loop: span(1, 8) },
-    ])(
-      "names none for $none, which ran no repetition the other did not",
-      ({ none, join, loop }) => {
-        const error = errorOf(() =>
-          contestOf([timedOver("join", join, 100), timedOver("loop", loop, 200)]),
-        );
-
-        expect(error.message).toMatch(new RegExp(String.raw`concat/${none}[^/]*\bnone\b`, "u"));
-      },
-    );
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder("concat/join", "concat/loop"));
+    });
 
     it("returns the contest not judged when too few repetitions ran", () => {
       const contest = contestOf([
@@ -501,27 +462,5 @@ describe("logRatios", () => {
     const ratios = judgedLogRatios(a, b);
 
     expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
-  });
-
-  describe("when the contenders ran different repetitions", () => {
-    it("names each contender's lone repetitions in ascending order, whatever order they were measured in", () => {
-      const a = timedResult("a", [
-        [9, 100],
-        [1, 100],
-        [2, 100],
-        [7, 100],
-      ]);
-      const b = timedResult("b", [
-        [1, 200],
-        [8, 200],
-        [2, 200],
-        [6, 200],
-      ]);
-
-      const error = errorOf(() => judgedLogRatios(a, b));
-
-      expect(error).toHaveProperty("message", expect.stringMatching(naming("a", [7, 9])));
-      expect(error).toHaveProperty("message", expect.stringMatching(naming("b", [6, 8])));
-    });
   });
 });

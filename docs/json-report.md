@@ -154,7 +154,7 @@ holds. Every number is the run's.
 | `schema`      | The report format's version, `1`                                     |
 | `repset`      | The version of repset that wrote the report                          |
 | `startedAt`   | When the run started, as an ISO 8601 time                            |
-| `interrupted` | Whether a stop signal ended the run before every case ran            |
+| `interrupted` | Whether the run ended before every case ran, described below         |
 | `options`     | The options that shaped the run, described below                     |
 | `host`        | The host's `os`, `arch`, `cpu` (its processor model) and `coreCount` |
 | `results`     | One entry per case and runtime, in run order                         |
@@ -173,20 +173,28 @@ lists:
 | `measure`                | What the run measured of each case: any of `time`, `memory` and `retained`                    |
 | `files`                  | The file arguments, or `null` when `include` chose the files; the globs are not in the report |
 | `filter`                 | The `--filter` expression that kept only the cases whose id it matches, or `null`             |
-| `minTime`                | The fewest milliseconds each case was timed for                                               |
+| `minTime`                | The fewest milliseconds to time each case for                                                 |
 | `minSampleCount`         | The fewest samples taken of each case                                                         |
-| `contestRepetitionCount` | Repetitions each contest ran, or `null` when each contest's size set its count                |
+| `contestRepetitionCount` | The repetitions asked of each contest, or `null` when each contest's size set its count       |
 | `debug`                  | Whether the `debug` option was on                                                             |
 | `seed`                   | The seed of the repetition orders, or `null` when the run held no contest                     |
 | `timeout`                | Milliseconds one process may run before its case fails                                        |
 | `nodeImport`             | The module Node loads first, as written, or `null` when none was set                          |
 | `rawSamples`             | Always `false`                                                                                |
 
-A run on Node and Bun that does not measure `time` skips Bun: `options.runtimes` lists both, and
-`results` and `contests` hold no Bun entry.
+A run that does not measure `time` ignores `contestRepetitionCount` and runs each contest once. The
+`repetitionCount` of each entry in `contests` holds what that contest ran.
 
-When `interrupted` is `true`, `results` and `contests` hold only the cases and contests that
-finished before the signal.
+When `REPSET_CALLS_PER_SAMPLE` fixes the calls per sample, a process can stop timing before
+`minTime`: it stops when its sample buffer fills.
+
+A run on Node and Bun that does not measure `time` measures nothing on Bun: `options.runtimes` lists
+both, and `results` and `contests` hold no Bun entry. Bun must still be installed.
+
+`interrupted` is `true` when a stop signal, or a failed write to stdout or stderr, ended the run
+early. `results` and `contests` then hold only the cases and contests that finished before it. The
+file `--output` names also holds `true` while the run goes on, and gets the final value when it
+ends, so a file that a killed command leaves behind reads as partial.
 
 ## Results
 
@@ -220,19 +228,25 @@ finished before the signal.
 
 | Phase            | Where the case failed                                                                        |
 | ---------------- | -------------------------------------------------------------------------------------------- |
-| `load`           | The benchmark file failed to load                                                            |
+| `load`           | The benchmark file failed to load, or did not register the case exactly once                 |
 | `setup`          | `setup` threw, or its first call returned a promise or another value with a `then` method    |
 | `fn`             | `fn` threw, or its first call returned a promise or another value with a `then` method       |
 | `teardown`       | `teardown` threw, or its first call returned a promise or another value with a `then` method |
 | `optimized-away` | The body is too close to an empty function to tell apart                                     |
 | `calibration`    | A count of calls per sample passed its cap, or a third timing attempt was discarded          |
-| `child`          | The runtime lacks what measuring needs, such as an exposed garbage collector                 |
+| `child`          | The process gave no result, or the runtime lacks what measuring needs                        |
+
+- Phase `load` also covers a file that registers the case on one runtime and not on another, or
+  registers its id twice there.
+- Phase `child` covers a process that could not start, passed its `timeout`, or ended without a
+  result. It also covers a runtime that lacks what measuring needs, such as an exposed garbage
+  collector.
 
 ## Measurements
 
 Each entry of `measurements` comes from one process. It holds `repetition` and `orderInRepetition`,
-which count from 1 for a contender and are `null` for a plain case, and its own `time`, `memory` and
-`retained`.
+which count from 1 in a contest and are `null` for a plain case or a contender that ran alone, and
+its own `time`, `memory` and `retained`.
 
 | Key                            | What it holds                                                                                                         |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |

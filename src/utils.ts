@@ -94,9 +94,8 @@ export function isCount(value: unknown, least: number): value is number {
  */
 export function thrownMessage(value: unknown): string {
   try {
-    if (!(value instanceof Error)) return String(value);
-    const message: unknown = value.message;
-    return String(message);
+    const text: unknown = value instanceof Error ? value.message : value;
+    return String(text);
   } catch {
     return "a value with no string form";
   }
@@ -186,7 +185,7 @@ export function quotedList(names: readonly string[], conjunction: string): strin
  * Lays out `items` after `head`, comma-separated, over as many lines as keep each within `width`,
  * every line after the first indented under `head`.
  *
- * @param head - The start of the first line.
+ * @param head - The start of the first line, not blank.
  * @param items - The items to list, `none` printed when there are none.
  * @param width - The longest line, in characters, unless one item alone is longer.
  * @returns The lines.
@@ -200,7 +199,7 @@ export function wrapped(head: string, items: readonly string[], width: number): 
   const lines: string[] = [];
   let line = head;
   for (const piece of pieces) {
-    if (line.length + 1 + piece.length > width && line.trim() !== "") {
+    if (line.length + 1 + piece.length > width) {
       lines.push(line);
       line = `${indent}${piece}`;
     } else {

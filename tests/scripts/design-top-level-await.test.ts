@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
 import {
   type AwaitProcess,
   runBuiltRepset,
@@ -15,12 +14,11 @@ import { cellAt, tableOf } from "../contest-scripts.js";
 import { builtProject } from "../design-series.js";
 import { failed, flatStats, measured, reportOf, type Runtime } from "../report-results.js";
 import {
-  capturedRun,
   compressMatching,
-  fakeRunner,
   filesUnder,
   type Machine,
   processAt,
+  processRun,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -83,11 +81,8 @@ function reportText(process: AwaitProcess, reading: Reading, bodyFailed = false)
   return JSON.stringify(reportOf(results, { runtimes: [process.runtime] }));
 }
 
-/**
- * Runs the script on a fake runner and machine; returns status, lines, errors and processes. A
- * process writes the report of `results` when given, and exits 1 when it fails, else 0.
- */
-async function compared(
+/** Runs the script on a fake runner and machine, each process writing the report of `results` when given and exiting 1 when it fails. */
+function compared(
   args: readonly string[],
   {
     reading = VARIED,
@@ -103,20 +98,20 @@ async function compared(
     machine?: Machine;
   } = {},
 ) {
-  const runner = fakeRunner((process: AwaitProcess) => {
-    const bodyFailed = bodyFails(process);
-    writeFileSync(
-      process.reportPath,
-      results === undefined
-        ? reportText(process, reading, bodyFailed)
-        : JSON.stringify(reportOf(results(process), { runtimes: [process.runtime] })),
-    );
-    return fails(process) || bodyFailed ? 1 : 0;
-  }, machine);
-  const run = await capturedRun(machine, (input) =>
-    runTopLevelAwait(args, { runProcess: runner.runProcess, ...input }),
+  return processRun(
+    machine,
+    (process: AwaitProcess) => {
+      const bodyFailed = bodyFails(process);
+      writeFileSync(
+        process.reportPath,
+        results === undefined
+          ? reportText(process, reading, bodyFailed)
+          : JSON.stringify(reportOf(results(process), { runtimes: [process.runtime] })),
+      );
+      return fails(process) || bodyFailed ? 1 : 0;
+    },
+    (input) => runTopLevelAwait(args, input),
   );
-  return { ...run, processes: runner.processes };
 }
 
 /** The cell under `column` of the table headed `title`, in the row whose first cells are `keys`. */
@@ -163,36 +158,24 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it("accepts 100 rounds", async () => {
-    const run = await compared(["--rounds", "100"]);
-
-    expect({
-      status: run.status,
-      rounds: new Set(run.processes.map(({ round }) => round)).size,
-    }).toStrictEqual({ status: 0, rounds: 100 });
-  });
-
   describe("the processes table", () => {
-    it.each([{ file: "waiting", median: 142.814 }])(
-      "prints the $file file's median over rounds of each body's reading",
-      async ({ file, median }) => {
-        const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
+    it("prints a file's median over rounds of a body's reading", async () => {
+      const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
 
-        const cell = cellOf(run.lines, "# processes", "median", "each", "node", file);
-        expect(Number(cell)).toBeCloseTo(median, 1);
-      },
-    );
+      const cell = cellOf(run.lines, "# processes", "median", "each", "node", "waiting");
+      expect(Number(cell)).toBeCloseTo(142.814, 1);
+    });
   });
 
   describe("the estimates table", () => {
-    it("prints the Hodges–Lehmann ratio of the waiting file over the plain one, its high bound, level, p and slower rounds", async () => {
+    it("prints the Hodges–Lehmann ratio of the waiting file over the plain one, its high bound, p and slower rounds", async () => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
 
       expect(
-        ["ratio", "high", "level", "p", "slower"].map((column) =>
+        ["ratio", "high", "p", "slower"].map((column) =>
           cellOf(run.lines, "# estimates", column, "square-roots", "node"),
         ),
-      ).toStrictEqual(["+4.06 %", "+7.21 %", "98.3 %", "0.0313", "6 of 7"]);
+      ).toStrictEqual(["+4.06 %", "+7.21 %", "0.0313", "6 of 7"]);
     });
 
     it("counts a round the two files read alike as not slower", async () => {
@@ -203,25 +186,22 @@ describe("runTopLevelAwait", () => {
       expect(cellOf(run.lines, "# estimates", "slower", "square-roots", "node")).toBe("6 of 7");
     });
 
-    it.each([{ runtimes: [], level: "99.2 %" }])(
-      "sets the level at 1 less 0.05 over the bodies times the runtimes: $level",
-      async ({ runtimes, level }) => {
-        const run = await compared(["--rounds", "12", ...runtimes]);
+    it("sets the level at 1 less 0.05 over the bodies times the runtimes", async () => {
+      const run = await compared(["--rounds", "12"]);
 
-        expect(cellOf(run.lines, "# estimates", "level", "each", "node")).toBe(level);
-      },
-    );
+      expect(cellOf(run.lines, "# estimates", "level", "each", "node")).toBe("99.2 %");
+    });
   });
 
   describe("the rounds table", () => {
-    it("prints the rounds run, the margin, the half-width reached and the fewest rounds that fit the margin", async () => {
+    it("prints the rounds run, the half-width reached and the fewest rounds that fit the margin", async () => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
 
       expect(
-        ["rounds", "margin", "half-width", "needed"].map((column) =>
+        ["rounds", "half-width", "needed"].map((column) =>
           cellOf(run.lines, "# rounds each", column, "square-roots", "node"),
         ),
-      ).toStrictEqual(["7", "1.00 %", "4.10 %", "118"]);
+      ).toStrictEqual(["7", "4.10 %", "118"]);
     });
   });
 
@@ -310,22 +290,43 @@ describe("runTopLevelAwait", () => {
       });
     });
 
-    it.each(["plain", "waiting"] as const)(
-      "prints n/a for the ratio and p of a cell whose kept reports hold no %s reading",
-      async (file) => {
+    describe("when a kept round lacks a report", () => {
+      it.each([
+        {
+          lost: "every plain report of a runtime",
+          removed: /-node-plain\.json$/u,
+          named: /\bround-01-node-plain\.json\b/u,
+        },
+        {
+          lost: "every waiting report of a runtime",
+          removed: /-node-waiting\.json$/u,
+          named: /\bround-01-node-waiting\.json\b/u,
+        },
+        {
+          lost: "one round's waiting report",
+          removed: /^round-03-node-waiting\.json$/u,
+          named: /\bround-03-node-waiting\.json\b/u,
+        },
+        {
+          lost: "one round's two reports of a runtime other rounds ran on",
+          removed: /^round-03-bun-/u,
+          named: /\bround-03-bun-(?:plain|waiting)\.json\b/u,
+        },
+      ])("returns 2 naming a missing report at $lost", async ({ removed, named }) => {
         const out = temporaryDir(DIR_PREFIX);
-        await compared([...SEVEN_ROUNDS, ...NODE, "--out", out]);
-        for (const path of filesUnder(out).filter((name) => name.endsWith(`-${file}.json`))) {
+        await compared([...SEVEN_ROUNDS, "--out", out]);
+        for (const path of filesUnder(out).filter((name) => removed.test(name))) {
           rmSync(join(out, path));
         }
 
         const run = await compared(["--from", out]);
 
-        expect(
-          ["ratio", "p"].map((column) => cellOf(run.lines, "# estimates", column, "each", "node")),
-        ).toStrictEqual([NOT_AVAILABLE, NOT_AVAILABLE]);
-      },
-    );
+        expect({
+          status: run.status,
+          named: run.errors.some((text) => named.test(text)),
+        }).toStrictEqual({ status: 2, named: true });
+      });
+    });
 
     it("returns 2 naming the phase and message of a kept report's failed body", async () => {
       const out = temporaryDir(DIR_PREFIX);

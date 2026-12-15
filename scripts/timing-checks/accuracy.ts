@@ -36,7 +36,7 @@
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
  * the check is a measurement, and a second process would move both readings.
  */
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { cpus as realCpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -70,7 +70,7 @@ import {
   type CountMode,
 } from "./accuracy-bodies.js";
 import { pairPlace, roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
-import { judgeScenario, type Pairs, type ScenarioVerdict } from "./verdict.js";
+import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } from "./verdict.js";
 
 // ---------------------------------------------------------------------------
 // Scenarios, readings and constants
@@ -130,8 +130,7 @@ export interface BaselineSpawn {
 }
 
 /** One round of a scenario: its pairs, and the repset readings behind them in pair order. */
-interface Round {
-  readonly pairs: Pairs;
+interface Round extends Pairs {
   readonly readings: readonly RepsetReading[];
 }
 
@@ -392,6 +391,38 @@ export function throwSpawnError(subject: string, error: Error | undefined): void
 }
 
 /**
+ * Waits for a child started without blocking the event loop, so a signal is heard while it runs.
+ *
+ * @param subject - What the child runs, as a sentence's subject.
+ * @param child - The child just spawned.
+ * @returns How the child ended, once it ends and its streams close.
+ * @throws Error naming `subject` when the child cannot start.
+ */
+export function runEndOf(subject: string, child: ChildProcess): Promise<RunEnd> {
+  return new Promise((resolveEnd, reject) => {
+    child.once("error", (error) => {
+      reject(new Error(`${subject} cannot start: ${error.message}`, { cause: error }));
+    });
+    child.once("close", (status, signal) => {
+      resolveEnd({ status, signal });
+    });
+  });
+}
+
+/**
+ * Builds the arguments that run the built repset command on TypeScript benchmark files.
+ *
+ * @param args - The benchmark file, then the options that pick the runtime, the cases and what to
+ *   measure.
+ * @param output - Where the report goes: a file, or `-` for stdout.
+ * @returns The arguments to pass to the driver's own Node: `dist/cli.js`, `args`,
+ *   `--node-import tsx` and `--output`.
+ */
+export function repsetArgs(args: readonly string[], output: string): string[] {
+  return [CLI, ...args, "--node-import", TS_LOADER, "--output", output];
+}
+
+/**
  * The environment a repset run gets: the inherited one without `REPSET_CALLS_PER_SAMPLE`, so warmup
  * calibrates the count, unless `fixedCallsPerSample` sets it.
  *
@@ -432,11 +463,10 @@ export function readRepsetRun(
   const dir = mkdtempSync(join(tmpdir(), "check-timing-accuracy-"));
   try {
     const outPath = join(dir, "report.json");
-    const run = spawnSync(
-      process.execPath,
-      [CLI, ...args, "--node-import", TS_LOADER, "--output", outPath],
-      { env: repsetEnv(fixedCallsPerSample), stdio: ["ignore", "ignore", "inherit"] },
-    );
+    const run = spawnSync(process.execPath, repsetArgs(args, outPath), {
+      env: repsetEnv(fixedCallsPerSample),
+      stdio: ["ignore", "ignore", "inherit"],
+    });
     throwSpawnError(name, run.error);
     return repsetReading(name, run, outPath, check);
   } finally {
@@ -569,7 +599,9 @@ function takeRound(scenario: Scenario, readers: Readers): Round {
     );
   }
   return {
-    pairs: { baseline, repset: readings.map((reading) => reading.median), perCallResolutions },
+    baseline,
+    repset: readings.map((reading) => reading.median),
+    perCallResolutions,
     readings,
   };
 }
@@ -588,12 +620,12 @@ const CHECK_SIDES: SideLabels = { baseline: "baseline", repset: "repset" };
  * that floor again: the report's interpolated median cannot reproduce the value the sampler judged.
  *
  * @param name - The scenario's name.
- * @param rounds - The scenario's rounds: the first, then the confirmation one when it was taken.
+ * @param rounds - The verdict's rounds: the first, then the confirmation one when it was taken.
  * @returns One line per reading under `minTime`, naming the round, the pair's number in it and the
  *   value.
  */
-function floorBreaks(name: string, rounds: readonly Round[]): string[] {
-  return rounds.flatMap((round, roundIndex) =>
+function floorBreaks(name: string, rounds: readonly JudgedRound<Round>[]): string[] {
+  return rounds.flatMap(({ round }, roundIndex) =>
     round.readings.flatMap((reading, index) =>
       reading.timingMs < reading.minTime
         ? [
@@ -609,32 +641,23 @@ function floorBreaks(name: string, rounds: readonly Round[]): string[] {
  *
  * @param scenario - The scenario.
  * @param verdict - The scenario's verdict.
- * @param rounds - The scenario's rounds: the first, then the confirmation one when it was taken.
  * @param cpu - The CPU the scenario ran on, as its outcome line names it.
  * @returns The lines to print, and the lines of calibrated readings whose timing lasted under
  *   `minTime`.
- * @throws Error when a confirmation round was taken but the verdict holds no confirmation summary,
- *   and RangeError when a round holds fewer repset medians than baseline ones.
  */
 function scenarioReport(
   scenario: Scenario,
-  verdict: ScenarioVerdict,
-  rounds: readonly Round[],
+  { passed, rounds }: ScenarioVerdict<Round>,
   cpu: string,
 ): { readonly lines: readonly string[]; readonly floorBreaks: readonly string[] } {
   const name = scenarioName(scenario);
-  const lines = roundLines(
-    name,
-    verdict,
-    rounds.map((round) => round.pairs),
-    CHECK_SIDES,
-  );
-  const outcome = scenarioLine(name, `cpu ${cpu}  ${verdict.passed ? "pass" : "FAIL"}`);
+  const lines = roundLines(name, rounds, CHECK_SIDES);
+  const outcome = scenarioLine(name, `cpu ${cpu}  ${passed ? "pass" : "FAIL"}`);
   if (scenario.countMode === "one-call") {
     lines.push(outcome);
     return { lines, floorBreaks: [] };
   }
-  const readings = rounds.flatMap((round) => round.readings);
+  const readings = rounds.flatMap(({ round }) => round.readings);
   const shortestTiming = Math.min(...readings.map((reading) => reading.timingMs));
   lines.push(scenarioLine(name, `shortest timing ${shortestTiming.toFixed(1)} ms`));
   const breaks = floorBreaks(name, rounds);
@@ -675,9 +698,7 @@ export function cpuName(cpus: CpuLister): string {
  *   filesystem errors from creating or removing its temporary directory, which name no scenario;
  *   whatever a caller-supplied reader throws; whatever a caller-supplied `cpus` throws; and
  *   whatever `print` throws.
- * @throws RangeError when a round's arrays are empty or differ in length, or a round holds fewer
- *   repset medians than baseline ones.
- * @throws Error when a confirmation round was taken but the verdict holds no confirmation summary.
+ * @throws RangeError when a round's arrays are empty or differ in length.
  */
 export function runCheck(
   readers: Readers,
@@ -687,14 +708,8 @@ export function runCheck(
   const cpu = cpuName(cpus);
   let failed = false;
   for (const scenario of SCENARIOS) {
-    const first = takeRound(scenario, readers);
-    const rounds = [first];
-    const verdict = judgeScenario(first.pairs, () => {
-      const confirmation = takeRound(scenario, readers);
-      rounds.push(confirmation);
-      return confirmation.pairs;
-    });
-    const printed = scenarioReport(scenario, verdict, rounds, cpu);
+    const verdict = judgeScenario(takeRound(scenario, readers), () => takeRound(scenario, readers));
+    const printed = scenarioReport(scenario, verdict, cpu);
     failed ||= !verdict.passed || printed.floorBreaks.length > 0;
     print(printed.lines.join("\n"));
   }

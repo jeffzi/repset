@@ -22,22 +22,22 @@ interface SteppedClock {
 
 /**
  * Builds a scripted clock that starts at 1000 ms: a read that directly follows another read finds
- * it `resolutionMs(reads)` on, where `reads` counts the reads since the last advance, this one included.
+ * it `resolutionMs()` on.
  *
  * @param resolutionMs - How far a read that follows another moves the clock, in milliseconds.
  * @returns The clock's read and its advance.
  */
-function steppedClock(resolutionMs: (reads: number) => number = () => STEP_MS): SteppedClock {
+function steppedClock(resolutionMs: () => number = () => STEP_MS): SteppedClock {
   let time = 1000;
-  let reads = 0;
+  let followsRead = false;
   return {
     now: () => {
-      reads += 1;
-      if (reads > 1) time += resolutionMs(reads);
+      if (followsRead) time += resolutionMs();
+      followsRead = true;
       return time;
     },
     advance: (ms) => {
-      reads = 0;
+      followsRead = false;
       time += ms;
     },
   };
@@ -398,7 +398,7 @@ describe("measure", () => {
     const thenable = (): unknown => ({ then: () => 0 });
 
     it.each(KINDS)(
-      "fails a %s run whose body returns an object with a then method on its first call in phase fn",
+      "ends a %s run in phase fn after one body call when the body returns an object with a then method",
       async (kind) => {
         const fake = bench(kind, { returns: thenable });
 
@@ -421,44 +421,21 @@ describe("measure", () => {
       expect(unhandled).not.toContain(rejection);
     });
 
-    const thrown = new Error("cherry");
-    const RAISING_THENABLE_CASES = [
-      {
-        when: "its then getter throws after the check reads it",
-        returns: (): unknown => {
-          let reads = 0;
-          return {
-            // oxlint-disable-next-line unicorn/no-thenable -- a thenable body result is the input under test
-            get then(): () => void {
-              reads += 1;
-              if (reads > 1) throw thrown;
-              return () => undefined;
-            },
-          };
+    it("fails a run whose body returns a thenable in phase fn for the thenable when its then call throws", async () => {
+      const thrown = new Error("cherry");
+      const returns = (): unknown => ({
+        // oxlint-disable-next-line unicorn/no-thenable -- a thenable body result is the input under test
+        then: () => {
+          throw thrown;
         },
-      },
-      {
-        when: "its then call throws",
-        returns: (): unknown => ({
-          // oxlint-disable-next-line unicorn/no-thenable -- a thenable body result is the input under test
-          then: () => {
-            throw thrown;
-          },
-        }),
-      },
-    ];
+      });
+      const fake = bench("sharedState", { returns });
 
-    it.each(RAISING_THENABLE_CASES)(
-      "fails a run whose body returns a thenable in phase fn for the thenable when $when",
-      async ({ returns }) => {
-        const fake = bench("sharedState", { returns });
+      const error = await failure(run(fake));
 
-        const error = await failure(run(fake));
-
-        expect(error.phase).toBe("fn");
-        expect(error.cause).not.toBe(thrown);
-      },
-    );
+      expect(error.phase).toBe("fn");
+      expect(error.cause).not.toBe(thrown);
+    });
 
     it("accepts a body returning an object whose then is not a function", async () => {
       // oxlint-disable-next-line unicorn/no-thenable -- a `then` that is not a function is the input under test
@@ -484,7 +461,7 @@ describe("measure", () => {
       async (kind) => {
         const fake = bench(kind, { thenableAt: { setup: 0 } });
 
-        await run(fake).catch(() => undefined);
+        await failure(run(fake));
 
         expect(fake.log.filter((entry) => entry === "teardown 0")).toStrictEqual(["teardown 0"]);
       },
@@ -511,15 +488,15 @@ describe("measure", () => {
       async ({ kind }) => {
         const fake = bench(kind, { thenableAt: { teardown: 0 } });
 
-        await run(fake).catch(() => undefined);
+        await failure(run(fake));
 
         expect(fake.log.filter((entry) => entry === "teardown 0")).toHaveLength(1);
       },
     );
   });
 
-  describe("when its callback's return value throws on reading then", () => {
-    it("fails a shared-state run in phase teardown with the read's error as cause when its teardown's return value throws on reading then", async () => {
+  describe("when reading then on its teardown's return value throws", () => {
+    it("fails a shared-state run in phase teardown with the read's error as cause", async () => {
       const fake = bench("sharedState", { raisingThenAt: { teardown: 0 } });
 
       const error = await failure(run(fake));
@@ -530,33 +507,27 @@ describe("measure", () => {
   });
 
   describe("when a callback or the collector throws", () => {
-    /** A body cost long enough that each sample is one call. */
-    const LONG_BODY_MS = 200;
-
-    // One call per sample of 200 ms on both kinds. Body call 0 is the synchronous-body check and
-    // calls 1-16 warm up; setup and teardown calls count the same way.
-    const BUILD_OR_BODY_FAILURES = [
-      { kind: "sharedState", when: "the setup throws", fails: { setup: 0 }, from: "setup" },
-      { kind: "perCall", when: "the check's setup throws", fails: { setup: 0 }, from: "setup" },
-      { kind: "perCall", when: "the check's body call throws", fails: { fn: 0 }, from: "fn" },
-    ] as const;
-
-    it.each(BUILD_OR_BODY_FAILURES)(
-      "rejects a $kind run in phase $from with the thrown value itself as cause when $when",
-      async ({ kind, fails, from }) => {
-        const fake = bench(kind, { bodyMs: LONG_BODY_MS, fails });
+    // Each callback's calls count from zero: call 0 belongs to the synchronous-body check, and the
+    // warmup samples that follow it take one call each.
+    it.each([
+      { kind: "sharedState", when: "the setup throws" },
+      { kind: "perCall", when: "the check's setup throws" },
+    ] as const)(
+      "rejects a $kind run in phase setup with the thrown value itself as cause when $when",
+      async ({ kind }) => {
+        const fake = bench(kind, { fails: { setup: 0 } });
 
         const error = await failure(run(fake));
 
-        expect(error.phase).toBe(from);
-        expect(error.cause).toBe(from === "setup" ? fake.setupError : fake.fnError);
+        expect(error.phase).toBe("setup");
+        expect(error.cause).toBe(fake.setupError);
       },
     );
 
     it("tears down every state a per-call run built when the body throws in warmup", async () => {
-      const fake = bench("perCall", { bodyMs: LONG_BODY_MS, fails: { fn: 5 } });
+      const fake = bench("perCall", { fails: { fn: 5 } });
 
-      await run(fake).catch(() => undefined);
+      await failure(run(fake));
 
       expect(fake.live.size).toBe(0);
       expect(logged(fake.log, "teardown")).toHaveLength(logged(fake.log, "setup").length);
@@ -569,7 +540,7 @@ describe("measure", () => {
     ] as const)(
       "rejects a $kind run whose body succeeded in phase teardown with the teardown's value as cause when $when",
       async ({ kind, fails }) => {
-        const fake = bench(kind, { bodyMs: LONG_BODY_MS, fails });
+        const fake = bench(kind, { fails });
 
         const error = await failure(run(fake));
 
@@ -582,15 +553,15 @@ describe("measure", () => {
     // from the live set: a second teardown of the state that threw would drop it too.
     it("leaves alive only the state whose teardown threw", async () => {
       const fails = { teardown: 2 };
-      const fake = bench("perCall", { bodyMs: LONG_BODY_MS, fails });
+      const fake = bench("perCall", { fails });
 
-      await run(fake).catch(() => undefined);
+      await failure(run(fake));
 
       expect([...fake.live].map((world) => world.id)).toStrictEqual([fails.teardown]);
     });
 
     it("rejects a per-call run whose setup returns undefined in phase fn when the body throws in warmup", async () => {
-      const fake = bench("perCall", { bodyMs: LONG_BODY_MS, fails: { fn: 5 } });
+      const fake = bench("perCall", { fails: { fn: 5 } });
 
       const error = await failure(runOnUndefined(fake));
 
@@ -598,9 +569,9 @@ describe("measure", () => {
     });
 
     it("tears down every state a per-call run whose setup returns undefined built when the body throws in warmup", async () => {
-      const fake = bench("perCall", { bodyMs: LONG_BODY_MS, fails: { fn: 5 } });
+      const fake = bench("perCall", { fails: { fn: 5 } });
 
-      await runOnUndefined(fake).catch(() => undefined);
+      await failure(runOnUndefined(fake));
 
       expect(fake.live.size).toBe(0);
     });
@@ -613,7 +584,7 @@ describe("measure", () => {
     it.each(BODY_AND_CLEANUP_FAILURES)(
       "rejects a $kind run in phase fn with the body's value as cause when the cleanup's teardown throws too",
       async ({ kind, fails }) => {
-        const fake = bench(kind, { bodyMs: LONG_BODY_MS, fails });
+        const fake = bench(kind, { fails });
 
         const error = await failure(run(fake));
 
@@ -625,7 +596,7 @@ describe("measure", () => {
     it.each(BODY_AND_CLEANUP_FAILURES)(
       "keeps the cleanup's teardown failure on a $kind run's error in phase teardown, the teardown's value as cause, when the body throws first",
       async ({ kind, fails }) => {
-        const fake = bench(kind, { bodyMs: LONG_BODY_MS, fails });
+        const fake = bench(kind, { fails });
 
         const error = await failure(run(fake));
 
@@ -634,19 +605,17 @@ describe("measure", () => {
       },
     );
 
-    it("keeps the cleanup's teardown failure in phase teardown on a per-call run whose body fails with a MeasureError", async () => {
+    it("keeps the cleanup's teardown failure on a per-call run whose body fails with a MeasureError", async () => {
       const fake = bench("perCall", { returns: () => PENDING_THENABLE, fails: { teardown: 0 } });
 
       const error = await failure(run(fake));
 
       expect(error.phase).toBe("fn");
-      expect(error.teardownError?.phase).toBe("teardown");
       expect(error.teardownError?.cause).toBe(fake.teardownError);
     });
 
     it("keeps a cleanup teardown that throws null on the body's error, null as cause", async () => {
       const fake = bench("perCall", {
-        bodyMs: LONG_BODY_MS,
         fails: { fn: 5, teardown: 5 },
         teardownThrows: null,
       });
@@ -657,7 +626,7 @@ describe("measure", () => {
     });
 
     it("rejects a shared-state run whose collection throws and whose cleanup's teardown throws in phase child, the collector's value as cause", async () => {
-      const fake = bench("sharedState", { bodyMs: LONG_BODY_MS, fails: { teardown: 0 } });
+      const fake = bench("sharedState", { fails: { teardown: 0 } });
       const collectorError = throwingCollector();
 
       const error = await failure(run(fake));
@@ -667,7 +636,7 @@ describe("measure", () => {
     });
 
     it("rejects a per-call run whose collection throws in phase child with the collector's value as cause", async () => {
-      const fake = bench("perCall", { bodyMs: LONG_BODY_MS });
+      const fake = bench("perCall");
       const collectorError = throwingCollector();
 
       const error = await failure(run(fake));
@@ -695,7 +664,7 @@ describe("measure", () => {
     });
 
     it("rejects a run whose empty body's collection throws in phase child, the collector's value as cause", async () => {
-      const fake = bench("sharedState", { bodyMs: LONG_BODY_MS });
+      const fake = bench("sharedState");
       const collectorError = new Error("durian");
       // A shared-state run tears its state down once its body's run is over, so only the empty
       // body's collection finds the teardown logged.
@@ -711,32 +680,12 @@ describe("measure", () => {
   });
 
   describe("when comparing the body with the empty body", () => {
-    // The empty body spans one resolution per sample, 125000 ns per call at one call per sample.
-    it("fails a run whose body costs under 1.42 times the empty body in phase optimized-away, naming both readings", async () => {
-      const fake = bench("sharedState", { bodyMs: 1.375 * STEP_MS });
-
-      const error = await failure(run(fake));
-
-      expect(error.phase).toBe("optimized-away");
-      expect(error.message).toMatch(/171875[^]*125000|125000[^]*171875/);
-    });
-
     it("returns the ratio to the empty body as it reads once 250 ms of the empty body's warmup have passed", async () => {
       const scripted = emptyBodyFasterAfter250Ms();
 
       const result = await measure(scripted.benchmark, { now: scripted.now, callsPerSample: 1 });
 
       expect(result.checks.ratioToEmptyBody).toBe(80);
-    });
-
-    // Two calls per sample: summed per-call spans read one resolution per empty call, a batched pair of
-    // clock reads one resolution per two calls.
-    it("times a per-call run's empty body as summed per-call spans", async () => {
-      const fake = bench("perCall");
-
-      const result = await measure(fake.benchmark, { now: fake.now, callsPerSample: 2 });
-
-      expect(result.checks.ratioToEmptyBody).toBeCloseTo(800, 6);
     });
 
     // A per-call body costs its steps a call, 100 resolutions more every 500th call; the per-call

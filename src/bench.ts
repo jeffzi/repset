@@ -86,9 +86,6 @@ const FIELD_ORDER: Readonly<Record<keyof Benchmark<unknown>, true>> = {
   setupPerCall: true,
 };
 
-/** A benchmark object's fields, in the order an error message lists them. */
-const FIELDS = Object.keys(FIELD_ORDER);
-
 /** One segment of a name: ASCII letters, digits, `_`, `-` and `.`. */
 const SEGMENT = String.raw`[\w.-]+`;
 
@@ -107,6 +104,12 @@ const MIN_CONTENDERS = 2;
 /** The `Symbol.toStringTag` of an `async function` and of an `async function*`. */
 const ASYNC_TAGS: ReadonlyMap<unknown, string> = new Map([
   ["AsyncFunction", "an async function"],
+  ["AsyncGeneratorFunction", "an async generator function"],
+]);
+
+/** The `Symbol.toStringTag` of a `function*` and of an `async function*`. */
+const GENERATOR_TAGS: ReadonlyMap<unknown, string> = new Map([
+  ["GeneratorFunction", "a generator function"],
   ["AsyncGeneratorFunction", "an async generator function"],
 ]);
 
@@ -155,14 +158,37 @@ function checkedFunction(subject: string, value: unknown): CaseFunction {
 }
 
 /**
+ * Checks a function called for what its body does: `fn`, a contender or `teardown`. Calling a
+ * generator function runs none of its body, so such a case would succeed without doing anything.
+ * `setup` does not go through this check, since the iterator it returns can be the state.
+ *
+ * @param subject - What `value` is, as an error message names it.
+ * @param value - The function to check.
+ * @returns `value` itself, narrowed to `CaseFunction`.
+ * @throws TypeError when `value` is not a function, or is an `async function`, a `function*` or an
+ *   `async function*`.
+ */
+function checkedBody(subject: string, value: unknown): CaseFunction {
+  const generatorKind = isCaseFunction(value)
+    ? GENERATOR_TAGS.get(Reflect.get(value, Symbol.toStringTag))
+    : undefined;
+  if (generatorKind !== undefined) {
+    throw new TypeError(
+      `${subject} is ${generatorKind}: calling it only creates an iterator, so its body would never run`,
+    );
+  }
+  return checkedFunction(subject, value);
+}
+
+/**
  * Checks a benchmark object field that may be absent: `undefined` counts as absent.
  *
  * @param subject - The benchmark, as an error message names it.
  * @param benchmark - The benchmark object.
  * @param field - The field to read.
  * @returns The field's function, or `undefined` when the field is absent.
- * @throws TypeError when the field is neither `undefined` nor a function that is not an
- *   `async function` or `async function*`.
+ * @throws TypeError when the field is neither `undefined` nor a function, when it is an
+ *   `async function` or `async function*`, or when `teardown` is a `function*`.
  */
 function optionalFunction(
   subject: string,
@@ -170,7 +196,9 @@ function optionalFunction(
   field: "setup" | "teardown",
 ): CaseFunction | undefined {
   const value: unknown = Reflect.get(benchmark, field);
-  return value === undefined ? undefined : checkedFunction(`${subject} field ${field}`, value);
+  if (value === undefined) return undefined;
+  const check = field === "setup" ? checkedFunction : checkedBody;
+  return check(`${subject} field ${field}`, value);
 }
 
 /**
@@ -182,14 +210,14 @@ function optionalFunction(
  *   function comes with the key `null`.
  * @throws TypeError when `fn` is not a function or a record, when a record has fewer than two
  *   contenders or a key that is not one segment of the name rule, or when a function is an
- *   `async function` or `async function*`.
+ *   `async function`, a `function*` or an `async function*`.
  */
 function contendersOf(
   subject: string,
   fn: unknown,
 ): { readonly contender: string | null; readonly fn: CaseFunction }[] {
   if (!isRecord(fn)) {
-    return [{ contender: null, fn: checkedFunction(`${subject} field fn`, fn) }];
+    return [{ contender: null, fn: checkedBody(`${subject} field fn`, fn) }];
   }
   const keys = Object.keys(fn);
   if (keys.length < MIN_CONTENDERS) {
@@ -204,7 +232,7 @@ function contendersOf(
         `${contenderSubject} is not valid: a contender key is one segment made of ${SEGMENT_CHARS}`,
       );
     }
-    return { contender: key, fn: checkedFunction(contenderSubject, fn[key]) };
+    return { contender: key, fn: checkedBody(contenderSubject, fn[key]) };
   });
 }
 
@@ -215,8 +243,9 @@ function contendersOf(
  * @param benchmark - The second argument passed to `bench()`.
  * @returns One case per contender, or one case with the contender `null`, holding the user's own
  *   functions.
- * @throws TypeError when `benchmark` is neither a function nor a benchmark object, or when the
- *   benchmark object has a field repset does not know or a field of the wrong type.
+ * @throws TypeError when `benchmark` is neither a function nor a benchmark object, when the
+ *   benchmark object has a field repset does not know or a field of the wrong type, or when a
+ *   function is of a kind its field refuses.
  */
 function casesOf(name: string, benchmark: unknown): ContenderCase[] {
   const subject = `benchmark ${JSON.stringify(name)}`;
@@ -224,7 +253,7 @@ function casesOf(name: string, benchmark: unknown): ContenderCase[] {
     return [
       {
         contender: null,
-        case: { kind: "sharedState", setup: noParams, fn: checkedFunction(subject, benchmark) },
+        case: { kind: "sharedState", setup: noParams, fn: checkedBody(subject, benchmark) },
       },
     ];
   }
@@ -236,7 +265,7 @@ function casesOf(name: string, benchmark: unknown): ContenderCase[] {
   for (const field of Object.keys(benchmark)) {
     if (!Object.hasOwn(FIELD_ORDER, field)) {
       throw new TypeError(
-        `${subject} has the field ${JSON.stringify(field)}, which repset does not know: a benchmark's fields are ${FIELDS.join(", ")}`,
+        `${subject} has the field ${JSON.stringify(field)}, which repset does not know: a benchmark's fields are ${Object.keys(FIELD_ORDER).join(", ")}`,
       );
     }
   }
@@ -297,10 +326,12 @@ function registry(): RegisteredCase[] {
  * `fn`, `setup` and `teardown` reach `measure` as the very functions given, so nothing sits
  * between the sampling loop and the body.
  *
- * Registration rejects an `async function` by its tag only. A plain function that returns a promise
- * registers, and `measure` fails the case when that function's first call returns a thenable.
+ * Registration rejects an `async function` or a generator function by its tag only. A plain function
+ * that returns a promise registers, and `measure` fails the case when that function's first call
+ * returns a thenable.
  *
- * A rejected call registers nothing. A duplicate name is not rejected: both cases are kept.
+ * A rejected call registers nothing. Names are unique, case ids are not: a benchmark `a/b` and the
+ * contender `b` of a benchmark `a` both register under the id `a/b`.
  *
  * @param name - The benchmark's name, which becomes its case id; a contender's id is the name
  *   followed by `/` and the contender key.
@@ -310,6 +341,9 @@ function registry(): RegisteredCase[] {
  *   wrong type, when a record `fn` has fewer than two contenders or a key that is not one segment
  *   of the name rule, or when `fn`, a contender, `setup` or `teardown` is an `async function` or
  *   `async function*`.
+ * @throws TypeError when `fn`, a contender or `teardown` is a `function*`, whose body a call would
+ *   never run. A `function*` as `setup` registers: its iterator is the state.
+ * @throws TypeError when the same file already registered a benchmark under `name`.
  * @throws TypeError when the registry on `globalThis` has a format this copy does not know.
  */
 export function bench<State = NoParams>(
@@ -321,6 +355,11 @@ export function bench<State = NoParams>(
   // teardown, so the registry erases State, and the checks cannot trust the compile-time type.
   const cases = casesOf(name, benchmark);
   const registered = registry();
+  if (registered.some((earlier) => earlier.name === name)) {
+    throw new TypeError(
+      `benchmark name ${JSON.stringify(name)} is already registered in this file: give each benchmark its own name`,
+    );
+  }
   for (const { contender, case: benchmarkCase } of cases) {
     const id = contender === null ? name : `${name}/${contender}`;
     registered.push({ id, name, contender, case: benchmarkCase });

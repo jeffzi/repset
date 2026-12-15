@@ -5,7 +5,7 @@
  *
  * Run as `node scripts/embed-code.ts <markdown files>`.
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const FENCE = "```";
@@ -14,9 +14,13 @@ const FENCE = "```";
  * A `CODE` block: its attributes, then its content split into the newlines that open it, the text
  * between them, and the newlines that close it, so a rewrite keeps the layout as written. Every
  * group takes part in every match, empty when it holds nothing, so each is always a string.
+ *
+ * An unclosed block matches too, up to the next block's opening marker or the end of the file, with
+ * an empty `end`. Without that, it would run to the next block's closing marker, and a rewrite
+ * would delete everything between the two.
  */
 const CODE_BLOCK =
-  /<!-- docs CODE(?<attributes>(?:\s[\s\S]*?)?)-->(?<before>\n*)(?<content>[\s\S]*?)(?<after>\n*)<!-- \/docs -->/gu;
+  /<!-- docs CODE(?<attributes>(?:\s[\s\S]*?)?)-->(?<before>\n*)(?<content>[\s\S]*?)(?<after>\n*)(?<end><!-- \/docs -->|(?=<!-- docs )|$)/gu;
 
 const ATTRIBUTE = /(?<name>[\w-]+)="(?<value>[^"]*)"/gu;
 
@@ -38,7 +42,7 @@ function parseAttributes(attributes: string): Map<string, string> {
   return parsed;
 }
 
-async function fence(markdownPath: string, attributes: string): Promise<string> {
+function fence(markdownPath: string, attributes: string): string {
   const options = parseAttributes(attributes);
   const src = options.get("src");
   if (src === undefined) {
@@ -50,7 +54,7 @@ async function fence(markdownPath: string, attributes: string): Promise<string> 
   const codePath = resolve(dirname(markdownPath), src);
   let code: string;
   try {
-    code = await readFile(codePath, "utf8");
+    code = readFileSync(codePath, "utf8");
   } catch (error) {
     throw new Error(`${markdownPath}: cannot read CODE src ${codePath}`, { cause: error });
   }
@@ -64,26 +68,20 @@ async function fence(markdownPath: string, attributes: string): Promise<string> 
   return [`${FENCE}${lang}`, ...shown, FENCE].join("\n");
 }
 
-async function embedFile(markdownPath: string, markdown: string): Promise<string> {
-  const pending: Promise<string>[] = [];
-  // This pass only reads each block's attributes: a replacer, unlike `matchAll`'s groups, gets
-  // every capture as a string. Its output is dropped.
-  markdown.replace(CODE_BLOCK, (block: string, attributes: string) => {
-    pending.push(fence(markdownPath, attributes));
-    return block;
-  });
-  const fences = await Promise.all(pending);
-  let next = 0;
+function embedFile(markdownPath: string, markdown: string): string {
   // A replacer function, unlike a replacement string, inserts its result without expanding `$`.
-  // It visits the blocks in the order the first pass did, so `next` indexes their fences.
   return markdown.replace(
     CODE_BLOCK,
-    (_block: string, ...captures: [string, string, string, string, ...unknown[]]) => {
-      const [attributes, before, content, after] = captures;
+    (_block: string, ...captures: [string, string, string, string, string, ...unknown[]]) => {
+      const [attributes, before, content, after, end] = captures;
+      const start = `<!-- docs CODE${attributes}-->`;
+      if (end === "") {
+        throw new Error(`${markdownPath}: ${start} has no closing <!-- /docs --> marker`);
+      }
       // A block holding no text, or text flush against a marker, gets the fence on its own lines.
       const opening = content === "" || before === "" ? "\n" : before;
       const closing = content === "" || after === "" ? "\n" : after;
-      return `<!-- docs CODE${attributes}-->${opening}${fences[next++]}${closing}<!-- /docs -->`;
+      return `${start}${opening}${fence(markdownPath, attributes)}${closing}${end}`;
     },
   );
 }
@@ -97,25 +95,23 @@ async function embedFile(markdownPath: string, markdown: string): Promise<string
  *
  * @param files - Paths of the markdown files to rewrite.
  * @returns The markdown files that changed.
- * @throws Error naming the markdown file when a `CODE` block has no double-quoted `src` option or
- *   its `src` does not start with `./` or `../`, or naming the path of a source file that cannot be
- *   read.
+ * @throws Error naming the markdown file when a `CODE` block has no closing marker before the next
+ *   block or the end of the file, has no double-quoted `src` option, or has a `src` that does not
+ *   start with `./` or `../`, or naming the path of a source file that cannot be read.
  * @throws Error from the filesystem when a markdown file cannot be read or written.
  */
-export async function embedCode(files: readonly string[]): Promise<string[]> {
-  const embeddings = await Promise.all(
-    files.map(async (file) => {
-      const original = await readFile(file, "utf8");
-      return { file, original, updated: await embedFile(file, original) };
-    }),
-  );
+export function embedCode(files: readonly string[]): string[] {
+  const embeddings = files.map((file) => {
+    const original = readFileSync(file, "utf8");
+    return { file, original, updated: embedFile(file, original) };
+  });
   const changed = embeddings.filter(({ original, updated }) => updated !== original);
-  await Promise.all(changed.map(async ({ file, updated }) => writeFile(file, updated)));
+  for (const { file, updated } of changed) writeFileSync(file, updated);
   return changed.map(({ file }) => file);
 }
 
 if (import.meta.main) {
-  for (const file of await embedCode(process.argv.slice(2))) {
+  for (const file of embedCode(process.argv.slice(2))) {
     console.log(`embedded code in ${file}`);
   }
 }

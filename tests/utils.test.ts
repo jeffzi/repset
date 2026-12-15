@@ -11,6 +11,7 @@ import {
   thrownMessage,
   timerResolutionMs,
   valueAt,
+  wrapped,
 } from "../src/utils.js";
 import { errorOf } from "./error-of.js";
 import { wordsInOrder } from "./words-in-order.js";
@@ -162,6 +163,14 @@ describe("thrownMessage", () => {
     });
   });
 
+  describe("when the value is not an Error", () => {
+    it("returns its string form", () => {
+      const read = thrownMessage("plum");
+
+      expect(read).toBe("plum");
+    });
+  });
+
   describe("when the value is an Error whose message is not a string", () => {
     it("returns the string form of the message", () => {
       const error = Object.defineProperty(new Error("cherry"), "message", { value: 42 });
@@ -226,6 +235,20 @@ describe("quotedList", () => {
     const list = quotedList(["node", "bun", "deno"], "or");
 
     expect(list).toBe('"node" or "bun" or "deno"');
+  });
+});
+
+describe("wrapped", () => {
+  it("breaks before an item that would pass the width, indented two past the head", () => {
+    const lines = wrapped("  ties:", ["apple", "plum", "cherry", "fig"], 20);
+
+    expect(lines).toStrictEqual(["  ties: apple, plum,", "    cherry, fig"]);
+  });
+
+  it("prints none for no items", () => {
+    const lines = wrapped("  ties:", [], 19);
+
+    expect(lines).toStrictEqual(["  ties: none"]);
   });
 });
 

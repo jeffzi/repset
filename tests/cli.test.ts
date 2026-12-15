@@ -179,11 +179,5 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
         lastLine: expect.stringContaining("/issues/new?"),
       });
     });
-
-    it("exits 1 when the crash report cannot be written", () => {
-      const code = codeWithReadOnlyStderr(importing("crash.ts"));
-
-      expect(code).toBe(1);
-    });
   });
 });

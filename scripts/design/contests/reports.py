@@ -3,12 +3,11 @@
 """Loads repset JSON reports into the processes the contest statistics read.
 
 A two-contender contest's contenders each run one process per repetition. This module keeps, per
-body, runtime and contender, each repetition's process median and its position in the repetition,
-and pairs the two contenders' processes of one repetition. It also reads each process's settled
-calls per sample and the report's timer resolution, for the scripts that compare readings by
-count. It also holds what the contest scripts share around those pairs: their argument parsing,
-the table and percent formatting they print with, and the run that turns a `ReportError` into exit
-status 2.
+body, runtime and contender, each repetition's process median, and pairs the two contenders'
+processes of one repetition. It also reads each process's settled calls per sample and the report's
+timer resolution, for the scripts that compare readings by count. It also holds what the contest
+scripts share around those pairs: their argument parsing, the table and percent formatting they
+print with, and the run that turns a `ReportError` into exit status 2.
 """
 
 import argparse
@@ -94,10 +93,9 @@ class ReportError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Process:
-    """One contender's process of a repetition: its median per call and its position in it."""
+    """One contender's process of a repetition: its median per call."""
 
     median: float
-    position: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,12 +109,6 @@ class Pair:
     def log_ratio(self) -> float:
         """The repetition's statistic, ln(median_b / median_a)."""
         return math.log(self.b.median / self.a.median)
-
-    @property
-    def second_over_first(self) -> float:
-        """ln(median of the process that ran second / median of the one that ran first)."""
-        first, second = (self.a, self.b) if self.a.position < self.b.position else (self.b, self.a)
-        return math.log(second.median / first.median)
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -299,19 +291,12 @@ def _median(time: Mapping[str, Any]) -> float:
     return above_zero(time["stats"]["median"], "median")
 
 
-def _body(result: Mapping[str, Any]) -> str:
-    params = result["params"]
-    if not params:
-        return result["name"]
-    return f"{result['name']} {json.dumps(params, sort_keys=True, separators=(',', ':'))}"
-
-
 def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Repetition, Process]]:
     contender = result["contender"]
     # The TypeScript reader drops a failed contender too; both must count the same contests.
     if contender is None or result.get("status") == "failed":
         return
-    cell = Cell(_body(result), result["runtime"]["name"], contender)
+    cell = Cell(result["name"], result["runtime"]["name"], contender)
     for measurement in result["measurements"]:
         time = measurement["time"]
         if measurement["repetition"] is None or time is None:
@@ -319,7 +304,7 @@ def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Re
         yield (
             cell,
             Repetition(index, whole(measurement["repetition"], "repetition")),
-            Process(_median(time), whole(measurement["orderInRepetition"], "orderInRepetition")),
+            Process(_median(time)),
         )
 
 
@@ -338,24 +323,15 @@ def load(paths: Sequence[Path]) -> Processes:
 
     Raises:
         ReportError: A file cannot be read, is not a repset report, holds a median that is not a
-            finite number above 0 or a repetition or position that is not a whole number, or is the
-            report of an interrupted run.
-    """  # noqa: DOC501 - _not_a_report builds the ReportError the docstring names
+            finite number above 0 or a repetition that is not a whole number, or is the report of an
+            interrupted run.
+    """
     cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
     for index, path in enumerate(paths):
-        results = read_results(path)
-        try:
-            for result in results:
+        with fields_of(path):
+            for result in read_results(path):
                 for cell, repetition, process in _processes(result, index):
                     cells[cell][repetition] = process
-        except KeyError as error:
-            raise _not_a_report(path, f"a result lacks {error}") from error
-        except TypeError as error:
-            raise _not_a_report(
-                path, f"a result holds a value of the wrong type ({error})"
-            ) from error
-        except ValueError as error:
-            raise _not_a_report(path, f"{error}") from error
     return dict(cells)
 
 
@@ -365,7 +341,7 @@ def _sampled(
     contender = result["contender"]
     if contender is None:
         return
-    cell = Cell(_body(result), result["runtime"]["name"], contender)
+    cell = Cell(result["name"], result["runtime"]["name"], contender)
     repetitions = cells.get(cell, {})
     for measurement in result["measurements"]:
         process = repetitions.get(Repetition(index, measurement["repetition"]))
@@ -397,18 +373,13 @@ def load_sampling(paths: Sequence[Path], cells: Processes) -> dict[Cell, list[Sa
         ReportError: A file cannot be read, is not a repset report, or is the report of an
             interrupted run; or a measurement's sampling lacks a field, holds calls per sample that
             are not a whole number, or a timer resolution that is not a finite number above 0.
-    """  # noqa: DOC501 - _not_a_report builds the ReportError the docstring names
+    """
     sampled: defaultdict[Cell, list[SampledProcess]] = defaultdict(list)
     for index, path in enumerate(paths):
-        try:
+        with fields_of(path):
             for result in read_results(path):
                 for cell, process in _sampled(result, index, cells):
                     sampled[cell].append(process)
-        except (KeyError, TypeError) as error:
-            msg = f"{path} holds a measurement whose sampling lacks {error}"
-            raise ReportError(msg) from error
-        except ValueError as error:
-            raise _not_a_report(path, f"{error}") from error
     return dict(sampled)
 
 
@@ -656,9 +627,8 @@ def load_pairs(paths: Sequence[Path]) -> Paired:
 
     Raises:
         ReportError: A file cannot be read, is not a repset report, holds a median that is not a
-            finite number above 0 or a repetition or position that is not a whole number, or is the
-            report of an interrupted run; or no repetition holds both contenders of a two-contender
-            body.
+            finite number above 0 or a repetition that is not a whole number, or is the report of an
+            interrupted run; or no repetition holds both contenders of a two-contender body.
     """
     return require_pairs(load(paths), paths)
 

@@ -10,8 +10,9 @@
  *   Hodges–Lehmann ratio of the variant over repset's from the per-round log ratios, with its exact
  *   signed-rank interval at the joint level `1 − 0.05 / m`.
  * - `slow counts`: per comparison, the two slow counts, the two-sided p of Fisher's exact test on
- *   them, its power at `0.05 / m` with the two slow shares read over the rounds run, and the rounds
- *   that would give it 80 % power at those shares.
+ *   them, its power at `0.05 / m` with the two slow shares read over the rounds run, and the fewest
+ *   rounds that would give it 80 % power at those shares, printed as `>200` when 200 rounds, the
+ *   most it tries, do not.
  *
  * The comparisons take two tables, so that each line stays within 100 characters.
  *
@@ -21,8 +22,7 @@
  * `top-level-await.ts` prints this module's processes table and builds its own comparisons from
  * the cells, paired log ratios and intervals here.
  */
-import { fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
-import { ALPHA } from "../../../src/schedule.js";
+import { ALPHA, fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
 import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { medianText, NOT_AVAILABLE, percent } from "../contests/report.js";
 import { binomialMasses } from "../contests/share-bound.js";
@@ -50,7 +50,7 @@ const SLOW_FACTOR = 1.1;
 const TARGET_POWER = 0.8;
 
 /**
- * The most rounds `roundsForPower` reports: twice the most a series takes, so a count the probe
+ * The most rounds `roundsForPower` tries: twice the most a series takes, so a count the probe
  * cannot reach still reads as how far out of reach it is. The power at every round count up to it
  * is computed once per process and takes about a second.
  */
@@ -180,14 +180,14 @@ export function fisherPower(shareA: number, shareB: number, rounds: number, leve
  * @param shareA - One side's chance of a slow process.
  * @param shareB - The other side's chance of a slow process.
  * @param level - The p at or under which the test rejects.
- * @returns The rounds, or `ROUNDS_CAP` when no count up to it reaches the power, as equal shares
- *   never do.
+ * @returns The rounds, or `undefined` when no count up to and including `ROUNDS_CAP` reaches the
+ *   power, as equal shares never do.
  */
-export function roundsForPower(shareA: number, shareB: number, level: number): number {
-  for (let rounds = 1; rounds < ROUNDS_CAP; rounds++) {
+export function roundsForPower(shareA: number, shareB: number, level: number): number | undefined {
+  for (let rounds = 1; rounds <= ROUNDS_CAP; rounds++) {
     if (fisherPower(shareA, shareB, rounds, level) >= TARGET_POWER) return rounds;
   }
-  return ROUNDS_CAP;
+  return undefined;
 }
 
 /** The readings of one body on one runtime, by variant in the order they first appear. */
@@ -282,7 +282,10 @@ function estimateRow({ cell, variant, repset, comparisons }: Comparison): string
   return [cell.body, cell.runtime, variant, ratio, ...interval];
 }
 
-/** The slow counts row: both counts, Fisher's p on them, its power and the rounds 80 % needs. */
+/**
+ * The slow counts row: both counts, Fisher's p on them, its power and the rounds 80 % needs, over
+ * `ROUNDS_CAP` when the cap falls short.
+ */
 function slowCountRow({ cell, variant, repset, comparisons }: Comparison): string[] {
   const level = ALPHA / comparisons;
   const a = slowCount(cell, variant);
@@ -299,11 +302,15 @@ function slowCountRow({ cell, variant, repset, comparisons }: Comparison): strin
     `${b.slow} of ${b.processes}`,
     counted ? pText(fisherExactP(a, b)) : NOT_AVAILABLE,
     counted ? fisherPower(shareA, shareB, rounds, level).toFixed(3) : NOT_AVAILABLE,
-    counted ? String(roundsForPower(shareA, shareB, level)) : NOT_AVAILABLE,
+    counted ? String(roundsForPower(shareA, shareB, level) ?? `>${ROUNDS_CAP}`) : NOT_AVAILABLE,
   ];
 }
 
-function comparisonTables(cells: readonly Cell[], repset: string): string[] {
+/** The estimates and slow counts tables of every variant other than `repset` in `cells`. */
+function comparisonTables(
+  cells: readonly Cell[],
+  repset: string,
+): Pick<AnalysisTables, "estimates" | "slowCounts"> {
   const others = (cell: Cell): string[] =>
     [...cell.variants.keys()].filter((variant) => variant !== repset);
   const count = cells.reduce((sum, cell) => sum + others(cell).length, 0);
@@ -311,31 +318,44 @@ function comparisonTables(cells: readonly Cell[], repset: string): string[] {
     others(cell).map((variant) => ({ cell, variant, repset, comparisons: count })),
   );
   const joint = `${ALPHA}/${comparisons.length}`;
-  return [
-    `# estimates over ${repset}: ratio over the paired rounds, interval at joint level 1 − ${joint}`,
-    ...aligned(
-      ["body", "runtime", "variant", "ratio", "low", "high"],
-      comparisons.map(estimateRow),
-    ),
-    "",
-    `# slow counts against ${repset}: Fisher's p, power at ${joint}, rounds for 80 % power`,
-    ...aligned(
-      ["body", "runtime", "variant", "slow", "repset", "p", "power", "rounds"],
-      comparisons.map(slowCountRow),
-    ),
-  ];
+  return {
+    estimates: [
+      `# estimates over ${repset}: ratio over the paired rounds, interval at joint level 1 − ${joint}`,
+      ...aligned(
+        ["body", "runtime", "variant", "ratio", "low", "high"],
+        comparisons.map(estimateRow),
+      ),
+    ],
+    slowCounts: [
+      `# slow counts against ${repset}: Fisher's p, power at ${joint}, rounds for 80 % power`,
+      ...aligned(
+        ["body", "runtime", "variant", "slow", "repset", "p", "power", "rounds"],
+        comparisons.map(slowCountRow),
+      ),
+    ],
+  };
+}
+
+/** The analysis of a measure's readings, one table's lines per field. */
+interface AnalysisTables {
+  readonly processes: string[];
+  readonly estimates: string[];
+  readonly slowCounts: string[];
 }
 
 /**
- * Prints the analysis of a measure's readings: the processes table, then the estimates and the
+ * Lays out the analysis of a measure's readings: the processes table, then the estimates and the
  * slow counts of every other variant against repset's own.
  *
  * @param readings - Every process's reading, failed ones included.
  * @param repset - The variant that is repset's own loop, which every other variant is compared
  *   with.
- * @returns The lines to print.
+ * @returns The lines of each table.
  */
-export function analysisLines(readings: readonly VariantReading[], repset: string): string[] {
+export function analysisTables(
+  readings: readonly VariantReading[],
+  repset: string,
+): AnalysisTables {
   const cells = cellsOf(readings);
-  return [...processesTable(cells), "", ...comparisonTables(cells, repset)];
+  return { processes: processesTable(cells), ...comparisonTables(cells, repset) };
 }

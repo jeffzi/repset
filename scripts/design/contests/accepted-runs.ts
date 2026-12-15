@@ -14,12 +14,20 @@ import {
   renameSync,
 } from "node:fs";
 import { loadavg } from "node:os";
-import { basename, extname, join } from "node:path";
+import { join, parse, type ParsedPath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { howRunEnded, type RunEnd } from "../../timing-checks/accuracy.js";
 import { type Build, buildMarks, buildOf } from "./build-state.js";
 import { MARKDOWN_WIDTH } from "./command.js";
+
+/** The numbers of the units an output directory keeps, as `--resume` counts them. */
+export interface KeptUnits {
+  readonly accepted: readonly number[];
+  readonly failed: readonly number[];
+  /** Why each kept unit whose end cannot be read is neither, naming the unit. */
+  readonly unreadable: readonly string[];
+}
 
 /** How a series names its units and keeps their files in its output directory. */
 export interface SeriesLayout {
@@ -38,8 +46,8 @@ export interface SeriesLayout {
   readonly nameOf: (index: number) => string;
   /** The file names unit `index` keeps in the output directory; every try that ends writes the first. */
   readonly filesOf: (index: number) => readonly string[];
-  /** The numbers of the units the output directory holds as accepted. */
-  readonly acceptedIn: () => number[];
+  /** Reads what the output directory keeps, for `--resume`, which any unreadable unit refuses. */
+  readonly keptIn: () => KeptUnits;
   /** The files in the output directory that a start without `--resume` refuses. */
   readonly usedIn: () => string[];
   /** The start and end load of unit `index`'s try `attempt`, rejected, as `<start>/<end>`. */
@@ -52,8 +60,6 @@ export interface SeriesPlan {
   /** How many accepted units the series holds. */
   readonly runs: number;
   readonly waitQuiet: boolean;
-  /** Whether a unit starts after a wait that ran out, and is kept whatever its end load. */
-  readonly allowLoaded: boolean;
   readonly keepGoing: boolean;
   readonly resume: boolean;
   /** The arguments without `--out` and its value or `--resume`, which a resumed start must repeat. */
@@ -130,25 +136,19 @@ function setHeaderPath(series: SeriesPlan): string {
   return join(series.out, series.layout.setHeader);
 }
 
-/** The file a unit's tries all write, whose copies under `rejected/` count its set-aside tries. */
-interface Marker {
-  readonly stem: string;
-  readonly extension: string;
-}
-
 /**
- * Reads the file of unit `index` that counts its tries.
+ * Names the file every try of unit `index` writes, whose copies under `rejected/` count its
+ * set-aside tries.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
- * @returns The first of the unit's files, split into stem and extension.
+ * @returns The first of the unit's files, split into its name and extension.
  * @throws Error naming the unit when its layout keeps no file for it.
  */
-function markerOf(series: SeriesPlan, index: number): Marker {
+function markerOf(series: SeriesPlan, index: number): ParsedPath {
   const [file] = series.layout.filesOf(index);
   if (file === undefined) throw new Error(`${series.layout.nameOf(index)} keeps no file`);
-  const extension = extname(file);
-  return { stem: basename(file, extension), extension };
+  return parse(file);
 }
 
 /**
@@ -157,27 +157,28 @@ function markerOf(series: SeriesPlan, index: number): Marker {
  * @param series - The series, whose output directory is read.
  * @param index - The unit's number.
  * @param why - What the copies are named for: `try` for a rejected try, or why it was set aside.
- * @returns The copies' file names, `<stem>-<why>N<extension>`, sorted; none when nothing was set aside.
+ * @returns The copies' file names, `<name>-<why>N<ext>`, sorted; none when nothing was set aside.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from reading a directory that exists.
  */
 function keptAside(series: SeriesPlan, index: number, why: string): string[] {
   const dir = join(series.out, REJECTED_DIR);
   if (!existsSync(dir)) return [];
-  const { stem, extension } = markerOf(series, index);
-  const prefix = `${stem}-${why}`;
+  const { name, ext } = markerOf(series, index);
+  const prefix = `${name}-${why}`;
   return readdirSync(dir)
     .filter((file) => {
       const rest = file.slice(prefix.length);
       return (
         file.startsWith(prefix) &&
-        rest.endsWith(extension) &&
-        /^\d+$/u.test(rest.slice(0, rest.length - extension.length))
+        rest.endsWith(ext) &&
+        /^\d+$/u.test(rest.slice(0, rest.length - ext.length))
       );
     })
     .toSorted();
 }
 
-/** Counts the rejected tries of unit `index`, kept as `rejected/<stem>-tryN<extension>`. */
+/** Counts the rejected tries of unit `index`, kept as `rejected/<name>-tryN<ext>`. */
 function rejectedTriesOf(series: SeriesPlan, index: number): number {
   return keptAside(series, index, "try").length;
 }
@@ -223,10 +224,9 @@ async function waitForQuiet(
   return { quiet: load < QUIET_LOAD, load };
 }
 
-/** Says how a quiet wait ended, `no wait` when the series did not wait. */
-export function waitEnded(wait: QuietWait | undefined): string {
-  if (wait === undefined) return "no wait";
-  return `${wait.quiet ? "quiet" : "gave up"} at ${loadText(wait.load)}`;
+/** Says at what load the quiet wait before a try ended, `no wait` when the series did not wait. */
+export function waitEnded({ quietLoad }: RunTarget): string {
+  return quietLoad === undefined ? "no wait" : `quiet at ${loadText(quietLoad)}`;
 }
 
 /** What every unit of a series shares: how it reads the load and the repository its header names. */
@@ -239,9 +239,12 @@ export interface SeriesContext {
   readonly stopped: () => boolean;
 }
 
-/** Where a start of the series begins: how many units it holds already and the number of the next. */
+/** Where a start of the series begins: the units it holds already and the number of the next. */
 export interface SeriesStart {
+  /** How many accepted units the directory holds. */
   readonly accepted: number;
+  /** The names of the failed units the directory keeps, each of which fills its place and spent a try. */
+  readonly failed: readonly string[];
   readonly next: number;
 }
 
@@ -357,20 +360,26 @@ function resumeRefusal(series: SeriesPlan, build: Build): string | undefined {
  *
  * @param series - The series to start.
  * @param root - The repository whose commit and state the start record names.
- * @returns How many units the directory holds already and the number of the next.
+ * @returns The units the directory holds already and the number of the next.
  * @throws Error naming the directory when it holds files the layout refuses and `--resume` was not
- *   given, or naming what differs from the first start when it was.
+ *   given, or, when it was, naming what differs from the first start or each kept unit whose end
+ *   cannot be read.
  * @throws The filesystem error from reading `src/`, `dist/` or the output directory, from creating
  *   the output directory, or from writing the set's header.
  */
 export function startOf(series: SeriesPlan, root: string): SeriesStart {
   const build = buildOf(root);
-  let start: SeriesStart = { accepted: 0, next: 1 };
+  let start: SeriesStart = { accepted: 0, failed: [], next: 1 };
   if (series.resume) {
     const refusal = resumeRefusal(series, build);
     if (refusal !== undefined) throw new Error(`--resume refused: ${refusal}`);
-    const numbers = series.layout.acceptedIn();
-    start = { accepted: numbers.length, next: Math.max(0, ...numbers) + 1 };
+    const { accepted, failed, unreadable } = series.layout.keptIn();
+    if (unreadable.length > 0) throw new Error(`--resume refused: ${unreadable.join("; ")}`);
+    start = {
+      accepted: accepted.length,
+      failed: failed.map((index) => series.layout.nameOf(index)),
+      next: Math.max(0, ...accepted, ...failed) + 1,
+    };
   } else {
     const existing = series.layout.usedIn();
     if (existing.length > 0) {
@@ -384,14 +393,14 @@ export function startOf(series: SeriesPlan, root: string): SeriesStart {
   return start;
 }
 
-/** One try of a unit of a series: its name, number and try, and how its quiet wait ended. */
+/** One try of a unit of a series: its name, number and try, and the load its quiet wait ended at. */
 export interface RunTarget {
   readonly name: string;
   readonly index: number;
   /** The try's number, 1 plus the unit's tries rejected so far. */
   readonly attempt: number;
-  /** How the quiet wait before the try ended; `undefined` when the series did not wait. */
-  readonly wait: QuietWait | undefined;
+  /** The load the quiet wait before the try ended at; `undefined` when the series did not wait. */
+  readonly quietLoad: number | undefined;
 }
 
 /** How one try of a unit ended: how its command ended and the one-minute load read after it. */
@@ -400,8 +409,8 @@ export interface RunOutcome {
   readonly endLoad: number;
   /**
    * Whether the unit, when it did not exit 0, stays in the output directory as a failed unit, which
-   * {@link acceptedIn} then lists, so `--resume` counts it in its slot; absent, it is set aside
-   * under {@link REJECTED_DIR}.
+   * {@link SeriesLayout.keptIn} then lists as failed, so `--resume` counts it in its place; absent,
+   * it is set aside under {@link REJECTED_DIR}.
    */
   readonly keepsFailed?: boolean;
 }
@@ -425,11 +434,11 @@ export interface SeriesWork {
 
 /**
  * Moves a unit's files, those that exist, to the rejected directory, each as
- * `<stem>-<suffix><extension>`.
+ * `<name>-<suffix><ext>`.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
- * @param suffix - What each file's stem is followed by, such as `try2`.
+ * @param suffix - What each file's name is followed by, such as `try2`.
  * @throws The filesystem error from creating the directory or moving the files.
  */
 function moveToRejected(series: SeriesPlan, index: number, suffix: string): void {
@@ -437,8 +446,8 @@ function moveToRejected(series: SeriesPlan, index: number, suffix: string): void
   mkdirSync(dir, { recursive: true });
   for (const file of series.layout.filesOf(index)) {
     const from = join(series.out, file);
-    const extension = extname(file);
-    const kept = `${basename(file, extension)}-${suffix}${extension}`;
+    const { name, ext } = parse(file);
+    const kept = `${name}-${suffix}${ext}`;
     if (existsSync(from)) renameSync(from, join(dir, kept));
   }
 }
@@ -451,6 +460,7 @@ function moveToRejected(series: SeriesPlan, index: number, suffix: string): void
  * @param index - The unit's number.
  * @param work - Where the rejection and the loss are printed.
  * @returns Whether the unit is lost.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from moving the files or reading the rejected directory, or the error
  *   the layout throws reading a try's loads.
  */
@@ -459,7 +469,7 @@ function rejectTry(series: SeriesPlan, index: number, work: SeriesWork): boolean
   const name = layout.nameOf(index);
   const attempt = rejectedTriesOf(series, index) + 1;
   moveToRejected(series, index, `try${String(attempt)}`);
-  const kept = `${markerOf(series, index).stem}-try${String(attempt)}`;
+  const kept = `${markerOf(series, index).name}-try${String(attempt)}`;
   work.print(`${name}: rejected for its end load, kept as ${REJECTED_DIR}/${kept}`);
   if (attempt < TRIES_PER_RUN) return false;
   const loads = Array.from({ length: attempt }, (_, tried) => layout.loadsOf(index, tried + 1));
@@ -471,7 +481,7 @@ function rejectTry(series: SeriesPlan, index: number, work: SeriesWork): boolean
 
 /**
  * Moves the files of a try that is not an accepted unit to the rejected directory, as
- * `<stem>-<why>N<extension>`, so that none counts as an accepted unit, nor as a try rejected for
+ * `<name>-<why>N<ext>`, so that none counts as an accepted unit, nor as a try rejected for
  * its end load, and `--resume` runs it again. `N` counts the unit's tries set aside for `why` from
  * 1, so an earlier one is never overwritten.
  *
@@ -479,12 +489,13 @@ function rejectTry(series: SeriesPlan, index: number, work: SeriesWork): boolean
  * @param index - The unit's number.
  * @param why - Why the try is set aside: a signal stopped the series during it, or it did not exit 0.
  * @returns The name the marker file is kept under in the rejected directory, without an extension.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from reading the rejected directory or moving the files.
  */
 function setAside(series: SeriesPlan, index: number, why: "stopped" | "failed"): string {
   const suffix = `${why}${String(keptAside(series, index, why).length + 1)}`;
   moveToRejected(series, index, suffix);
-  return `${markerOf(series, index).stem}-${suffix}`;
+  return `${markerOf(series, index).name}-${suffix}`;
 }
 
 /**
@@ -500,10 +511,11 @@ type TryEnd = "accepted" | "rejected" | "failed" | "stopped" | "not started";
  * @param index - The unit's number.
  * @param work - Measures the unit and prints.
  * @param context - The clock every unit shares, and whether a signal stopped the series.
- * @returns How the try ended; a try whose wait ran out does not start unless `--allow-loaded`, and a
- *   try during which a signal stopped the series is set aside whatever its exit status, as is a
- *   try that did not exit 0 unless its outcome keeps it as a failed unit.
+ * @returns How the try ended; a try whose wait ran out does not start, and a try during which a
+ *   signal stopped the series is set aside whatever its exit status, as is a try that did not exit
+ *   0 unless its outcome keeps it as a failed unit.
  * @throws The error `work.measure` throws, once the try's files are set aside as failed.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from reading the rejected directory or setting a stopped or failed
  *   try's files aside.
  */
@@ -515,7 +527,7 @@ async function tryRun(
 ): Promise<TryEnd> {
   const name = series.layout.nameOf(index);
   const wait = series.waitQuiet ? await waitForQuiet(work.print, context.clock) : undefined;
-  if (wait?.quiet === false && !series.allowLoaded) {
+  if (wait?.quiet === false) {
     work.printError(
       `${work.program}: ${name} did not start: the one-minute load reads ${loadText(wait.load)} after the wait`,
     );
@@ -523,7 +535,12 @@ async function tryRun(
   }
   work.print(`${name}: running`);
   const attempt = rejectedTriesOf(series, index) + 1;
-  const outcome = await measuredOrSetAside(series, work, { name, index, attempt, wait });
+  const outcome = await measuredOrSetAside(series, work, {
+    name,
+    index,
+    attempt,
+    quietLoad: wait?.load,
+  });
   return judged(series, index, work, context.stopped() ? undefined : outcome);
 }
 
@@ -536,6 +553,7 @@ async function tryRun(
  * @param target - The try to measure.
  * @returns How the try ended.
  * @throws The error `work.measure` throws, once the try's files are set aside.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from setting the try's files aside.
  */
 async function measuredOrSetAside(
@@ -553,15 +571,16 @@ async function measuredOrSetAside(
 
 /**
  * Judges a try that ran, setting it aside when a signal stopped the series during it, or when it
- * did not exit 0 and its outcome does not keep it as a failed unit. With `--wait-quiet` and without
- * `--allow-loaded`, a try that ends with the load at {@link END_LOAD} or above is rejected, a try
- * kept as a failed unit included.
+ * did not exit 0 and its outcome does not keep it as a failed unit. With `--wait-quiet`, a try that
+ * ends with the load at {@link END_LOAD} or above is rejected, a try kept as a failed unit
+ * included.
  *
  * @param series - The series the unit belongs to.
  * @param index - The unit's number.
  * @param work - Names the command and prints.
  * @param outcome - How the try ended; `undefined` when a signal stopped the series during it.
  * @returns How the try ended for the series.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from setting a stopped or failed try's files aside.
  */
 function judged(
@@ -579,14 +598,14 @@ function judged(
     return "stopped";
   }
   const { ended, endLoad } = outcome;
-  const endedLoaded = series.waitQuiet && !series.allowLoaded && endLoad >= END_LOAD;
+  const endedLoaded = series.waitQuiet && endLoad >= END_LOAD;
   if (ended.status !== 0 && outcome.keepsFailed === true) {
     if (endedLoaded) return "rejected";
     work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; kept in the set`);
     return "failed";
   }
   if (ended.status !== 0) {
-    const kept = `${setAside(series, index, "failed")}${markerOf(series, index).extension}`;
+    const kept = `${setAside(series, index, "failed")}${markerOf(series, index).ext}`;
     const keptPath = join(series.out, REJECTED_DIR, kept);
     work.printError(`${name} failed: ${howRunEnded(work.command, ended)}; see ${keptPath}`);
     return "failed";
@@ -612,6 +631,7 @@ interface Tally {
  * @param ended - How the try ended.
  * @returns Whether the series goes on: not after a try that did not start or was stopped, nor
  *   after a failed unit without `--keep-going`.
+ * @throws The error {@link markerOf} throws when the unit's layout keeps no file for it.
  * @throws The filesystem error from moving a rejected try's files or reading the rejected
  *   directory, or the error the layout throws reading a lost unit's loads.
  */
@@ -629,14 +649,18 @@ function counted(series: SeriesPlan, work: SeriesWork, tally: Tally, ended: TryE
 /**
  * Runs `series` until it holds the units it asks for, measuring a rejected unit again up to
  * {@link TRIES_PER_RUN} tries, and stopping at the first unit that does not exit 0 unless
- * `--keep-going` was given, or after the unit in flight once a signal has stopped the series.
+ * `--keep-going` was given, or after the unit in flight once a signal has stopped the series. A
+ * failed unit the directory keeps from an earlier start fills its place and has spent one of the
+ * tries.
  *
  * @param series - The series to run.
  * @param work - Measures the unit and prints.
  * @param context - The clock every unit shares, and whether a signal stopped the series.
  * @param start - The units the directory holds already and the number of the next.
- * @returns 0 when the series holds its units and every unit exited 0, 2 otherwise.
+ * @returns 0 when the series holds its units and every unit exited 0, those of earlier starts
+ *   included, 2 otherwise.
  * @throws The error `work.measure` throws.
+ * @throws The error {@link markerOf} throws when a unit's layout keeps no file for it.
  * @throws The filesystem error from moving a unit's files or reading the rejected directory, or the
  *   error the layout throws reading a lost unit's loads.
  */
@@ -648,7 +672,12 @@ export async function runAll(
 ): Promise<0 | 2> {
   const { unit } = series.layout;
   const budget = TRIES_PER_RUN * (series.runs - start.accepted);
-  const tally: Tally = { accepted: start.accepted, failed: [], tries: 0, index: start.next };
+  const tally: Tally = {
+    accepted: start.accepted,
+    failed: [...start.failed],
+    tries: start.failed.length,
+    index: start.next,
+  };
   while (tally.accepted + tally.failed.length < series.runs) {
     while (rejectedTriesOf(series, tally.index) >= TRIES_PER_RUN) tally.index++;
     if (tally.tries >= budget) {

@@ -25,6 +25,7 @@ import { observeCollections, type TimingWindow } from "../../../dist/measure/col
 import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
+  type Collector,
   collectGarbage,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
@@ -89,9 +90,7 @@ export function sideOf(spansMs: Float64Array, stored: number, callsPerSample: nu
  * @throws MeasureError in phase `child` when no collector is exposed, or when Bun is running but
  *   `bun:jsc` cannot be loaded.
  */
-async function readiedCollector(
-  benchmark: Case<unknown>,
-): Promise<NonNullable<typeof globalThis.gc>> {
+async function readiedCollector(benchmark: Case<unknown>): Promise<Collector> {
   const gc = exposedGc();
   const noInline = await runtimeNoInline();
   noInline?.(benchmark.fn);

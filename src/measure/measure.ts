@@ -26,6 +26,7 @@ import {
   sampleSharedState,
   type SamplerResult,
   type Sampling,
+  type SharedStateSampling,
   type TimedMinimums,
 } from "./sampler.js";
 
@@ -263,13 +264,7 @@ export async function measure<State>(
   }
 
   const stats = summarize(run.spans, run.sampleCount, run.callsPerSample);
-  // The body's timing window has closed, so the empty run's collection only collects.
-  const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, {
-    ...sampling,
-    collect: () => {
-      collectGarbage(gc);
-    },
-  });
+  const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
   return {
     stats,
     sampling: {
@@ -336,6 +331,9 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
   return ratio;
 }
 
+/** The exposed collector, which a measuring child requires and hands to its forced collection. */
+export type Collector = NonNullable<typeof globalThis.gc>;
+
 /**
  * Runs the exposed collector, outside every timed sample: a minor collection, then a full one.
  *
@@ -348,7 +346,7 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
  * @param gc - The runtime's exposed collector.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.
  */
-export function collectGarbage(gc: NonNullable<typeof globalThis.gc>): void {
+export function collectGarbage(gc: Collector): void {
   try {
     gc({ type: "minor" });
     gc();
@@ -392,7 +390,7 @@ export function failedIn(
  * @returns The collector, which exists only when the process starts with `--expose-gc`.
  * @throws MeasureError in phase `child` when no collector is exposed.
  */
-export function exposedGc(): NonNullable<typeof globalThis.gc> {
+export function exposedGc(): Collector {
   const gc = globalThis.gc;
   if (typeof gc !== "function") {
     throw new MeasureError(
@@ -479,8 +477,8 @@ export function withCaseState<State, Result>(
  * samples it, then tears the state down and checks the teardown is synchronous.
  *
  * @param benchmark - The benchmark.
- * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, and
- *   the `minTime` and `minSamples` the timing attempts must pass.
+ * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, the
+ *   `minTime` and `minSamples` the timing attempts must pass, and the growth of a calibrating count.
  * @param timing - Receives the end of each timing attempt's samples, before the sampler checks the
  *   run; the forced GC before each run records their start.
  * @returns What the body's sampler returned.
@@ -497,7 +495,7 @@ export function withCaseState<State, Result>(
  */
 export function measureSharedState<State>(
   benchmark: Case<State>,
-  sampling: BodySampling,
+  sampling: SharedStateSampling,
   timing: TimingWindow,
 ): SamplerResult {
   return withCaseState(benchmark, (state) =>

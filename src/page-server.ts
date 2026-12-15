@@ -1,14 +1,25 @@
-import { realpathSync } from "node:fs";
-import { readFile, realpath } from "node:fs/promises";
+import { realpath as realpathCallback, realpathSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import type { Import, StaticImport } from "es-module-lexer";
 
 import { type ModuleTools, moduleTools } from "./module-tools.js";
 import { isRecord, nextTurn, thrownMessage } from "./utils.js";
+
+/**
+ * The real path of a file, by the same walk as `realpathSync`. The native `fs/promises` version
+ * also expands a Windows short name (`RUNNER~1`), so its paths would never sit under the roots
+ * `realpathSync` gave.
+ */
+const realpath = promisify(realpathCallback);
+
+/** The most turns `close` waits for the event loop to release the listening handle. */
+const MAX_CLOSE_TURNS = 1000;
 
 /** The path prefix of every file URL, which leaves the rest of the server's paths free. */
 const FILES = "/@fs";
@@ -175,6 +186,11 @@ function pathOf(urlPath: string): string | undefined {
 /** The URL path of `file`, with an apostrophe encoded, since it would end a single-quoted specifier. */
 function servedPath(file: string): string {
   return `${FILES}${pathToFileURL(file).pathname.replaceAll("'", "%27")}`;
+}
+
+/** How many listening servers the process holds. */
+function listeningServers(): number {
+  return process.getActiveResourcesInfo().filter((resource) => resource === "TCPServerWrap").length;
 }
 
 /** The real path of `path`, or `path` itself when it does not exist. */
@@ -505,11 +521,14 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
           else reject(error);
         });
       });
+      const listening = listeningServers();
       server.closeAllConnections();
       await closed;
-      // The close callback runs before the event loop releases the listening handle, which it does
-      // in the loop's close phase; a timer fires only after that phase.
-      await nextTurn();
+      // The close callback runs before the event loop releases the listening handle. On POSIX the
+      // loop releases it in the turn's close phase; on Windows only once the socket's pending
+      // accepts come back cancelled, which can take several turns.
+      for (let turn = 0; turn < MAX_CLOSE_TURNS && listeningServers() >= listening; turn += 1)
+        await nextTurn();
     },
   };
 }

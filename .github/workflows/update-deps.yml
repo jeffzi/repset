@@ -119,6 +119,9 @@ jobs:
       # The tests start children from dist/.
       - name: Build with the pinned Node
         run: task build
+      # The Chromium tests fail when the build playwright-core pins is missing.
+      - name: Install Playwright's Chromium
+        run: task browser
       - name: Let a newer major run
         if: ${{ matrix.allowNewerMajor }}
         run: echo "REPSET_ALLOW_NEWER_MAJOR=1" >>"$GITHUB_ENV"

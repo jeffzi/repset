@@ -225,25 +225,40 @@ async function killBrowserSoon(): Promise<void> {
   for (const pid of shells) process.kill(pid, "SIGKILL");
 }
 
-/** How long a headless shell under the command runs before a test counts it as running an endless case. */
-const LONG_CASE_MS = 2000;
-
-/** Waits until a headless shell `child` started has run for {@link LONG_CASE_MS}, or `child` exited. */
-async function untilCaseRunsLong(child: ChildProcess): Promise<void> {
-  const firstSeen = new Map<number, number>();
-  while (child.exitCode === null && child.signalCode === null) {
-    const now = performance.now();
-    const shells = await headlessShellsOf(child.pid ?? 0);
-    for (const shell of shells) if (!firstSeen.has(shell)) firstSeen.set(shell, now);
-    if (shells.some((shell) => now - (firstSeen.get(shell) ?? now) > LONG_CASE_MS)) return;
-    await delay(100);
-  }
+/** Waits until `child` printed that it measures `id`, or exited. */
+async function untilMeasuring(child: ChildProcess, id: string): Promise<void> {
+  let printed = "";
+  await new Promise<void>((resolve) => {
+    child.stderr?.on("data", (chunk: Buffer) => {
+      printed += chunk.toString();
+      if (printed.includes(`measuring ${id} on`)) resolve();
+    });
+    child.once("exit", () => {
+      resolve();
+    });
+  });
 }
 
 /** What `act` left open in this process: each resource it added, by type. */
 async function leftOpenBy(act: () => Promise<unknown>): Promise<string[]> {
   const before = watchedResources();
   await act();
+  let left = addedSince(before);
+  // A browser process that died is reaped a few turns after Playwright reports it gone.
+  for (let waited = 0; left.length > 0 && waited < SETTLE_MS; waited += SETTLE_STEP_MS) {
+    await delay(SETTLE_STEP_MS);
+    left = addedSince(before);
+  }
+  return left;
+}
+
+/** How long {@link leftOpenBy} waits for a resource to be released before it counts it as left. */
+const SETTLE_MS = 2000;
+
+const SETTLE_STEP_MS = 10;
+
+/** The watched resources the process holds now that it did not hold in `before`. */
+function addedSince(before: readonly string[]): string[] {
   const left = watchedResources();
   for (const resource of before) {
     const index = left.indexOf(resource);
@@ -535,11 +550,16 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
           "--output",
           output,
         ],
-        { cwd: ROOT, stdio: "ignore", timeout: KILL_AFTER_MS, killSignal: "SIGKILL" },
+        {
+          cwd: ROOT,
+          stdio: ["ignore", "ignore", "pipe"],
+          timeout: KILL_AFTER_MS,
+          killSignal: "SIGKILL",
+        },
       );
       const exited = once(child, "exit");
 
-      await untilCaseRunsLong(child);
+      await untilMeasuring(child, "loop");
       child.kill("SIGINT");
       const [code] = await exited;
 

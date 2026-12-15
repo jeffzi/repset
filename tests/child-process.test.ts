@@ -336,6 +336,7 @@ describe.each([
       async ({ id }) => {
         const run = await spawnChild(measuringStreams(id), runtime, "reads-late");
 
+        expect(run.status).toBe(0);
         expect({ stdout: run.stdout.slice(-5), stderr: run.stderr.slice(-5) }).toStrictEqual({
           stdout: "last\n",
           stderr: "last\n",

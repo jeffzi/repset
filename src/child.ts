@@ -350,6 +350,15 @@ export function processHost(probe: MemoryProbe = {}): Host {
 // Process entry
 // ---------------------------------------------------------------------------
 
+/** Watches `stream` for its `close` event; the returned function says whether it came. */
+function closeWatch(stream: NodeJS.WriteStream): () => boolean {
+  let closed = false;
+  stream.once("close", () => {
+    closed = true;
+  });
+  return () => closed;
+}
+
 /**
  * Ends `stream` and waits until the pipe took everything written to it, or the stream failed.
  *
@@ -357,15 +366,23 @@ export function processHost(probe: MemoryProbe = {}): Host {
  * data.
  *
  * A stream error (a parent that closed the pipe, a file that already ended the stream) must not turn
- * a written result into a failed exit, so it ends the wait too.
+ * a written result into a failed exit, so it ends the wait too. A stream that already closed has
+ * nothing left to deliver, so it is not waited for.
  *
  * @param stream - The output stream to end. Nothing can be written to it afterwards.
+ * @param hasClosed - Whether the stream emitted `close` since the child started.
  */
-async function ended(stream: NodeJS.WriteStream): Promise<void> {
+async function ended(stream: NodeJS.WriteStream, hasClosed: () => boolean): Promise<void> {
   return new Promise((resolve) => {
     const done = (): void => {
       resolve();
     };
+    // A benchmark that ended the stream, once everything it wrote is out, leaves it closed and its
+    // state reopened. On Windows, `end` on that stream never calls back and emits no error.
+    if (hasClosed()) {
+      done();
+      return;
+    }
     // Without a listener, the stream's `error` event would end the process with a failure.
     stream.on("error", done);
     // A benchmark file can replace the stream's `end` with one that never calls back. Without that
@@ -390,10 +407,12 @@ async function ended(stream: NodeJS.WriteStream): Promise<void> {
  * @throws Error when writing the result line on {@link RESULT_FD} fails.
  */
 async function main(): Promise<void> {
+  const stdoutClosed = closeWatch(process.stdout);
+  const stderrClosed = closeWatch(process.stderr);
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
   writeSync(RESULT_FD, `${JSON.stringify(result)}\n`);
-  await ended(process.stdout);
-  await ended(process.stderr);
+  await ended(process.stdout, stdoutClosed);
+  await ended(process.stderr, stderrClosed);
   process.exit(0);
 }
 

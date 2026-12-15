@@ -18,7 +18,7 @@ import {
   buildState,
   positionSum,
   type State,
-} from "./accuracy-bodies.js";
+} from "./accuracy-bodies.ts";
 
 declare global {
   /** Holds the moved positions after timing, so no engine treats the body's work as dead. */

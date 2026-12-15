@@ -15,10 +15,18 @@
  * a gating metric that regressed in both. gymrat's stderr, its progress and any error message, goes
  * straight to the gate's stderr.
  *
+ * Before the first compare, the gate picks the Chromium both sides time: the newest build, by
+ * milestone and exact build, that both revisions' `src/chromium-versions.json` list, so an update of
+ * the list never reads as a change in repset. It prints that build and hands it to gymrat as
+ * `TIMING_GATE_CHROMIUM` (`chromium@<milestone>`), which `gymrat.toml`'s `prepare` installs and the
+ * bench command times. When a revision lists no build, or the two lists share none, it says so and
+ * sets the variable empty, so both sides time Node and Bun only. A revision argument may carry
+ * gymrat's label, as in `base=<commit>`; the gate reads the revision after the `=`.
+ *
  * The gate exits 0 when no regression is confirmed, 1 when one is, and 2 when it gives no verdict:
- * gymrat failed, an earlier run's file could not be removed, a document could not be saved, or the
- * arguments were wrong. Run through Task, pass `-x` (`task -x timing-gate`) so Task passes the
- * status through instead of its own 201.
+ * gymrat failed, an earlier run's file could not be removed, a document could not be saved, a
+ * revision's Chromium list could not be read, or the arguments were wrong. Run through Task, pass
+ * `-x` (`task -x timing-gate`) so Task passes the status through instead of its own 201.
  *
  * When `TIMING_GATE_OUTPUT_DIR` names a directory, the gate writes each compare's JSON document
  * there as `first-compare.json` and `second-compare.json`, then its verdict, `pass` or
@@ -28,19 +36,27 @@
  * run's own, unless the removal itself failed. A crash around the gate also exits 1 but writes no
  * verdict; a crash before the gate starts, such as a module that fails to load, removes nothing.
  */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isRecord, property, thrownMessage } from "../../src/utils.js";
-import { howRunEnded } from "../timing-checks/accuracy.js";
-import { type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
+import { isRecord, parsedJson, property, thrownMessage } from "../../src/utils.js";
+import { howRunEnded, throwSpawnError } from "../timing-checks/repset-run.js";
+import { CHROMIUM_VAR, type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
 
-/** Runs gymrat with `args`. */
-export type RunGymrat = (args: readonly string[]) => ChildRun;
+/** Runs gymrat with `args`, adding `env`'s variables to the environment it inherits. */
+export type RunGymrat = (
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+) => ChildRun;
 
-/** How {@link runGate} runs gymrat, prints and keeps files. */
+/** Reads `file`, relative to the repository's root, at `revision`: `undefined` when the revision has no such file. */
+export type ReadRevisionFile = (revision: string, file: string) => string | undefined;
+
+/** How {@link runGate} runs gymrat, reads the revisions, prints and keeps files. */
 interface GateInput {
   readonly runGymrat: RunGymrat;
+  readonly readRevisionFile: ReadRevisionFile;
   readonly print: (text: string) => void;
   /** Keeps a file the gate produces: each compare's JSON document, then the verdict. */
   readonly save: (file: string, content: string) => void;
@@ -74,6 +90,15 @@ const NO_VERDICT = 2;
 
 /** gymrat's exit status when a `--fail-on` condition trips. */
 const GATE_TRIPPED = 1;
+
+/** The list of the Chromium builds a revision supports, relative to its root. */
+const CHROMIUM_LIST = "src/chromium-versions.json";
+
+/** One build a Chromium list holds. */
+interface ChromiumBuild {
+  readonly milestone: number;
+  readonly build: string;
+}
 
 /** A gating metric's change, in percent of the base median; `null` when it has no finite value. */
 type Regressions = ReadonlyMap<string, number | null>;
@@ -165,12 +190,88 @@ function percent(change: number | null): string {
   return `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`;
 }
 
+/** The revision a command-line argument names, without the `<label>=` gymrat reads before it. */
+function bareRevision(argument: string): string {
+  return argument.slice(argument.indexOf("=") + 1);
+}
+
+/**
+ * Reads the Chromium builds `revision` lists.
+ *
+ * @param revision - The revision to read, which every error names.
+ * @param readRevisionFile - How to read a file at a revision.
+ * @returns Each build the list holds, or `undefined` when the revision has no list.
+ * @throws Error naming the revision when its list is not JSON, or not a list of entries each
+ *   holding a numeric milestone and a string build.
+ * @throws The error `readRevisionFile` throws.
+ */
+function chromiumBuilds(
+  revision: string,
+  readRevisionFile: ReadRevisionFile,
+): readonly ChromiumBuild[] | undefined {
+  const text = readRevisionFile(revision, CHROMIUM_LIST);
+  if (text === undefined) return undefined;
+  const name = `${CHROMIUM_LIST} at ${revision}`;
+  const parsed = parsedJson(text, name);
+  if (!Array.isArray(parsed)) throw new Error(`${name} is not a list`);
+  return parsed.map((entry: unknown) => {
+    const milestone = property(entry, "milestone");
+    const build = property(entry, "build");
+    if (typeof milestone !== "number" || typeof build !== "string") {
+      throw new Error(`${name} holds an entry without a numeric milestone and a string build`);
+    }
+    return { milestone, build };
+  });
+}
+
+/** The newest milestone whose exact build both `base` and `head` hold, if any. */
+function sharedBuild(
+  base: readonly ChromiumBuild[],
+  head: readonly ChromiumBuild[],
+): ChromiumBuild | undefined {
+  let newest: ChromiumBuild | undefined;
+  for (const entry of base) {
+    const inHead = head.some(
+      ({ milestone, build }) => milestone === entry.milestone && build === entry.build,
+    );
+    if (inHead && (newest === undefined || entry.milestone > newest.milestone)) newest = entry;
+  }
+  return newest;
+}
+
+/**
+ * Picks the Chromium both sides time, and prints it or why Chromium is left out.
+ *
+ * @param base - The base revision, without its label.
+ * @param head - The head revision, without its label.
+ * @param input - How to read a file at a revision, and where to print.
+ * @returns The runtime entry naming the newest build both revisions list, such as `chromium@152`,
+ *   or an empty string when a revision lists no build or the two lists share none.
+ * @throws Error naming the revision whose list is not a list of builds.
+ * @throws The error `readRevisionFile` or `print` throws.
+ */
+function gateChromium(base: string, head: string, { readRevisionFile, print }: GateInput): string {
+  const leftOut = (why: string): string => {
+    print(`${why}: the gate compares Node and Bun only`);
+    return "";
+  };
+  const baseBuilds = chromiumBuilds(base, readRevisionFile);
+  if (baseBuilds === undefined) return leftOut(`${base} lists no Chromium build`);
+  const headBuilds = chromiumBuilds(head, readRevisionFile);
+  if (headBuilds === undefined) return leftOut(`${head} lists no Chromium build`);
+  const shared = sharedBuild(baseBuilds, headBuilds);
+  if (shared === undefined) return leftOut(`${base} and ${head} list no Chromium build in common`);
+  print(`both sides time Chromium ${shared.build}, milestone ${String(shared.milestone)}`);
+  return `chromium@${String(shared.milestone)}`;
+}
+
 /**
  * Compares `base` with `head` through gymrat, and once more when the first compare's gate trips,
  * printing each gating metric that regressed in both.
  *
  * @param base - The revision measured against.
  * @param head - The revision judged.
+ * @param chromium - The Chromium runtime entry both sides time, or an empty string for none.
  * @param input - The gymrat runner, where to print and where to save each compare's document.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did.
  * @throws Error naming the compare and how it ended when gymrat cannot start, ends
@@ -181,6 +282,7 @@ function percent(change: number | null): string {
 function confirmRegressions(
   base: string,
   head: string,
+  chromium: string,
   { runGymrat, print, save }: GateInput,
 ): 0 | 1 {
   // Save the document only after `regressions` has read it.
@@ -188,7 +290,9 @@ function confirmRegressions(
     const subject = `the ${name} compare`;
     let run: ChildRun;
     try {
-      run = runGymrat(["compare", base, head, "--fail-on", "regressed", "--format", "json"]);
+      run = runGymrat(["compare", base, head, "--fail-on", "regressed", "--format", "json"], {
+        [CHROMIUM_VAR]: chromium,
+      });
     } catch (error) {
       throw new Error(`${subject}: ${thrownMessage(error)}`, { cause: error });
     }
@@ -214,18 +318,21 @@ function confirmRegressions(
 }
 
 /**
- * Runs the gate on the command line's two revisions: removes the files an earlier run kept,
- * compares the base with the head through gymrat, and once more when the first compare's gate trips.
+ * Runs the gate on the command line's two revisions: removes the files an earlier run kept, picks
+ * the Chromium both sides time from the revisions' lists, compares the base with the head through
+ * gymrat, and once more when the first compare's gate trips.
  * The removal comes before every check, so a run that ends early cannot leave an earlier run's
  * verdict or compare document to be read as its own.
  *
- * @param args - The arguments after the script's path: the base revision, then the head.
- * @param input - The gymrat runner, where to print, how to remove an earlier run's files and where
- *   to save each compare's document and the verdict.
+ * @param args - The arguments after the script's path: the base revision, then the head, each
+ *   with or without gymrat's `<label>=` before it.
+ * @param input - The gymrat runner, how to read a file at a revision, where to print, how to
+ *   remove an earlier run's files and where to save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
  *   no verdict: an earlier run's file could not be removed, `args` does not hold exactly two
- *   revisions, gymrat failed, or a document could not be saved. Before returning 2 it prints the
- *   usage, which compare failed and how it ended, or the error.
+ *   revisions, a revision's Chromium list could not be read, gymrat failed, or a document could not
+ *   be saved. Before returning 2 it prints the usage, which compare failed and how it ended, or the
+ *   error.
  * @throws The error `print` throws.
  */
 export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
@@ -236,7 +343,8 @@ export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
       input.print("usage: gate.ts <base> <head>");
       return NO_VERDICT;
     }
-    const status = confirmRegressions(base, head, input);
+    const chromium = gateChromium(bareRevision(base), bareRevision(head), input);
+    const status = confirmRegressions(base, head, chromium, input);
     input.save(VERDICT_FILE, status === 1 ? "regressed\n" : "pass\n");
     return status;
   } catch (error) {
@@ -245,6 +353,49 @@ export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
     input.print(thrownMessage(error));
     return NO_VERDICT;
   }
+}
+
+/**
+ * Runs git in `cwd` with `args`.
+ *
+ * @param cwd - The directory git runs in.
+ * @param args - git's arguments.
+ * @returns How git ended, and what it printed on stdout and stderr.
+ * @throws Error naming the git command when git cannot start.
+ */
+function runGit(
+  cwd: string,
+  args: readonly string[],
+): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
+  const run = spawnSync("git", args, { cwd, encoding: "utf8" });
+  throwSpawnError(`git ${args.join(" ")}`, run.error);
+  return run;
+}
+
+/**
+ * The reader of a file at a revision of the repository `cwd` belongs to, through git.
+ *
+ * @param cwd - A directory inside the repository.
+ * @returns The reader. It throws an Error naming the revision when git finds no commit there, and
+ *   an Error naming the git command when git cannot start or fails otherwise.
+ */
+export function revisionFileReader(cwd: string): ReadRevisionFile {
+  return (revision, file) => {
+    const commit = runGit(cwd, ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
+    if (commit.status !== 0) throw new Error(`git finds no commit at the revision ${revision}`);
+    const sha = commit.stdout.trim();
+    const read = (args: readonly string[]): string => {
+      const run = runGit(cwd, args);
+      if (run.status !== 0) {
+        throw new Error(`${howRunEnded(`git ${args.join(" ")}`, run)}: ${run.stderr.trim()}`);
+      }
+      return run.stdout;
+    };
+    // `--full-tree` reads `file` from the root whatever directory inside the repository `cwd` is.
+    const listed = read(["ls-tree", "--full-tree", "--name-only", sha, "--", file]);
+    if (listed.trim() === "") return undefined;
+    return read(["show", `${sha}:${file}`]);
+  };
 }
 
 /**
@@ -285,11 +436,12 @@ if (import.meta.main) {
   const headCheckout = join(import.meta.dirname, "..", "..");
   process.exitCode = runGate(process.argv.slice(2), {
     // cwd: gymrat reads the head checkout's `gymrat.toml` from its working directory.
-    runGymrat: (args) =>
+    runGymrat: (args, env) =>
       spawnChild("gymrat", "gymrat", args, {
         cwd: headCheckout,
-        env: { ...process.env, [HEAD_CHECKOUT_VAR]: headCheckout },
+        env: { ...process.env, [HEAD_CHECKOUT_VAR]: headCheckout, ...env },
       }),
+    readRevisionFile: revisionFileReader(headCheckout),
     print: (text) => {
       process.stdout.write(`${text}\n`);
     },

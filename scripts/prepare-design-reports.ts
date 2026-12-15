@@ -16,7 +16,7 @@ import { parsedJson } from "../src/utils.js";
 import { REPORTS_DIR } from "./check-coverage-fresh.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
 import { fileText } from "./read-report.js";
-import { type CommandRun, howRunEnded, throwSpawnError } from "./timing-checks/accuracy.js";
+import { type CommandRun, howRunEnded, throwSpawnError } from "./timing-checks/repset-run.js";
 
 const ROOT = join(import.meta.dirname, "..");
 

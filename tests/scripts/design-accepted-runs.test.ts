@@ -9,7 +9,7 @@ import {
   startArgsOf,
 } from "../../scripts/design/contests/accepted-runs.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
+import type { CommandRun } from "../../scripts/timing-checks/repset-run.js";
 import {
   builtProject,
   changeTrackedFile,

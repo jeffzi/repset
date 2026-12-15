@@ -164,6 +164,8 @@ tasks:
     deps: [_deps]
     cmds:
       - task: build
+      # Its Chromium scenarios run on the build the installed playwright-core pins.
+      - task: _playwright-browser
       - "{{.MISE}} node --import tsx scripts/timing-checks/accuracy.ts {{.CLI_ARGS}}"
 
   check-memory-timing:
@@ -171,6 +173,9 @@ tasks:
     deps: [_deps]
     cmds:
       - task: build
+      # `browser` reads the milestone after --, the one the check runs Chromium on, and installs
+      # playwright-core's build, which the check runs on without a milestone.
+      - task: browser
       - "{{.MISE}} node --import tsx scripts/timing-checks/memory.ts {{.CLI_ARGS}}"
 
   timing-gate:
@@ -179,6 +184,8 @@ tasks:
       regression a second compare confirms, 2 on no verdict (run with -x to keep the status)
     deps: [_deps]
     cmds:
+      # Do not add a browser install step here: `prepare` in `gymrat.toml` installs the build per
+      # revision.
       - "{{.MISE}} node --import tsx scripts/timing-gate/gate.ts {{.CLI_ARGS}}"
 
   check-package:

@@ -88,6 +88,29 @@ describe("listVersions", () => {
     );
   });
 
+  it("lists the memory timing check on the oldest listed milestone, then on Playwright's build", () => {
+    const root = rootPinning(PINNED);
+    writeFileSync(
+      join(root, "src/chromium-versions.json"),
+      JSON.stringify([151, 150].map((milestone) => ({ milestone }))),
+    );
+
+    const { memoryTiming } = listVersions(root, miseListing());
+
+    expect(memoryTiming).toStrictEqual([
+      { name: expect.stringMatching(wordsInOrder(150)), milestone: 150 },
+      { name: expect.any(String), milestone: null },
+    ]);
+  });
+
+  it("names every job it lists differently", () => {
+    const { versions, chromium, memoryTiming } = listVersions(rootPinning(PINNED), miseListing());
+
+    const names = [...versions, ...chromium, ...memoryTiming].map(({ name }) => name);
+
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   describe("when the next Node major has prereleases", () => {
     it("adds its newest prerelease with the pinned Bun, allowed as a newer major", () => {
       const next = NODE_MAJOR + 1;
@@ -184,6 +207,8 @@ const RUN_URL = "https://run.invalid/7";
 const PINNED_NAME = "Node 26.15.0, Bun 1.4.5";
 const NEXT_NAME = "Node 27.0.0-alpha.0.3.0, Bun 1.4.5";
 const CHROMIUM_NAME = "Chromium 150";
+const MEMORY_MILESTONE_NAME = "Memory timing on milestone 150";
+const MEMORY_PLAYWRIGHT_NAME = "Memory timing on Playwright's Chromium";
 
 const PLAN: Plan = {
   versions: [
@@ -191,6 +216,10 @@ const PLAN: Plan = {
     { name: NEXT_NAME, node: "27.0.0-alpha.0.3.0", bun: "1.4.5", allowNewerMajor: true },
   ],
   chromium: [{ name: CHROMIUM_NAME, milestone: 150 }],
+  memoryTiming: [
+    { name: MEMORY_MILESTONE_NAME, milestone: 150 },
+    { name: MEMORY_PLAYWRIGHT_NAME, milestone: null },
+  ],
   newMajors: [],
 };
 
@@ -209,6 +238,8 @@ const ALL_PASSED = [
   job(PINNED_NAME, "success"),
   job(NEXT_NAME, "success"),
   job(CHROMIUM_NAME, "success"),
+  job(MEMORY_MILESTONE_NAME, "success"),
+  job(MEMORY_PLAYWRIGHT_NAME, "success"),
 ];
 
 const PINNED_JOB_URL = job(PINNED_NAME, "success").url;
@@ -320,6 +351,20 @@ describe("reportResults", () => {
     });
   });
 
+  describe("when a memory timing check's job failed", () => {
+    it("gives it one line saying it failed with its job's link", () => {
+      const others = ALL_PASSED.filter((passed) => passed.name !== MEMORY_PLAYWRIGHT_NAME);
+
+      const report = reportOn({ jobs: [...others, job(MEMORY_PLAYWRIGHT_NAME, "failure")] });
+
+      const lines = linesNaming(MEMORY_PLAYWRIGHT_NAME, report);
+      expect(lines).toStrictEqual([
+        expect.stringContaining(`](${job(MEMORY_PLAYWRIGHT_NAME, "").url})`),
+      ]);
+      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
+    });
+  });
+
   it("names each new major in the summary", () => {
     const report = reportOn({ plan: { ...PLAN, newMajors: ["node 27.0.0", "bun 2.0.0"] } });
 
@@ -332,10 +377,14 @@ describe("reportResults", () => {
     expect(report.summary).toContain("cancelled");
   });
 
-  describe("when the plan's Chromium milestones are not what the list command prints", () => {
-    it("throws naming --plan", () => {
-      const plan = { ...PLAN, chromium: [{ name: CHROMIUM_NAME }] };
-
+  describe("when the plan's Chromium jobs are not what the list command prints", () => {
+    it.each([
+      { when: "a milestone has none", plan: { ...PLAN, chromium: [{ name: CHROMIUM_NAME }] } },
+      {
+        when: "a memory timing check's milestone is text",
+        plan: { ...PLAN, memoryTiming: [{ name: MEMORY_MILESTONE_NAME, milestone: "150" }] },
+      },
+    ])("throws naming --plan when $when", ({ plan }) => {
       const error = errorOf(() => reportOn({ plan: plan as unknown as Plan }));
 
       expect(error.message).toContain("--plan");
@@ -363,6 +412,15 @@ describe("reportResults", () => {
             job(PINNED_NAME, "success"),
             job(NEXT_NAME, "success"),
             job(CHROMIUM_NAME, "failure"),
+          ],
+        },
+      },
+      {
+        when: "a memory timing check failed",
+        week: {
+          jobs: [
+            ...ALL_PASSED.filter((passed) => passed.name !== MEMORY_MILESTONE_NAME),
+            job(MEMORY_MILESTONE_NAME, "failure"),
           ],
         },
       },

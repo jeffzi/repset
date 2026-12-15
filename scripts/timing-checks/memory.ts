@@ -1,32 +1,48 @@
 /**
- * The memory timing check: for each body of `memory.bench.ts`, on Node, it pairs one
- * run of the built repset command with `--measure time` with one run with
+ * The memory timing check: for each body of `memory.bench.ts`, on Node and on Chromium, it pairs
+ * one run of the built repset command with `--measure time` with one run with
  * `--measure time,memory,retained`, back to back, and judges the pairs with
  * `verdict.ts`: timing alone is the verdict's baseline side, timing with memory
  * measured its repset side. Memory measured means the whole memory pass, its pairs and its retained
  * readings, since both run after timing in the child that timed the case.
  *
- *   node --import tsx scripts/timing-checks/memory.ts
+ *   node --import tsx scripts/timing-checks/memory.ts [<milestone>]
+ *
+ * With a milestone, the Chromium runs use the build repset lists for it (`chromium@<milestone>`,
+ * installed with `task browser -- <milestone>`); without one, Playwright's build (`chromium`).
  *
  * Run it from the repository root, as the Taskfile does: every path it hands a child is relative to
  * the current directory. It reads `dist/`, so build first. Nothing in it runs two children at once:
- * the check is a measurement, and a second process would move both readings. Only Node reads
- * memory, and every run lets warmup calibrate its count.
+ * the check is a measurement, and a second process would move both readings. Every run lets warmup
+ * calibrate its count.
  */
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 
 import type { MeasuredResult } from "../../src/report.js";
-import { PAIRS, readRepsetRun, refuseArguments, type RepsetReading } from "./accuracy.js";
+import { PAIRS } from "./accuracy.js";
 import { MEMORY_BODY_NAMES, type MemoryBodyName, memoryBenchName } from "./memory-bodies.js";
+import { readRepsetRun, type RepsetReading } from "./repset-run.js";
 import { roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
 import { judgeScenario, type Pairs } from "./verdict.js";
 
-/** The two sides of a pair: each takes one reading of a body. */
+const RUNTIMES = ["node", "chromium"] as const;
+
+/** A runtime the check reads every body on; the real readers pick which Chromium build. */
+export type MemoryRuntime = (typeof RUNTIMES)[number];
+
+/** The two sides of a pair: each takes one reading of a body on a runtime. */
 export interface Readers {
   /** Reads the body with `--measure time`. */
-  readonly alone: (body: MemoryBodyName) => RepsetReading;
+  readonly alone: (body: MemoryBodyName, runtime: MemoryRuntime) => RepsetReading;
   /** Reads the body with `--measure time,memory,retained`. */
-  readonly withMemory: (body: MemoryBodyName) => RepsetReading;
+  readonly withMemory: (body: MemoryBodyName, runtime: MemoryRuntime) => RepsetReading;
+}
+
+/** One cell of the body-by-runtime grid `runCheck` judges separately. */
+interface Scenario {
+  readonly body: MemoryBodyName;
+  readonly runtime: MemoryRuntime;
 }
 
 type Side = keyof Readers;
@@ -47,23 +63,42 @@ const SIDES: SideLabels = { baseline: MEASURE.alone, repset: MEASURE.withMemory 
 // ---------------------------------------------------------------------------
 
 /**
- * Runs the repset command once on `body` on Node, measuring what `side` measures.
+ * The Chromium runtime entry the check's arguments name.
+ *
+ * @param args - The arguments after the script's path: at most one Chromium milestone.
+ * @returns `chromium@<milestone>` given a milestone, `chromium` (Playwright's build) given none.
+ * @throws TypeError naming the arguments after the milestone, or an option, when `args` holds any.
+ */
+export function chromiumRuntime(args: readonly string[]): string {
+  const { positionals } = parseArgs({ args: [...args], options: {}, allowPositionals: true });
+  const [milestone, ...extra] = positionals;
+  if (extra.length > 0) {
+    throw new TypeError(
+      `Unexpected argument '${extra.join(" ")}': the check takes at most one Chromium milestone`,
+    );
+  }
+  return milestone === undefined ? "chromium" : `chromium@${milestone}`;
+}
+
+/**
+ * Runs the repset command once on `body` on `runtime`, measuring what `side` measures.
  *
  * @param body - The body to read.
+ * @param runtime - The runtime entry to run on: `node`, `chromium` or `chromium@<milestone>`.
  * @param side - Whether the run measures time alone or time and memory.
  * @returns The reading of the body's one result.
- * @throws Error naming the body and the side when the command cannot start, its run cannot be
- *   trusted, or a run with memory measured holds no memory or no retained reading.
+ * @throws Error naming the body, the runtime and the side when the command cannot start, its run
+ *   cannot be trusted, or a run with memory measured holds no memory or no retained reading.
  * @throws The filesystem error from creating or removing the run's temporary directory.
  */
-function readRun(body: MemoryBodyName, side: Side): RepsetReading {
-  const name = `${body} (--measure ${MEASURE[side]})`;
+function readRun(body: MemoryBodyName, runtime: string, side: Side): RepsetReading {
+  const name = `${body} on ${runtime} (--measure ${MEASURE[side]})`;
   return readRepsetRun(
     name,
     [
       BENCH_FILE,
       "--runtime",
-      "node",
+      runtime,
       "--filter",
       `^${memoryBenchName(body)}$`,
       "--measure",
@@ -94,42 +129,42 @@ export function requireHeapReadings(name: string, result: MeasuredResult): void 
 // ---------------------------------------------------------------------------
 
 /**
- * Reads one pair of `body`, the side `aloneFirst` names first.
+ * Reads one pair of `scenario`, the side `aloneFirst` names first.
  *
- * @param body - The body to read.
+ * @param scenario - The body to read and its runtime.
  * @param readers - The two sides' readers.
  * @param aloneFirst - Whether timing alone runs before timing with memory.
  * @returns Both sides' readings.
  * @throws Whatever a reader throws.
  */
-function readPair(body: MemoryBodyName, readers: Readers, aloneFirst: boolean): Pair {
+function readPair({ body, runtime }: Scenario, readers: Readers, aloneFirst: boolean): Pair {
   if (aloneFirst) {
-    const alone = readers.alone(body);
-    return { alone, withMemory: readers.withMemory(body) };
+    const alone = readers.alone(body, runtime);
+    return { alone, withMemory: readers.withMemory(body, runtime) };
   }
-  const withMemory = readers.withMemory(body);
-  return { alone: readers.alone(body), withMemory };
+  const withMemory = readers.withMemory(body, runtime);
+  return { alone: readers.alone(body, runtime), withMemory };
 }
 
 /**
- * Takes one round of a body: {@link PAIRS} pairs, back to back, the first timing alone first and
- * the order flipping each pair.
+ * Takes one round of a scenario: {@link PAIRS} pairs, back to back, the first timing alone first
+ * and the order flipping each pair.
  *
  * A pair's per-call resolution is the coarser timer resolution of its two readings divided by
  * their fewer calls per sample, so a tie on either side stays a tie.
  *
- * @param body - The body to read.
+ * @param scenario - The body to read and its runtime.
  * @param readers - The two sides' readers.
  * @returns The round's pairs: timing alone as the baseline side, timing with memory as the repset
  *   side.
  * @throws Whatever a reader throws.
  */
-function takeRound(body: MemoryBodyName, readers: Readers): Pairs {
+function takeRound(scenario: Scenario, readers: Readers): Pairs {
   const baseline: number[] = [];
   const repset: number[] = [];
   const perCallResolutions: number[] = [];
   for (let pair = 0; pair < PAIRS; pair += 1) {
-    const { alone, withMemory } = readPair(body, readers, pair % 2 === 0);
+    const { alone, withMemory } = readPair(scenario, readers, pair % 2 === 0);
     baseline.push(alone.median);
     repset.push(withMemory.median);
     perCallResolutions.push(
@@ -145,36 +180,47 @@ function takeRound(body: MemoryBodyName, readers: Readers): Pairs {
 // ---------------------------------------------------------------------------
 
 /**
- * Runs the memory timing check over every body, one reading at a time, printing each once judged.
+ * Runs the memory timing check over every body on each runtime, one reading at a time, printing
+ * each body's runtime once judged.
  *
- * Each body prints, for each round it takes, the round's summary line and one line per pair with
- * both medians at full precision, then its pass or FAIL line.
+ * Each body on each runtime prints, for each round it takes, the round's summary line and one line
+ * per pair with both medians at full precision, then its pass or FAIL line, each naming the body
+ * and the runtime.
  *
  * @param readers - The two sides' readers; the real ones run `dist/cli.js`.
  * @param print - Where each body's lines go.
  * @returns 1 when any body's timing with memory measured differs from its timing alone in both
- *   rounds, in the same direction, 0 otherwise.
- * @throws Error naming the body and the side when a reading cannot be trusted; the real reader's
- *   filesystem errors from creating or removing its temporary directory, which name no body;
- *   whatever a caller-supplied reader throws; and whatever `print` throws.
+ *   rounds, in the same direction, on either runtime, 0 otherwise.
+ * @throws Error naming the body, the runtime and the side when a reading cannot be trusted; the
+ *   real reader's filesystem errors from creating or removing its temporary directory, which name
+ *   no body; whatever a caller-supplied reader throws; and whatever `print` throws.
  * @throws RangeError when a round's arrays are empty or differ in length.
  */
 export function runCheck(readers: Readers, print: (text: string) => void = console.log): 0 | 1 {
   let failed = false;
   for (const body of MEMORY_BODY_NAMES) {
-    const verdict = judgeScenario(takeRound(body, readers), () => takeRound(body, readers));
-    const lines = roundLines(body, verdict.rounds, SIDES);
-    lines.push(scenarioLine(body, verdict.passed ? "pass" : "FAIL"));
-    failed ||= !verdict.passed;
-    print(lines.join("\n"));
+    for (const runtime of RUNTIMES) {
+      const scenario: Scenario = { body, runtime };
+      const name = `${body} on ${runtime}`;
+      const verdict = judgeScenario(takeRound(scenario, readers), () =>
+        takeRound(scenario, readers),
+      );
+      const lines = roundLines(name, verdict.rounds, SIDES);
+      lines.push(scenarioLine(name, verdict.passed ? "pass" : "FAIL"));
+      failed ||= !verdict.passed;
+      print(lines.join("\n"));
+    }
   }
   return failed ? 1 : 0;
 }
 
 if (import.meta.main) {
-  refuseArguments(process.argv.slice(2));
+  const runtimes: Readonly<Record<MemoryRuntime, string>> = {
+    node: "node",
+    chromium: chromiumRuntime(process.argv.slice(2)),
+  };
   process.exitCode = runCheck({
-    alone: (body) => readRun(body, "alone"),
-    withMemory: (body) => readRun(body, "withMemory"),
+    alone: (body, runtime) => readRun(body, runtimes[runtime], "alone"),
+    withMemory: (body, runtime) => readRun(body, runtimes[runtime], "withMemory"),
   });
 }

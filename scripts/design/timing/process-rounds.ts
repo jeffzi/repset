@@ -26,7 +26,7 @@ import {
 } from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, runEndOf, TS_LOADER } from "../../timing-checks/accuracy.js";
+import { howRunEnded, type RunEnd, runEndOf, TS_LOADER } from "../../timing-checks/repset-run.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
 import { countOption, distinctOption } from "../contests/command.js";
 import { roundName, roundsIn } from "../contests/round-series.js";

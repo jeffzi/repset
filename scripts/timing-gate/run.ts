@@ -12,7 +12,10 @@
  * so to its build in `dist/`.
  *
  * `REPSET_CALLS_PER_SAMPLE` fixes the count for a whole run, so repset runs once per count mode,
- * Node then Bun, and the command merges both runs' results into one report.
+ * and the command merges both runs' results into one report. Each run times Node then Bun. When
+ * `TIMING_GATE_CHROMIUM` names a Chromium runtime entry, such as `chromium@152`, the calibrated run
+ * times it as well; the gate sets it to the build both revisions list, or to empty to leave
+ * Chromium out.
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
@@ -28,18 +31,28 @@ import {
   repsetEnv,
   type RunEnd,
   throwSpawnError,
-} from "../timing-checks/accuracy.js";
+} from "../timing-checks/repset-run.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
+
+/**
+ * The environment variable naming the Chromium runtime entry the calibrated run times besides Node
+ * and Bun, such as `chromium@152`; unset or empty to time Node and Bun only.
+ */
+export const CHROMIUM_VAR = "TIMING_GATE_CHROMIUM";
 
 /** How one child process ended and what it printed on stdout. */
 export interface ChildRun extends RunEnd {
   readonly stdout: string;
 }
 
-/** Runs the repset command over the bench file at `benchFile` on the cases of `countMode`. */
-export type RunRepset = (benchFile: string, countMode: CountMode) => ChildRun;
+/** Runs the repset command over the bench file at `benchFile` on the cases of `countMode`, on each of `runtimes`. */
+export type RunRepset = (
+  benchFile: string,
+  countMode: CountMode,
+  runtimes: readonly string[],
+) => ChildRun;
 
 /** What {@link gateReport} reads and runs. */
 export interface GateReportInput {
@@ -48,7 +61,12 @@ export interface GateReportInput {
   /** The checkout whose build is timed, where the copy goes. */
   readonly cwd: string;
   readonly runRepset: RunRepset;
+  /** The Chromium runtime entry the calibrated run times besides Node and Bun; unset or empty for none. */
+  readonly chromium?: string | undefined;
 }
+
+/** The runtimes both count modes' runs time. */
+const RUNTIMES: readonly string[] = ["node", "bun"];
 
 const BENCH_FILE = join("scripts", "timing-gate", "gate.bench.ts");
 
@@ -58,6 +76,20 @@ const GATE_FILES = [BENCH_FILE, join("scripts", "timing-checks", "accuracy-bodie
 /** The subject naming the repset run of `countMode` in a sentence. */
 function runSubject(countMode: CountMode): string {
   return `the ${countMode} run`;
+}
+
+/**
+ * The runtimes the run of `countMode` times.
+ *
+ * @param countMode - The run's count mode.
+ * @param chromium - The Chromium runtime entry the calibrated run times as well, if any; empty, as
+ *   the gate hands a run that leaves Chromium out, means none.
+ * @returns Node and Bun, then `chromium` for the calibrated run when it is given.
+ */
+function runtimesOf(countMode: CountMode, chromium: string | undefined): readonly string[] {
+  return countMode === "calibrated" && chromium !== undefined && chromium !== ""
+    ? [...RUNTIMES, chromium]
+    : RUNTIMES;
 }
 
 /**
@@ -82,20 +114,23 @@ function runReport(countMode: CountMode, run: ChildRun): Report {
  * Times the gate's bodies once per count mode, on a copy of the head checkout's bench file placed
  * in a temporary directory inside `cwd`, which it removes afterwards.
  *
- * @param input - The head checkout, the working directory and the repset runner.
+ * @param input - The head checkout, the working directory, the repset runner and the Chromium
+ *   runtime entry the calibrated run times as well, if any.
  * @returns The calibrated run's report, holding both runs' results and contests, calibrated first.
  * @throws Error naming the count mode when a run ended otherwise than with status 0, or printed
  *   no JSON or no report (see {@link runReport}).
  * @throws The error `input.runRepset` throws, such as a command that cannot start.
  * @throws The filesystem error from copying the files or creating or removing the directory.
  */
-export function gateReport({ headCheckout, cwd, runRepset }: GateReportInput): Report {
+export function gateReport({ headCheckout, cwd, runRepset, chromium }: GateReportInput): Report {
   const stage = mkdtempSync(join(cwd, ".timing-gate-"));
   try {
     for (const file of GATE_FILES) cpSync(join(headCheckout, file), join(stage, file));
     const benchFile = join(stage, BENCH_FILE);
-    const calibrated = runReport("calibrated", runRepset(benchFile, "calibrated"));
-    const oneCall = runReport("one-call", runRepset(benchFile, "one-call"));
+    const run = (countMode: CountMode): Report =>
+      runReport(countMode, runRepset(benchFile, countMode, runtimesOf(countMode, chromium)));
+    const calibrated = run("calibrated");
+    const oneCall = run("one-call");
     return {
       ...calibrated,
       results: [...calibrated.results, ...oneCall.results],
@@ -134,24 +169,30 @@ export function spawnChild(
 }
 
 /**
- * Runs the built repset command in `cwd` under the driver's own Node, on Node then Bun, over the
- * cases of `countMode`, with `--node-import tsx` and the report on stdout. The table goes to the
- * command's stderr.
+ * Runs the built repset command in `cwd` under the driver's own Node, on each of `runtimes`, over
+ * the cases of `countMode`, with `--node-import tsx` and the report on stdout. The table goes to
+ * the command's stderr.
  *
  * `REPSET_CALLS_PER_SAMPLE` is set to 1 for the one-call run and removed for the calibrated one.
  *
  * @param cwd - The checkout whose build runs.
  * @param benchFile - The bench file to run.
  * @param countMode - The count mode whose cases run.
+ * @param runtimes - The runtime entries to run on, in order.
  * @returns How the run ended and what it printed on stdout.
  * @throws Error naming the count mode when the command cannot start.
  */
-function spawnRepset(cwd: string, benchFile: string, countMode: CountMode): ChildRun {
+function spawnRepset(
+  cwd: string,
+  benchFile: string,
+  countMode: CountMode,
+  runtimes: readonly string[],
+): ChildRun {
   return spawnChild(
     runSubject(countMode),
     process.execPath,
     repsetArgs(
-      [relative(cwd, benchFile), "--runtime", "node,bun", "--filter", `/${countMode}$`],
+      [relative(cwd, benchFile), "--runtime", runtimes.join(","), "--filter", `/${countMode}$`],
       OUTPUT_STDOUT,
     ),
     { cwd, env: repsetEnv(countMode === "one-call" ? 1 : undefined) },
@@ -169,7 +210,8 @@ if (import.meta.main) {
   const report = gateReport({
     headCheckout,
     cwd,
-    runRepset: (benchFile, countMode) => spawnRepset(cwd, benchFile, countMode),
+    runRepset: (benchFile, countMode, runtimes) => spawnRepset(cwd, benchFile, countMode, runtimes),
+    chromium: process.env[CHROMIUM_VAR],
   });
   process.stdout.write(`${JSON.stringify(report)}\n`);
 }

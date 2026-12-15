@@ -67,7 +67,7 @@ import {
   repsetReading,
   type RunEnd,
   throwSpawnError,
-} from "../../timing-checks/accuracy.js";
+} from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import {
   type KeptComparison,

@@ -49,7 +49,7 @@ import {
   type ProcessRuntime,
 } from "../../../src/measure/runtime.js";
 import { isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../timing-checks/accuracy.js";
+import type { RunEnd } from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";

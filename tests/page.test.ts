@@ -60,7 +60,7 @@ describe("answerPage", () => {
     });
 
     it("answers a measure request", async () => {
-      const result = await answered(shortMeasure(childFixture("three-cases.ts"), "alpha"));
+      const result = await answered(shortMeasure(pageFixture("sorting.ts"), "apple"));
 
       expect(result).toMatchObject({ status: "ok", time: { stats: expect.any(Object) } });
     });

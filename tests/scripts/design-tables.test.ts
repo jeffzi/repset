@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { generateTables } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
-import type { RunEnd } from "../../scripts/timing-checks/accuracy.js";
+import type { RunEnd } from "../../scripts/timing-checks/repset-run.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

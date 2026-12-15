@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -13,40 +12,35 @@ import {
   baselineMedian,
   baselineSpawn,
   checkCount,
-  readRepsetRun,
-  repsetEnv,
-  repsetReading,
+  readChromiumBaseline,
   runCheck,
-  throwSpawnError,
 } from "../../scripts/timing-checks/accuracy.js";
 import type {
   BaselineRun,
   Readers,
-  RunEnd,
+  StartOnce,
   Scenario,
 } from "../../scripts/timing-checks/accuracy.js";
 import { roundLines } from "../../scripts/timing-checks/round-lines.js";
 import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
 import type { Pairs } from "../../scripts/timing-checks/verdict.js";
+import { findRuntime, type FoundRuntime } from "../../src/children.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { valueAt } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
-import { failureLine, FN_KIWI } from "../fake-children.js";
+import { failedOutcome, failureLine, FN_KIWI, found, type StartChild } from "../fake-children.js";
 import { ROOT } from "../fixture-path.js";
-import { reportFile } from "../report-file.js";
-import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { READING } from "../repset-reading.js";
 import { cpu } from "../run-here.js";
 import { runToEnd } from "../run-to-end.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
-import { temporaryDir } from "../temporary-dir.js";
+import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every scenario: baseline medians of 1000, and repset readings whose timing lasted their `minTime`. */
 const READERS: Readers = {
-  repset: () => READING,
-  baseline: () => 1000,
+  repset: async () => READING,
+  baseline: async () => 1000,
 };
 
 /** A round whose repset medians sit `differences` (ns) above baselines of 1000. */
@@ -254,6 +248,108 @@ describe("the baseline case", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 });
 
+/** A calibrated Chromium scenario, whose errors start with `chromium calibrated inlined`. */
+const CHROMIUM_INLINED: Scenario = {
+  runtime: "chromium",
+  countMode: "calibrated",
+  body: "inlined",
+};
+
+const CHROMIUM_NAME = "chromium calibrated inlined";
+
+let chromium: FoundRuntime | undefined;
+
+/** Playwright's Chromium build as the lookup finds it, looked up once per file. */
+async function chromiumFound(): Promise<FoundRuntime> {
+  chromium ??= await findRuntime("chromium", { timeout: KILL_AFTER_MS });
+  return chromium;
+}
+
+describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  describe("when the page prints a median", () => {
+    it("returns it", async () => {
+      const median = await readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
+        callsPerSample: 1,
+        sampleCount: 1,
+      });
+
+      expect(Number.isFinite(median)).toBe(true);
+    });
+  });
+
+  it.each([
+    { count: "calls per sample", variable: BASELINE_CALLS_VAR, callsPerSample: 0, sampleCount: 5 },
+    { count: "sample count", variable: BASELINE_SAMPLES_VAR, callsPerSample: 5, sampleCount: 0 },
+  ])(
+    "hands the page the $count in its own variable",
+    async ({ variable, callsPerSample, sampleCount }) => {
+      const reading = readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
+        callsPerSample,
+        sampleCount,
+      });
+
+      await expect(reading).rejects.toThrow(wordsInOrder(variable, 0));
+    },
+  );
+
+  describe("when the case fails", () => {
+    it("throws naming the scenario, the phase and the message", async () => {
+      const failing: StartChild = async () => failedOutcome(FN_KIWI.phase, FN_KIWI.message);
+
+      const reading = readChromiumBaseline(
+        found("chromium"),
+        CHROMIUM_INLINED,
+        { callsPerSample: 1, sampleCount: 1 },
+        failing,
+      );
+
+      await expect(reading).rejects.toThrow(
+        wordsInOrder(CHROMIUM_NAME, FN_KIWI.phase, FN_KIWI.message),
+      );
+    });
+  });
+
+  describe("when the page runs past its timeout", () => {
+    it("throws naming the scenario and the timeout", async () => {
+      const timesOut: StartChild = async (_runtime, _request, options) => {
+        if (!Number.isFinite(options.timeout)) throw new Error("no timeout bounds the page");
+        return failedOutcome(
+          "child",
+          `the page ran past its timeout of ${String(options.timeout)} ms`,
+        );
+      };
+
+      const reading = readChromiumBaseline(
+        found("chromium"),
+        CHROMIUM_INLINED,
+        { callsPerSample: 1, sampleCount: 1 },
+        timesOut,
+      );
+
+      await expect(reading).rejects.toThrow(wordsInOrder(CHROMIUM_NAME, "child", "timeout"));
+    });
+  });
+
+  describe("when the page prints no finite median", () => {
+    it("throws naming the scenario", async () => {
+      const noMedian: StartOnce = async () => ({
+        status: "ok",
+        result: { status: "ok" },
+        output: `${JSON.stringify({ median: null })}\n`,
+      });
+
+      const reading = readChromiumBaseline(
+        found("chromium"),
+        CHROMIUM_INLINED,
+        { callsPerSample: 1, sampleCount: 1 },
+        noMedian,
+      );
+
+      await expect(reading).rejects.toThrow(CHROMIUM_NAME);
+    });
+  });
+});
+
 describe("countFromEnv", () => {
   describe("when the variable names a whole number of 1 or more", () => {
     it("returns it", () => {
@@ -331,41 +427,6 @@ describe("checkCount", () => {
   );
 });
 
-describe("throwSpawnError", () => {
-  describe("when the command printed past spawnSync's buffer", () => {
-    it("names the subject without saying it could not start", () => {
-      const overflow = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
-
-      const error = errorOf(() => {
-        throwSpawnError("repset", overflow);
-      });
-
-      expect(error.message).toMatch(/^repset /u);
-      expect(error.message).not.toMatch(/spawnSync node ENOBUFS/u);
-    });
-  });
-
-  describe("when the command could not start", () => {
-    it("names the subject and the spawn error", () => {
-      const missing = Object.assign(new Error("spawnSync banana ENOENT"), { code: "ENOENT" });
-
-      const error = errorOf(() => {
-        throwSpawnError("repset", missing);
-      });
-
-      expect(error.message).toMatch(wordsInOrder("repset", "spawnSync banana ENOENT"));
-    });
-  });
-
-  describe("when the spawn reported no error", () => {
-    it("returns without throwing", () => {
-      expect(() => {
-        throwSpawnError("repset", undefined);
-      }).not.toThrow();
-    });
-  });
-});
-
 describe("baselineSpawn", () => {
   it("asks for the body's baseline case with each count in its own variable", () => {
     const { request, env } = baselineSpawn("inlined", { callsPerSample: 7, sampleCount: 64 });
@@ -377,45 +438,23 @@ describe("baselineSpawn", () => {
   });
 });
 
-describe("repsetEnv", () => {
-  it("copies the inherited environment without REPSET_CALLS_PER_SAMPLE", () => {
-    vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
-    vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
-
-    const env = repsetEnv();
-
-    expect(env).not.toHaveProperty("REPSET_CALLS_PER_SAMPLE");
-    expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
-  });
-
-  it("sets REPSET_CALLS_PER_SAMPLE to the fixed count over the inherited value", () => {
-    vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
-    vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
-
-    const env = repsetEnv(4);
-
-    expect(env["REPSET_CALLS_PER_SAMPLE"]).toBe("4");
-    expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
-  });
-});
-
 /** Runs the check, returning its status and everything it printed. */
-function checkWith(readers: Readers): { status: 0 | 1; printed: string[] } {
+async function checkWith(readers: Readers): Promise<{ status: 0 | 1; printed: string[] }> {
   const printed: string[] = [];
-  const status = runCheck(readers, (text) => {
+  const status = await runCheck(readers, (text) => {
     printed.push(text);
   });
   return { status, printed };
 }
 
 /** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
-function outcomesOn(
+async function outcomesOn(
   readers: Readers,
   cpus: () => readonly { readonly model: string }[],
-): { names: string[]; lastLines: (string | undefined)[] } {
+): Promise<{ names: string[]; lastLines: (string | undefined)[] }> {
   const names: string[] = [];
   const naming: Readers = {
-    repset: (scenario) => {
+    repset: async (scenario) => {
       const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
       if (!names.includes(name)) names.push(name);
       return readers.repset(scenario);
@@ -423,7 +462,7 @@ function outcomesOn(
     baseline: readers.baseline,
   };
   const printed: string[] = [];
-  runCheck(
+  await runCheck(
     naming,
     (text) => {
       printed.push(text);
@@ -435,38 +474,61 @@ function outcomesOn(
 
 describe("runCheck", () => {
   describe("when every scenario passes", () => {
-    it("returns 0", () => {
-      const { status } = checkWith(READERS);
+    it("returns 0", async () => {
+      const { status } = await checkWith(READERS);
 
       expect(status).toBe(0);
     });
   });
 
+  it("hands each baseline the counts of the repset reading taken just before it", async () => {
+    let readings = 0;
+    let latest = 0;
+    const mismatches: string[] = [];
+    const readers: Readers = {
+      repset: async () => {
+        readings += 1;
+        latest = readings;
+        return { ...READING, callsPerSample: readings, sampleCount: readings * 10 };
+      },
+      baseline: async (_scenario, counts) => {
+        if (counts.callsPerSample !== latest || counts.sampleCount !== latest * 10) {
+          mismatches.push(`${String(counts.callsPerSample)} after reading ${String(latest)}`);
+        }
+        return 1000;
+      },
+    };
+
+    await checkWith(readers);
+
+    expect(mismatches).toStrictEqual([]);
+  });
+
   describe("when a calibrated reading's timing lasted under its minTime", () => {
-    it("returns 1", () => {
+    it("returns 1", async () => {
       const readers: Readers = {
-        repset: () => ({ ...READING, timingMs: READING.minTime - 1 }),
-        baseline: () => 1000,
+        repset: async () => ({ ...READING, timingMs: READING.minTime - 1 }),
+        baseline: async () => 1000,
       };
 
-      const { status } = checkWith(readers);
+      const { status } = await checkWith(readers);
 
       expect(status).toBe(1);
     });
 
-    it("names the round, the pair's place in it, the timing to one decimal and the minTime", () => {
+    it("names the round, the pair's place in it, the timing to one decimal and the minTime", async () => {
       let calls = 0;
       const readers: Readers = {
-        repset: (scenario) => {
+        repset: async (scenario) => {
           const calibrated = scenario.countMode === "calibrated";
           // The first calibrated scenario's confirmation round reads its fifth pair under the minTime.
           const timingMs = calibrated && calls++ === 16 ? 987.64 : READING.timingMs;
           return { ...READING, median: 1100, timingMs };
         },
-        baseline: () => 1000,
+        baseline: async () => 1000,
       };
 
-      const { printed } = checkWith(readers);
+      const { printed } = await checkWith(readers);
 
       const lines = printed.flatMap((text) => text.split("\n"));
       expect(lines.filter((line) => /\bminTime\b/u.test(line))).toStrictEqual([
@@ -476,25 +538,25 @@ describe("runCheck", () => {
   });
 
   describe("when repset reads higher than the baseline in every pair", () => {
-    it("names the scenario and each side's median in the first pair line of each round", () => {
+    it("names the scenario and each side's median in the first pair line of each round", async () => {
       const baseline = 1000.987_654_321;
       const firstRepset = 1100.123_456_789;
       const confirmationRepset = 1200.456_789_123;
       const names: string[] = [];
       let calls = 0;
       const readers: Readers = {
-        repset: (scenario) => {
+        repset: async (scenario) => {
           const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
           if (!names.includes(name)) names.push(name);
           const median = calls++ % 24 < 12 ? firstRepset : confirmationRepset;
           return { ...READING, median };
         },
-        baseline: () => baseline,
+        baseline: async () => baseline,
       };
       const firstPair = (name: string, round: string, repset: number): unknown =>
         expect.stringMatching(wordsInOrder(name, round, 1, "baseline", baseline, "repset", repset));
 
-      const { printed } = checkWith(readers);
+      const { printed } = await checkWith(readers);
 
       const firstPairs = printed.map((text) =>
         text.split("\n").filter((line) => /\bpair 1:/u.test(line)),
@@ -507,11 +569,11 @@ describe("runCheck", () => {
       );
     });
 
-    it("names each calibrated scenario with the shortest timing among both rounds' readings, to one decimal", () => {
+    it("names each calibrated scenario with the shortest timing among both rounds' readings, to one decimal", async () => {
       const calibrated: string[] = [];
       const calls = new Map<string, number>();
       const readers: Readers = {
-        repset: (scenario) => {
+        repset: async (scenario) => {
           const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
           if (scenario.countMode === "calibrated" && !calibrated.includes(name))
             calibrated.push(name);
@@ -521,10 +583,10 @@ describe("runCheck", () => {
           const timingMs = call === 17 ? 1001.26 + calibrated.indexOf(name) : 1050 - call;
           return { ...READING, median: 1100, timingMs };
         },
-        baseline: () => 1000,
+        baseline: async () => 1000,
       };
 
-      const { printed } = checkWith(readers);
+      const { printed } = await checkWith(readers);
 
       const lines = printed.flatMap((text) => text.split("\n"));
       expect(lines.filter((line) => /\bshortest\b/u.test(line))).toStrictEqual(
@@ -536,26 +598,29 @@ describe("runCheck", () => {
   });
 
   describe("when repset reads above the baseline on one runtime", () => {
-    it("returns 1", () => {
+    it("returns 1", async () => {
       const readers: Readers = {
-        repset: ({ runtime }) => ({ ...READING, median: runtime === "bun" ? 1030 : 1000 }),
-        baseline: () => 1000,
+        repset: async ({ runtime }) => ({ ...READING, median: runtime === "bun" ? 1030 : 1000 }),
+        baseline: async () => 1000,
       };
 
-      const { status } = checkWith(readers);
+      const { status } = await checkWith(readers);
 
       expect(status).toBe(1);
     });
   });
 
   describe("when the host lists a CPU", () => {
-    it("ends each scenario with its name, the first listed CPU's model and FAIL", () => {
+    it("ends each scenario with its name, the first listed CPU's model and FAIL", async () => {
       const readers: Readers = {
-        repset: () => ({ ...READING, median: 1100 }),
-        baseline: () => 1000,
+        repset: async () => ({ ...READING, median: 1100 }),
+        baseline: async () => 1000,
       };
 
-      const { names, lastLines } = outcomesOn(readers, () => [cpu("Apple M4"), cpu("Banana")]);
+      const { names, lastLines } = await outcomesOn(readers, () => [
+        cpu("Apple M4"),
+        cpu("Banana"),
+      ]);
 
       expect(lastLines).toStrictEqual(
         names.map((name) => expect.stringMatching(wordsInOrder(name, "Apple M4", "FAIL"))),
@@ -564,131 +629,13 @@ describe("runCheck", () => {
   });
 
   describe("when the host lists no CPU", () => {
-    it("names the CPU unknown", () => {
-      const { names, lastLines } = outcomesOn(READERS, () => []);
+    it("names the CPU unknown", async () => {
+      const { names, lastLines } = await outcomesOn(READERS, () => []);
 
       expect(lastLines).toStrictEqual(
         names.map((name) => expect.stringMatching(wordsInOrder(name, "unknown", "pass"))),
       );
     });
-  });
-});
-
-/** A repset check that accepts every result. */
-function acceptAll(): void {
-  // Every result passes.
-}
-
-const EXITED_0: RunEnd = { status: 0, signal: null };
-
-const EXITED_1: RunEnd = { status: 1, signal: null };
-
-describe("repsetReading", () => {
-  describe("when the run exited 0 with one timed result", () => {
-    it("returns the result's median and sampling, with the report's minTime", () => {
-      const result = measured("kiwi", "node", flatStats(1234.5));
-      const sampling = result.measurements[0].time?.sampling;
-      const path = reportFile({
-        ...reportOf([result]),
-        options: { ...reportOf([]).options, minTime: 250 },
-      });
-
-      const reading = repsetReading("kiwi", EXITED_0, path, acceptAll);
-
-      expect(reading).toStrictEqual({
-        median: 1234.5,
-        callsPerSample: sampling?.callsPerSample,
-        sampleCount: 64,
-        timerResolutionNs: sampling?.timerResolutionNs,
-        timingMs: sampling?.timingMs,
-        minTime: 250,
-      });
-    });
-  });
-
-  describe("when the run exited 1", () => {
-    it("names the case's phase and message when the report holds a failed result", () => {
-      const path = reportFile(reportOf([failed("kiwi", "setup", "banana split")]));
-
-      const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
-
-      expect(error.message).toMatch(wordsInOrder("kiwi", "setup", "banana split"));
-    });
-
-    it("says how the command ended when it left no report", () => {
-      const path = join(temporaryDir("check-timing-accuracy-"), "missing.json");
-
-      const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
-
-      expect(error.message).toMatch(wordsInOrder("kiwi", 1));
-    });
-  });
-
-  describe("when a signal killed the run", () => {
-    it("names the signal even when the report holds a failed result", () => {
-      const path = reportFile(reportOf([failed("kiwi", "setup", "banana split")]));
-
-      const error = errorOf(() =>
-        repsetReading("kiwi", { status: null, signal: "SIGKILL" }, path, acceptAll),
-      );
-
-      expect(error.message).toMatch(wordsInOrder("kiwi", "SIGKILL"));
-    });
-  });
-
-  describe("when the run exited 0", () => {
-    it.each([
-      { holding: "no result", results: [] },
-      {
-        holding: "two results",
-        results: [measured("kiwi", "node", flatStats(1)), measured("fig", "node", flatStats(1))],
-      },
-    ])("throws naming the count when the report holds $holding", ({ results }) => {
-      const path = reportFile(reportOf(results));
-
-      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
-
-      expect(error.message).toMatch(wordsInOrder("kiwi", String(results.length)));
-    });
-
-    it("names the case's phase and message when its one result failed", () => {
-      const path = reportFile(reportOf([failed("kiwi", "fn", "banana split")]));
-
-      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
-
-      expect(error.message).toMatch(wordsInOrder("kiwi", "fn", "banana split"));
-    });
-
-    it("throws naming the case when its one result holds no time", () => {
-      const path = reportFile(reportOf([measured("kiwi", "node", null)]));
-
-      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
-
-      expect(error.message).toMatch(/\bkiwi\b/u);
-    });
-  });
-});
-
-describe("readRepsetRun", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  it("reads the built command's one result at the fixed count", () => {
-    const file = join(temporaryDir("check-timing-accuracy-"), "fruit.bench.ts");
-    writeFileSync(
-      file,
-      [
-        `import { bench } from ${JSON.stringify(join(ROOT, "dist", "index.js"))};`,
-        "const values = Array.from({ length: 200 }, (_, index) => (index * 7919) % 101);",
-        "bench('kiwi', () => values.toSorted((left, right) => left - right));",
-      ].join("\n"),
-    );
-
-    const reading = readRepsetRun(
-      "kiwi",
-      [file, "--filter", "^kiwi$", "--min-time", "1", "--min-sample-count", "1"],
-      acceptAll,
-      3,
-    );
-
-    expect(reading.callsPerSample).toBe(3);
   });
 });
 

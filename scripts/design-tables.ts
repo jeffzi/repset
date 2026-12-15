@@ -20,7 +20,7 @@ import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { REPORTS_DIR, TABLES_DIR } from "./check-coverage-fresh.js";
-import { type CommandRun, howRunEnded } from "./timing-checks/accuracy.js";
+import { type CommandRun, howRunEnded } from "./timing-checks/repset-run.js";
 
 /** The reports a set's tables read: what `task prepare-design-reports` leaves in a set. */
 const REPORT_EXTENSION = ".json.gz";

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../scripts/design/contests/run.js";
-import type { CommandRun } from "../scripts/timing-checks/accuracy.js";
+import type { CommandRun } from "../scripts/timing-checks/repset-run.js";
 import type { Report } from "../src/report.js";
 import { runToEnd } from "./run-to-end.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";

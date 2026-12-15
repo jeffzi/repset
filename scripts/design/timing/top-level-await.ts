@@ -55,7 +55,7 @@ import {
   repsetEnv,
   type RunEnd,
   unfinishedRun,
-} from "../../timing-checks/accuracy.js";
+} from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import {
   halfWidthOf,

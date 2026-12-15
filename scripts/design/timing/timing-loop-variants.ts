@@ -72,7 +72,7 @@ import {
 } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
-import type { RunEnd } from "../../timing-checks/accuracy.js";
+import type { RunEnd } from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText } from "../contests/report.js";

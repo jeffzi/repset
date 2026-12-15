@@ -6,7 +6,7 @@
 // This module registers nothing: importing `memory.bench.ts` would register its cases
 // with the built repset, so the driver and other bench files import the bodies from here. `each`
 // and `inlined` are the timing accuracy check's bodies.
-import { BODY_NAMES } from "./accuracy-bodies.js";
+import { BODY_NAMES } from "./accuracy-bodies.ts";
 
 export const MEMORY_BODY_NAMES = [...BODY_NAMES, "allocating", "setup-per-call"] as const;
 

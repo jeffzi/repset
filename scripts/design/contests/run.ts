@@ -70,7 +70,7 @@ import {
   type RunEnd,
   runEndOf,
   TS_LOADER,
-} from "../../timing-checks/accuracy.js";
+} from "../../timing-checks/repset-run.js";
 import {
   type KeptUnits,
   loadText,

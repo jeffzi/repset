@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
+import type { CommandRun } from "../../scripts/timing-checks/repset-run.js";
 import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   builtProject,

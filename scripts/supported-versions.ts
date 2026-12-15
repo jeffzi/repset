@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 
 import { parse } from "smol-toml";
 
-import type { Runtime } from "../src/measure/runtime.js";
+import type { ProcessRuntime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.js";
 import { isCount, isRecord, parsedJson, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
@@ -83,7 +83,7 @@ interface Release {
  * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
  *   fails, or lists no release.
  */
-function releasesOf(runtime: Runtime, cwd: string, run: RunCommand): Release[] {
+function releasesOf(runtime: ProcessRuntime, cwd: string, run: RunCommand): Release[] {
   const args = ["ls-remote", runtime];
   const command = `mise ${args.join(" ")}`;
   const listing = run(command, "mise", args, { cwd, env: process.env });
@@ -101,7 +101,7 @@ function releasesOf(runtime: Runtime, cwd: string, run: RunCommand): Release[] {
 }
 
 /** The newest stable release of each major of `runtime` above the supported one, as `node 27.0.0`. */
-function newMajorsOf(runtime: Runtime, releases: readonly Release[]): string[] {
+function newMajorsOf(runtime: ProcessRuntime, releases: readonly Release[]): string[] {
   const newest = new Map<number, string>();
   for (const { version, major, stable } of releases) {
     if (stable && versionStanding(runtime, version) === "newer-major") newest.set(major, version);
@@ -117,7 +117,7 @@ function newMajorsOf(runtime: Runtime, releases: readonly Release[]): string[] {
  * @returns The pinned version.
  * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
  */
-function pinnedVersion(lock: unknown, runtime: Runtime): string {
+function pinnedVersion(lock: unknown, runtime: ProcessRuntime): string {
   const firstEntry = property(property(property(lock, "tools"), runtime), 0);
   const version = property(firstEntry, "version");
   if (typeof version !== "string") throw new Error(`${LOCKFILE} pins no version of ${runtime}`);

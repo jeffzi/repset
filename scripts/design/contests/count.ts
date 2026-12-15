@@ -55,8 +55,11 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isRuntime } from "../../../src/options.js";
+import {
+  isProcessRuntime,
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+} from "../../../src/measure/runtime.js";
 import { quotedList } from "../../../src/utils.js";
 import {
   repsetArgs,
@@ -109,7 +112,7 @@ const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
 export interface CountProcess {
   readonly round: number;
   readonly count: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly caseName: string;
   readonly reportPath: string;
 }
@@ -131,7 +134,7 @@ interface CountInput extends RoundsInput {
 interface Measurement {
   /** Ascending. */
   readonly counts: readonly number[];
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly caseName: string;
 }
 
@@ -156,8 +159,8 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
   if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
   const runtime = valueOf("runtime") ?? "node";
-  if (!isRuntime(runtime)) {
-    throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${runtime}`);
+  if (!isProcessRuntime(runtime)) {
+    throw new Error(`--runtime needs ${quotedList(PROCESS_RUNTIMES, "or")}, got ${runtime}`);
   }
   const caseName = valueOf("case") ?? CASES[0];
   if (!CASE_NAMES.has(caseName)) {

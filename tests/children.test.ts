@@ -406,6 +406,20 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
     });
   });
+
+  describe("when the runtime is Chromium", () => {
+    it("throws a ConfigError naming the runtime even when PATH holds an executable for it", async () => {
+      const dir = temporaryDir("repset-chromium-");
+      copyFileSync(process.execPath, join(dir, `chromium${extname(process.execPath)}`));
+      vi.stubEnv("PATH", dir);
+      vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
+
+      const found = findRuntime("chromium", LOOKUP);
+
+      await expectConfigError(found, [/\bchromium\b/]);
+      await expect(found).rejects.not.toThrow(/--version/);
+    });
+  });
 });
 
 describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {

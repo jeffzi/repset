@@ -47,7 +47,7 @@ import { readResult } from "../../src/child-result.js";
 import { childRuntimeFlags, findRuntime, howItEnded } from "../../src/children.js";
 import { CALLS_PER_SAMPLE } from "../../src/cli/command-line.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import { RUNTIMES, type Runtime } from "../../src/measure/runtime.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import {
   type FailedResult,
@@ -78,7 +78,7 @@ import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } fro
 
 /** One scenario: a runtime, how its count is chosen, and the body both sides time. */
 export interface Scenario {
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly countMode: CountMode;
   readonly body: BodyName;
 }
@@ -142,7 +142,7 @@ const CHILD_ENTRY = join("dist", "child.js");
 /** The pairs one round of a timing check takes. */
 export const PAIRS = 12;
 
-const SCENARIOS: readonly Scenario[] = RUNTIMES.flatMap((runtime) =>
+const SCENARIOS: readonly Scenario[] = PROCESS_RUNTIMES.flatMap((runtime) =>
   COUNT_MODES.flatMap((countMode) => BODY_NAMES.map((body) => ({ runtime, countMode, body }))),
 );
 
@@ -498,7 +498,7 @@ function readRepset(scenario: Scenario): RepsetReading {
 }
 
 /** The executable each runtime's children start on. */
-type Executables = Readonly<Record<Runtime, string>>;
+type Executables = Readonly<Record<ProcessRuntime, string>>;
 
 /**
  * Finds each runtime's executable with repset's own lookup, so the baseline child of a scenario

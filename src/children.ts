@@ -8,7 +8,7 @@ import { extname, join } from "node:path";
 
 import type { ChildError, ChildRequest, Failed } from "./child-protocol.js";
 import { isFailed, type Mode, readResult, type ResultByMode } from "./child-result.js";
-import { type Runtime, runningRuntime } from "./measure/runtime.js";
+import { type ProcessRuntime, type Runtime, runningRuntime } from "./measure/runtime.js";
 import { ConfigError, failedWith } from "./options.js";
 import { RESULT_FD } from "./result-fd.js";
 import { unsupportedVersion, versionStanding } from "./supported-versions.js";
@@ -108,7 +108,8 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  * @param options - How long the version probe may run, and the stop signal that kills it.
  * @returns The executable and the version it reports, without a leading `v`, or `undefined` when
  *   the stop signal killed the probe; a lookup with no stop signal always finds one.
- * @throws {@link ConfigError} When no executable for `runtime` is on `PATH`, or its probe exits
+ * @throws {@link ConfigError} When `runtime` is `chromium`, which runs as no executable repset
+ *   starts yet, or when no executable for `runtime` is on `PATH`, or its probe exits
  *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing, or when
  *   the version is older than the oldest supported one, is a newer major while
  *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers.
@@ -126,6 +127,8 @@ export async function findRuntime(
   runtime: Runtime,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined> {
+  // Checked before PATH: a `chromium` executable found there is never the runtime repset runs.
+  if (runtime === "chromium") throw new ConfigError("repset cannot run cases on chromium yet");
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
     if (version === undefined) throw new Error(`process.versions holds no ${runtime} version`);
@@ -146,7 +149,7 @@ export async function findRuntime(
  * @throws {@link ConfigError} When the version is older than the oldest supported one, is a newer
  *   major while the variable is unset, or does not start with three numbers.
  */
-function checkedRuntime(found: FoundRuntime): FoundRuntime {
+function checkedRuntime(found: FoundRuntime & { readonly runtime: ProcessRuntime }): FoundRuntime {
   const { runtime, executable, version } = found;
   const standing = versionStanding(runtime, version);
   if (standing === "unreadable") {

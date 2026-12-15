@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { type Case, measure, MeasureError, summarize } from "../../src/measure/measure.js";
+import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
 import { trappedProxy } from "../thrown-values.js";
@@ -886,5 +887,28 @@ describe("summarize", () => {
       mean: 2_500_000,
       sampleCount: 4,
     });
+  });
+});
+
+describe("runningRuntime", () => {
+  it.each<{ why: string; globals: Readonly<Record<string, unknown>>; runtime: Runtime }>([
+    { why: "a Bun global beside Node's process", globals: { Bun: {} }, runtime: "bun" },
+    {
+      why: "a window and a document beside Node's process",
+      globals: { window: {}, document: {} },
+      runtime: "node",
+    },
+    {
+      why: "a process with no Node version",
+      globals: { process: { versions: {} } },
+      runtime: "chromium",
+    },
+    { why: "no process", globals: { process: undefined }, runtime: "chromium" },
+  ])("names $runtime under $why", ({ globals, runtime }) => {
+    for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+
+    const running = runningRuntime();
+
+    expect(running).toBe(runtime);
   });
 });

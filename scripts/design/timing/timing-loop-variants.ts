@@ -65,8 +65,11 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isRuntime } from "../../../src/options.js";
+import {
+  isProcessRuntime,
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+} from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../timing-checks/accuracy.js";
@@ -207,7 +210,7 @@ const REPSET = "repset";
 interface MeasurePlan {
   readonly bodies: readonly string[];
   readonly variants: readonly string[];
-  readonly runtimes: readonly Runtime[];
+  readonly runtimes: readonly ProcessRuntime[];
 }
 
 /** The measures, by the name `--measure` takes. */
@@ -220,17 +223,17 @@ const MEASURES = {
   empty: {
     bodies: ["walk-objects", "square-roots"],
     variants: [REPSET, "after-body"],
-    runtimes: RUNTIMES,
+    runtimes: PROCESS_RUNTIMES,
   },
   order: {
     bodies: ["walk-objects", "square-roots"],
     variants: [REPSET, "empty-first", "collection-first"],
-    runtimes: RUNTIMES,
+    runtimes: PROCESS_RUNTIMES,
   },
   growth: {
     bodies: ["under-step", "part-step"],
     variants: ["10", "100", "1000"],
-    runtimes: RUNTIMES,
+    runtimes: PROCESS_RUNTIMES,
   },
 } as const satisfies Record<string, MeasurePlan>;
 
@@ -248,12 +251,12 @@ const TABLES = ["processes", "estimates", "slow-counts", "steps", "growth", "rej
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name as `keptFile` writes it: a change to `keptFile` changes this pattern. */
-const KEPT_FILE = new RegExp(`^(?:${RUNTIMES.join("|")})-.+\\.jsonl$`, "u");
+const KEPT_FILE = new RegExp(`^(?:${PROCESS_RUNTIMES.join("|")})-.+\\.jsonl$`, "u");
 
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface VariantProcess {
   readonly round: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly measure: MeasureName;
   readonly body: string;
   readonly variant: string;
@@ -280,7 +283,7 @@ interface Measurement {
 
 /** One kept line: a process of an accepted round, read or failed. */
 interface KeptLine extends VariantReading {
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly error: string | null;
   /** Present on a `growth` line alone, `null` when the process failed. */
   readonly growth?: Growth | null;
@@ -293,11 +296,16 @@ function isMeasure(name: string): name is MeasureName {
   return Object.hasOwn(MEASURES, name);
 }
 
-function keptFile(runtime: Runtime, body: string, variant: string): string {
+function keptFile(runtime: ProcessRuntime, body: string, variant: string): string {
   return `${runtime}-${body}-${variant}.jsonl`;
 }
 
-function processName(round: number, runtime: Runtime, body: string, variant: string): string {
+function processName(
+  round: number,
+  runtime: ProcessRuntime,
+  body: string,
+  variant: string,
+): string {
   return `round ${String(round)}, ${runtime}, ${body}, ${variant}`;
 }
 
@@ -423,7 +431,7 @@ function keptIdentityOf(
     property(value, key),
   );
   if (!isCount(round, 1)) return undefined;
-  if (typeof runtime !== "string" || !isRuntime(runtime)) return undefined;
+  if (typeof runtime !== "string" || !isProcessRuntime(runtime)) return undefined;
   if (typeof body !== "string" || typeof variant !== "string") return undefined;
   return keptFile(runtime, body, variant) === name ? { round, runtime, body, variant } : undefined;
 }

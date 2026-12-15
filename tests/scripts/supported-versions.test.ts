@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { listVersions, reportResults, runScript } from "../../scripts/supported-versions.js";
 import type { Plan, Report, RunCommand } from "../../scripts/supported-versions.js";
-import type { Runtime } from "../../src/measure/runtime.js";
+import type { ProcessRuntime } from "../../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../../src/supported-versions.js";
 import { errorOf } from "../error-of.js";
 import { temporaryProject } from "../temporary-dir.js";
@@ -21,7 +21,7 @@ const OLDEST_BUN = SUPPORTED_VERSIONS.bun.oldest.join(".");
 const PINNED = { node: `${NODE_MAJOR}.80.1`, bun: `${BUN_MAJOR}.90.2` };
 
 /** The releases mise lists when no major above the supported one has any. */
-const SUPPORTED_ONLY: Readonly<Record<Runtime, readonly string[]>> = {
+const SUPPORTED_ONLY: Readonly<Record<ProcessRuntime, readonly string[]>> = {
   node: [`${NODE_MAJOR - 1}.9.0`, OLDEST_NODE, PINNED.node, `${NODE_MAJOR}.81.0`],
   bun: ["0.0.0-9", OLDEST_BUN, PINNED.bun, `${BUN_MAJOR}.91.0`],
 };
@@ -35,7 +35,9 @@ function rootPinning(tools: Readonly<Record<string, string>>): string {
 }
 
 /** A mise whose `ls-remote` prints the releases of {@link SUPPORTED_ONLY}, or those `releases` gives. */
-function miseListing(releases: Partial<Record<Runtime, readonly string[]>> = {}): RunCommand {
+function miseListing(
+  releases: Partial<Record<ProcessRuntime, readonly string[]>> = {},
+): RunCommand {
   const listed = { ...SUPPORTED_ONLY, ...releases };
   return (_subject, _command, args) => {
     const runtime = args.at(-1) === "node" ? "node" : "bun";
@@ -116,7 +118,7 @@ describe("listVersions", () => {
   });
 
   describe("when a release list cannot be used", () => {
-    it.each<{ when: string; runtime: Runtime; status: number; stdout: string }>([
+    it.each<{ when: string; runtime: ProcessRuntime; status: number; stdout: string }>([
       { when: "mise fails", runtime: "node", status: 1, stdout: `${PINNED.node}\n` },
       { when: "it holds no release", runtime: "bun", status: 0, stdout: "\n" },
     ])("throws naming the command when $when", ({ runtime, status, stdout }) => {

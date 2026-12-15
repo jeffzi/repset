@@ -46,7 +46,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { ALPHA, hodgesLehmann, signedRankP } from "../../../src/judge.js";
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
 import { aligned, pText, valueAt } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import {
@@ -119,14 +119,14 @@ type TableName = (typeof TABLES)[number];
  * once the set is prepared for publishing.
  */
 const REPORT_FILE = new RegExp(
-  `^round-(\\d+)-(${RUNTIMES.join("|")})-(?:plain|waiting)\\.json(?:\\.gz)?$`,
+  `^round-(\\d+)-(${PROCESS_RUNTIMES.join("|")})-(?:plain|waiting)\\.json(?:\\.gz)?$`,
   "u",
 );
 
 /** One process of the comparison: its round, what it runs, and where its report goes. */
 export interface AwaitProcess {
   readonly round: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly file: FileName;
   readonly reportPath: string;
 }
@@ -147,7 +147,7 @@ interface AwaitInput extends RoundsInput {
 
 interface Measurement {
   /** In the order given, each different. */
-  readonly runtimes: readonly Runtime[];
+  readonly runtimes: readonly ProcessRuntime[];
 }
 
 /** One comparison: the waiting file over the plain one in one cell, at the joint `level`. */
@@ -159,11 +159,11 @@ interface Comparison {
   readonly interval: readonly [number, number] | undefined;
 }
 
-function reportFile(round: number, runtime: Runtime, file: FileName): string {
+function reportFile(round: number, runtime: ProcessRuntime, file: FileName): string {
   return `${roundName(round)}-${runtime}-${file}.json`;
 }
 
-function processName(round: number, runtime: Runtime, file: FileName): string {
+function processName(round: number, runtime: ProcessRuntime, file: FileName): string {
   return `round ${String(round)}, ${runtime}, ${file}`;
 }
 
@@ -177,7 +177,7 @@ function processName(round: number, runtime: Runtime, file: FileName): string {
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   checkRounds(valueOf("rounds"));
-  return { runtimes: runtimesOf(valueOf("runtime") ?? RUNTIMES.join(",")) };
+  return { runtimes: runtimesOf(valueOf("runtime") ?? PROCESS_RUNTIMES.join(",")) };
 }
 
 /**
@@ -244,14 +244,15 @@ async function measureRound(
 function keptReadings(dir: string): VariantReading[] {
   const keptRuntimes = new Set(readdirSync(dir).map((entry) => REPORT_FILE.exec(entry)?.[2]));
   const rounds = roundsIn(dir, REPORT_FILE);
-  const reports = RUNTIMES.filter((runtime) => keptRuntimes.has(runtime)).flatMap((runtime) =>
-    FILES.flatMap((file) =>
-      rounds.map((round) => {
-        const reportPath = keptReportPath(dir, reportFile(round, runtime, file));
-        const medians = mediansOf(processName(round, runtime, file), reportPath, { status: 0 });
-        return { round, runtime, file, medians };
-      }),
-    ),
+  const reports = PROCESS_RUNTIMES.filter((runtime) => keptRuntimes.has(runtime)).flatMap(
+    (runtime) =>
+      FILES.flatMap((file) =>
+        rounds.map((round) => {
+          const reportPath = keptReportPath(dir, reportFile(round, runtime, file));
+          const medians = mediansOf(processName(round, runtime, file), reportPath, { status: 0 });
+          return { round, runtime, file, medians };
+        }),
+      ),
   );
   return BODIES.flatMap((body, index) =>
     reports.map(({ round, runtime, file, medians }) => ({

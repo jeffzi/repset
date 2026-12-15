@@ -19,8 +19,12 @@ import {
 import { join, resolve, sep } from "node:path";
 
 import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/children.js";
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { DEFAULT_TIMEOUT, isRuntime } from "../../../src/options.js";
+import {
+  isProcessRuntime,
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+} from "../../../src/measure/runtime.js";
+import { DEFAULT_TIMEOUT } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, runEndOf, TS_LOADER } from "../../timing-checks/accuracy.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
@@ -65,10 +69,10 @@ export function inRoundOrder<Item>(items: readonly Item[], round: number): reado
  * @returns The runtimes, in the order given.
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
-export function runtimesOf(text: string): Runtime[] {
+export function runtimesOf(text: string): ProcessRuntime[] {
   return distinctOption("--runtime", text, (name) => {
-    if (!isRuntime(name)) {
-      throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${name}`);
+    if (!isProcessRuntime(name)) {
+      throw new Error(`--runtime needs ${quotedList(PROCESS_RUNTIMES, "or")}, got ${name}`);
     }
     return name;
   });
@@ -361,7 +365,7 @@ export function setAsideUnaccepted(dir: string): void {
  * @throws Error naming the process when it cannot start, and the error the runtime lookup throws
  *   when it cannot resolve `runtime`, for every child of that runtime.
  */
-type RunChild = (runtime: Runtime, args: readonly string[], name: string) => Promise<RunEnd>;
+type RunChild = (runtime: ProcessRuntime, args: readonly string[], name: string) => Promise<RunEnd>;
 
 /**
  * A series' child runner: it starts each child on the executable `find` resolves for its runtime,
@@ -374,7 +378,7 @@ type RunChild = (runtime: Runtime, args: readonly string[], name: string) => Pro
  * @returns The runner.
  */
 export function childRunner(find: typeof findRuntime = findRuntime): RunChild {
-  const lookups = new Map<Runtime, Promise<FoundRuntime>>();
+  const lookups = new Map<ProcessRuntime, Promise<FoundRuntime>>();
   return async (runtime, args, name) => {
     let lookup = lookups.get(runtime);
     if (lookup === undefined) {

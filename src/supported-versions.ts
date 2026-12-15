@@ -5,7 +5,7 @@
  * so a runtime too old for the rest of repset must still load this one: it imports nothing at
  * runtime, and holds no syntax or built-in newer than Node 14.8.
  */
-import type { Runtime } from "./measure/runtime.js";
+import type { ProcessRuntime } from "./measure/runtime.js";
 
 type Release = readonly [major: number, minor: number, patch: number];
 
@@ -15,7 +15,7 @@ interface SupportedRange {
   readonly newestMajor: number;
 }
 
-export const SUPPORTED_VERSIONS: Readonly<Record<Runtime, SupportedRange>> = {
+export const SUPPORTED_VERSIONS: Readonly<Record<ProcessRuntime, SupportedRange>> = {
   node: { oldest: [26, 0, 0], newestMajor: 26 },
   bun: { oldest: [1, 4, 0], newestMajor: 1 },
 };
@@ -31,7 +31,7 @@ type Standing = "older" | "supported" | "newer-major" | "unreadable";
  * @returns `"older"` below the oldest supported version, `"newer-major"` above the newest supported
  *   major, `"unreadable"` when `version` does not start with three numbers, `"supported"` otherwise.
  */
-export function versionStanding(runtime: Runtime, version: string): Standing {
+export function versionStanding(runtime: ProcessRuntime, version: string): Standing {
   const numbers = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (numbers === null) return "unreadable";
   const { oldest, newestMajor } = SUPPORTED_VERSIONS[runtime];
@@ -55,7 +55,11 @@ function isBefore(release: Release, other: Release): boolean {
  * @param executable - The executable that reports it.
  * @returns The message, without a `repset:` prefix or a final newline.
  */
-export function unsupportedVersion(runtime: Runtime, version: string, executable: string): string {
+export function unsupportedVersion(
+  runtime: ProcessRuntime,
+  version: string,
+  executable: string,
+): string {
   const { oldest, newestMajor } = SUPPORTED_VERSIONS[runtime];
   const supported = `${runtime} ${oldest.join(".")} or later, before ${newestMajor + 1}.0.0`;
   return `${runtime} ${version} (${executable}) is not supported; repset needs ${supported}`;

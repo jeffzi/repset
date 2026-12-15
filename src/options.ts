@@ -257,11 +257,6 @@ function checkedInclude(value: unknown): readonly string[] {
   return globs.filter((glob) => typeof glob === "string");
 }
 
-/** Whether `value` names a runtime repset runs on. */
-export function isRuntime(value: unknown): value is Runtime {
-  return RUNTIMES.some((runtime) => runtime === value);
-}
-
 /** Checks an option that lists at least one of `accepted`, each a `noun`, and none twice. */
 function checkedNames<T extends string>(
   option: string,

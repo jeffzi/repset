@@ -369,6 +369,24 @@ describe("run", () => {
       });
     });
 
+    it("gives results on Chromium when Bun is also given", async () => {
+      const started: string[] = [];
+
+      const report = await runHere({
+        runtimes: ["bun", "chromium"],
+        measure: ["memory", "retained"],
+        startChild: listingStarter([APPLE], (request, { runtime }) => {
+          started.push(runtime);
+          return answered(request);
+        }),
+      });
+
+      expect({
+        started,
+        results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
+      }).toStrictEqual({ started: ["chromium"], results: ["apple chromium"] });
+    });
+
     it("lists a runtime it starts no measuring child on in the options", async () => {
       const report = await runHere({
         runtimes: ["bun", "node"],

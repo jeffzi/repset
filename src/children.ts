@@ -10,15 +10,13 @@ import type { ChildError, ChildRequest, Failed } from "./child-protocol.js";
 import { isFailed, type Mode, readResult, type ResultByMode } from "./child-result.js";
 import { type ProcessRuntime, type Runtime, runningRuntime } from "./measure/runtime.js";
 import { ConfigError, failedWith } from "./options.js";
+import { OutputTail } from "./output-tail.js";
 import { RESULT_FD } from "./result-fd.js";
 import { unsupportedVersion, versionStanding } from "./supported-versions.js";
 import { describe } from "./utils.js";
 
 /** The child entry beside this module, with its extension: `child.js` built, `child.ts` from source. */
 const CHILD_ENTRY = join(import.meta.dirname, `child${extname(import.meta.filename)}`);
-
-/** How much of the child's stdout and stderr an outcome keeps, from the end. */
-const OUTPUT_TAIL_BYTES = 16 * 1024;
 
 /**
  * How long to wait for a spawned process's pipes to close once it exited. A process it started can
@@ -29,6 +27,7 @@ const CLOSE_GRACE_MS = 250;
 /** A runtime children can start on: the executable to spawn and the version it reports. */
 export interface FoundRuntime {
   readonly runtime: Runtime;
+  /** The executable to spawn; for Chromium, the name of the build Playwright launches. */
   readonly executable: string;
   readonly version: string;
 }
@@ -41,13 +40,13 @@ export interface StartOptions {
   readonly nodeImport: string | undefined;
   /** Kills the child when it fires; the call then ends as stopped. */
   readonly signal?: AbortSignal | undefined;
-  /** The file to start in place of the child entry beside this module. */
+  /** The file to start in place of the child entry, or for Chromium the page entry, beside this module. */
   readonly entry?: string | undefined;
 }
 
 /** What every outcome carries beside its status. */
 interface Captured {
-  /** The last {@link OUTPUT_TAIL_BYTES} bytes of the child's stdout and stderr, merged in the order their chunks arrived. */
+  /** The end of the child's stdout and stderr that an {@link OutputTail} keeps, merged in the order their chunks arrived. */
   readonly output: string;
 }
 
@@ -101,18 +100,19 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  * Finds the executable a runtime's children start on, and its version.
  *
  * The runtime the parent runs on is its own executable, with the version from `process.versions`.
- * The other one is looked up by name on `PATH` and probed with `--version`, which is killed at
- * `timeout` or when `signal` fires.
+ * Bun is looked up by name on `PATH` and probed with `--version`, which is killed at `timeout` or
+ * when `signal` fires. Chromium is the build Playwright launches, launched once to read its version.
  *
  * @param runtime - The runtime to find.
- * @param options - How long the version probe may run, and the stop signal that kills it.
+ * @param options - How long the version probe or the launch may run, and the stop signal that ends
+ *   it.
  * @returns The executable and the version it reports, without a leading `v`, or `undefined` when
- *   the stop signal killed the probe; a lookup with no stop signal always finds one.
- * @throws {@link ConfigError} When `runtime` is `chromium`, which runs as no executable repset
- *   starts yet, or when no executable for `runtime` is on `PATH`, or its probe exits
+ *   the stop signal ended the probe or the launch; a lookup with no stop signal always finds one.
+ * @throws {@link ConfigError} When no executable for `runtime` is on `PATH`, or its probe exits
  *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing, or when
  *   the version is older than the oldest supported one, is a newer major while
- *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers.
+ *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For Chromium, when
+ *   its build is not installed, does not start, or runs past `timeout` while it launches.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on.
  */
 export function findRuntime(
@@ -127,8 +127,8 @@ export async function findRuntime(
   runtime: Runtime,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined> {
-  // Checked before PATH: a `chromium` executable found there is never the runtime repset runs.
-  if (runtime === "chromium") throw new ConfigError("repset cannot run cases on chromium yet");
+  // Checked before PATH: a `chromium` executable found there is never the build repset launches.
+  if (runtime === "chromium") return (await import("./chromium.js")).findChromium(options);
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
     if (version === undefined) throw new Error(`process.versions holds no ${runtime} version`);
@@ -248,36 +248,9 @@ async function probeVersion(
 // Child process and output capture
 // ---------------------------------------------------------------------------
 
-/** Keeps the end of what a child prints, as the text each stream decodes to. */
-class OutputTail {
-  #kept = "";
-
-  /** The last {@link OUTPUT_TAIL_BYTES} bytes kept, cut forward to a character boundary. */
-  text(): string {
-    const kept = Buffer.from(this.#kept, "utf8");
-    let start = Math.max(0, kept.length - OUTPUT_TAIL_BYTES);
-    // A UTF-8 continuation byte is 0b10xxxxxx; the cut moves past the rest of a split character.
-    while (start > 0 && ((kept[start] ?? 0) & 0xc0) === 0x80) start += 1;
-    return kept.toString("utf8", start);
-  }
-
-  /**
-   * Keeps what a stream decoded, dropping the units before the last {@link OUTPUT_TAIL_BYTES}.
-   *
-   * The drop only bounds the memory a loud child holds. Each UTF-16 unit of decoded text takes at
-   * least one UTF-8 byte, so the units kept hold every byte {@link OutputTail.text} returns. A
-   * surrogate pair the drop splits falls before that method's own cut.
-   *
-   * @param text - What the stream decoded since the last call.
-   */
-  add(text: string): void {
-    this.#kept = (this.#kept + text).slice(-OUTPUT_TAIL_BYTES);
-  }
-}
-
 /**
  * Starts the child entry on one runtime with one request, in this process's working directory, and
- * reads back its result.
+ * reads back its result. On Chromium, a fresh browser page answers it instead.
  *
  * Nothing the child prints reaches this process's stdout or stderr.
  *
@@ -287,16 +260,19 @@ class OutputTail {
  *   signal, and the file to start in place of the child entry.
  * @returns The child's result, the child's own failure, a failure in phase `child` when it left no
  *   result that answers `request`, could not start or ran past `timeout`, or a stop when `signal`
- *   fired while it ran. Each carries the last {@link OUTPUT_TAIL_BYTES} bytes the child printed. A
+ *   fired while it ran. Each carries the end of what the child printed, as an {@link OutputTail} keeps it. A
  *   result line the child wrote stands however the child then ended, unless the caller's signal
  *   stopped it.
- * @throws Error What starting the process throws, such as an argument `spawn` rejects.
+ * @throws Error What starting the process throws, such as an argument `spawn` rejects, or, on
+ *   Chromium, when the page server cannot start.
  */
 export async function startChild<R extends ChildRequest>(
   runtime: FoundRuntime,
   request: R,
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
+  if (runtime.runtime === "chromium")
+    return (await import("./chromium.js")).startPage(request, options);
   const { nodeImport, entry = CHILD_ENTRY } = options;
   const tail = new OutputTail();
   const resultChunks: Buffer[] = [];

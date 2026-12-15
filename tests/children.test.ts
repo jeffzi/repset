@@ -406,20 +406,6 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
     });
   });
-
-  describe("when the runtime is Chromium", () => {
-    it("throws a ConfigError naming the runtime even when PATH holds an executable for it", async () => {
-      const dir = temporaryDir("repset-chromium-");
-      copyFileSync(process.execPath, join(dir, `chromium${extname(process.execPath)}`));
-      vi.stubEnv("PATH", dir);
-      vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
-
-      const found = findRuntime("chromium", LOOKUP);
-
-      await expectConfigError(found, [/\bchromium\b/]);
-      await expect(found).rejects.not.toThrow(/--version/);
-    });
-  });
 });
 
 describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -608,6 +594,16 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
 
       expect(outcome).toMatchObject(THREE_CASES_LISTED);
+    });
+
+    it("fails in phase child when an error nothing catches follows the case on Node", async () => {
+      const outcome = await startBuiltChild(
+        NODE,
+        { mode: "once", file: fixturePath("page", "uncaught.ts"), id: "timer" },
+        { timeout: KILL_AFTER_MS, nodeImport: undefined },
+      );
+
+      expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
     });
   });
 

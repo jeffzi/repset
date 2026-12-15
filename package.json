@@ -1,7 +1,7 @@
 {
   "name": "repset",
   "version": "0.4.0",
-  "description": "repset times synchronous JavaScript and TypeScript functions on Node and Bun.",
+  "description": "repset times synchronous JavaScript and TypeScript functions on Node, Bun and Chromium.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -24,7 +24,8 @@
     "@jeffzi/epaulettes": "^0.2.0",
     "commander": "^15.1.0",
     "es-module-lexer": "^3.0.5",
-    "import-meta-resolve": "^4.2.0"
+    "import-meta-resolve": "^4.2.0",
+    "playwright-core": "1.66.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.0",

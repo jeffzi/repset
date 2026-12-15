@@ -1,6 +1,6 @@
 /**
- * Reading a child's result: the one line it writes on file descriptor {@link RESULT_FD}, checked
- * against the shape its request's mode asks for.
+ * Reading a child's result: the one line a process writes on file descriptor {@link RESULT_FD}, or
+ * the value a page answers with, checked against the shape its request's mode asks for.
  */
 import type {
   ChildPhase,
@@ -17,7 +17,7 @@ import type { SamplingReport, Statistics } from "./measure/measure.js";
 import { RESULT_FD } from "./result-fd.js";
 import { isRecord, thrownMessage } from "./utils.js";
 
-/** How much of a result line that does not answer its request a failure message quotes. */
+/** How much of a result that does not answer its request a failure message quotes. */
 const QUOTED_LINE_CHARS = 200;
 
 export type Mode = ChildRequest["mode"];
@@ -104,6 +104,21 @@ export function readResult<R extends ChildRequest>(
   } catch (error) {
     return `its result line is not JSON: ${thrownMessage(error)}`;
   }
+  return checkResult(value, request);
+}
+
+/**
+ * Checks a result a child or a page answered with, once it is a value.
+ *
+ * @param value - The result.
+ * @param request - The request it answers: its mode sets the shape the result must have, and a
+ *   measurement must answer its `time`, `memory` and `retained`.
+ * @returns The result, or what was wrong with it.
+ */
+export function checkResult<R extends ChildRequest>(
+  value: unknown,
+  request: R,
+): ResultByMode[R["mode"]] | Failed | string {
   if (isFailed(value)) return value;
   const answers: { readonly [K in Mode]: (value: unknown) => value is ResultByMode[K] } = {
     list: isListed,
@@ -114,7 +129,9 @@ export function readResult<R extends ChildRequest>(
   const mode: R["mode"] = request.mode;
   const answer = answers[mode];
   if (answer(value)) return value;
-  return `its result line does not answer a ${mode} request: ${line.slice(0, QUOTED_LINE_CHARS)}`;
+  // `JSON.stringify` returns `undefined`, not text, for `undefined`, which a page can answer with.
+  const quoted = value === undefined ? "undefined" : JSON.stringify(value);
+  return `its result does not answer a ${mode} request: ${quoted.slice(0, QUOTED_LINE_CHARS)}`;
 }
 
 /** Whether `value` is an object whose every `keys` field is a number. */

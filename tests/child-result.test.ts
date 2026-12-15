@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
-import { readResult } from "../src/child-result.js";
+import { checkResult, readResult } from "../src/child-result.js";
 import { errorOf } from "./error-of.js";
 import {
   failureLine,
@@ -312,5 +312,21 @@ describe("readResult", () => {
 
       expect(result).toStrictEqual(expect.stringMatching(/\{"status":"ok","pear":"x{177}$/u));
     });
+  });
+});
+
+describe("checkResult", () => {
+  it("returns a value that answers its request", () => {
+    const listing = { status: "ok", cases: [LISTED_APPLE] };
+
+    const result = checkResult(listing, LIST);
+
+    expect(result).toStrictEqual(listing);
+  });
+
+  it("returns what is wrong with a value that does not answer its request", () => {
+    const result = checkResult({ status: "ok", cases: [LISTED_APPLE] }, ONCE);
+
+    expect(result).toStrictEqual(expect.any(String));
   });
 });

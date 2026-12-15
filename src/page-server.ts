@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Import, StaticImport } from "es-module-lexer";
 
 import { type ModuleTools, moduleTools } from "./module-tools.js";
-import { isRecord, thrownMessage } from "./utils.js";
+import { isRecord, nextTurn, thrownMessage } from "./utils.js";
 
 /** The path prefix of every file URL, which leaves the rest of the server's paths free. */
 const FILES = "/@fs";
@@ -78,6 +78,8 @@ export interface PageServerOptions {
   readonly file: string;
   /** The working directory, whose files the page may fetch. */
   readonly cwd: string;
+  /** A module the page imports beside the benchmark file, served wherever it lies. */
+  readonly entry?: string | undefined;
 }
 
 /** A server on the loopback address that sends a benchmark file and its imports to a page, unbundled. */
@@ -111,7 +113,7 @@ export interface PageServer {
    *   server's file URLs.
    */
   locate(url: string, line: number, column: number): SourceLocation | undefined;
-  /** Stops the server and ends its open connections. */
+  /** Stops the server and ends its open connections; it resolves once the port is released. */
   close(): Promise<void>;
 }
 
@@ -227,6 +229,16 @@ function checkStaticTarget(entry: StaticImport, target: string, importer: string
   throw new LoadError(target, importer, NOT_JAVASCRIPT_CAUSE);
 }
 
+/**
+ * The document the page opens before it imports anything: empty, with an icon of its own, so the
+ * browser asks for no `/favicon.ico` and logs no 404 into the page's output.
+ */
+const PAGE: Answer = {
+  status: 200,
+  type: CONTENT_TYPES[".html"] ?? TEXT,
+  body: '<!doctype html><link rel="icon" href="data:,">',
+};
+
 function empty(status: number): Answer {
   return { status, type: TEXT, body: "" };
 }
@@ -249,7 +261,11 @@ class Site {
     this.host = `${LOOPBACK}:${String(port)}`;
     this.origin = `http://${this.host}`;
     this.roots = new Set([realOrSelf(options.cwd), realOrSelf(dirname(options.file))]);
-    this.served = new Set([realOrSelf(options.file)]);
+    this.served = new Set(
+      [options.file, options.entry].flatMap((file) =>
+        file === undefined ? [] : [realOrSelf(file)],
+      ),
+    );
   }
 
   urlOf(file: string): string {
@@ -279,6 +295,7 @@ class Site {
 
   async respond(request: IncomingMessage): Promise<Answer> {
     if (request.headers.host !== this.host) return empty(403);
+    if (new URL(request.url ?? "/", this.origin).pathname === "/") return PAGE;
     const path = pathOf(request.url ?? "/");
     if (path === undefined) return empty(404);
     const destination = request.headers["sec-fetch-dest"];
@@ -490,6 +507,9 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
       });
       server.closeAllConnections();
       await closed;
+      // The close callback runs before the event loop releases the listening handle, which it does
+      // in the loop's close phase; a timer fires only after that phase.
+      await nextTurn();
     },
   };
 }

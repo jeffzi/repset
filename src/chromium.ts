@@ -1,0 +1,377 @@
+/**
+ * The parent side of a Chromium page: finding the browser build Playwright launches, and running one
+ * request in a fresh browser, page and page server.
+ *
+ * `children` imports this module only when a run selects Chromium, and this module imports
+ * `playwright-core` only when it launches, so a run without Chromium loads neither.
+ */
+import { readFile } from "node:fs/promises";
+import { extname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+
+import type { Browser, BrowserType, CDPSession, LaunchOptions, Page } from "playwright-core";
+
+import type { ChildError, ChildRequest } from "./child-protocol.js";
+import { checkResult, isFailed } from "./child-result.js";
+import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "./children.js";
+import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
+import { SAMPLE_LOOP } from "./measure/memory-pairs.js";
+import { ConfigError } from "./options.js";
+import { OutputTail } from "./output-tail.js";
+import { type PageServer, startPageServer } from "./page-server.js";
+import { property, thrownMessage } from "./utils.js";
+
+/** The page entry beside this module, with its extension: `page.js` built, `page.ts` from source. */
+const PAGE_ENTRY = join(import.meta.dirname, `page${extname(import.meta.filename)}`);
+
+/** The browser build Playwright launches headless, as its install command names it. */
+const BUILD = "chromium-headless-shell";
+
+/**
+ * Playwright handles none of these signals: it would close the browser and end this process itself,
+ * and the run would never write its interrupted report. `--expose-gc` gives `measure` its collector.
+ */
+const LAUNCH: LaunchOptions = {
+  handleSIGINT: false,
+  handleSIGTERM: false,
+  handleSIGHUP: false,
+  args: ["--js-flags=--expose-gc"],
+};
+
+/** Playwright's launch error for a build that is not installed, naming the path it looked at. */
+const MISSING_BUILD = /Executable doesn't exist at (.+)$/mu;
+
+/** A position in a module the page server sent, as a stack names it: the URL, line and column. */
+const SERVED_POSITION = /(https?:\/\/[^\s()]+):(\d+):(\d+)/gu;
+
+type Bounded<T> =
+  | { readonly kind: "done"; readonly value: T }
+  | { readonly kind: "failed"; readonly error: unknown }
+  | { readonly kind: "timeout"; readonly timeout: number }
+  | { readonly kind: "stopped" };
+
+// ---------------------------------------------------------------------------
+// Runtime lookup
+// ---------------------------------------------------------------------------
+
+/**
+ * Finds the Chromium build Playwright launches, by launching it once.
+ *
+ * @param options - How long the launch may take, and the stop signal that ends it.
+ * @returns The build and the version the browser reports, or `undefined` when the stop signal fired
+ *   first.
+ * @throws {@link ConfigError} When the build is not installed, naming the command that installs
+ *   it, when it does not start, with Playwright's reason, or when the launch runs past `timeout`.
+ */
+export async function findChromium(options: LookupOptions): Promise<FoundRuntime | undefined> {
+  if (options.signal?.aborted === true) return undefined;
+  const launching = launch(options.timeout);
+  const ended = await bounded(launching, options);
+  await closeLate(launching);
+  if (ended.kind === "done")
+    return { runtime: "chromium", executable: BUILD, version: ended.value.version() };
+  if (ended.kind === "stopped") return undefined;
+  if (ended.kind === "timeout") {
+    throw new ConfigError(`Chromium did not start within its ${String(ended.timeout)} ms timeout`);
+  }
+  throw await launchError(ended.error);
+}
+
+// ---------------------------------------------------------------------------
+// Running a request in a page
+// ---------------------------------------------------------------------------
+
+/**
+ * Runs one request in a fresh browser and page, which a fresh page server feeds the benchmark file.
+ *
+ * @param request - What the page is asked to do.
+ * @param options - The request's timeout, the caller's stop signal, and the file the page imports
+ *   in place of the page entry beside this module.
+ * @returns The page's result or its own failure, a failure in phase `child` when the page gave no
+ *   result that answers `request`, the browser could not start or died, or the request ran past
+ *   `timeout`, or a stop when `signal` fired. Each carries the last bytes the page logged and of the
+ *   errors nothing caught in it. A failure in `load` carries the page server's reasons when it
+ *   could not send a module, and every stack names source files by their `file:` URL.
+ * @throws Error When the page server cannot start.
+ */
+export async function startPage<R extends ChildRequest>(
+  request: R,
+  options: StartOptions,
+): Promise<Outcome<R["mode"]>> {
+  const tail = new OutputTail();
+  if (options.signal?.aborted === true) return { status: "stopped", output: tail.text() };
+  const entry = options.entry ?? PAGE_ENTRY;
+  const server = await startPageServer({ file: request.file, cwd: process.cwd(), entry });
+  const launching = launch(options.timeout);
+  try {
+    const ended = await bounded(answered({ launching, server, entry, request, tail }), options);
+    // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
+    await closeLate(launching);
+    return pageOutcome(ended, request, server, tail.text());
+  } finally {
+    await closeLate(launching);
+    await server.close();
+  }
+}
+
+/**
+ * How long past the caller's timeout Playwright's own launch timeout ends a launch that hangs. The
+ * caller's bound must end the wait first, so a timeout reads as one; Playwright's only frees the
+ * launch afterwards.
+ */
+const LAUNCH_GRACE_MS = 1000;
+
+/**
+ * When each launched browser is gone: Playwright says so once it removed the browser's profile
+ * directory, which it also does, in the background, for a browser that died.
+ */
+const disconnections = new WeakMap<Browser, Promise<void>>();
+
+/** Launches the build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds. */
+async function launch(timeout: number): Promise<Browser> {
+  const playwright: { chromium: BrowserType } = await import("playwright-core");
+  const browser = await playwright.chromium.launch({
+    ...LAUNCH,
+    timeout: timeout + LAUNCH_GRACE_MS,
+  });
+  disconnections.set(
+    browser,
+    new Promise((resolve) => {
+      browser.once("disconnected", () => {
+        resolve();
+      });
+    }),
+  );
+  return browser;
+}
+
+/** Closes the browser a launch started, once it settled, and waits until it is gone; a launch that failed left none. */
+async function closeLate(launching: Promise<Browser>): Promise<void> {
+  const browser = await launching.catch(() => undefined);
+  if (browser === undefined) return;
+  await browser.close();
+  await disconnections.get(browser);
+}
+
+interface PageRun {
+  readonly launching: Promise<Browser>;
+  /** Feeds the page the benchmark file and the page entry. */
+  readonly server: PageServer;
+  readonly entry: string;
+  readonly request: ChildRequest;
+  /** Keeps what the page logs and the errors nothing caught in it. */
+  readonly tail: OutputTail;
+}
+
+/**
+ * Runs the request in a page of the launched browser.
+ *
+ * @param run - The launch, the page server, the page entry, the request and the output tail.
+ * @returns What the page answered, unchecked.
+ * @throws Error When the browser could not start or died, or the page could not be opened.
+ */
+async function answered({ launching, server, entry, request, tail }: PageRun): Promise<unknown> {
+  const page = await (await launching).newPage();
+  page.on("console", (message) => {
+    tail.add(`${message.text()}\n`);
+  });
+  page.on("pageerror", (error) => {
+    tail.add(`${sourceStack(error.stack ?? error.message, server)}\n`);
+  });
+  if (request.mode === "measure" && (request.memory || request.retained)) {
+    await exposeProfiler(page);
+  }
+  await page.goto(server.origin);
+  // An expression, not a function: Playwright sends a function's source to the page, and a
+  // coverage tool's counters inside it name variables the page does not have.
+  const args = `${JSON.stringify(request)}, ${JSON.stringify(server.urlOf(request.file))}`;
+  return page.evaluate<unknown>(
+    `import(${JSON.stringify(server.urlOf(entry))}).then((entry) => entry.answerPage(${args}))`,
+  );
+}
+
+/**
+ * Exposes the page's sampling heap profiler to it as {@link PAGE_PROFILER}, driven over a DevTools
+ * session, for the memory pass that runs in the page.
+ *
+ * @param page - The page, before it loads.
+ * @throws Error When the session cannot be opened or the function cannot be exposed.
+ */
+async function exposeProfiler(page: Page): Promise<void> {
+  const session = await page.context().newCDPSession(page);
+  await page.exposeFunction(PAGE_PROFILER, async (action: unknown) =>
+    profilerStep(session, action),
+  );
+}
+
+/**
+ * Starts or stops the sampling heap profiler, as the page asks.
+ *
+ * @param session - The page's DevTools session.
+ * @param action - `allocated` or `retained` to start sampling with those options, `stop` to stop.
+ * @returns The bytes recorded under the pass's sample loop on a stop, `null` on a start.
+ * @throws Error When the profiler refuses the step, or TypeError when its profile holds no tree of
+ *   nodes naming their function.
+ */
+async function profilerStep(session: CDPSession, action: unknown): Promise<number | null> {
+  if (action === "stop") {
+    const { profile } = await session.send("HeapProfiler.stopSampling");
+    return functionBytes(profile, SAMPLE_LOOP);
+  }
+  await session.send(
+    "HeapProfiler.startSampling",
+    action === "retained" ? RETAINED_SAMPLING : SAMPLING,
+  );
+  return null;
+}
+
+/**
+ * Runs `work` until it settles, `timeout` passes or the stop signal fires.
+ *
+ * @param work - The work; it keeps running when the bound ends the wait first.
+ * @param options - How long to wait, and the stop signal that ends the wait.
+ * @returns How the work ended, or which bound came first.
+ */
+async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bounded<T>> {
+  const { timeout, signal } = options;
+  let timer: NodeJS.Timeout | undefined;
+  let stop: (() => void) | undefined;
+  const cut = new Promise<Bounded<T>>((resolve) => {
+    timer = setTimeout(resolve, timeout, { kind: "timeout", timeout });
+    stop = () => {
+      resolve({ kind: "stopped" });
+    };
+    if (signal?.aborted === true) stop();
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+  const settled = work.then(
+    (value): Bounded<T> => ({ kind: "done", value }),
+    (error: unknown): Bounded<T> => ({ kind: "failed", error }),
+  );
+  try {
+    return await Promise.race([settled, cut]);
+  } finally {
+    clearTimeout(timer);
+    if (stop !== undefined) signal?.removeEventListener("abort", stop);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Building the outcome
+// ---------------------------------------------------------------------------
+
+/**
+ * Builds the outcome of a request the page ran.
+ *
+ * @param ended - How the request ended.
+ * @param request - The request.
+ * @param server - The page server, whose failures and source positions the outcome reads.
+ * @param output - The tail of what the page logged.
+ * @returns A stop; the page's result; its own failure, with source stacks and, in `load`, the
+ *   server's reasons; or a failure in phase `child` saying how the request ended.
+ */
+function pageOutcome<M extends ChildRequest["mode"]>(
+  ended: Bounded<unknown>,
+  request: ChildRequest & { readonly mode: M },
+  server: PageServer,
+  output: string,
+): Outcome<M> {
+  if (ended.kind === "stopped") return { status: "stopped", output };
+  if (ended.kind === "timeout") {
+    return noAnswer(`the page was killed after its ${String(ended.timeout)} ms timeout`, output);
+  }
+  if (ended.kind === "failed") {
+    return noAnswer(`the page gave no answer: ${clean(thrownMessage(ended.error))}`, output);
+  }
+  const read = checkResult(ended.value, request);
+  if (typeof read === "string") return noAnswer(`the page gave no usable answer: ${read}`, output);
+  if (!isFailed(read)) return { status: "ok", result: read, output };
+  return { status: "failed", error: sourceError(read.error, server), output };
+}
+
+/**
+ * Names source files in a failure the page answered with: a `load` failure takes the server's
+ * reasons when it could not send a module, since the browser's own message names no file.
+ *
+ * @param error - The failure the page answered with.
+ * @param server - The page server, whose failure reasons and source positions are read.
+ * @returns The failure with its stacks naming source files, or with the server's reasons as its
+ *   message for a `load` failure.
+ */
+function sourceError(error: ChildError, server: PageServer): ChildError {
+  const reasons = server.failures.map(({ message }) => message);
+  if (error.phase === "load" && reasons.length > 0) {
+    return { ...error, message: reasons.join("\n"), stack: null };
+  }
+  const named = (stack: string | null): string | null =>
+    stack === null ? null : sourceStack(stack, server);
+  const { teardownError } = error;
+  return {
+    ...error,
+    stack: named(error.stack),
+    teardownError:
+      teardownError === null ? null : { ...teardownError, stack: named(teardownError.stack) },
+  };
+}
+
+/** `stack` with each position in a module the server sent replaced by its source file's `file:` URL, line and column. */
+function sourceStack(stack: string, server: PageServer): string {
+  return stack.replaceAll(
+    SERVED_POSITION,
+    (position, url: string, line: string, column: string) => {
+      const located = server.locate(url, Number(line), Number(column));
+      return located === undefined
+        ? position
+        : `${located.url}:${String(located.line)}:${String(located.column)}`;
+    },
+  );
+}
+
+/** A failure in phase `child`, which has no stack, with the page's output tail. */
+function noAnswer(message: string, output: string): Outcome<never> {
+  return {
+    status: "failed",
+    error: { phase: "child", message, stack: null, teardownError: null },
+    output,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Launch errors
+// ---------------------------------------------------------------------------
+
+/**
+ * Turns Playwright's launch error into the run's.
+ *
+ * @param error - What the launch threw.
+ * @returns A `ConfigError` naming the install command when the build is not installed, or one
+ *   carrying Playwright's reason.
+ * @throws Error When the installed playwright-core's package.json cannot be read or holds no
+ *   version.
+ */
+async function launchError(error: unknown): Promise<ConfigError> {
+  const message = clean(thrownMessage(error));
+  const missing = MISSING_BUILD.exec(message);
+  if (missing === null)
+    return new ConfigError(`Chromium did not start: ${message}`, { cause: error });
+  const version = await playwrightVersion();
+  return new ConfigError(
+    `the Chromium build playwright-core ${version} launches is not installed at ${missing[1] ?? ""}: install it with npx playwright-core@${version} install ${BUILD}`,
+    { cause: error },
+  );
+}
+
+/** Playwright's message without its terminal styling. */
+function clean(message: string): string {
+  return stripVTControlCharacters(message);
+}
+
+/** The installed `playwright-core`'s version, as its `package.json` holds it. */
+async function playwrightVersion(): Promise<string> {
+  const manifest: unknown = JSON.parse(
+    await readFile(new URL(import.meta.resolve("playwright-core/package.json")), "utf8"),
+  );
+  const version = property(manifest, "version");
+  if (typeof version !== "string") throw new Error("playwright-core's package.json has no version");
+  return version;
+}

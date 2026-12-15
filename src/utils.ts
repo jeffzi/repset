@@ -230,6 +230,13 @@ export function aligned(header: readonly string[], rows: readonly (readonly stri
   );
 }
 
+/** Resolves after one `setTimeout(0)` turn of the event loop, so pending native callbacks have run. */
+export async function nextTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 /** How many distinct pairs `size` items form. */
 export function pairsOf(size: number): number {
   return (size * (size - 1)) / 2;

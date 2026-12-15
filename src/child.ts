@@ -36,7 +36,7 @@ import {
   type SampleSteps,
 } from "./measure/memory-pairs.js";
 import { RESULT_FD } from "./result-fd.js";
-import { describe, isRecord, property, thrownMessage, valueAt } from "./utils.js";
+import { describe, isRecord, nextTurn, property, thrownMessage, valueAt } from "./utils.js";
 
 // ---------------------------------------------------------------------------
 // Request parsing
@@ -350,6 +350,9 @@ export function processHost(probe: MemoryProbe = {}): Host {
 // Process entry
 // ---------------------------------------------------------------------------
 
+/** The timer turns the child lets pass between its result and writing it. */
+const SETTLE_TURNS = 2;
+
 /** Watches `stream` for its `close` event; the returned function says whether it came. */
 function closeWatch(stream: NodeJS.WriteStream): () => boolean {
   let closed = false;
@@ -410,6 +413,10 @@ async function main(): Promise<void> {
   const stdoutClosed = closeWatch(process.stdout);
   const stderrClosed = closeWatch(process.stderr);
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
+  // An error that a timer of the last call throws, or a rejected promise nobody awaits, ends the
+  // child here, with no result, as it fails a case in a page. It reaches the process after the
+  // result is ready, so with fewer turns the result line could leave first.
+  for (let turn = 0; turn < SETTLE_TURNS; turn += 1) await nextTurn();
   writeSync(RESULT_FD, `${JSON.stringify(result)}\n`);
   await ended(process.stdout, stdoutClosed);
   await ended(process.stderr, stderrClosed);

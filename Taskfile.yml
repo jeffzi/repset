@@ -18,6 +18,7 @@ tasks:
     cmds:
       - mise install --locked
       - task: _deps
+      - task: browser
       - "{{.MISE}} lefthook install"
 
   lock-tools:
@@ -34,12 +35,23 @@ tasks:
       # Vitest's type check covers scripts/, which imports the built entry, and the children tests
       # start a child from dist/.
       - task: build
+      # The Chromium tests fail when the browser build is missing.
+      - task: browser
       # pytest creates tests/scripts/__pycache__, which bumps that directory's mtime. Run it before
       # vitest so the coverage report is the newest file under tests/, or the quality check calls
       # the report stale.
       - "{{.MISE}} uv run --locked pytest"
       # A partial coverage report would skew the quality check.
       - "{{.MISE}} npx vitest run {{if .CLI_ARGS}}{{.CLI_ARGS}}{{else}}--coverage{{end}}"
+
+  browser:
+    desc: Install the Chromium build the installed playwright-core pins
+    deps: [_deps]
+    vars:
+      PLAYWRIGHT_VERSION:
+        sh: '{{.MISE}} node -p "require(''playwright-core/package.json'').version"'
+    cmds:
+      - "{{.MISE}} npx playwright-core@{{.PLAYWRIGHT_VERSION}} install chromium-headless-shell"
 
   build:
     desc: Compile src/ to dist/

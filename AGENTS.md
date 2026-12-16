@@ -48,18 +48,18 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task -x timing-gate -- <base> <head>` — compare repset's timings at two revisions with gymrat,
   run from the head checkout. gymrat builds each revision in its own worktree, then alternates their
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and
-  Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8`. In
-  Chromium they time the three calibrated ones, on the newest milestone whose exact build both
-  revisions' `src/chromium-versions.json` list, which `prepare` in `gymrat.toml` installs; when the
-  two lists share none, Chromium is left out. All 13 time metrics gate, at 12 samples
-  (`gymrat.toml`). Without `-x`, Task replaces every failing status with its own 201. The gate exits
-  0 when no regression is confirmed, 1 only when the same metric regresses in two compares in a row,
-  and 2 when it gives no verdict: gymrat failed, a document could not be saved, an earlier run's
-  could not be removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a directory to
-  keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in `verdict.txt`; a
-  run first removes those files of an earlier run. gymrat is not in `mise.toml` or on PyPI: install
-  it with `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
-  `Install gymrat` step of `.github/workflows/ci.yml` pins.
+  Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8` on
+  Node alone. In Chromium they time the three calibrated ones, on the newest milestone whose exact
+  build both revisions' `src/chromium-versions.json` list, which `prepare` in `gymrat.toml`
+  installs; when the two lists share none, Chromium is left out. All 12 time metrics gate, at 12
+  samples (`gymrat.toml`). Without `-x`, Task replaces every failing status with its own 201. The
+  gate exits 0 when no regression is confirmed, 1 only when the same metric regresses in two
+  compares in a row, and 2 when it gives no verdict: gymrat failed, a document could not be saved,
+  an earlier run's could not be removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names
+  a directory to keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in
+  `verdict.txt`; a run first removes those files of an earlier run. gymrat is not in `mise.toml` or
+  on PyPI: install it with `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>`
+  is the one the `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
   (`dist/child.js`) as a case of the same bench file, and in Chromium on Playwright's build, through
@@ -89,8 +89,11 @@ Chromium's three metrics were calibrated by 12 more runs, on AMD EPYC 7763, 9V45
 Xeon Platinum 8573C, 6975P-C and Platinum 8370C runners. No run read `regressed`; one first compare
 read a false regression on Chromium's `inlined8`, and the second compare cleared it. A Chromium
 metric's median detectable change is about 2 to 5% per CPU, and the worst single compare could
-detect 7.4%. Neither the gate nor the accuracy check times Chromium at one call per sample: a page's
-clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric could never move.
+detect 7.4%. The same runs gave no verdict twice, on the head build and on the base, because
+repset's optimized-away check failed Bun's `inlined8`: 7.2 to 7.6 ns per call against an empty body
+of 6.0 to 8.3 ns on an AMD EPYC 9V45. Bun no longer times `inlined8`. Neither the gate nor the
+accuracy check times Chromium at one call per sample: a page's clock steps 5 µs, so a 1 µs body
+reads a median of 0 ns there and such a metric could never move.
 
 The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
 after a Node, Bun or playwright-core bump, after a change to the gated bodies, scenarios or sample

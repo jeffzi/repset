@@ -1522,7 +1522,7 @@ check and the memory-timing check.
 - **The timing gate** asks whether a change moved repset's readings. Through gymrat, it times the
   base revision's repset and the change's on the same runner, alternating their processes. Runner
   noise hits both sides alike, so the gate needs no margin. It fails only when the same metric
-  regresses in two compares in a row. It gates 13 time metrics: five on Node, five on Bun, and the
+  regresses in two compares in a row. It gates 12 time metrics: five on Node, four on Bun, and the
   three calibrated ones in Chromium, on the newest milestone whose exact build both revisions list.
   On unchanged code across 12 calibration runs, no run failed.
 - **In Chromium, the gate and the accuracy check time only calibrated bodies.** A page's clock steps
@@ -1530,6 +1530,11 @@ check and the memory-timing check.
   never move. Across the calibration runs, which drew six CPU models, a Chromium metric's median
   detectable change was 2.3 to 5.1 % per CPU, and the worst single compare could detect 7.4 %. One
   first compare read a false regression on Chromium's `inlined8`; the second compare cleared it.
+- **Bun times no `inlined8`.** In 2 of those 12 runs, once on the head build and once on the base,
+  repset's optimized-away check failed Bun's `inlined8`: 7.2 to 7.6 ns per call against an empty
+  body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves the gate with no verdict, so the
+  required job went red on unchanged code. On Bun nothing separates so short a body from the empty
+  one (record 11), so the gate leaves it out there and keeps it on Node and in Chromium.
 - **The timing accuracy check** asks whether repset's readings are right at all. It times two 1 µs
   bodies through repset and through a baseline loop at repset's counts, and judges them strictly. A
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a

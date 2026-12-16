@@ -49,18 +49,30 @@ const STARTED_AT: Readonly<Record<CountMode, string>> = {
   "one-call": "2026-11-30T09:05:00.000Z",
 };
 
-/** A repset run that exits 0 printing its count mode's report. */
-const REPORTS_ALL: RunRepset = (_benchFile, countMode) => ({
+/** A repset run that exits 0 printing its count mode's report, holding the results of the runtimes it runs on. */
+const REPORTS_ALL: RunRepset = (_benchFile, countMode, runtimes) => ({
   status: 0,
   stdout: `${JSON.stringify(
-    reportOf(RESULTS[countMode], { runtimes: RUNTIMES, startedAt: STARTED_AT[countMode] }),
+    reportOf(
+      RESULTS[countMode].filter((result) => runtimes.includes(result.runtime.name)),
+      { runtimes: RUNTIMES, startedAt: STARTED_AT[countMode] },
+    ),
   )}\n`,
 });
 
+/** Every case id the gate's bench file registers. */
+const GATE_CASES = [
+  "each/calibrated",
+  "inlined/calibrated",
+  "inlined8/calibrated",
+  "each/one-call",
+  "inlined/one-call",
+] as const;
+
 /** A repset run that gives `run` in `countMode` and reports normally in the other. */
 function reportsAllBut(countMode: CountMode, run: ChildRun): RunRepset {
-  return (benchFile, mode, runtimes) =>
-    mode === countMode ? run : REPORTS_ALL(benchFile, mode, runtimes);
+  return (benchFile, mode, runtimes, filter) =>
+    mode === countMode ? run : REPORTS_ALL(benchFile, mode, runtimes, filter);
 }
 
 /** A head checkout holding the gate's bench file and the bodies it imports, each one comment line. */
@@ -81,12 +93,15 @@ function gateReportIn(runRepset: RunRepset, cwd?: string, chromium?: string): Re
   });
 }
 
-/** The runtimes each count mode's run timed, when the gate times Chromium on `chromium` if given. */
-function runtimesTimed(chromium?: string): Partial<Record<CountMode, readonly string[]>> {
-  const timed: Partial<Record<CountMode, readonly string[]>> = {};
-  const recording: RunRepset = (benchFile, countMode, runtimes) => {
-    timed[countMode] = runtimes;
-    return REPORTS_ALL(benchFile, countMode, runtimes);
+/** The case ids each runtime times across the gate's repset runs, when the gate times Chromium on `chromium` if given. */
+function casesTimed(chromium?: string): Record<string, string[]> {
+  const timed: Record<string, string[]> = {};
+  const recording: RunRepset = (benchFile, countMode, runtimes, filter) => {
+    const pattern = new RegExp(filter, "u");
+    for (const runtime of runtimes) {
+      (timed[runtime] ??= []).push(...GATE_CASES.filter((id) => pattern.test(id)));
+    }
+    return REPORTS_ALL(benchFile, countMode, runtimes, filter);
   };
 
   gateReportIn(recording, undefined, chromium);
@@ -96,12 +111,13 @@ function runtimesTimed(chromium?: string): Partial<Record<CountMode, readonly st
 
 describe("gateReport", () => {
   describe("when given a Chromium runtime", () => {
-    it("times the calibrated cases on Node, Bun and that Chromium, the one-call cases on Node and Bun", () => {
-      const timed = runtimesTimed("chromium@152");
+    it("times every case on Node, all but inlined8 on Bun and the calibrated cases on that Chromium", () => {
+      const timed = casesTimed("chromium@152");
 
       expect(timed).toStrictEqual({
-        calibrated: ["node", "bun", "chromium@152"],
-        "one-call": ["node", "bun"],
+        node: [...GATE_CASES],
+        bun: ["each/calibrated", "inlined/calibrated", "each/one-call", "inlined/one-call"],
+        "chromium@152": ["each/calibrated", "inlined/calibrated", "inlined8/calibrated"],
       });
     });
   });
@@ -110,10 +126,13 @@ describe("gateReport", () => {
     it.each([
       { given: "none", chromium: undefined },
       { given: "an empty one, as the gate hands a run that leaves Chromium out", chromium: "" },
-    ])("times both count modes on Node and Bun, given $given", ({ chromium }) => {
-      const timed = runtimesTimed(chromium);
+    ])("times every case on Node and all but inlined8 on Bun, given $given", ({ chromium }) => {
+      const timed = casesTimed(chromium);
 
-      expect(timed).toStrictEqual({ calibrated: ["node", "bun"], "one-call": ["node", "bun"] });
+      expect(timed).toStrictEqual({
+        node: [...GATE_CASES],
+        bun: ["each/calibrated", "inlined/calibrated", "each/one-call", "inlined/one-call"],
+      });
     });
   });
 
@@ -134,7 +153,7 @@ describe("gateReport", () => {
     it("runs each count mode on a copy of the head's bench file and bodies inside the working directory", () => {
       const cwd = temporaryDir("timing-gate-base-");
       const seen: unknown[] = [];
-      const recording: RunRepset = (benchFile, countMode, runtimes) => {
+      const recording: RunRepset = (benchFile, countMode, runtimes, filter) => {
         const placed = relative(cwd, benchFile);
         seen.push({
           inside: !isAbsolute(placed) && !placed.startsWith(".."),
@@ -144,13 +163,13 @@ describe("gateReport", () => {
             "utf8",
           ),
         });
-        return REPORTS_ALL(benchFile, countMode, runtimes);
+        return REPORTS_ALL(benchFile, countMode, runtimes, filter);
       };
 
       gateReportIn(recording, cwd);
 
       const copy = { inside: true, bench: "// banana gate\n", bodies: "// banana bodies\n" };
-      expect(seen).toStrictEqual([copy, copy]);
+      expect(seen).toStrictEqual([copy, copy, copy]);
     });
   });
 
@@ -266,6 +285,7 @@ describe("the bench command", () => {
           .filter((result) => result.runtime.name === "chromium" && result.id.endsWith("/one-call"))
           .map(metric),
       ).toStrictEqual([]);
+      expect(results.map(metric)).not.toContain("bun/inlined8/calibrated");
     },
   );
 });

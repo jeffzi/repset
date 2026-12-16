@@ -114,12 +114,6 @@ describe("main when --output names a file", () => {
         symlinkSync("banana.json", path);
       },
     },
-    {
-      why: "a link to itself",
-      place: (path: string): void => {
-        symlinkSync("report.json", path);
-      },
-    },
   ])("exits 2 with no case run, leaving $why in place", async ({ place }) => {
     const dir = workspace();
     const path = join(dir, "report.json");

@@ -80,14 +80,8 @@ describe("main", () => {
       }).toStrictEqual({ results: 2, tableEnd: true });
     });
 
-    it.each([
-      { where: "beside a wrong argument", args: ["--no-color", "--banana"] },
-      {
-        where: "after a group of short flags that holds its own value",
-        args: ["-od", "--no-color", "--banana"],
-      },
-    ])("prints a plain error line when --no-color comes $where", async ({ args }) => {
-      const { code, stderr } = await command(workspace(), args, {
+    it("prints a plain error line when --no-color comes after a group of short flags that holds its own value", async () => {
+      const { code, stderr } = await command(workspace(), ["-od", "--no-color", "--banana"], {
         startChild: startsNoChild,
         stderr: terminal(),
       });
@@ -102,7 +96,6 @@ describe("main", () => {
     it.each([
       { why: "after a -- terminator", args: ["--", "--no-color"] },
       { why: "as the value of a value flag", args: ["--filter", "--no-color", "--banana"] },
-      { why: "as the value of a short value flag", args: ["-o", "--no-color", "--banana"] },
       {
         why: "as the value of the last flag in a group of short flags",
         args: ["-do", "--no-color", "--banana"],

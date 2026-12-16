@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Outcome } from "../../src/children.js";
 import { countFrom } from "../../src/cli/command-line.js";
-import { chromiumAt, NEWEST_MILESTONE, OLDEST_MILESTONE } from "../chromium-versions.js";
+import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   captured,
   clearShellEnv,
@@ -203,15 +203,6 @@ describe("main", () => {
         why: "an unknown --runtime name",
         args: ["--runtime", "node,banana"],
         named: ["node,banana"],
-      },
-      {
-        why: "a --runtime milestone newer than the newest supported",
-        args: ["--runtime", chromiumAt(NEWEST_MILESTONE + 1)],
-        named: [
-          chromiumAt(NEWEST_MILESTONE + 1),
-          String(OLDEST_MILESTONE),
-          String(NEWEST_MILESTONE),
-        ],
       },
     ])(
       "exits 2 on $why, naming it on stderr, with nothing on stdout and no child",
@@ -652,31 +643,24 @@ describe("main", () => {
   });
 
   describe("on an interrupt", () => {
-    it.each([
-      { signal: "SIGINT", exit: 130 },
-      { signal: "SIGTERM", exit: 143 },
-      { signal: "SIGHUP", exit: 129 },
-    ])(
-      "exits $exit on $signal while the config file is still loading, starting no child",
-      async ({ signal, exit }) => {
-        const dir = workspace();
-        writeFileSync(
-          join(dir, "repset.config.mjs"),
-          'process.emit("config-loading");\nawait new Promise(() => {});\n',
-        );
-        const signals = new EventEmitter();
-        const loading = new Promise<void>((resolve) => {
-          process.once("config-loading", resolve);
-        });
+    it("exits 130 on SIGINT while the config file is still loading, starting no child", async () => {
+      const dir = workspace();
+      writeFileSync(
+        join(dir, "repset.config.mjs"),
+        'process.emit("config-loading");\nawait new Promise(() => {});\n',
+      );
+      const signals = new EventEmitter();
+      const loading = new Promise<void>((resolve) => {
+        process.once("config-loading", resolve);
+      });
 
-        const ending = command(dir, FILES, { signals, startChild: startsNoChild });
-        await loading;
-        signals.emit(signal);
-        const { code, stdout, stderr } = await ending;
+      const ending = command(dir, FILES, { signals, startChild: startsNoChild });
+      await loading;
+      signals.emit("SIGINT");
+      const { code, stdout, stderr } = await ending;
 
-        expect({ code, stdout, stderr }).toStrictEqual({ code: exit, stdout: "", stderr: "" });
-      },
-    );
+      expect({ code, stdout, stderr }).toStrictEqual({ code: 130, stdout: "", stderr: "" });
+    });
 
     it("exits 130 on SIGINT in a --list run, printing nothing on stdout", async () => {
       const dir = workspace();

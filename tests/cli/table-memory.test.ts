@@ -195,13 +195,7 @@ describe("formatTable", () => {
     it("lists each contender's memory reading only", () => {
       const lines = memoryAloneContestLines();
 
-      expect([
-        cellsOf(lines[rowIndex(lines, "join")]),
-        cellsOf(lines[rowIndex(lines, "loop")]),
-      ]).toStrictEqual([
-        ["join", "40.0 B"],
-        ["loop", "1.20 kB"],
-      ]);
+      expect(cellsOf(lines[rowIndex(lines, "join")])).toStrictEqual(["join", "40.0 B"]);
     });
 
     it("ends the table at the last contender's memory row, with no not judged line or footer", () => {

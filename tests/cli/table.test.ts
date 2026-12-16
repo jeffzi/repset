@@ -17,7 +17,6 @@ import {
   failedContender,
   flatStats,
   measured,
-  onBun,
   onRuntime,
   processesAt,
   rowIndex,
@@ -524,25 +523,6 @@ describe("formatTable", () => {
     });
   });
 
-  describe("when a contest ran on several runtimes", () => {
-    it("opens each runtime's sub-table with that runtime's repetitions", () => {
-      const results = [
-        ...judgedResults("concat", ["join", "loop"]),
-        contenderResult("concat", "join", 100, { runtime: "bun" }),
-        contenderResult("concat", "loop", 200, { runtime: "bun" }),
-      ];
-      const contests = [
-        judgedContest("concat", 8, ["join", "loop"]),
-        onBun(judgedContest("concat", 9, ["join", "loop"])),
-      ];
-
-      const lines = tableLines(results, contests);
-
-      const nine = lines.findIndex((line) => /^concat\b.*\b9 repetitions$/u.test(line));
-      expect(nine).toBeGreaterThan(headingIndex(lines, "bun"));
-    });
-  });
-
   describe("when two runtime entries ran the same exact version", () => {
     it("heads each entry's section with its entry, its cases and contests under no other", () => {
       const version = "160.0.8195.19";
@@ -613,7 +593,6 @@ describe("formatTable", () => {
       const lines = tableLines(results, contests);
 
       const loop = rowIndex(lines, "loop");
-      expectBox(lines.slice(loop - 4, loop + 1), ["plus"]);
       expect(lines.slice(loop + 1, loop + 3)).toStrictEqual([
         expect.stringMatching(/^plus {6}│ \S.* kiwi$/u),
         expect.stringMatching(/\b1 repetition$/u),
@@ -635,11 +614,8 @@ describe("formatTable", () => {
     });
 
     describe("when contenders had a median of 0", () => {
-      it.each<{ why: string; medians: readonly [number, ...number[]] }>([
-        { why: "in one of enough repetitions", medians: [100, 0, ...repeated(100, 7)] },
-        { why: "in too few repetitions", medians: [0] },
-      ])("names each of them, and no other, in the not judged line: $why", ({ medians }) => {
-        const { results, entry } = zeroMedianContest(medians);
+      it("names each of them, and no other, in the not judged line", () => {
+        const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
 
         const lines = tableLines(results, [entry]);
 

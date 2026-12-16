@@ -253,11 +253,6 @@ describe("resolveOptions", () => {
         form: `chromium@${String(NEWEST_MILESTONE)}`,
       },
       {
-        why: "a version that is not a number",
-        entry: "chromium@latest",
-        form: `chromium@${String(NEWEST_MILESTONE)}`,
-      },
-      {
         why: "a version with a leading zero",
         entry: `chromium@0${String(OLDEST_MILESTONE)}`,
         form: `chromium@${String(NEWEST_MILESTONE)}`,

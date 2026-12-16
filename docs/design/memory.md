@@ -6,7 +6,7 @@ bytes a call leaves alive, and why. This document groups the records by topic:
 - [The pass](#the-pass) itself
   - [1. Memory has samples of its own](#1-memory-has-samples-of-its-own)
   - [2. The reading is an allocation count](#2-the-reading-is-an-allocation-count)
-  - [3. Node only](#3-node-only)
+  - [3. Node and Chromium only](#3-node-and-chromium-only)
   - [4. A forced collection before every sample](#4-a-forced-collection-before-every-sample)
   - [5. 64 calls per sample, with no warmup calls](#5-64-calls-per-sample-with-no-warmup-calls)
   - [6. 21 clean pairs](#6-21-clean-pairs)
@@ -76,17 +76,35 @@ that compare the two readings are on the list of figures
 
 **Revisit when** a Node major changes the sampling heap profiler.
 
-### 3. Node only
+### 3. Node and Chromium only
 
-repset reads memory on Node only. A Bun child returns `memory: null` and `retained: null`. When a
-run measures `memory` or `retained` without `time`, a Bun child would have nothing to read, so
-repset starts none to measure. The run measures on Node alone, and its report holds no Bun result.
-When no runtime of such a run can read memory, the run exits with an error.
+repset reads memory on Node and in Chromium. In Chromium, the parent drives the same sampling heap
+profiler from outside the page, over a DevTools session, with `HeapProfiler.startSampling` and
+`stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so the
+profile counts only what is allocated under the sample loop's function: the awaits around a sample
+and the page's own messaging add nothing. A Bun child returns `memory: null` and `retained: null`.
+When a run measures `memory` or `retained` without `time`, a Bun child would have nothing to read,
+so repset starts none to measure. The run measures on Node and in Chromium alone, and its report
+holds no Bun result. When no runtime of such a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
-body.
+body. Chromium's profiler is V8's, as on Node. Its bytes are about half of Node's, because Chromium
+compresses each pointer to 4 bytes, so bytes do not compare between the two. Over 21 pairs at 64 and
+at 640 calls, medians in bytes per call read:
 
-**Revisit when** Bun reports allocation between collections.
+| Body                                 |   Node |       Chromium |
+| ------------------------------------ | -----: | -------------: |
+| allocates nothing                    |      0 |              0 |
+| one small object                     |     40 |             20 |
+| array of pairs                       | 49 200 |         24 600 |
+| array of pairs, fresh state per call | 49 200 |         24 600 |
+| keeps one object, `retained`         |     40 | 22.76 to 23.63 |
+
+`keeps one object` also pays for the slot in the array that keeps the object. Counting the whole
+profile, rather than the sample loop alone, added up to 0.06 bytes per call from `page.evaluate`
+itself.
+
+**Revisit when** Bun reports allocation between collections, or Chromium stops compressing pointers.
 
 ### 4. A forced collection before every sample
 
@@ -303,7 +321,12 @@ the objects a collection frees, so whether the check is still needed is on the l
 **Tried instead.** `gc` performance entries. They flag the same samples but need a timer turn
 between samples: over 30 cells they added 25 times the wall time `GCProfiler` added.
 
-**Revisit when** Node changes `GCProfiler`.
+No collection check runs in Chromium, so no pair is ever flagged there. A page has no `GCProfiler`,
+and the reading needs none: with the young generation capped at 1 MB, under the 1.6 MB one sample of
+an array-of-pairs body allocates, the medians did not move.
+
+**Revisit when** Node changes `GCProfiler`, or a Chromium reading moves with the size of the young
+generation.
 
 ### 9. On a flagged pair, halve the calls and start again
 

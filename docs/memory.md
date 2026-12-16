@@ -1,8 +1,9 @@
 # Measuring memory
 
-repset can read two byte counts of a case on Node: the heap bytes one call of `fn` allocates, and
-the bytes each further call leaves alive. This page says what each count holds, how exact it is and
-what it costs. To start measuring, see [Measure memory](../README.md#measure-memory) in the README.
+repset can read two byte counts of a case on Node and in Chromium: the heap bytes one call of `fn`
+allocates, and the bytes each further call leaves alive. This page says what each count holds, how
+exact it is and what it costs. To start measuring, see [Measure memory](../README.md#measure-memory)
+in the README.
 
 - [Choose what to measure](#choose-what-to-measure)
 - [What `memory` counts](#what-memory-counts)
@@ -12,6 +13,7 @@ what it costs. To start measuring, see [Measure memory](../README.md#measure-mem
 - [Without `time`](#without-time)
 - [With `setupPerCall`](#with-setuppercall)
 - [In a contest](#in-a-contest)
+- [In Chromium](#in-chromium)
 - [On Bun](#on-bun)
 - [Under `--permission`](#under---permission)
 - [What it costs](#what-it-costs)
@@ -95,12 +97,26 @@ agree across processes where times do not. Ranks and ratios still come from time
 measured without `time` runs once, whatever `contestRepetitionCount` says. It shows each contender's
 bytes and ranks nothing.
 
+## In Chromium
+
+repset reads both counts in Chromium with the same sampling heap profiler, which it drives from
+outside the page. The profiler counts only what the sample loop allocates, so the page's own
+messaging around each sample adds nothing.
+
+Bytes do not compare between Node and Chromium. Chromium stores each pointer in 4 bytes where Node
+stores 8, so the same body often reads about half as many bytes there: one small object reads 40
+bytes per call on Node and 20 in Chromium, and an array of pairs reads 49 200 and 24 600.
+
+No collection check runs in Chromium, so a row never reads `no clean pair` there. A collection
+inside a sample frees nothing the reading counts: with the young generation capped below what one
+sample allocates, the readings did not move.
+
 ## On Bun
 
 Bun has no heap reading. Its tables have no `memory` or `retained` column, and a line under their
-heading says that these are measured on Node only. A run that does not measure `time` measures
-nothing on Bun, but Bun must still be installed when `runtimes` lists it. When Bun is its only
-runtime, the run stops with exit code 2.
+heading names the runtimes that measure them. A run that does not measure `time` measures nothing on
+Bun, but Bun must still be installed when `runtimes` lists it. When Bun is its only runtime, the run
+stops with exit code 2.
 
 ## Under `--permission`
 

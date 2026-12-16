@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { isRecord } from "./utils.js";
+import { isRecord } from "../utils.js";
 
 /** The path prefix of every file URL, which leaves the rest of the server's paths free. */
 const FILES = "/@fs";

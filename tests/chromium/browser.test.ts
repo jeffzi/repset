@@ -8,9 +8,9 @@ import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
-import { findRuntime, startChild, type Outcome, type StartOptions } from "../src/children.js";
-import { isRecord, parsedJson, property } from "../src/utils.js";
+import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
+import { findRuntime, startChild, type Outcome, type StartOptions } from "../../src/children.js";
+import { isRecord, parsedJson, property } from "../../src/utils.js";
 import {
   chromiumFound,
   LOOKUP,
@@ -21,7 +21,7 @@ import {
   STOP_AFTER_MS,
   stopSoon,
   timed,
-} from "./child-start.js";
+} from "../child-start.js";
 import {
   buildOf,
   chromiumAt,
@@ -29,14 +29,14 @@ import {
   milestonesWithout,
   NEWEST_MILESTONE,
   OLDEST_MILESTONE,
-} from "./chromium-versions.js";
-import { expectConfigError, namesWholeNumber } from "./config-error.js";
-import { type MeasureKinds, MEMORY_ONLY, measureRequest, RETAINED_ONLY } from "./fake-children.js";
-import { pageFixture, ROOT } from "./fixture-path.js";
-import { type Ended, runCli } from "./run-to-end.js";
-import { positionIn } from "./source-position.js";
-import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-import { temporaryDir, temporaryProject } from "./temporary-dir.js";
+} from "../chromium-versions.js";
+import { expectConfigError, namesWholeNumber } from "../config-error.js";
+import { type MeasureKinds, MEMORY_ONLY, measureRequest, RETAINED_ONLY } from "../fake-children.js";
+import { pageFixture, ROOT } from "../fixture-path.js";
+import { type Ended, runCli } from "../run-to-end.js";
+import { positionIn } from "../source-position.js";
+import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 
 const run = promisify(execFile);
 

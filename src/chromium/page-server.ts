@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 import type { Import, StaticImport } from "es-module-lexer";
 
+import { nextTurn, thrownMessage } from "../utils.js";
 import { type ModuleTools, moduleTools } from "./module-tools.js";
 import {
   isMissing,
@@ -18,7 +19,6 @@ import {
   realOrSelf,
   servedPath,
 } from "./served-paths.js";
-import { nextTurn, thrownMessage } from "./utils.js";
 
 /**
  * The real path of a file, by the same walk as `realpathSync`. The native `fs/promises` version

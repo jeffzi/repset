@@ -10,12 +10,12 @@ import { pathToFileURL } from "node:url";
 import { init, parse } from "es-module-lexer";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import { type PageServer, startPageServer } from "../src/page-server.js";
-import { fixturePath, ROOT } from "./fixture-path.js";
-import { runToEnd } from "./run-to-end.js";
-import { positionIn } from "./source-position.js";
-import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-import { temporaryProject } from "./temporary-dir.js";
+import { type PageServer, startPageServer } from "../../src/chromium/page-server.js";
+import { fixturePath, ROOT } from "../fixture-path.js";
+import { runToEnd } from "../run-to-end.js";
+import { positionIn } from "../source-position.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryProject } from "../temporary-dir.js";
 
 const DOUBLE_JS = "export function double(value) {\n  return value * 2;\n}\n";
 
@@ -839,7 +839,7 @@ describe("startPageServer", () => {
     () => {
       const file = fixturePath("page", "typed.ts");
       const script = [
-        `const { startPageServer } = await import(${JSON.stringify(new URL("../src/page-server.ts", import.meta.url).href)});`,
+        `const { startPageServer } = await import(${JSON.stringify(new URL("../../src/chromium/page-server.ts", import.meta.url).href)});`,
         `const server = await startPageServer({ file: ${JSON.stringify(file)}, cwd: ${JSON.stringify(ROOT)} });`,
         `await fetch(server.urlOf(${JSON.stringify(file)}), { headers: { "sec-fetch-dest": "script" } });`,
         'process.emitWarning("banana", "ExperimentalWarning");',

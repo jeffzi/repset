@@ -229,8 +229,9 @@ never here.
 ## Project layout
 
 - The page entry, `src/page.ts`, runs a request in a Chromium page, as the child entry,
-  `src/child.ts`, runs one in a child process. `src/page-server.ts` serves it and the benchmark file
-  to the page, and `src/chromium.ts` drives the browser from the parent.
+  `src/child.ts`, runs one in a child process. `src/chromium/page-server.ts` serves it and the
+  benchmark file to the page, and `src/chromium/browser.ts` drives the browser from the parent. Only
+  `src/children.ts` imports `src/chromium/`; fallow's `boundaries` enforce it.
 - The generic-helpers module is `src/utils.ts`. The measure modules import it and load in a browser
   page, so code that needs a Node built-in goes to its home under the shared-code rule instead.
 - Tests, files under `scripts/`, and the package entries (the modules `package.json` `exports` and

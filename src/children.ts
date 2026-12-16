@@ -133,7 +133,7 @@ export async function findRuntime(
   const runtime = entryRuntime(entry);
   // Checked before PATH: a `chromium` executable found there is never the build repset launches.
   if (runtime === "chromium") {
-    return (await import("./chromium.js")).findChromium(entryMilestone(entry), options);
+    return (await import("./chromium/browser.js")).findChromium(entryMilestone(entry), options);
   }
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
@@ -278,7 +278,7 @@ export async function startChild<R extends ChildRequest>(
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
   if (runtime.runtime === "chromium")
-    return (await import("./chromium.js")).startPage(runtime.executable, request, options);
+    return (await import("./chromium/browser.js")).startPage(runtime.executable, request, options);
   const { nodeImport, entry = CHILD_ENTRY } = options;
   const tail = new OutputTail();
   const resultChunks: Buffer[] = [];

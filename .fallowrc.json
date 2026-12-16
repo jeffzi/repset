@@ -13,8 +13,42 @@
   ],
   "ignoreExportsUsedInFile": true,
   "ignoreDependencies": ["@arethetypeswrong/cli", "publint"],
-  "duplicates": { "ignore": ["tests/**"] },
-  "rules": { "duplicate-exports": "off" },
+  "boundaries": {
+    "zones": [
+      {
+        "name": "chromium",
+        "patterns": ["src/chromium/**"]
+      },
+      {
+        "name": "children",
+        "patterns": ["src/children.ts"]
+      },
+      {
+        "name": "lib",
+        "patterns": ["src/**"]
+      }
+    ],
+    "rules": [
+      {
+        "from": "children",
+        "allow": ["chromium", "lib"]
+      },
+      {
+        "from": "chromium",
+        "allow": ["children", "lib"]
+      },
+      {
+        "from": "lib",
+        "allow": ["children"]
+      }
+    ]
+  },
+  "duplicates": {
+    "ignore": ["tests/**"]
+  },
+  "rules": {
+    "duplicate-exports": "off"
+  },
   "health": {
     "thresholdOverrides": [
       {

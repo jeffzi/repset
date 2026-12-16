@@ -16,26 +16,26 @@ import { stripVTControlCharacters } from "node:util";
 import type { BrowserPlatform } from "@puppeteer/browsers";
 import type { Browser, BrowserType, CDPSession, LaunchOptions, Page } from "playwright-core";
 
-import type { ChildError, ChildRequest } from "./child-protocol.js";
-import { checkResult, howItEnded, isFailed, noResult } from "./child-result.js";
-import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "./children.js";
-import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
+import type { ChildError, ChildRequest } from "../child-protocol.js";
+import { checkResult, howItEnded, isFailed, noResult } from "../child-result.js";
+import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "../children.js";
+import CHROMIUM_VERSIONS from "../chromium-versions.json" with { type: "json" };
 import {
   functionBytes,
   isPageProfilerAction,
   PAGE_PROFILER,
   RETAINED_SAMPLING,
   SAMPLING,
-} from "./heap-profile.js";
-import { SAMPLE_LOOP } from "./measure/memory-pairs.js";
-import { ConfigError } from "./options.js";
-import { OutputTail } from "./output-tail.js";
+} from "../heap-profile.js";
+import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
+import { ConfigError } from "../options.js";
+import { OutputTail } from "../output-tail.js";
+import { packageVersion } from "../run.js";
+import { describe, thrownMessage } from "../utils.js";
 import { type PageServer, startPageServer } from "./page-server.js";
-import { packageVersion } from "./run.js";
-import { describe, thrownMessage } from "./utils.js";
 
-/** The page entry beside this module, with its extension: `page.js` built, `page.ts` from source. */
-const PAGE_ENTRY = join(import.meta.dirname, `page${extname(import.meta.filename)}`);
+/** The page entry, one directory up, with its extension: `page.js` built, `page.ts` from source. */
+const PAGE_ENTRY = join(import.meta.dirname, "..", `page${extname(import.meta.filename)}`);
 
 /** The browser build Playwright launches headless, as its install command names it. */
 const BUILD = "chromium-headless-shell";
@@ -169,7 +169,7 @@ function noBuildText(milestone: number, download: string | undefined): string {
  * @param executable - The build to launch, as {@link findChromium} found it.
  * @param request - What the page is asked to do.
  * @param options - The request's timeout, the caller's stop signal, and the file the page imports
- *   in place of the page entry beside this module.
+ *   in place of the page entry.
  * @returns The page's result or its own failure, a failure in phase `child` when the page gave no
  *   result that answers `request`, the browser could not start or died, or the request ran past
  *   `timeout`, or a stop when `signal` fired. Each carries the last bytes the page logged and of the

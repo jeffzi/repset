@@ -1569,8 +1569,9 @@ again on a quiet machine before relying on Chromium readings of a 1 µs body.
 In Chromium, repset's page server sends the benchmark file and each module it imports as they are,
 one file per module. It strips TypeScript types with `node:module`'s `stripTypeScriptTypes`, finds
 the imports with `es-module-lexer`, and resolves them with `import-meta-resolve` under the
-`browser`, `import` and `default` conditions (`src/page-server.ts`). A module it cannot serve that
-way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, naming the file.
+`browser`, `import` and `default` conditions (`src/chromium/page-server.ts`). A module it cannot
+serve that way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, naming the
+file.
 
 **Why.** The page then runs the code the file holds, as Node does. A bundler rewrites it: esbuild's
 `keepNames` wraps every named function, which slows bodies that create functions, as tsx's does on

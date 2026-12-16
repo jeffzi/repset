@@ -9,3 +9,5 @@ bench("apple", () => numbers.toSorted((left, right) => left - right));
 bench("loop", () => {
   for (;;) spins += 1;
 });
+
+bench("pear", () => numbers.toSorted((left, right) => right - left));

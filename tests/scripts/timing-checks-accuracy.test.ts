@@ -330,6 +330,21 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
+  describe("when the page is stopped", () => {
+    it("throws naming the scenario and the stop", async () => {
+      const stopped: StartOnce = async () => ({ status: "stopped", output: "" });
+
+      const reading = readChromiumBaseline(
+        found("chromium"),
+        CHROMIUM_INLINED,
+        { callsPerSample: 1, sampleCount: 1 },
+        stopped,
+      );
+
+      await expect(reading).rejects.toThrow(wordsInOrder(CHROMIUM_NAME, "stopped"));
+    });
+  });
+
   describe("when the page prints no finite median", () => {
     it("throws naming the scenario", async () => {
       const noMedian: StartOnce = async () => ({

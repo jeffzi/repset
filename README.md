@@ -257,10 +257,12 @@ module, with TypeScript types stripped as Node strips them. A file loads in Chro
 - its TypeScript needs only its types removed: an `enum`, for one, does not load.
 
 An import by package name resolves with the `browser`, `import` and `default` conditions. A file
-that does not load fails each of its cases in `load`, naming the file, the file that imported it and
-the reason. Import the ES module build of such a package, replace a `node:` built-in with code that
-runs in a browser, or keep the file out of Chromium's runs with a config of its own, as the next
-section shows for the reverse case.
+that does not load names the file, the file that imported it and the reason. When Chromium is the
+first runtime of a run, or its only one, it lists the cases, so the run ends with exit code 2 before
+any case runs. When another runtime listed them, the file fails each of its cases on Chromium in
+`load`. Import the ES module build of such a package, replace a `node:` built-in with code that runs
+in a browser, or keep the file out of Chromium's runs with a config of its own, as the next section
+shows for the reverse case.
 
 A body can `fetch` any file under the working directory or under the package directory of the
 benchmark file, of repset's page entry, or of each file that repset resolved an import to when it

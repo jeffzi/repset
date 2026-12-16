@@ -503,6 +503,37 @@ describe("startPageServer", () => {
       expect(failure?.message).toContain(entry);
       expect(failure?.message).toContain(strippingError(ENUM_TS));
     });
+
+    it("names CommonJS as the cause for a static import of a .cjs file", async () => {
+      const dir = project({
+        "entry.js": 'import "./common.cjs";\n',
+        "common.cjs": "module.exports = 1;\n",
+      });
+      const entry = join(dir, "entry.js");
+      const server = await serve(entry);
+
+      await loadGraph(server.urlOf(entry));
+
+      expect(server.failures).toStrictEqual([
+        {
+          file: join(dir, "common.cjs"),
+          importer: entry,
+          message: expect.stringMatching(/CommonJS/u),
+        },
+      ]);
+    });
+
+    it("fails a module request for a file that is not JavaScript", async () => {
+      const dir = project({ "entry.js": "export {};\n", "style.css": "body { color: red; }\n" });
+      const server = await serve(join(dir, "entry.js"));
+
+      const response = await get(server.urlOf(join(dir, "style.css")), "script");
+
+      expect({ status: response.status, failures: failedFiles(server) }).toStrictEqual({
+        status: 500,
+        failures: [{ file: join(dir, "style.css"), importer: undefined }],
+      });
+    });
   });
 
   describe("when a literal dynamic import does not resolve", () => {
@@ -652,6 +683,15 @@ describe("startPageServer", () => {
       expect(response.status).toBe(status);
     });
 
+    it("answers 403 to a module request for a file outside those directories", async () => {
+      const root = spreadProject();
+      const server = await serveSpread(root);
+
+      const response = await get(server.urlOf(join(root, "outside/secret.txt")), "script");
+
+      expect(response.status).toBe(403);
+    });
+
     it.each(refusals)("records no failure for $what", async ({ url }) => {
       const root = spreadProject();
       const server = await serveSpread(root);
@@ -675,6 +715,18 @@ describe("startPageServer", () => {
       const response = await get(server.urlOf(join(dir, name)), "empty");
 
       expect(response.headers.get("content-type")).toMatch(new RegExp(`^${type}\\b`, "u"));
+    });
+
+    it("sends a JSON file requested as a module as application/json", async () => {
+      const dir = project({ "entry.js": "export {};\n", "data.json": '{ "apple": 1 }\n' });
+      const server = await serve(join(dir, "entry.js"));
+
+      const response = await get(server.urlOf(join(dir, "data.json")), "script");
+
+      expect({
+        status: response.status,
+        type: response.headers.get("content-type"),
+      }).toStrictEqual({ status: 200, type: expect.stringMatching(/^application\/json\b/u) });
     });
   });
 

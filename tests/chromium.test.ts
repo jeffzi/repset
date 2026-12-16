@@ -531,6 +531,26 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     },
   );
 
+  it("runs the next case after one that passes its timeout", () => {
+    const ended = command([
+      pageFixture("endless.ts"),
+      "--runtime",
+      TEST_CHROMIUM,
+      "--timeout",
+      "3000",
+      "--min-time",
+      "20",
+      "-o",
+      "-",
+    ]);
+
+    expect(resultLines(ended)).toStrictEqual([
+      "apple ok chromium",
+      "loop failed chromium",
+      "pear ok chromium",
+    ]);
+  });
+
   it.runIf(POSIX)(
     "exits 130 on SIGINT during a case, writing the finished results to --output",
     async () => {

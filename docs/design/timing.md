@@ -1405,7 +1405,7 @@ how `page.evaluate` returns a value.
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
 collector (`exposedGc`, `src/measure/measure.ts:393`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/answer.ts:125`).
+it, needs none (`runOnce`, `src/answer.ts:141`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -1433,7 +1433,7 @@ On Node, repset counts the `gc` performance entries that fall inside the timing 
 two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
 minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
 parts of a collection, not collections of their own, so it leaves them out
-(`src/measure/collections.ts:8-21,101-104`). Under Bun, it counts none.
+(`src/measure/collections.ts:8-22,94-97`). Under Bun, it counts none.
 
 In Chromium, it counts none either, and `time.gc` is `null`.
 

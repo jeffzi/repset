@@ -7,8 +7,8 @@
 // calls `teardown` has nothing to return.
 //
 // A pool's payoff is the bytes it saves, so measure memory as well as time. repset reads memory on
-// Node only. `repset.config.ts` here already asks for both measures; in a project whose config does
-// not, add the flag:
+// Node and in Chromium; Bun tables show times alone. `repset.config.ts` here already asks for both
+// measures; in a project whose config does not, add the flag:
 //
 //   npx repset pool.bench.ts --measure time,memory
 import { bench } from "repset";

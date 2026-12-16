@@ -265,9 +265,11 @@ class Site {
   readonly host: string;
   readonly origin: string;
   private readonly tools: ModuleTools;
+  /**
+   * The directories the page may read: the working directory, and the package directory of each
+   * module the page may load (the benchmark file, the page entry and each file an import resolved to).
+   */
   private readonly roots: Set<string>;
-  /** Files an import resolved to, and the benchmark file, which the page may load wherever they lie. */
-  private readonly served: Set<string>;
   private readonly importers = new Map<string, string>();
   /** The imports rewritten in each module sent, by the module's path. */
   private readonly shifts = new Map<string, readonly Shift[]>();
@@ -276,12 +278,10 @@ class Site {
     this.tools = tools;
     this.host = `${LOOPBACK}:${String(port)}`;
     this.origin = `http://${this.host}`;
-    this.roots = new Set([realOrSelf(options.cwd), realOrSelf(dirname(options.file))]);
-    this.served = new Set(
-      [options.file, options.entry].flatMap((file) =>
-        file === undefined ? [] : [realOrSelf(file)],
-      ),
-    );
+    this.roots = new Set([realOrSelf(options.cwd)]);
+    for (const file of [options.file, options.entry]) {
+      if (file !== undefined) this.admit(realOrSelf(file));
+    }
   }
 
   urlOf(file: string): string {
@@ -328,7 +328,7 @@ class Site {
       if (isMissing(error)) return { kind: "missing" };
       throw error;
     }
-    const allowed = this.served.has(real) || [...this.roots].some((root) => isUnder(root, real));
+    const allowed = [...this.roots].some((root) => isUnder(root, real));
     return allowed ? { kind: "found", real } : { kind: "refused" };
   }
 
@@ -341,7 +341,7 @@ class Site {
 
   private async module(path: string): Promise<Answer> {
     const importer = this.importers.get(path);
-    const known = this.served.has(path) || importer !== undefined;
+    const known = importer !== undefined;
     const access: Access = known ? { kind: "found", real: path } : await this.access(path);
     if (access.kind === "refused") return empty(403);
     const file = access.kind === "found" ? access.real : path;
@@ -395,9 +395,12 @@ class Site {
     let end = 0;
     let line = 0;
     const shifts: Shift[] = [];
+    const targets: string[] = [];
     for (const entry of imports) {
-      const url = this.importUrl(file, entry);
-      if (url === undefined) continue;
+      const target = this.importTarget(file, entry);
+      if (target === undefined) continue;
+      targets.push(target);
+      const url = this.urlOf(target);
       // A dynamic import's span holds its quotes; a static one's holds only the specifier.
       const written = entry.type === "dynamic" ? JSON.stringify(url) : url;
       const between = code.slice(end, entry.start);
@@ -413,12 +416,14 @@ class Site {
       output += written;
       end = entry.end;
     }
+    // Only a module that is sent lets the page read its imports' package directories.
+    for (const target of targets) this.admit(target);
     this.shifts.set(file, shifts);
     return output + code.slice(end);
   }
 
-  /** The URL an import of `file` becomes, or `undefined` when it stays as written. */
-  private importUrl(file: string, entry: Import): string | undefined {
+  /** The file an import of `file` is rewritten to, or `undefined` when it stays as written. */
+  private importTarget(file: string, entry: Import): string | undefined {
     if (entry.type === "import-meta" || entry.specifier === undefined) return undefined;
     if (BROWSER_SCHEMES.test(entry.specifier)) return undefined;
     if (entry.type === "dynamic" && entry.glob) return undefined;
@@ -435,9 +440,13 @@ class Site {
       return undefined;
     }
     if (entry.type !== "dynamic") checkStaticTarget(entry, target, file);
-    this.served.add(target);
     this.noteImporter(target, file);
-    return this.urlOf(target);
+    return target;
+  }
+
+  /** Lets the page read every file under the package directory of `file`, a real path. */
+  private admit(file: string): void {
+    this.roots.add(packageDir(file));
   }
 
   private noteImporter(target: string, importer: string): void {
@@ -452,7 +461,6 @@ class Site {
     if (url.protocol !== "file:")
       throw new Error(`it resolves to ${url.href}, which the server cannot send`);
     const target = realpathSync(fileURLToPath(url));
-    if (!NOT_BARE.test(specifier)) this.roots.add(packageDir(target));
     return target;
   }
 

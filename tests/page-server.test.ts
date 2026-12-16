@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdirSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { connect } from "node:net";
@@ -565,11 +565,39 @@ describe("startPageServer", () => {
       });
     });
 
-    it("refuses a file beside a module a relative import names outside those directories", async () => {
+    it("sends a file under the package directory of a module a relative import names", async () => {
       const root = project({
-        "work/entry.js": 'import "../lib/pear/index.js";\n',
+        "work/entry.js": 'import "../lib/pear/src/index.js";\n',
         "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
-        "lib/pear/index.js": "export {};\n",
+        "lib/pear/src/index.js": "export {};\n",
+        "lib/pear/notes.txt": "pear",
+      });
+      const server = await serve(join(root, "work/entry.js"));
+      await loadGraph(server.urlOf(join(root, "work/entry.js")));
+
+      const response = await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty");
+
+      expect(response.status).toBe(200);
+    });
+
+    it("refuses a file under the package directory of an import whose module failed to load", async () => {
+      const root = spreadProject();
+      const entry = join(root, "bench/entry.js");
+      writeFileSync(entry, 'import "fruit";\nimport "./gone.js";\n');
+      const server = await serve(entry, join(root, "cwd"));
+      await loadGraph(server.urlOf(entry));
+
+      const response = await get(server.urlOf(join(root, "store/fruit/assets/seed.txt")), "empty");
+
+      expect(response.status).toBe(403);
+    });
+
+    it("refuses a file above the nearest package.json of an imported module", async () => {
+      const root = project({
+        "work/entry.js": 'import "../lib/pear/dist/esm/index.js";\n',
+        "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
+        "lib/pear/dist/esm/package.json": JSON.stringify({ type: "module" }),
+        "lib/pear/dist/esm/index.js": "export {};\n",
         "lib/pear/notes.txt": "pear",
       });
       const server = await serve(join(root, "work/entry.js"));
@@ -578,6 +606,20 @@ describe("startPageServer", () => {
       const response = await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty");
 
       expect(response.status).toBe(403);
+    });
+
+    it("sends a file under the benchmark file's package directory", async () => {
+      const root = project({
+        "cwd/notes.txt": "cwd",
+        "plum/package.json": JSON.stringify({ name: "plum", type: "module" }),
+        "plum/bench/entry.js": "export {};\n",
+        "plum/data.txt": "plum",
+      });
+      const server = await serve(join(root, "plum/bench/entry.js"), join(root, "cwd"));
+
+      const response = await get(server.urlOf(join(root, "plum/data.txt")), "empty");
+
+      expect(response.status).toBe(200);
     });
 
     const refusals = [

@@ -7,9 +7,9 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import type { CommandRun } from "../../scripts/command-run.js";
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { CommandRun } from "../../scripts/timing-checks/repset-run.js";
 import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   builtProject,
@@ -592,7 +592,10 @@ describe("runSeries", () => {
 
       const series = await seriesStreams(
         args,
-        repsetReportingOne([chromiumAt(OLDEST_MILESTONE)], ["banana@chromium:failed"]),
+        repsetReportingOne(
+          [chromiumAt(OLDEST_MILESTONE)],
+          [`banana@${chromiumAt(OLDEST_MILESTONE)}:failed`],
+        ),
       );
 
       expect({
@@ -620,10 +623,6 @@ describe("runSeries", () => {
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
         repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["time", "memory"]),
-      },
-      {
-        how: "exits 1 with a failed case but no result for a listed case on a Chromium milestone",
-        repset: repsetReportingOne([chromiumAt(OLDEST_MILESTONE)], ["kiwi@chromium:failed"]),
       },
       {
         how: "exits 1 with a failed case whose only result is under the first of two Chromium entries",

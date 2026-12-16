@@ -49,7 +49,7 @@ import {
   type ProcessRuntime,
 } from "../../../src/measure/runtime.js";
 import { isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../timing-checks/repset-run.js";
+import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
@@ -174,7 +174,7 @@ function processName(round: number, runtime: ProcessRuntime, body: string): stri
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  return { runtimes: runtimesOf(valueOf("runtime") ?? PROCESS_RUNTIMES.join(",")) };
+  return { runtimes: runtimesOf(valueOf("runtime")) };
 }
 
 /** Whether `value` is a side: a finite number for every field. */

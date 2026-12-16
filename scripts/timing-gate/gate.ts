@@ -40,8 +40,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isRecord, parsedJson, property, thrownMessage } from "../../src/utils.js";
-import { howRunEnded, throwSpawnError } from "../timing-checks/repset-run.js";
+import { isRecord, property, thrownMessage } from "../../src/utils.js";
+import { CHROMIUM_LIST, type ChromiumVersion, parsedChromiumList } from "../chromium-versions.js";
+import { type CommandRun, howRunEnded, throwSpawnError } from "../command-run.js";
 import { CHROMIUM_VAR, type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
 
 /** Runs gymrat with `args`, adding `env`'s variables to the environment it inherits. */
@@ -91,14 +92,8 @@ const NO_VERDICT = 2;
 /** gymrat's exit status when a `--fail-on` condition trips. */
 const GATE_TRIPPED = 1;
 
-/** The list of the Chromium builds a revision supports, relative to its root. */
-const CHROMIUM_LIST = "src/chromium-versions.json";
-
-/** One build a Chromium list holds. */
-interface ChromiumBuild {
-  readonly milestone: number;
-  readonly build: string;
-}
+/** `git rev-parse --verify --quiet`'s exit status when the revision names no commit. */
+const REVISION_NOT_FOUND = 1;
 
 /** A gating metric's change, in percent of the base median; `null` when it has no finite value. */
 type Regressions = ReadonlyMap<string, number | null>;
@@ -201,35 +196,24 @@ function bareRevision(argument: string): string {
  * @param revision - The revision to read, which every error names.
  * @param readRevisionFile - How to read a file at a revision.
  * @returns Each build the list holds, or `undefined` when the revision has no list.
- * @throws Error naming the revision when its list is not JSON, or not a list of entries each
- *   holding a numeric milestone and a string build.
+ * @throws Error naming the revision when its list is not a list of Chromium builds.
  * @throws The error `readRevisionFile` throws.
  */
 function chromiumBuilds(
   revision: string,
   readRevisionFile: ReadRevisionFile,
-): readonly ChromiumBuild[] | undefined {
+): readonly ChromiumVersion[] | undefined {
   const text = readRevisionFile(revision, CHROMIUM_LIST);
   if (text === undefined) return undefined;
-  const name = `${CHROMIUM_LIST} at ${revision}`;
-  const parsed = parsedJson(text, name);
-  if (!Array.isArray(parsed)) throw new Error(`${name} is not a list`);
-  return parsed.map((entry: unknown) => {
-    const milestone = property(entry, "milestone");
-    const build = property(entry, "build");
-    if (typeof milestone !== "number" || typeof build !== "string") {
-      throw new Error(`${name} holds an entry without a numeric milestone and a string build`);
-    }
-    return { milestone, build };
-  });
+  return parsedChromiumList(text, `${CHROMIUM_LIST} at ${revision}`);
 }
 
 /** The newest milestone whose exact build both `base` and `head` hold, if any. */
 function sharedBuild(
-  base: readonly ChromiumBuild[],
-  head: readonly ChromiumBuild[],
-): ChromiumBuild | undefined {
-  let newest: ChromiumBuild | undefined;
+  base: readonly ChromiumVersion[],
+  head: readonly ChromiumVersion[],
+): ChromiumVersion | undefined {
+  let newest: ChromiumVersion | undefined;
   for (const entry of base) {
     const inHead = head.some(
       ({ milestone, build }) => milestone === entry.milestone && build === entry.build,
@@ -355,6 +339,10 @@ export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
   }
 }
 
+function gitCommand(args: readonly string[]): string {
+  return `git ${args.join(" ")}`;
+}
+
 /**
  * Runs git in `cwd` with `args`.
  *
@@ -363,13 +351,15 @@ export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
  * @returns How git ended, and what it printed on stdout and stderr.
  * @throws Error naming the git command when git cannot start.
  */
-function runGit(
-  cwd: string,
-  args: readonly string[],
-): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
+function runGit(cwd: string, args: readonly string[]): CommandRun {
   const run = spawnSync("git", args, { cwd, encoding: "utf8" });
-  throwSpawnError(`git ${args.join(" ")}`, run.error);
+  throwSpawnError(gitCommand(args), run.error);
   return run;
+}
+
+/** The error for a git run that failed, naming the git command and holding what it printed on stderr. */
+function gitFailure(args: readonly string[], run: CommandRun): Error {
+  return new Error(`${howRunEnded(gitCommand(args), run)}: ${run.stderr.trim()}`);
 }
 
 /**
@@ -377,20 +367,24 @@ function runGit(
  *
  * @param cwd - A directory inside the repository.
  * @returns The reader. It throws an Error naming the revision when git finds no commit there, and
- *   an Error naming the git command when git cannot start or fails otherwise.
+ *   an Error naming the git command, with what git printed on stderr, when git cannot start or
+ *   fails otherwise, as it does outside any repository.
  */
 export function revisionFileReader(cwd: string): ReadRevisionFile {
+  const read = (args: readonly string[]): string => {
+    const run = runGit(cwd, args);
+    if (run.status !== 0) throw gitFailure(args, run);
+    return run.stdout;
+  };
   return (revision, file) => {
-    const commit = runGit(cwd, ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`]);
-    if (commit.status !== 0) throw new Error(`git finds no commit at the revision ${revision}`);
+    const verify = ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`];
+    const commit = runGit(cwd, verify);
+    // `--verify --quiet` exits 1, and prints nothing, only when the revision names no commit.
+    if (commit.status === REVISION_NOT_FOUND) {
+      throw new Error(`git finds no commit at the revision ${revision}`);
+    }
+    if (commit.status !== 0) throw gitFailure(verify, commit);
     const sha = commit.stdout.trim();
-    const read = (args: readonly string[]): string => {
-      const run = runGit(cwd, args);
-      if (run.status !== 0) {
-        throw new Error(`${howRunEnded(`git ${args.join(" ")}`, run)}: ${run.stderr.trim()}`);
-      }
-      return run.stdout;
-    };
     // `--full-tree` reads `file` from the root whatever directory inside the repository `cwd` is.
     const listed = read(["ls-tree", "--full-tree", "--name-only", sha, "--", file]);
     if (listed.trim() === "") return undefined;

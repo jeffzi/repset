@@ -19,16 +19,13 @@ import {
 import { join, resolve, sep } from "node:path";
 
 import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/children.js";
-import {
-  isProcessRuntime,
-  PROCESS_RUNTIMES,
-  type ProcessRuntime,
-} from "../../../src/measure/runtime.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, runEndOf, TS_LOADER } from "../../timing-checks/repset-run.js";
+import { howRunEnded, type RunEnd, runEndOf } from "../../command-run.js";
+import { TS_LOADER } from "../../timing-checks/repset-run.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
-import { countOption, distinctOption } from "../contests/command.js";
+import { countOption, distinctOption, processRuntimeOption } from "../contests/command.js";
 import { roundName, roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
@@ -65,17 +62,13 @@ export function inRoundOrder<Item>(items: readonly Item[], round: number): reado
 /**
  * Reads the runtimes `--runtime` lists.
  *
- * @param text - The option's value, runtimes separated by commas.
+ * @param text - The option's value, runtimes separated by commas; every process runtime when left
+ *   out.
  * @returns The runtimes, in the order given.
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
-export function runtimesOf(text: string): ProcessRuntime[] {
-  return distinctOption("--runtime", text, (name) => {
-    if (!isProcessRuntime(name)) {
-      throw new Error(`--runtime needs ${quotedList(PROCESS_RUNTIMES, "or")}, got ${name}`);
-    }
-    return name;
-  });
+export function runtimesOf(text: string = PROCESS_RUNTIMES.join(",")): ProcessRuntime[] {
+  return distinctOption("--runtime", text, (name) => processRuntimeOption("--runtime", name));
 }
 
 /**

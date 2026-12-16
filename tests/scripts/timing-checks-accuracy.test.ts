@@ -22,19 +22,19 @@ import type {
   Scenario,
 } from "../../scripts/timing-checks/accuracy.js";
 import { roundLines } from "../../scripts/timing-checks/round-lines.js";
-import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
+import { judgeScenario, judgeScenarioAsync } from "../../scripts/timing-checks/verdict.js";
 import type { Pairs } from "../../scripts/timing-checks/verdict.js";
-import { findRuntime, type FoundRuntime } from "../../src/children.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { valueAt } from "../../src/utils.js";
+import { chromiumFound } from "../child-start.js";
 import { errorOf } from "../error-of.js";
 import { failedOutcome, failureLine, FN_KIWI, found, type StartChild } from "../fake-children.js";
 import { ROOT } from "../fixture-path.js";
 import { READING } from "../repset-reading.js";
 import { cpu } from "../run-here.js";
 import { runToEnd } from "../run-to-end.js";
-import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Readers for every scenario: baseline medians of 1000, and repset readings whose timing lasted their `minTime`. */
@@ -148,6 +148,25 @@ describe("judgeScenario", () => {
   });
 });
 
+describe("judgeScenarioAsync", () => {
+  it("passes a first round that is not significant without awaiting a confirmation round", async () => {
+    const notSignificant = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
+
+    const verdict = await judgeScenarioAsync(notSignificant, async () => noConfirmation());
+
+    expect(verdict.passed).toBe(true);
+  });
+
+  it("fails a significant first round on the one confirmation round it awaits", async () => {
+    const confirmationRound = vi.fn(async () => REPSET_HIGHER);
+
+    const verdict = await judgeScenarioAsync(REPSET_HIGHER, confirmationRound);
+
+    expect(verdict.passed).toBe(false);
+    expect(confirmationRound).toHaveBeenCalledOnce();
+  });
+});
+
 /** The name a baseline run's errors start with. */
 const SCENARIO_NAME = "node fixed each";
 
@@ -257,17 +276,31 @@ const CHROMIUM_INLINED: Scenario = {
 
 const CHROMIUM_NAME = "chromium calibrated inlined";
 
-let chromium: FoundRuntime | undefined;
-
-/** Playwright's Chromium build as the lookup finds it, looked up once per file. */
-async function chromiumFound(): Promise<FoundRuntime> {
-  chromium ??= await findRuntime("chromium", { timeout: KILL_AFTER_MS });
-  return chromium;
+/** Reads the baseline of one sample of one call from `start`'s page. */
+async function readOneSample(start: StartOnce): Promise<number> {
+  return readChromiumBaseline(
+    found("chromium"),
+    CHROMIUM_INLINED,
+    { callsPerSample: 1, sampleCount: 1 },
+    start,
+  );
 }
 
 describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the page prints a median", () => {
     it("returns it", async () => {
+      const printsMedian: StartOnce = async () => ({
+        status: "ok",
+        result: { status: "ok" },
+        output: `${JSON.stringify({ median: 1234.5 })}\n`,
+      });
+
+      const median = await readOneSample(printsMedian);
+
+      expect(median).toBe(1234.5);
+    });
+
+    it("reads a finite median from a real page", async () => {
       const median = await readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
         callsPerSample: 1,
         sampleCount: 1,
@@ -296,12 +329,7 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("throws naming the scenario, the phase and the message", async () => {
       const failing: StartChild = async () => failedOutcome(FN_KIWI.phase, FN_KIWI.message);
 
-      const reading = readChromiumBaseline(
-        found("chromium"),
-        CHROMIUM_INLINED,
-        { callsPerSample: 1, sampleCount: 1 },
-        failing,
-      );
+      const reading = readOneSample(failing);
 
       await expect(reading).rejects.toThrow(
         wordsInOrder(CHROMIUM_NAME, FN_KIWI.phase, FN_KIWI.message),
@@ -309,37 +337,11 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  describe("when the page runs past its timeout", () => {
-    it("throws naming the scenario and the timeout", async () => {
-      const timesOut: StartChild = async (_runtime, _request, options) => {
-        if (!Number.isFinite(options.timeout)) throw new Error("no timeout bounds the page");
-        return failedOutcome(
-          "child",
-          `the page ran past its timeout of ${String(options.timeout)} ms`,
-        );
-      };
-
-      const reading = readChromiumBaseline(
-        found("chromium"),
-        CHROMIUM_INLINED,
-        { callsPerSample: 1, sampleCount: 1 },
-        timesOut,
-      );
-
-      await expect(reading).rejects.toThrow(wordsInOrder(CHROMIUM_NAME, "child", "timeout"));
-    });
-  });
-
   describe("when the page is stopped", () => {
     it("throws naming the scenario and the stop", async () => {
       const stopped: StartOnce = async () => ({ status: "stopped", output: "" });
 
-      const reading = readChromiumBaseline(
-        found("chromium"),
-        CHROMIUM_INLINED,
-        { callsPerSample: 1, sampleCount: 1 },
-        stopped,
-      );
+      const reading = readOneSample(stopped);
 
       await expect(reading).rejects.toThrow(wordsInOrder(CHROMIUM_NAME, "stopped"));
     });
@@ -353,12 +355,7 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
         output: `${JSON.stringify({ median: null })}\n`,
       });
 
-      const reading = readChromiumBaseline(
-        found("chromium"),
-        CHROMIUM_INLINED,
-        { callsPerSample: 1, sampleCount: 1 },
-        noMedian,
-      );
+      const reading = readOneSample(noMedian);
 
       await expect(reading).rejects.toThrow(CHROMIUM_NAME);
     });

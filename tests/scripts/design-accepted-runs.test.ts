@@ -3,13 +3,13 @@ import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { CommandRun } from "../../scripts/command-run.js";
 import {
   loadText,
   type QuietClock,
   startArgsOf,
 } from "../../scripts/design/contests/accepted-runs.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { CommandRun } from "../../scripts/timing-checks/repset-run.js";
 import {
   builtProject,
   changeTrackedFile,

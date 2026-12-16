@@ -25,14 +25,9 @@ import { join, relative } from "node:path";
 import { OUTPUT_STDOUT } from "../../src/cli/command-line.js";
 import { isReport, type Report } from "../../src/report.js";
 import { parsedJson } from "../../src/utils.js";
+import { howRunEnded, type RunEnd, throwSpawnError } from "../command-run.js";
 import type { CountMode } from "../timing-checks/accuracy-bodies.js";
-import {
-  howRunEnded,
-  repsetArgs,
-  repsetEnv,
-  type RunEnd,
-  throwSpawnError,
-} from "../timing-checks/repset-run.js";
+import { repsetArgs, repsetEnv } from "../timing-checks/repset-run.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
@@ -49,8 +44,14 @@ export interface ChildRun extends RunEnd {
 }
 
 /**
- * Runs the repset command over the bench file at `benchFile`, in `countMode`, on each of
- * `runtimes`, over the cases whose id matches `filter`.
+ * Runs the repset command over the gate's bench file once.
+ *
+ * @param benchFile - The bench file to run.
+ * @param countMode - The count mode the run times in.
+ * @param runtimes - The runtime entries to run on, in order.
+ * @param filter - The regular expression the ids of the cases to run match.
+ * @returns How the run ended and what it printed on stdout.
+ * @throws Error naming the run when the command cannot start.
  */
 export type RunRepset = (
   benchFile: string,
@@ -100,14 +101,18 @@ function countModeFilter(countMode: CountMode): string {
  *   then the one-call cases on Node and Bun.
  */
 function gateRuns(chromium: string | undefined): readonly [GateRun, ...GateRun[]] {
-  const withChromium = chromium !== undefined && chromium !== "" ? [chromium] : [];
+  const chromiumRuntimes = chromium !== undefined && chromium !== "" ? [chromium] : [];
   return [
     {
       countMode: "calibrated",
-      runtimes: ["node", ...withChromium],
+      runtimes: ["node", ...chromiumRuntimes],
       filter: countModeFilter("calibrated"),
     },
-    { countMode: "calibrated", runtimes: ["bun"], filter: "^(?:each|inlined)/calibrated$" },
+    {
+      countMode: "calibrated",
+      runtimes: ["bun"],
+      filter: `^(?!inlined8/).*${countModeFilter("calibrated")}`,
+    },
     { countMode: "one-call", runtimes: ["node", "bun"], filter: countModeFilter("one-call") },
   ];
 }
@@ -120,12 +125,12 @@ function runSubject(countMode: CountMode, runtimes: readonly string[]): string {
 /**
  * Reads the report one repset run printed, refusing a run that failed.
  *
- * @param name - The run, as a sentence's subject naming its count mode, which every error names.
+ * @param name - The run, as a sentence's subject naming its count mode and runtimes, which every
+ *   error names.
  * @param run - How the run ended and what it printed.
  * @returns The report the run printed.
- * @throws Error naming the count mode and how the run ended when it ended otherwise than with
- *   status 0.
- * @throws Error naming the count mode when its stdout is not JSON, or not a report.
+ * @throws Error naming the run and how it ended when it ended otherwise than with status 0.
+ * @throws Error naming the run when its stdout is not JSON, or not a report.
  */
 function runReport(name: string, run: ChildRun): Report {
   if (run.status !== 0) throw new Error(howRunEnded(name, run));
@@ -140,8 +145,9 @@ function runReport(name: string, run: ChildRun): Report {
  *
  * @param input - The head checkout, the working directory, the repset runner and the Chromium
  *   runtime entry the calibrated run times as well, if any.
- * @returns The calibrated run's report, holding both runs' results and contests, calibrated first.
- * @throws Error naming the count mode when a run ended otherwise than with status 0, or printed
+ * @returns The first run's report, holding every run's results and contests in the order
+ *   {@link gateRuns} lists them, calibrated first.
+ * @throws Error naming the run when a run ended otherwise than with status 0, or printed
  *   no JSON or no report (see {@link runReport}).
  * @throws The error `input.runRepset` throws, such as a command that cannot start.
  * @throws The filesystem error from copying the files or creating or removing the directory.
@@ -205,7 +211,7 @@ export function spawnChild(
  * @param run - The count mode the run times in, the runtime entries to run on, in order, and the
  *   regular expression the ids of the cases to run match.
  * @returns How the run ended and what it printed on stdout.
- * @throws Error naming the count mode when the command cannot start.
+ * @throws Error naming the run when the command cannot start.
  */
 function spawnRepset(
   cwd: string,

@@ -81,7 +81,7 @@ import { fileURLToPath } from "node:url";
 import { PASS_CALLS } from "../../../dist/measure/memory-pairs.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, valueAt, wrapped } from "../../../src/utils.js";
-import type { RunEnd } from "../../timing-checks/repset-run.js";
+import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText, NOT_AVAILABLE, percentOf } from "../contests/report.js";

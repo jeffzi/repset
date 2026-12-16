@@ -22,11 +22,10 @@ import type { ProcessRuntime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.js";
 import { isCount, isRecord, parsedJson, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
+import { CHROMIUM_LIST, parsedChromiumList } from "./chromium-versions.js";
+import { howRunEnded } from "./command-run.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
-import { howRunEnded } from "./timing-checks/repset-run.js";
 import { spawnChild } from "./timing-gate/run.js";
-
-const CHROMIUM_LIST = "src/chromium-versions.json";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
 const ISSUE_TITLE = "repset needs a change for a Node or Bun version";
@@ -156,17 +155,11 @@ function testedVersion(node: string, bun: string, allowNewerMajor: boolean): Tes
  * @param root - The project's root.
  * @returns Each milestone `src/chromium-versions.json` lists, in its order.
  * @throws Error from the filesystem when the list cannot be read.
- * @throws Error naming the list when it is not JSON, or not an array of entries with a milestone.
+ * @throws Error naming the list when it is not a list of Chromium builds.
  */
 function testedMilestones(root: string): TestedMilestone[] {
-  const listed = parsedJson(readFileSync(join(root, CHROMIUM_LIST), "utf8"), CHROMIUM_LIST);
-  const milestones = Array.isArray(listed)
-    ? listed.map((entry) => property(entry, "milestone"))
-    : [];
-  if (milestones.length === 0 || !milestones.every((milestone) => isCount(milestone, 1))) {
-    throw new Error(`${CHROMIUM_LIST} does not list Chromium milestones`);
-  }
-  return milestones.map((milestone) => ({ name: `Chromium ${String(milestone)}`, milestone }));
+  const listed = parsedChromiumList(readFileSync(join(root, CHROMIUM_LIST), "utf8"), CHROMIUM_LIST);
+  return listed.map(({ milestone }) => ({ name: `Chromium ${String(milestone)}`, milestone }));
 }
 
 /**
@@ -345,6 +338,11 @@ interface Result {
   readonly line: string;
 }
 
+/** Joins the summary lines of a group of results, one per line. */
+function lines(group: readonly Result[]): string {
+  return group.map(({ line }) => line).join("\n");
+}
+
 /**
  * Summarizes a run of the weekly check, and decides what to do with its issue.
  *
@@ -365,7 +363,7 @@ export function reportResults(flags: ReportFlags): Report {
   };
   const runLink = `[workflow run](${flags.runUrl})`;
 
-  const result = (name: string, blocking: boolean): Result => {
+  const jobResult = (name: string, blocking: boolean): Result => {
     const job = jobs.find((candidate) => candidate["name"] === name);
     const passed = job?.["conclusion"] === "success";
     const jobUrl = job?.["url"];
@@ -375,10 +373,10 @@ export function reportResults(flags: ReportFlags): Report {
     return { passed, line: `- ${name}: ${link}${note}` };
   };
   const versionResults = versions.map(({ name, allowNewerMajor }) =>
-    result(name, !allowNewerMajor),
+    jobResult(name, !allowNewerMajor),
   );
-  const chromiumResults = chromium.map(({ name }) => result(name, true));
-  const memoryTimingResults = memoryTiming.map(({ name }) => result(name, true));
+  const chromiumResults = chromium.map(({ name }) => jobResult(name, true));
+  const memoryTimingResults = memoryTiming.map(({ name }) => jobResult(name, true));
   const results = [...versionResults, ...chromiumResults, ...memoryTimingResults];
 
   const problems: string[] = [];
@@ -388,11 +386,11 @@ export function reportResults(flags: ReportFlags): Report {
   } else {
     listed.push(
       "The test suite on each Node and Bun version:",
-      versionResults.map(({ line }) => line).join("\n"),
+      lines(versionResults),
       "The browser tests on each Chromium milestone:",
-      chromiumResults.map(({ line }) => line).join("\n"),
+      lines(chromiumResults),
       "The memory timing check on Chromium:",
-      memoryTimingResults.map(({ line }) => line).join("\n"),
+      lines(memoryTimingResults),
     );
   }
   if (flags.updateResult !== "success") {

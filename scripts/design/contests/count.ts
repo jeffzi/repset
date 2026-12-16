@@ -55,20 +55,11 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import {
-  isProcessRuntime,
-  PROCESS_RUNTIMES,
-  type ProcessRuntime,
-} from "../../../src/measure/runtime.js";
+import type { ProcessRuntime } from "../../../src/measure/runtime.js";
 import { quotedList } from "../../../src/utils.js";
-import {
-  repsetArgs,
-  repsetEnv,
-  repsetReading,
-  type RunEnd,
-  throwSpawnError,
-} from "../../timing-checks/repset-run.js";
-import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
+import { type RunEnd, throwSpawnError } from "../../command-run.js";
+import { repsetArgs, repsetEnv, repsetReading } from "../../timing-checks/repset-run.js";
+import { CONSOLE_OUTPUT, countOption, distinctOption, processRuntimeOption } from "./command.js";
 import {
   type KeptComparison,
   type Reading,
@@ -158,10 +149,7 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const countsText = valueOf("counts") ?? "2,4";
   const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
   if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
-  const runtime = valueOf("runtime") ?? "node";
-  if (!isProcessRuntime(runtime)) {
-    throw new Error(`--runtime needs ${quotedList(PROCESS_RUNTIMES, "or")}, got ${runtime}`);
-  }
+  const runtime = processRuntimeOption("--runtime", valueOf("runtime") ?? "node");
   const caseName = valueOf("case") ?? CASES[0];
   if (!CASE_NAMES.has(caseName)) {
     throw new Error(`--case needs ${quotedList(CASES, "or")}, got ${caseName}`);

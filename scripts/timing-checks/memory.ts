@@ -19,6 +19,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { HEAP_READING_RUNTIMES, type HeapReadingRuntime } from "../../src/measure/runtime.js";
 import type { MeasuredResult } from "../../src/report.js";
 import { PAIRS } from "./accuracy.js";
 import { MEMORY_BODY_NAMES, type MemoryBodyName, memoryBenchName } from "./memory-bodies.js";
@@ -26,10 +27,8 @@ import { readRepsetRun, type RepsetReading } from "./repset-run.js";
 import { roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
 import { judgeScenario, type Pairs } from "./verdict.js";
 
-const RUNTIMES = ["node", "chromium"] as const;
-
 /** A runtime the check reads every body on; the real readers pick which Chromium build. */
-export type MemoryRuntime = (typeof RUNTIMES)[number];
+export type MemoryRuntime = HeapReadingRuntime;
 
 /** The two sides of a pair: each takes one reading of a body on a runtime. */
 export interface Readers {
@@ -84,21 +83,22 @@ export function chromiumRuntime(args: readonly string[]): string {
  * Runs the repset command once on `body` on `runtime`, measuring what `side` measures.
  *
  * @param body - The body to read.
- * @param runtime - The runtime entry to run on: `node`, `chromium` or `chromium@<milestone>`.
+ * @param runtimeEntry - The runtime entry to run on: `node`, `chromium` or
+ *   `chromium@<milestone>`.
  * @param side - Whether the run measures time alone or time and memory.
  * @returns The reading of the body's one result.
  * @throws Error naming the body, the runtime and the side when the command cannot start, its run
  *   cannot be trusted, or a run with memory measured holds no memory or no retained reading.
  * @throws The filesystem error from creating or removing the run's temporary directory.
  */
-function readRun(body: MemoryBodyName, runtime: string, side: Side): RepsetReading {
-  const name = `${body} on ${runtime} (--measure ${MEASURE[side]})`;
+function readRun(body: MemoryBodyName, runtimeEntry: string, side: Side): RepsetReading {
+  const name = `${body} on ${runtimeEntry} (--measure ${MEASURE[side]})`;
   return readRepsetRun(
     name,
     [
       BENCH_FILE,
       "--runtime",
-      runtime,
+      runtimeEntry,
       "--filter",
       `^${memoryBenchName(body)}$`,
       "--measure",
@@ -199,7 +199,7 @@ function takeRound(scenario: Scenario, readers: Readers): Pairs {
 export function runCheck(readers: Readers, print: (text: string) => void = console.log): 0 | 1 {
   let failed = false;
   for (const body of MEMORY_BODY_NAMES) {
-    for (const runtime of RUNTIMES) {
+    for (const runtime of HEAP_READING_RUNTIMES) {
       const scenario: Scenario = { body, runtime };
       const name = `${body} on ${runtime}`;
       const verdict = judgeScenario(takeRound(scenario, readers), () =>
@@ -215,12 +215,12 @@ export function runCheck(readers: Readers, print: (text: string) => void = conso
 }
 
 if (import.meta.main) {
-  const runtimes: Readonly<Record<MemoryRuntime, string>> = {
+  const runtimeEntries: Readonly<Record<MemoryRuntime, string>> = {
     node: "node",
     chromium: chromiumRuntime(process.argv.slice(2)),
   };
   process.exitCode = runCheck({
-    alone: (body, runtime) => readRun(body, runtimes[runtime], "alone"),
-    withMemory: (body, runtime) => readRun(body, runtimes[runtime], "withMemory"),
+    alone: (body, runtime) => readRun(body, runtimeEntries[runtime], "alone"),
+    withMemory: (body, runtime) => readRun(body, runtimeEntries[runtime], "withMemory"),
   });
 }

@@ -89,11 +89,10 @@ Chromium's three metrics were calibrated by 12 more runs, on AMD EPYC 7763, 9V45
 Xeon Platinum 8573C, 6975P-C and Platinum 8370C runners. No run read `regressed`; one first compare
 read a false regression on Chromium's `inlined8`, and the second compare cleared it. A Chromium
 metric's median detectable change is about 2 to 5% per CPU, and the worst single compare could
-detect 7.4%. The same runs gave no verdict twice, on the head build and on the base, because
-repset's optimized-away check failed Bun's `inlined8`: 7.2 to 7.6 ns per call against an empty body
-of 6.0 to 8.3 ns on an AMD EPYC 9V45. Bun no longer times `inlined8`. Neither the gate nor the
-accuracy check times Chromium at one call per sample: a page's clock steps 5 µs, so a 1 µs body
-reads a median of 0 ns there and such a metric could never move.
+detect 7.4%. Bun does not time `inlined8`: its body is too short for repset's optimized-away check
+to tell from an empty one. Neither the gate nor the accuracy check times Chromium at one call per
+sample: a page's clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric
+could never move.
 
 The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
 after a Node, Bun or playwright-core bump, after a change to the gated bodies, scenarios or sample

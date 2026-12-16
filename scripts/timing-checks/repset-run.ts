@@ -2,12 +2,11 @@
  * Runs the built repset command once on a benchmark file and reads its report, refusing a run the
  * timing checks cannot trust.
  */
-import { type ChildProcess, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { howItEnded } from "../../src/children.js";
 import { CALLS_PER_SAMPLE } from "../../src/cli/command-line.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
 import {
@@ -16,7 +15,7 @@ import {
   type MeasuredResult,
   type Report,
 } from "../../src/report.js";
-import { property } from "../../src/utils.js";
+import { howRunEnded, type RunEnd, throwSpawnError } from "../command-run.js";
 import { readReport } from "../read-report.js";
 
 /** What one run of repset reports about its one process. */
@@ -31,31 +30,9 @@ export interface RepsetReading {
   readonly minTime: number;
 }
 
-/** How a run ended: its exit status, and the signal that killed it, absent or `null` if none. */
-export interface RunEnd {
-  readonly status: number | null;
-  readonly signal?: NodeJS.Signals | null;
-}
-
-/** How a command ended and what it printed to each stream. */
-export interface CommandRun extends RunEnd {
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
 export const CLI = join("dist", "cli.js");
 export const TS_LOADER = "tsx";
-
-/**
- * Says how a run that did not end cleanly ended.
- *
- * @param subject - What ran, as the sentence's subject.
- * @param end - The run's exit status and signal.
- * @returns `<subject> was killed by <signal>`, or `<subject> exited with status <status>`.
- */
-export function howRunEnded(subject: string, end: RunEnd): string {
-  return howItEnded(subject, { kind: "exit", code: end.status, signal: end.signal ?? null });
-}
+const TEMP_DIR_PREFIX = "repset-run-";
 
 /**
  * Reads the failed result a run that exited 1 left in its report.
@@ -75,9 +52,17 @@ function failedResult(name: string, reportPath: string): FailedResult | undefine
   return firstFailedResult(report);
 }
 
+/** The line saying `subject` failed in the phase and with the message `error` holds. */
+export function failedInPhase(
+  subject: string,
+  error: { readonly phase: string; readonly message: string },
+): string {
+  return `${subject} failed in phase ${error.phase}: ${error.message}`;
+}
+
 /** The error line of a case that failed: `name`, then the phase it failed in and its message. */
 export function caseFailure(name: string, failed: FailedResult): string {
-  return `${name}: the case failed in phase ${failed.error.phase}: ${failed.error.message}`;
+  return failedInPhase(`${name}: the case`, failed.error);
 }
 
 /**
@@ -157,44 +142,6 @@ export function repsetReading(
 }
 
 /**
- * Throws a spawn failure as an error naming what failed: a command that cannot start, such as a
- * missing executable, or one `spawnSync` stopped because it printed more than its buffer holds.
- *
- * @param subject - What the spawn runs, as a sentence's subject.
- * @param error - The error `spawnSync` reported, if any.
- * @throws Error naming `subject` when `error` is set, saying the command printed past the buffer
- *   when `error`'s code is `ENOBUFS`, and that it cannot start otherwise.
- */
-export function throwSpawnError(subject: string, error: Error | undefined): void {
-  if (error === undefined) return;
-  if (property(error, "code") === "ENOBUFS") {
-    throw new Error(`${subject} printed more than spawnSync's buffer holds and was stopped`, {
-      cause: error,
-    });
-  }
-  throw new Error(`${subject} cannot start: ${error.message}`, { cause: error });
-}
-
-/**
- * Waits for a child started without blocking the event loop, so a signal is heard while it runs.
- *
- * @param subject - What the child runs, as a sentence's subject.
- * @param child - The child just spawned.
- * @returns How the child ended, once it ends and its streams close.
- * @throws Error naming `subject` when the child cannot start.
- */
-export function runEndOf(subject: string, child: ChildProcess): Promise<RunEnd> {
-  return new Promise((resolveEnd, reject) => {
-    child.once("error", (error) => {
-      reject(new Error(`${subject} cannot start: ${error.message}`, { cause: error }));
-    });
-    child.once("close", (status, signal) => {
-      resolveEnd({ status, signal });
-    });
-  });
-}
-
-/**
  * Builds the arguments that run the built repset command on TypeScript benchmark files.
  *
  * @param args - The benchmark file, then the options that pick the runtime, the cases and what to
@@ -245,7 +192,7 @@ export function readRepsetRun(
   check: (result: MeasuredResult, sampling: SamplingReport) => void,
   fixedCallsPerSample?: number,
 ): RepsetReading {
-  const dir = mkdtempSync(join(tmpdir(), "check-timing-accuracy-"));
+  const dir = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
   try {
     const outPath = join(dir, "report.json");
     const run = spawnSync(process.execPath, repsetArgs(args, outPath), {

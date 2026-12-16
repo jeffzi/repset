@@ -63,6 +63,7 @@ import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { cpuModel } from "../../src/run.js";
 import { property } from "../../src/utils.js";
+import { type CommandRun, howRunEnded, throwSpawnError } from "../command-run.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
@@ -73,16 +74,14 @@ import {
   COUNT_MODES,
   type CountMode,
 } from "./accuracy-bodies.js";
-import {
-  type CommandRun,
-  howRunEnded,
-  readRepsetRun,
-  type RepsetReading,
-  throwSpawnError,
-  TS_LOADER,
-} from "./repset-run.js";
+import { failedInPhase, readRepsetRun, type RepsetReading, TS_LOADER } from "./repset-run.js";
 import { pairPlace, roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
-import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } from "./verdict.js";
+import {
+  type JudgedRound,
+  judgeScenarioAsync,
+  type Pairs,
+  type ScenarioVerdict,
+} from "./verdict.js";
 
 // ---------------------------------------------------------------------------
 // Scenarios, readings and constants
@@ -253,9 +252,7 @@ export function baselineMedian(name: string, run: BaselineRun, request: OnceRequ
     throw new Error(`${name}: the baseline child wrote no usable result: ${result}`);
   }
   if (result.status === "failed") {
-    throw new Error(
-      `${name}: the baseline case failed in phase ${result.error.phase}: ${result.error.message}`,
-    );
+    throw new Error(failedInPhase(`${name}: the baseline case`, result.error));
   }
   return printedMedian(name, run.stdout);
 }
@@ -405,9 +402,7 @@ export async function readChromiumBaseline(
     });
     if (outcome.status === "stopped") throw new Error(`${name}: the baseline page was stopped`);
     if (outcome.status === "failed") {
-      throw new Error(
-        `${name}: the baseline page failed in phase ${outcome.error.phase}: ${outcome.error.message}`,
-      );
+      throw new Error(failedInPhase(`${name}: the baseline page`, outcome.error));
     }
     return printedMedian(name, outcome.output);
   } finally {
@@ -556,13 +551,7 @@ function scenarioReport(
  * @throws RangeError when a round's arrays are empty or differ in length.
  */
 async function judgeRounds(scenario: Scenario, readers: Readers): Promise<ScenarioVerdict<Round>> {
-  const first = await takeRound(scenario, readers);
-  // `judgeScenario` takes its confirmation round synchronously, so a first judging, which asks
-  // for the confirmation round only when the first is significant, says whether to take one.
-  const firstOnly = judgeScenario(first, () => first);
-  if (firstOnly.rounds.length === 1) return firstOnly;
-  const confirmation = await takeRound(scenario, readers);
-  return judgeScenario(first, () => confirmation);
+  return judgeScenarioAsync(await takeRound(scenario, readers), () => takeRound(scenario, readers));
 }
 
 /** Lists the host's logical CPUs, as `os.cpus` does. */

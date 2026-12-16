@@ -48,12 +48,12 @@ import { join } from "node:path";
 import { ALPHA, hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
 import { aligned, pText, valueAt } from "../../../src/utils.js";
+import { type RunEnd } from "../../command-run.js";
 import { readReport } from "../../read-report.js";
 import {
   caseFailure,
   repsetArgs,
   repsetEnv,
-  type RunEnd,
   unfinishedRun,
 } from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
@@ -177,7 +177,7 @@ function processName(round: number, runtime: ProcessRuntime, file: FileName): st
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   checkRounds(valueOf("rounds"));
-  return { runtimes: runtimesOf(valueOf("runtime") ?? PROCESS_RUNTIMES.join(",")) };
+  return { runtimes: runtimesOf(valueOf("runtime")) };
 }
 
 /**
@@ -244,15 +244,15 @@ async function measureRound(
 function keptReadings(dir: string): VariantReading[] {
   const keptRuntimes = new Set(readdirSync(dir).map((entry) => REPORT_FILE.exec(entry)?.[2]));
   const rounds = roundsIn(dir, REPORT_FILE);
-  const reports = PROCESS_RUNTIMES.filter((runtime) => keptRuntimes.has(runtime)).flatMap(
-    (runtime) =>
-      FILES.flatMap((file) =>
-        rounds.map((round) => {
-          const reportPath = keptReportPath(dir, reportFile(round, runtime, file));
-          const medians = mediansOf(processName(round, runtime, file), reportPath, { status: 0 });
-          return { round, runtime, file, medians };
-        }),
-      ),
+  const runtimes = PROCESS_RUNTIMES.filter((runtime) => keptRuntimes.has(runtime));
+  const reports = runtimes.flatMap((runtime) =>
+    FILES.flatMap((file) =>
+      rounds.map((round) => {
+        const reportPath = keptReportPath(dir, reportFile(round, runtime, file));
+        const medians = mediansOf(processName(round, runtime, file), reportPath, { status: 0 });
+        return { round, runtime, file, medians };
+      }),
+    ),
   );
   return BODIES.flatMap((body, index) =>
     reports.map(({ round, runtime, file, medians }) => ({

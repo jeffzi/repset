@@ -72,7 +72,7 @@ import {
 } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
 import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
-import type { RunEnd } from "../../timing-checks/repset-run.js";
+import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText } from "../contests/report.js";
@@ -431,7 +431,7 @@ function keptIdentityOf(
     property(value, key),
   );
   if (!isCount(round, 1)) return undefined;
-  if (typeof runtime !== "string" || !isProcessRuntime(runtime)) return undefined;
+  if (!isProcessRuntime(runtime)) return undefined;
   if (typeof body !== "string" || typeof variant !== "string") return undefined;
   return keptFile(runtime, body, variant) === name ? { round, runtime, body, variant } : undefined;
 }

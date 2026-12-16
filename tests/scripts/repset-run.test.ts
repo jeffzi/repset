@@ -3,13 +3,8 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  readRepsetRun,
-  repsetEnv,
-  repsetReading,
-  type RunEnd,
-  throwSpawnError,
-} from "../../scripts/timing-checks/repset-run.js";
+import type { RunEnd } from "../../scripts/command-run.js";
+import { readRepsetRun, repsetEnv, repsetReading } from "../../scripts/timing-checks/repset-run.js";
 import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
 import { reportFile } from "../report-file.js";
@@ -17,41 +12,6 @@ import { failed, flatStats, measured, reportOf } from "../report-results.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
-
-describe("throwSpawnError", () => {
-  describe("when the command printed past spawnSync's buffer", () => {
-    it("names the subject without saying it could not start", () => {
-      const overflow = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
-
-      const error = errorOf(() => {
-        throwSpawnError("repset", overflow);
-      });
-
-      expect(error.message).toMatch(/^repset /u);
-      expect(error.message).not.toMatch(/spawnSync node ENOBUFS/u);
-    });
-  });
-
-  describe("when the command could not start", () => {
-    it("names the subject and the spawn error", () => {
-      const missing = Object.assign(new Error("spawnSync banana ENOENT"), { code: "ENOENT" });
-
-      const error = errorOf(() => {
-        throwSpawnError("repset", missing);
-      });
-
-      expect(error.message).toMatch(wordsInOrder("repset", "spawnSync banana ENOENT"));
-    });
-  });
-
-  describe("when the spawn reported no error", () => {
-    it("returns without throwing", () => {
-      expect(() => {
-        throwSpawnError("repset", undefined);
-      }).not.toThrow();
-    });
-  });
-});
 
 describe("repsetEnv", () => {
   it("copies the inherited environment without REPSET_CALLS_PER_SAMPLE", () => {
@@ -117,7 +77,7 @@ describe("repsetReading", () => {
     });
 
     it("says how the command ended when it left no report", () => {
-      const path = join(temporaryDir("check-timing-accuracy-"), "missing.json");
+      const path = join(temporaryDir("repset-run-"), "missing.json");
 
       const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
 
@@ -172,7 +132,7 @@ describe("repsetReading", () => {
 
 describe("readRepsetRun", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("reads the built command's one result at the fixed count", () => {
-    const file = join(temporaryDir("check-timing-accuracy-"), "fruit.bench.ts");
+    const file = join(temporaryDir("repset-run-"), "fruit.bench.ts");
     writeFileSync(
       file,
       [

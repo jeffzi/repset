@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isRecord, parsedJson, property, thrownMessage } from "../src/utils.js";
+import { isCount, isRecord, parsedJson, property, thrownMessage } from "../src/utils.js";
 
 /** Google's history of Chrome's stable releases on Linux, each with the time it started serving. */
 export const RELEASES_URL =
@@ -22,20 +22,51 @@ export const RELEASES_URL =
 export const BUILDS_URL =
   "https://googlechromelabs.github.io/chrome-for-testing/latest-versions-per-milestone-with-downloads.json";
 
-const LIST = "src/chromium-versions.json";
+/** The list of the Chromium builds repset supports, relative to the project's root. */
+export const CHROMIUM_LIST = "src/chromium-versions.json";
 
 const PLAYWRIGHT_BROWSERS = "node_modules/playwright-core/browsers.json";
+
+const HEADLESS_SHELL = "chromium-headless-shell";
 
 /** Fetches a URL and parses its body as JSON. */
 export type FetchJson = (url: string) => Promise<unknown>;
 
 /** One entry of `src/chromium-versions.json`. */
-interface ChromiumVersion {
+export interface ChromiumVersion {
   readonly milestone: number;
   /** The exact Chrome for Testing build. */
   readonly build: string;
   /** The Chrome for Testing platforms the build has a headless shell for. */
   readonly platforms: readonly string[];
+}
+
+/** Whether `entry` is a {@link ChromiumVersion}. */
+function isChromiumVersion(entry: unknown): entry is ChromiumVersion {
+  const platforms = property(entry, "platforms");
+  return (
+    isCount(property(entry, "milestone"), 1) &&
+    typeof property(entry, "build") === "string" &&
+    Array.isArray(platforms) &&
+    platforms.every((platform) => typeof platform === "string")
+  );
+}
+
+/**
+ * Parses the text of a {@link CHROMIUM_LIST}.
+ *
+ * @param text - The list's text.
+ * @param name - What every error calls the list.
+ * @returns Each entry the list holds, in its order.
+ * @throws Error naming `name` when the text is not JSON, or not a non-empty list of entries each
+ *   holding a milestone of at least 1, a string build and a list of string platforms.
+ */
+export function parsedChromiumList(text: string, name: string): readonly ChromiumVersion[] {
+  const parsed = parsedJson(text, name);
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isChromiumVersion)) {
+    throw new Error(`${name} is not a list of Chromium builds`);
+  }
+  return parsed;
 }
 
 /** The milestone of a Chrome version such as `143.0.7499.40`, or `undefined` when it is not one. */
@@ -121,11 +152,11 @@ function pinnedMilestone(root: string): number {
     "browsers",
   );
   const shell: unknown = Array.isArray(browsers)
-    ? browsers.find((browser) => property(browser, "name") === "chromium-headless-shell")
+    ? browsers.find((browser) => property(browser, "name") === HEADLESS_SHELL)
     : undefined;
   const milestone = milestoneOf(property(shell, "browserVersion"));
   if (milestone === undefined) {
-    throw new Error(`${PLAYWRIGHT_BROWSERS} names no chromium-headless-shell version`);
+    throw new Error(`${PLAYWRIGHT_BROWSERS} names no ${HEADLESS_SHELL} version`);
   }
   return milestone;
 }
@@ -169,8 +200,8 @@ function buildOf(milestones: Record<string, unknown>, milestone: number): Chromi
  *   when a milestone in the window has no build with a headless shell; the list stays as it is.
  * @throws Error naming both milestones when the installed playwright-core pins a Chromium older
  *   than the newest stable release a year before `today`; the list stays as it is.
- * @throws Error naming the file when the installed playwright-core's browsers.json names no
- *   headless shell version, or from the filesystem when a file cannot be read or written.
+ * @throws Error naming the file when the installed playwright-core's browsers.json is not JSON or
+ *   names no headless shell version, or from the filesystem when a file cannot be read or written.
  */
 export async function updateChromiumVersions(options: {
   readonly root: string;
@@ -195,7 +226,7 @@ export async function updateChromiumVersions(options: {
   const list = Array.from({ length: newest - oldest + 1 }, (_, index) =>
     buildOf(milestones, oldest + index),
   );
-  writeFileSync(join(root, LIST), `${JSON.stringify(list, null, 2)}\n`);
+  writeFileSync(join(root, CHROMIUM_LIST), `${JSON.stringify(list, null, 2)}\n`);
   return list;
 }
 
@@ -222,7 +253,9 @@ if (import.meta.main) {
       fetchJson: fetchUrl,
     });
     const milestones = list.map(({ milestone }) => milestone);
-    console.log(`${LIST} lists Chromium ${String(milestones[0])} to ${String(milestones.at(-1))}`);
+    console.log(
+      `${CHROMIUM_LIST} lists Chromium ${String(milestones[0])} to ${String(milestones.at(-1))}`,
+    );
   } catch (error) {
     console.error(thrownMessage(error));
     process.exitCode = 1;

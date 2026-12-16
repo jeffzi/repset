@@ -5,10 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   BUILDS_URL,
+  parsedChromiumList,
   RELEASES_URL,
   updateChromiumVersions,
 } from "../../scripts/chromium-versions.js";
 import type { FetchJson } from "../../scripts/chromium-versions.js";
+import { chromiumListJson } from "../chromium-versions.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -16,7 +18,7 @@ const TODAY = new Date("2026-12-12T12:00:00Z");
 
 const LIST = "src/chromium-versions.json";
 
-const CURRENT_LIST = `${JSON.stringify([{ milestone: 1, build: "1.0.0.1", platforms: ["linux64"] }])}\n`;
+const CURRENT_LIST = `${chromiumListJson([[1, "1.0.0.1"]])}\n`;
 
 /** The Chrome for Testing platforms each fixture build has a headless shell for. */
 const SHELL_PLATFORMS = ["linux64", "mac-arm64"];
@@ -52,7 +54,7 @@ function milestoneEntry(milestone: number, shellPlatforms: readonly string[] = S
   };
 }
 
-/** The milestones from `first` to `last`. */
+/** Every whole milestone from `first` through `last`, both included. */
 function milestonesFrom(first: number, last: number): number[] {
   return Array.from({ length: last - first + 1 }, (_, index) => first + index);
 }
@@ -100,9 +102,19 @@ function project(shell = "160.0.8195.19"): string {
   });
 }
 
-/** The list `root` holds. */
+/** The text of `src/chromium-versions.json` under `root`. */
+function listTextIn(root: string): string {
+  return readFileSync(join(root, LIST), "utf8");
+}
+
+/** The parsed `src/chromium-versions.json` under `root`. */
 function listIn(root: string): unknown {
-  return JSON.parse(readFileSync(join(root, LIST), "utf8"));
+  return JSON.parse(listTextIn(root));
+}
+
+/** The entries a list of every milestone from `first` through `last` holds, whatever their builds. */
+function listing(first: number, last: number): unknown[] {
+  return milestonesFrom(first, last).map((milestone) => expect.objectContaining({ milestone }));
 }
 
 describe("updateChromiumVersions", () => {
@@ -111,9 +123,7 @@ describe("updateChromiumVersions", () => {
 
     await updateChromiumVersions({ root, today: TODAY, fetchJson: fetching() });
 
-    expect(listIn(root)).toStrictEqual(
-      milestonesFrom(143, 160).map((milestone) => expect.objectContaining({ milestone })),
-    );
+    expect(listIn(root)).toStrictEqual(listing(143, 160));
   });
 
   it("takes each milestone's earliest release, whatever order the releases come in", async () => {
@@ -126,9 +136,7 @@ describe("updateChromiumVersions", () => {
       fetchJson: fetching({ releases: () => reversed }),
     });
 
-    expect(listIn(root)).toStrictEqual(
-      milestonesFrom(143, 160).map((milestone) => expect.objectContaining({ milestone })),
-    );
+    expect(listIn(root)).toStrictEqual(listing(143, 160));
   });
 
   it("counts a release that started exactly a year ago", async () => {
@@ -143,9 +151,7 @@ describe("updateChromiumVersions", () => {
       fetchJson: fetching({ releases: () => atCutoff }),
     });
 
-    expect(listIn(root)).toStrictEqual(
-      milestonesFrom(144, 160).map((milestone) => expect.objectContaining({ milestone })),
-    );
+    expect(listIn(root)).toStrictEqual(listing(144, 160));
   });
 
   it("keeps the current list and throws naming both milestones when Playwright pins one older than a year ago", async () => {
@@ -154,7 +160,7 @@ describe("updateChromiumVersions", () => {
     const updating = updateChromiumVersions({ root, today: TODAY, fetchJson: fetching() });
 
     await expect(updating).rejects.toThrow(wordsInOrder(142, 143));
-    expect(readFileSync(join(root, LIST), "utf8")).toBe(CURRENT_LIST);
+    expect(listTextIn(root)).toBe(CURRENT_LIST);
   });
 
   it("maps each milestone to its newest build and the platforms its headless shell has", async () => {
@@ -255,8 +261,43 @@ describe("updateChromiumVersions", () => {
         });
 
         await expect(updating).rejects.toThrow(named);
-        expect(readFileSync(join(root, LIST), "utf8")).toBe(CURRENT_LIST);
+        expect(listTextIn(root)).toBe(CURRENT_LIST);
       },
     );
+  });
+});
+
+describe("parsedChromiumList", () => {
+  it("returns each entry the list holds, in its order", () => {
+    const entries = [
+      { milestone: 150, build: "150.0.9000.1", platforms: ["linux64"] },
+      { milestone: 149, build: "149.0.9000.1", platforms: [] },
+    ];
+
+    const parsed = parsedChromiumList(JSON.stringify(entries), "kiwi");
+
+    expect(parsed).toStrictEqual(entries);
+  });
+
+  it.each<{ when: string; list: unknown }>([
+    { when: "is not a list", list: { milestone: 150 } },
+    { when: "holds no entry", list: [] },
+    {
+      when: "holds a milestone below 1",
+      list: [{ milestone: 0, build: "1.0.0.0", platforms: [] }],
+    },
+    {
+      when: "holds a build that is not text",
+      list: [{ milestone: 150, build: 150, platforms: [] }],
+    },
+    { when: "holds an entry without platforms", list: [{ milestone: 150, build: "150.0.9000.1" }] },
+    {
+      when: "holds a platform that is not text",
+      list: [{ milestone: 150, build: "150.0.9000.1", platforms: [64] }],
+    },
+  ])("throws naming the list when it $when", ({ list }) => {
+    const parsing = (): unknown => parsedChromiumList(JSON.stringify(list), "kiwi");
+
+    expect(parsing).toThrow(/kiwi/u);
   });
 });

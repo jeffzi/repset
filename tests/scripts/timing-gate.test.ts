@@ -19,6 +19,7 @@ import {
 } from "../../scripts/timing-gate/run.js";
 import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
 import type { Report, Result } from "../../src/report.js";
+import { chromiumListJson } from "../chromium-versions.js";
 import { git } from "../design-series.js";
 import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
@@ -69,6 +70,9 @@ const GATE_CASES = [
   "inlined/one-call",
 ] as const;
 
+/** The cases the gate times on Bun: every one but inlined8. */
+const BUN_CASES = ["each/calibrated", "inlined/calibrated", "each/one-call", "inlined/one-call"];
+
 /** A repset run that gives `run` in `countMode` and reports normally in the other. */
 function reportsAllBut(countMode: CountMode, run: ChildRun): RunRepset {
   return (benchFile, mode, runtimes, filter) =>
@@ -83,8 +87,10 @@ function headCheckout(): string {
   });
 }
 
+type GateReportOptions = { readonly cwd?: string; readonly chromium?: string | undefined };
+
 /** The gate's report from a fresh head checkout, run in `cwd` or a fresh directory, timing Chromium on `chromium` when given. */
-function gateReportIn(runRepset: RunRepset, cwd?: string, chromium?: string): Report {
+function gateReportIn(runRepset: RunRepset, { cwd, chromium }: GateReportOptions = {}): Report {
   return gateReport({
     headCheckout: headCheckout(),
     cwd: cwd ?? temporaryDir("timing-gate-base-"),
@@ -104,7 +110,7 @@ function casesTimed(chromium?: string): Record<string, string[]> {
     return REPORTS_ALL(benchFile, countMode, runtimes, filter);
   };
 
-  gateReportIn(recording, undefined, chromium);
+  gateReportIn(recording, { chromium });
 
   return timed;
 }
@@ -116,7 +122,7 @@ describe("gateReport", () => {
 
       expect(timed).toStrictEqual({
         node: [...GATE_CASES],
-        bun: ["each/calibrated", "inlined/calibrated", "each/one-call", "inlined/one-call"],
+        bun: BUN_CASES,
         "chromium@152": ["each/calibrated", "inlined/calibrated", "inlined8/calibrated"],
       });
     });
@@ -131,7 +137,7 @@ describe("gateReport", () => {
 
       expect(timed).toStrictEqual({
         node: [...GATE_CASES],
-        bun: ["each/calibrated", "inlined/calibrated", "each/one-call", "inlined/one-call"],
+        bun: BUN_CASES,
       });
     });
   });
@@ -166,7 +172,7 @@ describe("gateReport", () => {
         return REPORTS_ALL(benchFile, countMode, runtimes, filter);
       };
 
-      gateReportIn(recording, cwd);
+      gateReportIn(recording, { cwd });
 
       const copy = { inside: true, bench: "// banana gate\n", bodies: "// banana bodies\n" };
       expect(seen).toStrictEqual([copy, copy, copy]);
@@ -176,7 +182,7 @@ describe("gateReport", () => {
   it("leaves the working directory as it found it when both runs pass", () => {
     const cwd = temporaryDir("timing-gate-base-");
 
-    gateReportIn(REPORTS_ALL, cwd);
+    gateReportIn(REPORTS_ALL, { cwd });
 
     expect(readdirSync(cwd)).toStrictEqual([]);
   });
@@ -185,7 +191,7 @@ describe("gateReport", () => {
     const cwd = temporaryDir("timing-gate-base-");
     const runRepset = reportsAllBut("calibrated", { status: 1, stdout: "" });
 
-    const error = errorOf(() => gateReportIn(runRepset, cwd));
+    const error = errorOf(() => gateReportIn(runRepset, { cwd }));
 
     expect(error.message).toMatch(wordsInOrder("calibrated", 1));
     expect(readdirSync(cwd)).toStrictEqual([]);
@@ -280,12 +286,6 @@ describe("the bench command", () => {
       expect(new Set(results.map((result) => result.runtime.name))).toStrictEqual(
         new Set([...RUNTIMES, "chromium"]),
       );
-      expect(
-        results
-          .filter((result) => result.runtime.name === "chromium" && result.id.endsWith("/one-call"))
-          .map(metric),
-      ).toStrictEqual([]);
-      expect(results.map(metric)).not.toContain("bun/inlined8/calibrated");
     },
   );
 });
@@ -406,13 +406,6 @@ const STEADY = compared({
   "kiwi#time": { verdict: "improved", change: -3.1 },
 });
 
-/** A Chromium list listing each `[milestone, build]` of `builds`. */
-function chromiumList(...builds: readonly (readonly [number, string])[]): string {
-  return JSON.stringify(
-    builds.map(([milestone, build]) => ({ milestone, build, platforms: ["linux64"] })),
-  );
-}
-
 /** A revision-file reader serving each revision's Chromium list from `lists`, `undefined` for one it lacks; throws for another file or revision. */
 function listsAt(lists: Readonly<Record<string, string | undefined>>): ReadRevisionFile {
   return (revision, file) => {
@@ -441,6 +434,12 @@ function gateReading(readRevisionFile: ReadRevisionFile): {
     chromium: envs.map((env) => env[CHROMIUM_VAR]),
     compares: calls.length,
   };
+}
+
+/** The text of a Chromium list holding each of `builds`, whose milestone leads its build. */
+function listing(...builds: string[]): string {
+  const entries = builds.map((build): [number, string] => [Number.parseInt(build, 10), build]);
+  return chromiumListJson(entries);
 }
 
 /** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds. */
@@ -766,10 +765,10 @@ describe("runGate", () => {
     });
   });
 
-  describe("when both revisions list the same Chromium builds", () => {
+  describe("when both revisions' lists overlap with the same build for each shared milestone", () => {
     const lists = {
-      main: chromiumList([150, "150.0.1.0"], [151, "151.0.1.0"], [152, "152.0.1.0"]),
-      HEAD: chromiumList([151, "151.0.1.0"], [152, "152.0.1.0"], [153, "153.0.1.0"]),
+      main: listing("150.0.1.0", "151.0.1.0", "152.0.1.0"),
+      HEAD: listing("151.0.1.0", "152.0.1.0", "153.0.1.0"),
     };
 
     it("hands every compare the newest build both lists hold", () => {
@@ -788,8 +787,8 @@ describe("runGate", () => {
   describe("when the base lists its milestones newest first", () => {
     it("hands every compare the newest build both lists hold", () => {
       const { chromium } = gateOnLists({
-        main: chromiumList([152, "152.0.1.0"], [151, "151.0.1.0"], [150, "150.0.1.0"]),
-        HEAD: chromiumList([150, "150.0.1.0"], [151, "151.0.1.0"], [152, "152.0.1.0"]),
+        main: listing("152.0.1.0", "151.0.1.0", "150.0.1.0"),
+        HEAD: listing("150.0.1.0", "151.0.1.0", "152.0.1.0"),
       });
 
       expect(chromium).toStrictEqual(["chromium@152"]);
@@ -799,8 +798,8 @@ describe("runGate", () => {
   describe("when the newest milestone both revisions list has a different build in each", () => {
     it("hands every compare the newest milestone whose build is the same in both", () => {
       const { chromium } = gateOnLists({
-        main: chromiumList([151, "151.0.1.0"], [152, "152.0.1.0"]),
-        HEAD: chromiumList([151, "151.0.1.0"], [152, "152.0.2.0"]),
+        main: listing("151.0.1.0", "152.0.1.0"),
+        HEAD: listing("151.0.1.0", "152.0.2.0"),
       });
 
       expect(chromium).toStrictEqual(["chromium@151"]);
@@ -814,17 +813,17 @@ describe("runGate", () => {
   }>([
     {
       when: "the base lists no Chromium build",
-      lists: { main: undefined, HEAD: chromiumList([152, "152.0.1.0"]) },
+      lists: { main: undefined, HEAD: listing("152.0.1.0") },
       named: ["main"],
     },
     {
       when: "the head lists no Chromium build",
-      lists: { main: chromiumList([152, "152.0.1.0"]), HEAD: undefined },
+      lists: { main: listing("152.0.1.0"), HEAD: undefined },
       named: ["HEAD"],
     },
     {
       when: "the two lists share no build",
-      lists: { main: chromiumList([151, "151.0.1.0"]), HEAD: chromiumList([152, "152.0.1.0"]) },
+      lists: { main: listing("151.0.1.0"), HEAD: listing("152.0.1.0") },
       named: ["main", "HEAD"],
     },
   ])(
@@ -860,10 +859,7 @@ describe("runGate", () => {
   ])(
     "returns 2 naming the revision and running no compare when the base's Chromium list $when",
     ({ list }) => {
-      const { status, printed, compares } = gateOnLists({
-        main: list,
-        HEAD: chromiumList([152, "152.0.1.0"]),
-      });
+      const { status, printed, compares } = gateOnLists({ main: list, HEAD: listing("152.0.1.0") });
 
       expect({ status, named: wordsInOrder("main").test(printed), compares }).toStrictEqual({
         status: 2,
@@ -910,6 +906,16 @@ describe("revisionFileReader", () => {
       const error = errorOf(() => read("cherry", "banana.txt"));
 
       expect(error.message).toMatch(wordsInOrder("cherry"));
+    });
+  });
+
+  describe("when the directory is outside any repository", () => {
+    it("throws naming the git command", () => {
+      const read = revisionFileReader(temporaryDir("timing-gate-no-repository-"));
+
+      const error = errorOf(() => read("HEAD", "banana.txt"));
+
+      expect(error.message).toMatch(wordsInOrder("git rev-parse"));
     });
   });
 

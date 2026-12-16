@@ -17,7 +17,7 @@ import { loadavg } from "node:os";
 import { join, parse, type ParsedPath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { howRunEnded, type RunEnd } from "../../timing-checks/repset-run.js";
+import { howRunEnded, type RunEnd } from "../../command-run.js";
 import { type Build, buildMarks, buildOf } from "./build-state.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 

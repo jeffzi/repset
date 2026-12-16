@@ -68,7 +68,8 @@ plain loop on this body, but fell short of repset's other requirements (see the
 ### 2. Under Bun, `noInline` on the body
 
 Under Bun, repset passes the body and the empty body to `noInline` from `bun:jsc`, so each stays a
-call of its own.
+call of its own. In Chromium, repset wraps the body in nothing. As on Node, a short body can be
+compiled into the loop around it.
 
 **Why.** Without it, Bun compiles a short body into the loop around it, and the reading is the
 loop's and the body's together. `noInline` must reach the body, not the loop around it. A 1 µs body
@@ -78,10 +79,6 @@ plain loop.
 **Tried instead.** `noInline` on the timing loop or on the function that takes one sample. For
 browsers, which have no `noInline`, call-through substitutes such as `Reflect.apply`; none kept the
 body a call of its own without adding time.
-
-In Chromium, repset wraps the body in nothing: a page has no `noInline`, and none of the substitutes
-above kept the body a call of its own. As on Node, a short body can be compiled into the loop around
-it.
 
 **Revisit when** a Bun release changes `noInline`, or Chromium gains a way to keep a call of its
 own.
@@ -98,17 +95,17 @@ are multiples of that clock step.
 **Why.** repset never assumes a clock. No report set holds the probe's readings, so how often it
 reads the true clock step is on the list of figures [not yet measured](README.md#not-yet-measured).
 
-**Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
-raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
-
 In Chromium, the probe reads the page's clock, which steps by 5 µs in a cross-origin isolated page.
 repset's page server sends the headers that isolate the page, and a case on a page that is not
 isolated fails in phase `child` rather than be timed on a coarser clock. Calibration needs no
 change: at 200 steps a sample, an 80 µs body takes 14 calls per sample and an 8 µs body about 141. A
-short body is another matter. Two clock reads around an empty body read 97 to 98 ns in Chromium
-against about 21 ns on Node, so under the
-[empty-body check](#11-a-body-under-142-or-151-times-the-empty-body-fails) a `setupPerCall` body
-must read above about 145 ns in Chromium, against about 32 ns on Node.
+short body is another matter. Two clock reads around an empty body read 97 to 98 ns in Chromium,
+against about 21 ns on Node. Under the
+[empty-body check](#11-a-body-under-142-or-151-times-the-empty-body-fails), a `setupPerCall` body
+must therefore read above about 147 ns in Chromium, against about 32 ns on Node.
+
+**Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
+raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
 
 **Revisit when** the probe changes, a report set records the clock step each process reads, or
 Chromium changes the clock step of an isolated page.
@@ -1393,13 +1390,13 @@ descriptor 3, with a synchronous write.
 **Why.** A synchronous write needs no callback before the child exits, so a child that ends at once
 still delivers. A benchmark file's `console.log` goes to stdout and never mixes with the result.
 
-**Tried instead.** Node's inter-process communication (IPC) channel. It lost a 1 MB result whenever
-the child exited before the send called back.
-
 In Chromium there is no file descriptor 3. The parent calls `page.evaluate`, which imports the page
 entry, runs the request and returns the result as JSON. The page entry catches a module that fails
 to load and returns a `load` failure at once, so nothing waits for a load timeout. What the page
 logs reaches the parent through Playwright's console events and never mixes with the result.
+
+**Tried instead.** Node's inter-process communication (IPC) channel. It lost a 1 MB result whenever
+the child exited before the send called back.
 
 **Revisit when** Node or Bun changes how a child's extra pipes behave at exit, or Playwright changes
 how `page.evaluate` returns a value.
@@ -1525,16 +1522,6 @@ check and the memory-timing check.
   regresses in two compares in a row. It gates 12 time metrics: five on Node, four on Bun, and the
   three calibrated ones in Chromium, on the newest milestone whose exact build both revisions list.
   On unchanged code across 12 calibration runs, no run failed.
-- **In Chromium, the gate and the accuracy check time only calibrated bodies.** A page's clock steps
-  by 5 µs, so at one call per sample a 1 µs body reads a median of 0 ns, and a one-call metric could
-  never move. Across the calibration runs, which drew six CPU models, a Chromium metric's median
-  detectable change was 2.3 to 5.1 % per CPU, and the worst single compare could detect 7.4 %. One
-  first compare read a false regression on Chromium's `inlined8`; the second compare cleared it.
-- **Bun times no `inlined8`.** In 2 of those 12 runs, once on the head build and once on the base,
-  repset's optimized-away check failed Bun's `inlined8`: 7.2 to 7.6 ns per call against an empty
-  body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves the gate with no verdict, so the
-  required job went red on unchanged code. On Bun nothing separates so short a body from the empty
-  one (record 11), so the gate leaves it out there and keeps it on Node and in Chromium.
 - **The timing accuracy check** asks whether repset's readings are right at all. It times two 1 µs
   bodies through repset and through a baseline loop at repset's counts, and judges them strictly. A
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a
@@ -1543,11 +1530,24 @@ check and the memory-timing check.
   timing differs significantly, in the same direction, in both rounds. It runs on Node and in
   Chromium, the runtimes that read memory.
 
+In Chromium, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
+steps by 5 µs, so at one call per sample a 1 µs body reads a median of 0 ns, and a one-call metric
+could never move. Twelve more calibration runs for Chromium drew six CPU models. A Chromium metric's
+median detectable change was 2.3 to 5.1 % per CPU, and the worst single compare could detect 7.4 %.
+One first compare read a false regression on Chromium's `inlined8`; the second compare cleared it.
+
+The gate times no `inlined8` on Bun. In 2 of those Chromium calibration runs, once on the head build
+and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read 7.2 to 7.6 ns
+per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves the gate
+with no verdict, so the required job went red on unchanged code. On Bun nothing separates so short a
+body from the empty one (record 11). The gate leaves it out there and keeps it on Node and in
+Chromium.
+
 In Chromium, the accuracy check's first run on CI, on an AMD EPYC 7763, passed `each` and failed
 `inlined`. On `each`, repset read 2.65 % above the baseline loop, with p = 0.15. On `inlined`, it
-read 11.9 % below the baseline in the first round (p = 0.0005) and 11.0 % below in the confirmation
-round (p = 0.0015): about 1970 ns against about 2210 to 2235 ns. The memory-timing check passed all
-four bodies in Chromium on the same run.
+read 11.9 % below the baseline in the first round (p = 0.0005). It read 11.0 % below in the
+confirmation round (p = 0.0015): about 1970 ns against about 2210 to 2235 ns. The memory-timing
+check passed all four bodies in Chromium on the same run.
 
 **Tried instead.**
 
@@ -1574,13 +1574,13 @@ way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, nam
 
 **Why.** The page then runs the code the file holds, as Node does. A bundler rewrites it: esbuild's
 `keepNames` wraps every named function, which slows bodies that create functions, as tsx's does on
-Node. pmndrs/labs, whose server this approach follows (0.14.0, `src/browser-server.ts`), bundled
-with esbuild first and dropped it for that reason in its pull request #49. Served unbundled, the
-page read values in line with Node's, for example 10.2 to 10.4 ns per call for a binary search
-against 10.8 ns on Node, and 2549 to 2630 ns for a loop that concatenates strings against 2552 ns.
+Node. repset's page server follows the one in pmndrs/labs (0.14.0, `src/browser-server.ts`). The
+labs server bundled with esbuild first, then dropped it for that reason in its pull request #49.
+Served unbundled, the page read values in line with Node's. A binary search read 10.2 to 10.4 ns per
+call against 10.8 ns on Node. A loop that concatenates strings read 2549 to 2630 ns against 2552 ns.
 
-**Tried instead.** Bundling with esbuild, ruled out without a trial of repset's own, on labs'
-measurement.
+**Tried instead.** Bundling with esbuild, ruled out without a trial of repset's own, on the
+pmndrs/labs measurement.
 
 **Revisit when** benchmark files need CommonJS packages, or Node's type stripping changes what it
 accepts.

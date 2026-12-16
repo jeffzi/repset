@@ -11,9 +11,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Add the `chromium` runtime, which times each case in a headless Chromium page, and
   `chromium@<milestone>` for any Chromium milestone released in about the past year.
-- Add the dependencies `playwright-core` and `@puppeteer/browsers`, which launch and install
-  Chromium, and `es-module-lexer` and `import-meta-resolve`, which serve a benchmark file to the
-  page.
 
 ### Changed
 

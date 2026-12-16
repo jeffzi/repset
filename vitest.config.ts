@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     globalSetup: ["tests/clear-git-environment.ts"],
+    setupFiles: ["tests/restore-stubs.ts"],
     allowOnly: false,
     expect: { requireAssertions: true },
     restoreMocks: true,

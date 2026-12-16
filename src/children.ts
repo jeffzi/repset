@@ -6,8 +6,18 @@ import { type ChildProcess, spawn, type StdioOptions } from "node:child_process"
 import { accessSync, constants, statSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import type { ChildError, ChildRequest, Failed } from "./child-protocol.js";
-import { isFailed, type Mode, readResult, type ResultByMode } from "./child-result.js";
+import type { ChildRequest, Failed } from "./child-protocol.js";
+import {
+  type Captured,
+  type ChildFailed,
+  type Ending,
+  howItEnded,
+  isFailed,
+  type Mode,
+  noResult,
+  readResult,
+  type ResultByMode,
+} from "./child-result.js";
 import {
   entryMilestone,
   entryRuntime,
@@ -34,7 +44,10 @@ const CLOSE_GRACE_MS = 250;
 /** A runtime children can start on: the executable to spawn and the version it reports. */
 export interface FoundRuntime {
   readonly runtime: Runtime;
-  /** The executable to spawn; for Chromium, the name of the build Playwright launches. */
+  /**
+   * The executable to spawn; for Chromium, `chromium-headless-shell` for the build Playwright
+   * launches, or the path of a listed milestone's build.
+   */
   readonly executable: string;
   readonly version: string;
 }
@@ -51,20 +64,9 @@ export interface StartOptions {
   readonly entry?: string | undefined;
 }
 
-/** What every outcome carries beside its status. */
-interface Captured {
-  /** The end of the child's stdout and stderr that an {@link OutputTail} keeps, merged in the order their chunks arrived. */
-  readonly output: string;
-}
-
 interface Succeeded<M extends Mode> extends Captured {
   readonly status: "ok";
   readonly result: ResultByMode[M];
-}
-
-interface ChildFailed extends Captured {
-  readonly status: "failed";
-  readonly error: ChildError;
 }
 
 interface Stopped extends Captured {
@@ -76,16 +78,6 @@ interface Stopped extends Captured {
  * caller asked for.
  */
 export type Outcome<M extends Mode = Mode> = Succeeded<M> | ChildFailed | Stopped;
-
-/**
- * How the child process ended: stopped by the caller's signal, killed at its `timeout` in
- * milliseconds, or exited on its own, with `code` `null` when a signal ended it and `signal` `null`
- * otherwise.
- */
-type Ending =
-  | { readonly kind: "stopped" }
-  | { readonly kind: "timeout"; readonly timeout: number }
-  | { readonly kind: "exit"; readonly code: number | null; readonly signal: string | null };
 
 /** How a spawned process ended, or the error that kept it from starting. */
 type Ended = Ending | { readonly kind: "error"; readonly error: Error };
@@ -122,7 +114,9 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For Chromium, when
  *   its build is not installed, does not start, or runs past `timeout` while it launches, and for a
  *   milestone, when it has no build for this system.
- * @throws Error When `process.versions` holds no version for the runtime this process runs on.
+ * @throws Error When `process.versions` holds no version for the runtime this process runs on, or,
+ *   for Chromium, when repset lists no build for the milestone, or when the installed
+ *   `@puppeteer/browsers` or `playwright-core` has no readable version.
  */
 export function findRuntime(
   entry: RuntimeEntry,
@@ -452,29 +446,4 @@ function outcomeOf<M extends Mode>(
       : { status: "ok", result: read, output };
   }
   return noResult(`${howItEnded("the child", ending)}: ${read}`, output);
-}
-
-/** An outcome that failed in phase `child`, which has no stack, with the child's output tail. */
-function noResult(message: string, output: string): ChildFailed {
-  return {
-    status: "failed",
-    error: { phase: "child", message, stack: null, teardownError: null },
-    output,
-  };
-}
-
-/**
- * Says how a process that did not end cleanly ended, for the start of a failure message.
- *
- * @param subject - What ran, as the sentence's subject, such as `the child`.
- * @param ending - How it ended: at its timeout, or on its own.
- * @returns `<subject> was killed after its <timeout> ms timeout`, `<subject> was killed by
- *   <signal>`, or `<subject> exited with status <code>`, with `unknown` for a null code.
- */
-export function howItEnded(subject: string, ending: Exclude<Ending, { kind: "stopped" }>): string {
-  if (ending.kind === "timeout") {
-    return `${subject} was killed after its ${ending.timeout} ms timeout`;
-  }
-  if (ending.signal !== null) return `${subject} was killed by ${ending.signal}`;
-  return `${subject} exited with status ${ending.code ?? "unknown"}`;
 }

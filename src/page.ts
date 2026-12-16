@@ -6,19 +6,12 @@
  * modules and the generic helpers in `utils`, and reads the page's globals through
  * {@link property}: the project's types hold no DOM library.
  */
-import { answerRequest } from "./answer.js";
+import { answerRequest, settleAfterAnswer } from "./answer.js";
 import { type ChildRequest, type ChildResult, failedResult } from "./child-protocol.js";
 import { PAGE_PROFILER, type PageProfilerAction } from "./heap-profile.js";
 import { MeasureError } from "./measure/measure.js";
 import { type AsyncProfiler, readHeapAcross } from "./measure/memory-pairs.js";
-import { nextTurn, property, thrownMessage } from "./utils.js";
-
-/**
- * The timer turns the page lets pass between its result and its answer. An error that a timer of
- * the last call throws, or a rejected promise nobody awaits, reaches the page after the result is
- * ready; with fewer turns, the answer can leave first and the case passes.
- */
-const SETTLE_TURNS = 2;
+import { property, thrownMessage } from "./utils.js";
 
 /** The page events that report a value nothing caught, and the field each carries it in. */
 const UNCAUGHT_EVENTS = [
@@ -57,7 +50,7 @@ export async function answerPage(request: ChildRequest, url: string): Promise<Ch
       },
       readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
     });
-    for (let turn = 0; turn < SETTLE_TURNS; turn += 1) await nextTurn();
+    await settleAfterAnswer();
     if (result.status === "failed" || uncaught.length === 0) return result;
     return failedResult(
       "child",

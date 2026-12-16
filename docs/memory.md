@@ -99,17 +99,17 @@ bytes and ranks nothing.
 
 ## In Chromium
 
-repset reads both counts in Chromium with the same sampling heap profiler, which it drives from
-outside the page. The profiler counts only what the sample loop allocates, so the page's own
+repset reads both counts in Chromium with V8's sampling heap profiler, as on Node, and drives it
+from outside the page. The profiler counts only what the sample loop allocates, so the page's own
 messaging around each sample adds nothing.
 
 Bytes do not compare between Node and Chromium. Chromium stores each pointer in 4 bytes where Node
-stores 8, so the same body often reads about half as many bytes there: one small object reads 40
-bytes per call on Node and 20 in Chromium, and an array of pairs reads 49 200 and 24 600.
+stores 8. The same body often reads about half as many bytes there. One small object reads 40 bytes
+per call on Node and 20 in Chromium. A body that builds an array of pairs reads 49 200 and 24 600.
+[Record 3](design/memory.md#3-node-and-chromium-only) of the design records has the full table.
 
 No collection check runs in Chromium, so a row never reads `no clean pair` there. A collection
-inside a sample frees nothing the reading counts: with the young generation capped below what one
-sample allocates, the readings did not move.
+inside a sample frees nothing the reading counts, so Chromium needs no check.
 
 ## On Bun
 

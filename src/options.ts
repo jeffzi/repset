@@ -138,11 +138,14 @@ export const DEFAULT_INCLUDE: readonly string[] = ["**/*.bench.{ts,mts,js,mjs}"]
 /** The runtimes a run uses when no option sets `runtimes`. */
 export const DEFAULT_RUNTIMES: readonly RuntimeEntry[] = ["node"];
 
+/** The milestones `chromium-versions.json` lists. */
+const LISTED_MILESTONES = CHROMIUM_VERSIONS.map(({ milestone }) => milestone);
+
 /** Bounds the `chromium@<milestone>` entries a run accepts: the oldest milestone in `chromium-versions.json`. */
-export const OLDEST_CHROMIUM = Math.min(...CHROMIUM_VERSIONS.map(({ milestone }) => milestone));
+export const OLDEST_CHROMIUM = Math.min(...LISTED_MILESTONES);
 
 /** Bounds the `chromium@<milestone>` entries a run accepts: the newest milestone in `chromium-versions.json`. */
-export const NEWEST_CHROMIUM = Math.max(...CHROMIUM_VERSIONS.map(({ milestone }) => milestone));
+export const NEWEST_CHROMIUM = Math.max(...LISTED_MILESTONES);
 
 /** A milestone as `chromium@<milestone>` writes it: a whole number, with no sign, point or leading 0. */
 const MILESTONE = /^[1-9]\d*$/u;

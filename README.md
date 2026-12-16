@@ -6,6 +6,7 @@ repset times synchronous JavaScript and TypeScript functions on Node, Bun and Ch
 - [Install](#install)
 - [Write a benchmark](#write-a-benchmark)
 - [Run the benchmarks](#run-the-benchmarks)
+- [Run in Chromium](#run-in-chromium)
 - [Read a timing, or fix a failed case](#read-a-timing-or-fix-a-failed-case)
 - [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
@@ -225,7 +226,8 @@ the JSON report, `memory` and `retained` read as they do on Node.
 ### Install the browser
 
 `chromium` runs the headless shell of the Chromium build that repset's playwright-core pins. Install
-it once, with the playwright-core version repset installed (`npm ls playwright-core` prints it):
+it after you install or upgrade repset, with the playwright-core version repset installed
+(`npm ls playwright-core` prints it):
 
 ```sh
 npx playwright-core@<version> install chromium-headless-shell
@@ -252,32 +254,37 @@ on each version, and two runs of the same build can read several percent apart.
 repset serves the benchmark file and each module it imports to the page as they are, one file per
 module, with TypeScript types stripped as Node strips them. A file loads in Chromium when:
 
-- every module it imports is an ES module: no CommonJS package and no `node:` built-in;
+- every module it imports is an ES (ECMAScript) module: no CommonJS package, no `node:` built-in;
 - it imports a TypeScript file by its real name, `./foo.ts`, never `./foo.js`;
 - its TypeScript needs only its types removed: an `enum`, for one, does not load.
 
 An import by package name resolves with the `browser`, `import` and `default` conditions. A file
-that does not load names the file, the file that imported it and the reason. When Chromium is the
-first runtime of a run, or its only one, it lists the cases, so the run ends with exit code 2 before
-any case runs. When another runtime listed them, the file fails each of its cases on Chromium in
-`load`. Import the ES module build of such a package, replace a `node:` built-in with code that runs
-in a browser, or keep the file out of Chromium's runs with a config of its own, as the next section
-shows for the reverse case.
+that does not load names the file, the file that imported it and the reason.
 
-A body can `fetch` any file under the working directory or under the package directory of the
-benchmark file, of repset's page entry, or of each file that repset resolved an import to when it
-sent the importing module. That covers an import of a path, a package or a `#` subpath, and the
-target of a dynamic import written in single or double quotes, even one that never ran. A dynamic
-import whose specifier is a template literal or computed adds no directory. A module's package
-directory is the nearest folder above the real file, after links, that holds a `package.json`, or
-that file's own folder when none does. A package that ships two builds often puts a `package.json`
-in each build folder, so the build folder is then its package directory, not the package's root.
-repset refuses any other file, including one that a link under those directories leads to.
+repset loads each benchmark file on the run's first runtime to find its cases. When that runtime is
+Chromium, a file that does not load ends the run with exit code 2 before any case runs. When another
+runtime comes first, each of the file's cases fails on Chromium in `load`.
+
+To fix it, import the ES module build of a CommonJS package, or replace a `node:` built-in with code
+that runs in a browser. You can also keep the file out of Chromium's runs with a config of its own:
+[Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart) shows the reverse case.
+
+A body can `fetch` any file under the working directory, or under the package directory of the
+benchmark file or of any module it imports. Some edge cases:
+
+- An import of a path, a package or a `#` subpath counts, and so does a dynamic import written with
+  a quoted string, even one that never ran.
+- A dynamic import written as a template literal or a computed value adds no directory.
+- A package directory is the nearest folder above the real file, after links, that holds a
+  `package.json`, or that file's own folder when none does. A package with two builds often has a
+  `package.json` in each build folder, so the build folder is its package directory, not its root.
+- repset refuses any other file, including one that a link under those directories leads to.
 
 ### Keep files that need the DOM apart
 
-A body can use the DOM in Chromium, but the same file fails on Node and Bun. Give those files a
-config of their own that runs Chromium alone, and keep them out of the other config's `include`:
+A body can use the DOM (Document Object Model) in Chromium, but the same file fails on Node and Bun.
+Give those files a config of their own that runs Chromium alone, and keep them out of the other
+config's `include`:
 
 ```ts
 // repset.dom.config.ts
@@ -295,10 +302,11 @@ npx repset --config repset.dom.config.ts
 
 ### Short bodies in Chromium
 
-Chromium's clock steps by 5 µs, against well under a microsecond on Node. Calibration covers it for
-most cases, but two clock reads around an empty body take about 97 ns in a page. A `setupPerCall`
-body that reads under about 145 ns per call therefore fails in `optimized-away` in Chromium, where
-on Node the limit is about 32 ns. Give such a body more work per call.
+Chromium's clock steps by 5 µs, against well under a microsecond on Node.
+[Calibration](#read-a-timing-or-fix-a-failed-case) covers it for most cases, but two clock reads
+around an empty body take about 97 ns in a page. A `setupPerCall` body that reads under about 145 ns
+per call therefore fails in [`optimized-away`](#when-a-case-fails) in Chromium, where on Node the
+limit is about 32 ns. Give such a body more work per call.
 
 ## Read a timing, or fix a failed case
 

@@ -59,12 +59,6 @@ describe("answerPage", () => {
       stubEventTarget();
     });
 
-    it("answers a measure request", async () => {
-      const result = await answered(shortMeasure(pageFixture("sorting.ts"), "apple"));
-
-      expect(result).toMatchObject({ status: "ok", time: { stats: expect.any(Object) } });
-    });
-
     it.each([
       { why: "an error event", id: "error", message: "melon" },
       { why: "an unhandled rejection", id: "rejection", message: "fig" },

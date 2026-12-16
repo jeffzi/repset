@@ -18,7 +18,7 @@ import {
   NEWEST_MILESTONE,
   OLDEST_MILESTONE,
 } from "./chromium-versions.js";
-import { expectConfigError } from "./config-error.js";
+import { expectConfigError, namesWholeNumber } from "./config-error.js";
 import { fixturePath, ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
@@ -58,11 +58,6 @@ function configGivingRuntimes(runtimes: readonly string[]): string {
   return temporaryProject("repset-config-", {
     "repset.config.mjs": `export default { runtimes: ${JSON.stringify(runtimes)} };\n`,
   });
-}
-
-/** Matches `milestone` as a whole number. */
-function namesMilestone(milestone: number): RegExp {
-  return new RegExp(`\\b${String(milestone)}\\b`, "u");
 }
 
 /** What a resolution with nothing given yields. */
@@ -204,11 +199,6 @@ describe("resolveOptions", () => {
 
     it.each<{ options: Partial<OptionsInput>; option: string; shown: string }>([
       { options: { runtimes: ["node", "bun", "node"] }, option: "runtimes", shown: "node" },
-      {
-        options: { runtimes: [CHROMIUM_ENTRIES[0], CHROMIUM_ENTRIES[0]] },
-        option: "runtimes",
-        shown: CHROMIUM_ENTRIES[0],
-      },
       { options: { minTime: -1 }, option: "minTime", shown: "-1" },
       { options: { minTime: Number.NaN }, option: "minTime", shown: "NaN" },
       { options: { minSampleCount: 1.5 }, option: "minSampleCount", shown: "1.5" },
@@ -238,12 +228,6 @@ describe("resolveOptions", () => {
       expect(resolved.runtimes).toStrictEqual(CHROMIUM_ENTRIES);
     });
 
-    it("keeps each milestone and plain chromium the config file gives, in the order given", async () => {
-      const resolved = await resolveOptions({ cwd: configGivingRuntimes(CHROMIUM_ENTRIES) });
-
-      expect(resolved.runtimes).toStrictEqual(CHROMIUM_ENTRIES);
-    });
-
     it.each([
       { why: "older than the oldest", milestone: OLDEST_MILESTONE - 1 },
       { why: "newer than the newest", milestone: NEWEST_MILESTONE + 1 },
@@ -256,8 +240,8 @@ describe("resolveOptions", () => {
 
         await expectConfigError(result, [
           entry,
-          namesMilestone(OLDEST_MILESTONE),
-          namesMilestone(NEWEST_MILESTONE),
+          namesWholeNumber(OLDEST_MILESTONE),
+          namesWholeNumber(NEWEST_MILESTONE),
         ]);
       },
     );

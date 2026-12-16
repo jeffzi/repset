@@ -1,15 +1,24 @@
 import { realpath as realpathCallback, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
+import { extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import type { Import, StaticImport } from "es-module-lexer";
 
 import { type ModuleTools, moduleTools } from "./module-tools.js";
-import { isRecord, nextTurn, thrownMessage } from "./utils.js";
+import {
+  isMissing,
+  isUnder,
+  packageDir,
+  pathOf,
+  quotable,
+  realOrSelf,
+  servedPath,
+} from "./served-paths.js";
+import { nextTurn, thrownMessage } from "./utils.js";
 
 /**
  * The real path of a file, by the same walk as `realpathSync`. The native `fs/promises` version
@@ -20,9 +29,6 @@ const realpath = promisify(realpathCallback);
 
 /** The most turns `close` waits for the event loop to release the listening handle. */
 const MAX_CLOSE_TURNS = 1000;
-
-/** The path prefix of every file URL, which leaves the rest of the server's paths free. */
-const FILES = "/@fs";
 
 const LOOPBACK = "127.0.0.1";
 
@@ -52,14 +58,18 @@ const TEXT = "text/plain; charset=utf-8";
 
 const JAVASCRIPT = "text/javascript; charset=utf-8";
 
+const HTML = "text/html; charset=utf-8";
+
+const JSON_TYPE = "application/json";
+
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
-  ".html": "text/html; charset=utf-8",
+  ".html": HTML,
   ".jpeg": "image/jpeg",
   ".jpg": "image/jpeg",
   ".js": JAVASCRIPT,
-  ".json": "application/json",
+  ".json": JSON_TYPE,
   ".mjs": JAVASCRIPT,
   ".png": "image/png",
   ".svg": "image/svg+xml",
@@ -124,7 +134,11 @@ export interface PageServer {
    *   server's file URLs.
    */
   locate(url: string, line: number, column: number): SourceLocation | undefined;
-  /** Stops the server and ends its open connections; it resolves once the port is released. */
+  /**
+   * Stops the server and ends its open connections. It resolves once the process's count of
+   * listening servers drops, or after `MAX_CLOSE_TURNS` turns of the event loop, which happens when
+   * another server starts listening meanwhile.
+   */
   close(): Promise<void>;
 }
 
@@ -156,11 +170,20 @@ interface Answer {
   readonly body: string | Uint8Array;
 }
 
+/** An import's real file, and the query and hash written after it, `""` when it has none. */
+interface Resolved {
+  readonly target: string;
+  readonly suffix: string;
+}
+
 type Access =
   | { readonly kind: "found"; readonly real: string }
   | { readonly kind: "missing" | "refused" };
 
-/** A module or one of its imports that cannot load. */
+/**
+ * Carries the failing file and its importer so `fail` can record a `LoadFailure`; the message is
+ * the cause.
+ */
 class LoadError extends Error {
   readonly file: string;
   readonly importer: string | undefined;
@@ -172,57 +195,12 @@ class LoadError extends Error {
   }
 }
 
-/** The path of the URL path a file URL of the server holds, or `undefined` when it holds none. */
-function pathOf(urlPath: string): string | undefined {
-  const { pathname } = new URL(urlPath, "http://localhost");
-  if (!pathname.startsWith(`${FILES}/`)) return undefined;
-  try {
-    return fileURLToPath(`file://${pathname.slice(FILES.length)}`);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The URL path of `file`, with an apostrophe encoded, since it would end a single-quoted specifier. */
-function servedPath(file: string): string {
-  return `${FILES}${pathToFileURL(file).pathname.replaceAll("'", "%27")}`;
-}
-
-/** How many listening servers the process holds. */
+/**
+ * The number of TCP server handles the event loop holds; `close` compares it before and after to
+ * tell when its own handle is released.
+ */
 function listeningServers(): number {
   return process.getActiveResourcesInfo().filter((resource) => resource === "TCPServerWrap").length;
-}
-
-/** The real path of `path`, or `path` itself when it does not exist. */
-function realOrSelf(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
-function isUnder(root: string, path: string): boolean {
-  const rest = relative(root, path);
-  return rest !== ".." && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
-}
-
-/** The directory of the nearest `package.json` above `file`, or the file's own directory when none is. */
-function packageDir(file: string): string {
-  let dir = dirname(file);
-  for (let parent = dirname(dir); ; dir = parent, parent = dirname(dir)) {
-    try {
-      realpathSync(join(dir, "package.json"));
-      return dir;
-    } catch {
-      if (parent === dir) return dirname(file);
-    }
-  }
-}
-
-function isMissing(error: unknown): boolean {
-  const code = isRecord(error) ? error["code"] : undefined;
-  return code === "ENOENT" || code === "ENOTDIR";
 }
 
 function isJsonImport(entry: StaticImport): boolean {
@@ -251,7 +229,7 @@ function checkStaticTarget(entry: StaticImport, target: string, importer: string
  */
 const PAGE: Answer = {
   status: 200,
-  type: CONTENT_TYPES[".html"] ?? TEXT,
+  type: HTML,
   body: '<!doctype html><link rel="icon" href="data:,">',
 };
 
@@ -300,19 +278,22 @@ class Site {
     const source = this.sourceOf(url);
     if (source === undefined) return undefined;
     const shifts = this.shifts.get(fileURLToPath(source)) ?? [];
+    const row = line - 1;
+    const col = column - 1;
     let moved = 0;
     for (const shift of shifts) {
-      if (shift.line !== line - 1 || shift.start >= column - 1) continue;
+      if (shift.line !== row || shift.start >= col) continue;
       // A column inside a rewritten specifier stands for the start of the one written.
-      moved += shift.end <= column - 1 ? shift.delta : column - 1 - shift.start;
+      moved += shift.end <= col ? shift.delta : col - shift.start;
     }
     return { url: source, line, column: column - moved };
   }
 
   async respond(request: IncomingMessage): Promise<Answer> {
     if (request.headers.host !== this.host) return empty(403);
-    if (new URL(request.url ?? "/", this.origin).pathname === "/") return PAGE;
-    const path = pathOf(request.url ?? "/");
+    const url = request.url ?? "/";
+    if (new URL(url, this.origin).pathname === "/") return PAGE;
+    const path = pathOf(url);
     if (path === undefined) return empty(404);
     const destination = request.headers["sec-fetch-dest"];
     if (typeof destination === "string" && MODULE_DESTINATIONS.has(destination))
@@ -342,19 +323,28 @@ class Site {
   private async module(path: string): Promise<Answer> {
     const importer = this.importers.get(path);
     const known = importer !== undefined;
-    const access: Access = known ? { kind: "found", real: path } : await this.access(path);
-    if (access.kind === "refused") return empty(403);
+    let access: Access;
+    try {
+      access = known ? { kind: "found", real: path } : await this.access(path);
+    } catch (error) {
+      return this.fail(500, new LoadError(path, importer, thrownMessage(error)));
+    }
+    if (access.kind === "refused") {
+      const cause = "it lies outside the working directory and every imported package";
+      return this.fail(403, new LoadError(path, importer, cause));
+    }
     const file = access.kind === "found" ? access.real : path;
     let text: string;
     try {
       text = await readFile(file, "utf8");
     } catch (error) {
-      if (!isMissing(error)) throw error;
+      if (!isMissing(error)) {
+        return this.fail(500, new LoadError(file, importer, thrownMessage(error)));
+      }
       return this.fail(404, new LoadError(file, importer, "the file does not exist"));
     }
     const extension = extname(file);
-    if (extension === ".json")
-      return { status: 200, type: CONTENT_TYPES[".json"] ?? TEXT, body: text };
+    if (extension === ".json") return { status: 200, type: JSON_TYPE, body: text };
     if (!MODULES.has(extension)) {
       return this.fail(500, new LoadError(file, importer, NOT_JAVASCRIPT_CAUSE));
     }
@@ -397,10 +387,10 @@ class Site {
     const shifts: Shift[] = [];
     const targets: string[] = [];
     for (const entry of imports) {
-      const target = this.importTarget(file, entry);
-      if (target === undefined) continue;
-      targets.push(target);
-      const url = this.urlOf(target);
+      const resolved = this.importTarget(file, entry);
+      if (resolved === undefined) continue;
+      targets.push(resolved.target);
+      const url = `${this.urlOf(resolved.target)}${quotable(resolved.suffix)}`;
       // A dynamic import's span holds its quotes; a static one's holds only the specifier.
       const written = entry.type === "dynamic" ? JSON.stringify(url) : url;
       const between = code.slice(end, entry.start);
@@ -417,19 +407,25 @@ class Site {
       end = entry.end;
     }
     // Only a module that is sent lets the page read its imports' package directories.
-    for (const target of targets) this.admit(target);
+    for (const target of targets) {
+      try {
+        this.admit(target);
+      } catch (error) {
+        throw new LoadError(target, file, thrownMessage(error));
+      }
+    }
     this.shifts.set(file, shifts);
     return output + code.slice(end);
   }
 
-  /** The file an import of `file` is rewritten to, or `undefined` when it stays as written. */
-  private importTarget(file: string, entry: Import): string | undefined {
+  /** The file and query an import of `file` is rewritten to, or `undefined` when it stays. */
+  private importTarget(file: string, entry: Import): Resolved | undefined {
     if (entry.type === "import-meta" || entry.specifier === undefined) return undefined;
     if (BROWSER_SCHEMES.test(entry.specifier)) return undefined;
     if (entry.type === "dynamic" && entry.glob) return undefined;
-    let target: string;
+    let resolved: Resolved;
     try {
-      target = this.resolve(entry.specifier, file);
+      resolved = this.resolve(entry.specifier, file);
     } catch (error) {
       if (entry.type !== "dynamic") {
         throw new LoadError(this.namedFile(entry.specifier, file), file, thrownMessage(error));
@@ -439,12 +435,17 @@ class Site {
         this.noteImporter(this.namedFile(entry.specifier, file), file);
       return undefined;
     }
-    if (entry.type !== "dynamic") checkStaticTarget(entry, target, file);
-    this.noteImporter(target, file);
-    return target;
+    if (entry.type !== "dynamic") checkStaticTarget(entry, resolved.target, file);
+    this.noteImporter(resolved.target, file);
+    return resolved;
   }
 
-  /** Lets the page read every file under the package directory of `file`, a real path. */
+  /**
+   * Lets the page read every file under the package directory of `file`.
+   *
+   * @param file - A real path.
+   * @throws Error when a `package.json` above `file` exists but cannot be resolved.
+   */
   private admit(file: string): void {
     this.roots.add(packageDir(file));
   }
@@ -453,15 +454,17 @@ class Site {
     if (!this.importers.has(target)) this.importers.set(target, importer);
   }
 
-  /** The real file `specifier` resolves to from `importer`, as Node resolves it for a browser. */
-  private resolve(specifier: string, importer: string): string {
+  /**
+   * The real file `specifier` resolves to from `importer`, as Node resolves it for a browser, and
+   * the query and hash it names, which tell the browser two imports of one file apart.
+   */
+  private resolve(specifier: string, importer: string): Resolved {
     const url = this.tools.moduleResolve(specifier, pathToFileURL(importer), BROWSER_CONDITIONS);
     if (url.protocol === "node:")
       throw new Error("it is a Node built-in, which a browser cannot load");
     if (url.protocol !== "file:")
       throw new Error(`it resolves to ${url.href}, which the server cannot send`);
-    const target = realpathSync(fileURLToPath(url));
-    return target;
+    return { target: realpathSync(fileURLToPath(url)), suffix: `${url.search}${url.hash}` };
   }
 
   /** The path `specifier` names from `importer`, or the specifier itself when it names a package. */
@@ -497,7 +500,9 @@ async function answer(
  *
  * @param options - The benchmark file and the working directory.
  * @returns The running server.
- * @throws Error when the lexer, the resolver or the port cannot be loaded or opened.
+ * @throws Error when the lexer, the resolver or the port cannot be loaded or opened, or when the
+ *   `package.json` of the benchmark file or the entry exists but cannot be resolved; no server is
+ *   left listening then.
  */
 export async function startPageServer(options: PageServerOptions): Promise<PageServer> {
   const tools = await moduleTools();
@@ -509,10 +514,16 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
       resolve();
     });
   });
-  const address: AddressInfo | string | null = server.address();
-  if (address === null || typeof address === "string")
-    throw new Error("the page server has no port");
-  const site = new Site(tools, options, address.port);
+  let site: Site;
+  try {
+    const address: AddressInfo | string | null = server.address();
+    if (address === null || typeof address === "string")
+      throw new Error("the page server has no port");
+    site = new Site(tools, options, address.port);
+  } catch (error) {
+    await stop(server);
+    throw error;
+  }
   server.on("request", (request: IncomingMessage, response: ServerResponse) => {
     void answer(site, request, response);
   });
@@ -522,21 +533,24 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
     urlOf: (file) => site.urlOf(file),
     sourceOf: (url) => site.sourceOf(url),
     locate: (url, line, column) => site.locate(url, line, column),
-    close: async () => {
-      const closed = new Promise<void>((resolve, reject) => {
-        server.close((error) => {
-          if (error === undefined) resolve();
-          else reject(error);
-        });
-      });
-      const listening = listeningServers();
-      server.closeAllConnections();
-      await closed;
-      // The close callback runs before the event loop releases the listening handle. On POSIX the
-      // loop releases it in the turn's close phase; on Windows only once the socket's pending
-      // accepts come back cancelled, which can take several turns.
-      for (let turn = 0; turn < MAX_CLOSE_TURNS && listeningServers() >= listening; turn += 1)
-        await nextTurn();
-    },
+    close: async () => stop(server),
   };
+}
+
+/** Closes `server` and ends its open connections, as `PageServer.close` says. */
+async function stop(server: Server): Promise<void> {
+  const closed = new Promise<void>((resolve, reject) => {
+    server.close((error) => {
+      if (error === undefined) resolve();
+      else reject(error);
+    });
+  });
+  const listening = listeningServers();
+  server.closeAllConnections();
+  await closed;
+  // The close callback runs before the event loop releases the listening handle. On POSIX the
+  // loop releases it in the turn's close phase; on Windows only once the socket's pending
+  // accepts come back cancelled, which can take several turns.
+  for (let turn = 0; turn < MAX_CLOSE_TURNS && listeningServers() >= listening; turn += 1)
+    await nextTurn();
 }

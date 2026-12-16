@@ -8,24 +8,31 @@
  * it.
  */
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
 import type { BrowserPlatform } from "@puppeteer/browsers";
 import type { Browser, BrowserType, CDPSession, LaunchOptions, Page } from "playwright-core";
 
 import type { ChildError, ChildRequest } from "./child-protocol.js";
-import { checkResult, isFailed } from "./child-result.js";
+import { checkResult, howItEnded, isFailed, noResult } from "./child-result.js";
 import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "./children.js";
 import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
-import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
+import {
+  functionBytes,
+  isPageProfilerAction,
+  PAGE_PROFILER,
+  RETAINED_SAMPLING,
+  SAMPLING,
+} from "./heap-profile.js";
 import { SAMPLE_LOOP } from "./measure/memory-pairs.js";
 import { ConfigError } from "./options.js";
 import { OutputTail } from "./output-tail.js";
 import { type PageServer, startPageServer } from "./page-server.js";
-import { property, thrownMessage } from "./utils.js";
+import { packageVersion } from "./run.js";
+import { describe, thrownMessage } from "./utils.js";
 
 /** The page entry beside this module, with its extension: `page.js` built, `page.ts` from source. */
 const PAGE_ENTRY = join(import.meta.dirname, `page${extname(import.meta.filename)}`);
@@ -34,8 +41,9 @@ const PAGE_ENTRY = join(import.meta.dirname, `page${extname(import.meta.filename
 const BUILD = "chromium-headless-shell";
 
 /**
- * Playwright handles none of these signals: it would close the browser and end this process itself,
- * and the run would never write its interrupted report. `--expose-gc` gives `measure` its collector.
+ * Playwright handles none of these signals, so stopping stays repset's alone. On each of them it
+ * would close the browser while repset stops the run, and on `SIGINT` it would then exit with 130,
+ * racing the run's write of its interrupted report. `--expose-gc` gives `measure` its collector.
  */
 const LAUNCH: LaunchOptions = {
   handleSIGINT: false,
@@ -138,9 +146,12 @@ async function milestoneBuild(milestone: number): Promise<string> {
 /** Says that Chromium `milestone` has no build for this system, naming the oldest listed milestone that has one. */
 function noBuildText(milestone: number, download: string | undefined): string {
   const system = `${process.platform} on ${process.arch}`;
-  const withBuild = CHROMIUM_VERSIONS.filter(
-    ({ platforms }) => download !== undefined && platforms.includes(download),
-  ).map((version) => version.milestone);
+  const withBuild =
+    download === undefined
+      ? []
+      : CHROMIUM_VERSIONS.filter(({ platforms }) => platforms.includes(download)).map(
+          (version) => version.milestone,
+        );
   const oldest =
     withBuild.length === 0
       ? "no milestone repset lists has one"
@@ -292,17 +303,20 @@ async function exposeProfiler(page: Page): Promise<void> {
  * @param session - The page's DevTools session.
  * @param action - `allocated` or `retained` to start sampling with those options, `stop` to stop.
  * @returns The bytes recorded under the pass's sample loop on a stop, `null` on a start.
- * @throws Error When the profiler refuses the step, or TypeError when its profile holds no tree of
- *   nodes naming their function.
+ * @throws Error When the action is none of those, or the profiler refuses the step, or TypeError
+ *   when its profile holds no tree of nodes naming their function.
  */
 async function profilerStep(session: CDPSession, action: unknown): Promise<number | null> {
+  if (!isPageProfilerAction(action)) {
+    throw new Error(`the heap profiler takes no action ${describe(action)}`);
+  }
   if (action === "stop") {
     const { profile } = await session.send("HeapProfiler.stopSampling");
     return functionBytes(profile, SAMPLE_LOOP);
   }
   await session.send(
     "HeapProfiler.startSampling",
-    action === "retained" ? RETAINED_SAMPLING : SAMPLING,
+    action === "allocated" ? SAMPLING : RETAINED_SAMPLING,
   );
   return null;
 }
@@ -360,13 +374,13 @@ function pageOutcome<M extends ChildRequest["mode"]>(
 ): Outcome<M> {
   if (ended.kind === "stopped") return { status: "stopped", output };
   if (ended.kind === "timeout") {
-    return noAnswer(`the page was killed after its ${String(ended.timeout)} ms timeout`, output);
+    return noResult(howItEnded("the page", ended), output);
   }
   if (ended.kind === "failed") {
-    return noAnswer(`the page gave no answer: ${clean(thrownMessage(ended.error))}`, output);
+    return noResult(`the page gave no answer: ${clean(thrownMessage(ended.error))}`, output);
   }
   const read = checkResult(ended.value, request);
-  if (typeof read === "string") return noAnswer(`the page gave no usable answer: ${read}`, output);
+  if (typeof read === "string") return noResult(`the page gave no usable answer: ${read}`, output);
   if (!isFailed(read)) return { status: "ok", result: read, output };
   return { status: "failed", error: sourceError(read.error, server), output };
 }
@@ -409,15 +423,6 @@ function sourceStack(stack: string, server: PageServer): string {
   );
 }
 
-/** A failure in phase `child`, which has no stack, with the page's output tail. */
-function noAnswer(message: string, output: string): Outcome<never> {
-  return {
-    status: "failed",
-    error: { phase: "child", message, stack: null, teardownError: null },
-    output,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Launch errors
 // ---------------------------------------------------------------------------
@@ -456,10 +461,5 @@ function clean(message: string): string {
  * @throws Error When its `package.json` cannot be read or holds no version.
  */
 async function installedVersion(name: string): Promise<string> {
-  const manifest: unknown = JSON.parse(
-    await readFile(new URL(import.meta.resolve(`${name}/package.json`)), "utf8"),
-  );
-  const version = property(manifest, "version");
-  if (typeof version !== "string") throw new Error(`${name}'s package.json has no version`);
-  return version;
+  return packageVersion(fileURLToPath(import.meta.resolve(`${name}/package.json`)));
 }

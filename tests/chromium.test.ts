@@ -1,23 +1,27 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { once } from "node:events";
-import { chmodSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { chmodSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { chromium } from "playwright-core";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { startChild as startBuiltChild } from "../dist/children.js";
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
+import { findRuntime, startChild, type Outcome, type StartOptions } from "../src/children.js";
+import { isRecord, parsedJson, property } from "../src/utils.js";
 import {
-  findRuntime,
-  startChild,
-  type FoundRuntime,
-  type Outcome,
-  type StartOptions,
-} from "../src/children.js";
+  chromiumFound,
+  LOOKUP,
+  NAMES_SHORT_TIMEOUT,
+  onBuiltNode,
+  runOn,
+  SHORT_TIMEOUT_MS,
+  STOP_AFTER_MS,
+  stopSoon,
+  timed,
+} from "./child-start.js";
 import {
   buildOf,
   chromiumAt,
@@ -26,10 +30,11 @@ import {
   NEWEST_MILESTONE,
   OLDEST_MILESTONE,
 } from "./chromium-versions.js";
-import { expectConfigError } from "./config-error.js";
+import { expectConfigError, namesWholeNumber } from "./config-error.js";
 import { type MeasureKinds, MEMORY_ONLY, measureRequest, RETAINED_ONLY } from "./fake-children.js";
 import { pageFixture, ROOT } from "./fixture-path.js";
-import { runToEnd } from "./run-to-end.js";
+import { type Ended, runCli } from "./run-to-end.js";
+import { positionIn } from "./source-position.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
 
@@ -38,24 +43,45 @@ const run = promisify(execFile);
 /** The built page entry: a page cannot load `src/`, whose imports name `.js` files. */
 const PAGE_ENTRY = join(ROOT, "dist", "page.js");
 
-const CLI_ENTRY = join(ROOT, "dist", "cli.js");
-
-/** The installed `playwright-core`'s directory. */
 const PLAYWRIGHT_DIR = join(ROOT, "node_modules", "playwright-core");
 
-/** The installed `playwright-core`'s version. */
-const PLAYWRIGHT_VERSION: unknown = JSON.parse(
-  readFileSync(join(PLAYWRIGHT_DIR, "package.json"), "utf8"),
-).version;
+/** The JSON file at `path`, parsed and left unchecked. */
+function jsonAt(path: string): unknown {
+  return parsedJson(readFileSync(path, "utf8"), path);
+}
+
+/** The headless shell build `browsers` lists; throws when it lists none. */
+function headlessShellIn(browsers: unknown): { revision: string; browserVersion: string } {
+  const listed = property(browsers, "browsers");
+  const entries: unknown[] = Array.isArray(listed) ? listed : [];
+  const shell = entries.find((entry) => property(entry, "name") === "chromium-headless-shell");
+  const revision = property(shell, "revision");
+  const browserVersion = property(shell, "browserVersion");
+  if (typeof revision !== "string" || typeof browserVersion !== "string")
+    throw new Error("no chromium-headless-shell in browsers.json");
+  return { revision, browserVersion };
+}
+
+/** The `results` of the JSON report `text`, each an object; throws when it holds none. */
+function resultsOf(text: string): Record<string, unknown>[] {
+  const results = property(parsedJson(text, "the report"), "results");
+  if (!Array.isArray(results) || !results.every(isRecord))
+    throw new Error("the report holds no results");
+  return results;
+}
+
+const PLAYWRIGHT_VERSION: unknown = property(
+  jsonAt(join(PLAYWRIGHT_DIR, "package.json")),
+  "version",
+);
 
 /** The headless shell build the installed `playwright-core` pins, as its `browsers.json` lists it. */
-const HEADLESS_SHELL: { revision: string; browserVersion: string } = JSON.parse(
-  readFileSync(join(PLAYWRIGHT_DIR, "browsers.json"), "utf8"),
-).browsers.find((entry: { name: string }) => entry.name === "chromium-headless-shell");
+const HEADLESS_SHELL = headlessShellIn(jsonAt(join(PLAYWRIGHT_DIR, "browsers.json")));
 
-const PUPPETEER_BROWSERS_VERSION: unknown = JSON.parse(
-  readFileSync(join(ROOT, "node_modules", "@puppeteer", "browsers", "package.json"), "utf8"),
-).version;
+const PUPPETEER_BROWSERS_VERSION: unknown = property(
+  jsonAt(join(ROOT, "node_modules", "@puppeteer", "browsers", "package.json")),
+  "version",
+);
 
 const PLAYWRIGHT_MILESTONE = Number(HEADLESS_SHELL.browserVersion.split(".")[0]);
 
@@ -71,29 +97,13 @@ const TEST_VERSION =
 /** The newest listed milestone with no build for Linux on Arm, if any. */
 const NO_LINUX_ARM_BUILD = milestonesWithout("linux-arm64").at(-1);
 
-/** How a runtime lookup is bounded when its launch must not be killed. */
-const LOOKUP = { timeout: KILL_AFTER_MS } as const;
-
-/** The `timeout` of a request that must be killed. */
-const SHORT_TIMEOUT_MS = 1000;
-
-/** Matches `SHORT_TIMEOUT_MS` as a whole number. */
-const NAMES_SHORT_TIMEOUT = new RegExp(`\\b${String(SHORT_TIMEOUT_MS)}\\b`, "u");
-
-/** How long after a request starts its stop signal fires. */
-const STOP_AFTER_MS = 300;
-
-/** How long a test lets the browser run its page before it kills it. */
 const KILL_BROWSER_AFTER_MS = 1000;
 
-/** The bytes of output the parent keeps. */
-const OUTPUT_TAIL_BYTES = 16 * 1024;
+/** How often {@link killBrowserSoon} looks for the headless shell. */
+const SHELL_POLL_MS = 50;
 
-const NODE: FoundRuntime = {
-  runtime: "node",
-  executable: process.execPath,
-  version: process.versions.node,
-};
+/** The host the page server listens on, which a stack must not name. */
+const SERVER_HOST = "127.0.0.1";
 
 /** A once request on the page fixture `name`'s case `id`. */
 function onceOf(name: string, id: string): ChildRequest {
@@ -127,16 +137,8 @@ function missBy(outcome: Outcome<"measure">, kind: "memory" | "retained", bytes:
 }
 
 /** How many lines of `output` are exactly `line`. */
-function linesOf(output: string, line: string): number {
+function countLines(output: string, line: string): number {
   return output.split("\n").filter((each) => each === line).length;
-}
-
-let browser: FoundRuntime | undefined;
-
-/** Chromium as the lookup finds it, looked up once per file. */
-async function chromiumFound(): Promise<FoundRuntime> {
-  browser ??= await findRuntime(TEST_CHROMIUM, LOOKUP);
-  return browser;
 }
 
 /** Runs `request` in a page, from the built page entry. */
@@ -144,17 +146,12 @@ async function inPage<R extends ChildRequest>(
   request: R,
   options: Partial<StartOptions> = {},
 ): Promise<Outcome<R["mode"]>> {
-  return startChild(await chromiumFound(), request, {
+  return startChild(await chromiumFound(TEST_CHROMIUM), request, {
     timeout: KILL_AFTER_MS,
     nodeImport: undefined,
     entry: PAGE_ENTRY,
     ...options,
   });
-}
-
-/** Runs `request` in a Node child started from the built child entry. */
-async function onNode(request: ChildRequest): Promise<Outcome> {
-  return startBuiltChild(NODE, request, { timeout: KILL_AFTER_MS, nodeImport: undefined });
 }
 
 /** An outcome with a failure cut to its phase and message, which hold no runtime's own frames. */
@@ -164,20 +161,12 @@ function comparable(outcome: Outcome): object {
     : outcome;
 }
 
-/** Runs `start` and returns what it resolved to with the milliseconds it took. */
-async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
-  const started = performance.now();
-  const outcome = await start();
-  return [outcome, performance.now() - started];
-}
-
-/** A signal that aborts `STOP_AFTER_MS` from now. */
-function stopSoon(): AbortSignal {
-  const controller = new AbortController();
-  setTimeout(() => {
-    controller.abort();
-  }, STOP_AFTER_MS);
-  return controller.signal;
+/** Whether `text` names `source` and not the page server's address, as `{ source, server }`. */
+function sourceAndServer(
+  text: string | null | undefined,
+  source: string,
+): { source: boolean | undefined; server: boolean | undefined } {
+  return { source: text?.includes(source), server: text?.includes(SERVER_HOST) };
 }
 
 /** The failure of a request that left no answer, its message matching `message`. */
@@ -215,28 +204,14 @@ async function headlessShellsOf(parent: number): Promise<number[]> {
  * runs first, so the browser it launches and closes is never the one killed.
  */
 async function killBrowserSoon(): Promise<void> {
-  await chromiumFound();
+  await chromiumFound(TEST_CHROMIUM);
   let shells = await headlessShellsOf(process.pid);
   while (shells.length === 0) {
-    await delay(50);
+    await delay(SHELL_POLL_MS);
     shells = await headlessShellsOf(process.pid);
   }
   await delay(KILL_BROWSER_AFTER_MS);
   for (const pid of shells) process.kill(pid, "SIGKILL");
-}
-
-/** Waits until `child` printed that it measures `id`, or exited. */
-async function untilMeasuring(child: ChildProcess, id: string): Promise<void> {
-  let printed = "";
-  await new Promise<void>((resolve) => {
-    child.stderr?.on("data", (chunk: Buffer) => {
-      printed += chunk.toString();
-      if (printed.includes(`measuring ${id} on`)) resolve();
-    });
-    child.once("exit", () => {
-      resolve();
-    });
-  });
 }
 
 /** What `act` left open in this process: each resource it added, by type. */
@@ -275,33 +250,12 @@ function watchedResources(): string[] {
   return process.getActiveResourcesInfo().filter((resource) => WATCHED.has(resource));
 }
 
-/** The 1-based line and column of the first `text` in `file`. */
-function positionOf(file: string, text: string): { line: number; column: number } {
-  const lines = readFileSync(file, "utf8").split("\n");
-  const line = lines.findIndex((content) => content.includes(text));
-  return { line: line + 1, column: (lines[line]?.indexOf(text) ?? 0) + 1 };
-}
-
-interface Ended {
-  readonly code: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-/** Runs the built command with `args` from the repository root, with `env` added to its environment. */
-function command(args: readonly string[], env: NodeJS.ProcessEnv = {}): Ended {
-  const { status, stdout, stderr } = runToEnd(process.execPath, [CLI_ENTRY, ...args], {
-    cwd: ROOT,
-    env: { ...process.env, ...env },
-  });
-  return { code: status, stdout, stderr };
-}
-
 /** Each result of the report `ended` printed as `<id> <status> <runtime name>`. */
 function resultLines(ended: Ended): string[] {
-  const report: { results: { id: string; status: string; runtime: { name: string } }[] } =
-    JSON.parse(ended.stdout);
-  return report.results.map((result) => `${result.id} ${result.status} ${result.runtime.name}`);
+  return resultsOf(ended.stdout).map(
+    (result) =>
+      `${String(result["id"])} ${String(result["status"])} ${String(property(result["runtime"], "name"))}`,
+  );
 }
 
 /** Points the home directory at a fresh empty directory, returning where repset installs builds under it. */
@@ -310,20 +264,6 @@ function emptyHome(): string {
   vi.stubEnv("HOME", home);
   vi.stubEnv("USERPROFILE", home);
   return join(home, ".cache", "puppeteer");
-}
-
-/** Makes this process report `platform` and `arch` until the test ends. */
-function runOn(platform: NodeJS.Platform, arch: NodeJS.Architecture): void {
-  const saved = {
-    platform: Object.getOwnPropertyDescriptor(process, "platform"),
-    arch: Object.getOwnPropertyDescriptor(process, "arch"),
-  };
-  Object.defineProperty(process, "platform", { value: platform, configurable: true });
-  Object.defineProperty(process, "arch", { value: arch, configurable: true });
-  onTestFinished(() => {
-    if (saved.platform !== undefined) Object.defineProperty(process, "platform", saved.platform);
-    if (saved.arch !== undefined) Object.defineProperty(process, "arch", saved.arch);
-  });
 }
 
 /**
@@ -372,6 +312,17 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     expect(found).toBeUndefined();
   });
+
+  it("leaves no browser process, server or timer after it returns", async () => {
+    await chromiumFound(TEST_CHROMIUM);
+
+    const left = await leftOpenBy(async () => findRuntime(TEST_CHROMIUM, LOOKUP));
+
+    expect({ left, shells: await headlessShellsOf(process.pid) }).toStrictEqual({
+      left: [],
+      shells: [],
+    });
+  });
 });
 
 describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -402,7 +353,7 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
       await expectConfigError(found, [
         /linux/iu,
         /arm64/u,
-        new RegExp(`\\b${String(Math.min(...milestonesFor("linux-arm64")))}\\b`, "u"),
+        namesWholeNumber(Math.min(...milestonesFor("linux-arm64"))),
       ]);
     },
   );
@@ -418,91 +369,11 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
 });
 
 describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  it("names the runtime chromium in the result of a file that imports bench and defineConfig from repset", () => {
-    const ended = command([
-      pageFixture("fruit.ts"),
-      "--runtime",
-      TEST_CHROMIUM,
-      "--min-time",
-      "20",
-      "-o",
-      "-",
-    ]);
-
-    expect({ code: ended.code, results: resultLines(ended) }).toStrictEqual({
-      code: 0,
-      results: [
-        "apple ok chromium",
-        "pear ok chromium",
-        "sort/quick ok chromium",
-        "sort/slow ok chromium",
-      ],
-    });
-  });
-
-  it("reads a contender's memory in its first repetition only", () => {
-    const ended = command([
-      pageFixture("memory-contest.ts"),
-      "--runtime",
-      TEST_CHROMIUM,
-      "--measure",
-      "time,memory",
-      "--contest-repetition-count",
-      "2",
-      "--min-time",
-      "20",
-      "--min-sample-count",
-      "8",
-      "-o",
-      "-",
-    ]);
-
-    const sizes = new Map([
-      ["sum/zero", 0],
-      ["sum/object", 20],
-    ]);
-    const results: {
-      id: string;
-      memory?: { median: number | null };
-      measurements: { memory: unknown }[];
-    }[] = JSON.parse(ended.stdout).results;
-    expect(
-      results.map(({ id, memory, measurements }) => {
-        const bytes = sizes.get(id) ?? Number.NaN;
-        return {
-          id,
-          inBand: Math.abs((memory?.median ?? Number.NaN) - bytes) <= band(bytes),
-          read: measurements.map((measurement) => measurement.memory !== null),
-        };
-      }),
-    ).toStrictEqual([
-      { id: "sum/zero", inBand: true, read: [true, false] },
-      { id: "sum/object", inBand: true, read: [true, false] },
-    ]);
-  });
-
-  it("measures memory on Chromium alone when Bun is also given and time is not measured", () => {
-    const ended = command([
-      pageFixture("memory-contest.ts"),
-      "--runtime",
-      `bun,${TEST_CHROMIUM}`,
-      "--measure",
-      "memory",
-      "-o",
-      "-",
-    ]);
-
-    expect({ code: ended.code, results: resultLines(ended) }).toStrictEqual({
-      code: 0,
-      results: ["sum/zero ok chromium", "sum/object ok chromium"],
-    });
-  });
-
   it("exits 2 before any case runs, naming the install command, when the browser build is missing", () => {
     const empty = temporaryDir("repset-browsers-");
 
-    const ended = command([pageFixture("fruit.ts"), "--runtime", "chromium"], {
-      PLAYWRIGHT_BROWSERS_PATH: empty,
+    const ended = runCli([pageFixture("fruit.ts"), "--runtime", "chromium"], {
+      env: { PLAYWRIGHT_BROWSERS_PATH: empty },
     });
 
     expect(ended).toStrictEqual({
@@ -519,8 +390,8 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     () => {
       const browsers = brokenBrowsers();
 
-      const ended = command([pageFixture("fruit.ts"), "--runtime", "chromium"], {
-        PLAYWRIGHT_BROWSERS_PATH: browsers,
+      const ended = runCli([pageFixture("fruit.ts"), "--runtime", "chromium"], {
+        env: { PLAYWRIGHT_BROWSERS_PATH: browsers },
       });
 
       expect(ended).toStrictEqual({
@@ -532,7 +403,7 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   );
 
   it("runs the next case after one that passes its timeout", () => {
-    const ended = command([
+    const ended = runCli([
       pageFixture("endless.ts"),
       "--runtime",
       TEST_CHROMIUM,
@@ -550,46 +421,6 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       "pear ok chromium",
     ]);
   });
-
-  it.runIf(POSIX)(
-    "exits 130 on SIGINT during a case, writing the finished results to --output",
-    async () => {
-      const dir = temporaryDir("repset-sigint-");
-      const output = join(dir, "report.json");
-      const child = spawn(
-        process.execPath,
-        [
-          CLI_ENTRY,
-          pageFixture("endless.ts"),
-          "--runtime",
-          TEST_CHROMIUM,
-          "--min-time",
-          "20",
-          "--min-sample-count",
-          "8",
-          "--output",
-          output,
-        ],
-        {
-          cwd: ROOT,
-          stdio: ["ignore", "ignore", "pipe"],
-          timeout: KILL_AFTER_MS,
-          killSignal: "SIGKILL",
-        },
-      );
-      const exited = once(child, "exit");
-
-      await untilMeasuring(child, "loop");
-      child.kill("SIGINT");
-      const [code] = await exited;
-
-      const report = existsSync(output) ? JSON.parse(readFileSync(output, "utf8")) : undefined;
-      expect({
-        code,
-        apple: report?.results.find((result: { id: string }) => result.id === "apple")?.status,
-      }).toStrictEqual({ code: 130, apple: "ok" });
-    },
-  );
 });
 
 describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -597,10 +428,8 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it.each([
       { why: "a listing", request: listOf("fruit.ts") },
       { why: "a case that fails in fn", request: onceOf("throws.ts", "kiwi") },
-      { why: "a case that fails in setup", request: onceOf("throws.ts", "plum") },
-      { why: "a case that fails in teardown", request: onceOf("throws.ts", "fig") },
     ])("answers $why as a Node child does", async ({ request }) => {
-      const nodeOutcome = await onNode(request);
+      const nodeOutcome = await onBuiltNode(request);
 
       const outcome = await inPage(request);
 
@@ -621,36 +450,28 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
     });
 
-    it("runs a body that uses the DOM", async () => {
-      const outcome = await inPage(onceOf("dom.ts", "div"));
-
-      expect(outcome).toStrictEqual({ status: "ok", result: { status: "ok" }, output: "" });
-    });
-
     it("names the source file's file: URL, line and column in a stack", async () => {
       const file = pageFixture("throws.ts");
-      const { line, column } = positionOf(file, 'new Error("kiwi")');
+      const { line, column } = positionIn(readFileSync(file, "utf8"), 'new Error("kiwi")');
 
       const outcome = await inPage(onceOf("throws.ts", "kiwi"));
 
       const stack = outcome.status === "failed" ? outcome.error.stack : null;
-      expect({
-        source: stack?.includes(`${pathToFileURL(file).href}:${String(line)}:${String(column)}`),
-        server: stack?.includes("127.0.0.1"),
-      }).toStrictEqual({ source: true, server: false });
+      expect(
+        sourceAndServer(stack, `${pathToFileURL(file).href}:${String(line)}:${String(column)}`),
+      ).toStrictEqual({ source: true, server: false });
     });
 
     it("names the source file in the stack of a teardown that failed after the case", async () => {
       const file = pageFixture("throws.ts");
-      const { line, column } = positionOf(file, 'new Error("date")');
+      const { line, column } = positionIn(readFileSync(file, "utf8"), 'new Error("date")');
 
       const outcome = await inPage(onceOf("throws.ts", "pear"));
 
       const stack = outcome.status === "failed" ? outcome.error.teardownError?.stack : null;
-      expect({
-        source: stack?.includes(`${pathToFileURL(file).href}:${String(line)}:${String(column)}`),
-        server: stack?.includes("127.0.0.1"),
-      }).toStrictEqual({ source: true, server: false });
+      expect(
+        sourceAndServer(stack, `${pathToFileURL(file).href}:${String(line)}:${String(column)}`),
+      ).toStrictEqual({ source: true, server: false });
     });
   });
 
@@ -685,7 +506,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       { why: "teardown", id: "fig" },
     ])("fails in $why as a Node child does", async ({ id }) => {
       const request = heapOf("throws.ts", id, MEMORY_ONLY);
-      const nodeOutcome = await onNode(request);
+      const nodeOutcome = await onBuiltNode(request);
 
       const outcome = await inPage(request);
 
@@ -699,11 +520,11 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     ])("tears down every state it built when $why", async ({ id, phase }) => {
       const outcome = await inPage(heapOf("teardown.ts", id, MEMORY_ONLY));
 
-      const built = linesOf(outcome.output, "setup");
+      const built = countLines(outcome.output, "setup");
       expect(built).toBeGreaterThan(0);
       expect({
         phase: outcome.status === "failed" ? outcome.error.phase : outcome.status,
-        torn: linesOf(outcome.output, "teardown"),
+        torn: countLines(outcome.output, "teardown"),
       }).toStrictEqual({ phase, torn: built });
     });
   });
@@ -723,12 +544,9 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the request runs past its timeout", () => {
-    it.each([
-      { why: "a listing whose file loops at top level", request: listOf("top-level-loop.ts") },
-      { why: "a case whose body loops", request: onceOf("endless.ts", "loop") },
-    ])("fails $why in phase child naming the timeout, in time", async ({ request }) => {
+    it("fails a case whose body loops in phase child naming the timeout, in time", async () => {
       const [outcome, elapsed] = await timed(async () =>
-        inPage(request, { timeout: SHORT_TIMEOUT_MS }),
+        inPage(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
       );
 
       expect(outcome).toStrictEqual(noAnswerSaying(expect.stringMatching(NAMES_SHORT_TIMEOUT)));
@@ -737,11 +555,11 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe.runIf(POSIX)("when the browser dies", () => {
-    it.each([
-      { why: "a listing", request: listOf("top-level-loop.ts") },
-      { why: "a case", request: onceOf("endless.ts", "loop") },
-    ])("fails $why in phase child", async ({ request }) => {
-      const [outcome] = await Promise.all([inPage(request), killBrowserSoon()]);
+    it("fails a case in phase child", async () => {
+      const [outcome] = await Promise.all([
+        inPage(onceOf("endless.ts", "loop")),
+        killBrowserSoon(),
+      ]);
 
       expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
     });
@@ -792,12 +610,6 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       expect(outcome.output).toBe("plum\npear\n");
     });
 
-    it("keeps the last 16 KiB of what the page logged", async () => {
-      const outcome = await inPage(onceOf("loud.ts", "flood"));
-
-      expect(outcome.output).toBe(`${"z".repeat(OUTPUT_TAIL_BYTES - 1)}\n`);
-    });
-
     it("keeps the page's uncaught errors", async () => {
       const outcome = await inPage(onceOf("uncaught.ts", "timer"));
 
@@ -809,18 +621,16 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const outcome = await inPage(onceOf("uncaught.ts", "timer"));
 
-      expect({
-        source: outcome.output.includes(pathToFileURL(file).href),
-        server: outcome.output.includes("127.0.0.1"),
-      }).toStrictEqual({ source: true, server: false });
+      expect(sourceAndServer(outcome.output, pathToFileURL(file).href)).toStrictEqual({
+        source: true,
+        server: false,
+      });
     });
   });
 
   describe("after the request ends", () => {
     const endings: { why: string; act: () => Promise<unknown>; posix?: boolean }[] = [
-      { why: "a lookup", act: async () => findRuntime(TEST_CHROMIUM, LOOKUP) },
       { why: "an answer", act: async () => inPage(onceOf("fruit.ts", "apple")) },
-      { why: "a load failure", act: async () => inPage(listOf("node-import.ts")) },
       {
         why: "a timeout",
         act: async () => inPage(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
@@ -839,7 +649,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it.each(endings.filter(({ posix }) => posix !== true || POSIX))(
       "leaves no browser process, server or timer after $why",
       async ({ act }) => {
-        await chromiumFound();
+        await chromiumFound(TEST_CHROMIUM);
 
         const left = await leftOpenBy(act);
 

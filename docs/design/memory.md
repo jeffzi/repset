@@ -80,25 +80,27 @@ that compare the two readings are on the list of figures
 
 repset reads memory on Node and in Chromium. In Chromium, the parent drives the same sampling heap
 profiler from outside the page, over a DevTools session, with `HeapProfiler.startSampling` and
-`stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so the
-profile counts only what is allocated under the sample loop's function: the awaits around a sample
-and the page's own messaging add nothing. A Bun child returns `memory: null` and `retained: null`.
-When a run measures `memory` or `retained` without `time`, a Bun child would have nothing to read,
-so repset starts none to measure. The run measures on Node and in Chromium alone, and its report
-holds no Bun result. When no runtime of such a run can read memory, the run exits with an error.
+`stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so
+every call of a sample falls inside the profile. repset counts only the bytes allocated under the
+sample loop's function, so the awaits around a sample and the page's own messaging add nothing. A
+Bun child returns `memory: null` and `retained: null`. When a run measures `memory` or `retained`
+without `time`, a Bun child would have nothing to read, so repset starts none to measure. The run
+measures on Node and in Chromium alone, and its report holds no Bun result. When no runtime of such
+a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body. Chromium's profiler is V8's, as on Node. Its bytes are about half of Node's, because Chromium
 compresses each pointer to 4 bytes, so bytes do not compare between the two. Over 21 pairs at 64 and
-at 640 calls, medians in bytes per call read:
+at 640 calls, medians in bytes per call read as below. Each cell read the same median at both counts
+unless it names them.
 
-| Body                                 |   Node |       Chromium |
-| ------------------------------------ | -----: | -------------: |
-| allocates nothing                    |      0 |              0 |
-| one small object                     |     40 |             20 |
-| array of pairs                       | 49 200 |         24 600 |
-| array of pairs, fresh state per call | 49 200 |         24 600 |
-| keeps one object, `retained`         |     40 | 22.76 to 23.63 |
+| Body                                 |   Node |                        Chromium |
+| ------------------------------------ | -----: | ------------------------------: |
+| allocates nothing                    |      0 |                               0 |
+| one small object                     |     40 |                              20 |
+| array of pairs                       | 49 200 |                          24 600 |
+| array of pairs, fresh state per call | 49 200 |                          24 600 |
+| keeps one object, `retained`         |     40 | 23.63 at 64 calls, 22.76 at 640 |
 
 `keeps one object` also pays for the slot in the array that keeps the object. Counting the whole
 profile, rather than the sample loop alone, added up to 0.06 bytes per call from `page.evaluate`
@@ -310,7 +312,8 @@ nothing reads exactly 0, and a 40-byte object reads exactly 40.
 ### 8. A `GCProfiler` per sample detects a collection inside it
 
 A fresh `GCProfiler` per sample counts the collections between the sample's two marks. repset loads
-`node:v8` only when the pass runs.
+`node:v8` only when the pass runs. No collection check runs in Chromium, so no pair is ever flagged
+there.
 
 **Why.** Under `heapUsed`, the reading before the allocation count, a minor collection between a
 sample's two marks freed the sample's own garbage, so the difference read too low. Checked against
@@ -318,12 +321,12 @@ sample's two marks freed the sample's own garbage, so the difference read too lo
 the objects a collection frees, so whether the check is still needed is on the list of figures
 [not yet measured](README.md#not-yet-measured).
 
+In Chromium, a page has no `GCProfiler`, and the reading needs none. One sample of an array-of-pairs
+body allocates 1.6 MB. With the young generation capped at 1 MB, under that size, the medians did
+not move.
+
 **Tried instead.** `gc` performance entries. They flag the same samples but need a timer turn
 between samples: over 30 cells they added 25 times the wall time `GCProfiler` added.
-
-No collection check runs in Chromium, so no pair is ever flagged there. A page has no `GCProfiler`,
-and the reading needs none: with the young generation capped at 1 MB, under the 1.6 MB one sample of
-an array-of-pairs body allocates, the medians did not move.
 
 **Revisit when** Node changes `GCProfiler`, or a Chromium reading moves with the size of the young
 generation.

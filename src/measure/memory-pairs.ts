@@ -675,8 +675,8 @@ function asyncSamplerOn<State>(
   states: PassStates<State>,
   window: AsyncWindow,
 ): AsyncSampler {
-  const empty = async (calls: number): Promise<number> =>
-    (await sampledAcross(window, emptyBody, calls))[0];
+  const bytesOf = async (call: (index: number) => unknown, calls: number): Promise<number> =>
+    (await sampledAcross(window, call, calls))[0];
   if (states.kind === "sharedState") {
     const { fn } = benchmark;
     const { state } = states;
@@ -687,7 +687,7 @@ function asyncSamplerOn<State>(
         consumed.value = last;
         return bytes;
       },
-      empty,
+      empty: async (calls) => bytesOf(emptyBody, calls),
     };
   }
   const { run } = states;
@@ -701,11 +701,11 @@ function asyncSamplerOn<State>(
   };
   return {
     body: async (calls) =>
-      onStates(async () => {
+      onStates(async (count) => {
         run.phase = "fn";
-        return (await sampledAcross(window, call, calls))[0];
+        return bytesOf(call, count);
       }, calls),
-    empty: async (calls) => onStates(empty, calls),
+    empty: async (calls) => onStates(async (count) => bytesOf(emptyBody, count), calls),
   };
 }
 
@@ -730,7 +730,13 @@ async function sampledAcross(
   return [await inChild(window.profiler.stop), last];
 }
 
-/** What `step` resolves to; its failure as a `MeasureError` in phase `child`. */
+/**
+ * Runs one profiler step, reporting its failure as the child's own.
+ *
+ * @param step - The profiler call to await.
+ * @returns What `step` resolves to.
+ * @throws MeasureError in phase `child` when `step` rejects or throws, with its value as cause.
+ */
 async function inChild<T>(step: () => Promise<T>): Promise<T> {
   try {
     return await step();

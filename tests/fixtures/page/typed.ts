@@ -5,6 +5,7 @@ interface Pair {
 
 type Total = number;
 
+/** The sum of the pair's two sides. */
 export function sum(pair: Pair): Total {
   return pair.left + pair.right;
 }

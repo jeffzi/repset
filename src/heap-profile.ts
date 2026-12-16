@@ -15,6 +15,17 @@ export const PAGE_PROFILER = "repsetHeapProfiler";
 
 export type PageProfilerAction = "allocated" | "retained" | "stop";
 
+const PAGE_PROFILER_ACTIONS: ReadonlySet<unknown> = new Set<PageProfilerAction>([
+  "allocated",
+  "retained",
+  "stop",
+]);
+
+/** Whether `value` is an action {@link PAGE_PROFILER} takes. */
+export function isPageProfilerAction(value: unknown): value is PageProfilerAction {
+  return PAGE_PROFILER_ACTIONS.has(value);
+}
+
 /** The options `HeapProfiler.startSampling` takes. */
 export interface HeapSampling {
   readonly samplingInterval: number;

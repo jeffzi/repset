@@ -316,17 +316,17 @@ describe("readResult", () => {
 });
 
 describe("checkResult", () => {
-  it("returns a value that answers its request", () => {
-    const listing = { status: "ok", cases: [LISTED_APPLE] };
+  const circular: Record<string, unknown> = {};
+  circular["self"] = circular;
 
-    const result = checkResult(listing, LIST);
+  it.each([
+    { label: "undefined", value: undefined, quoted: "undefined" },
+    { label: "a bigint", value: 7n, quoted: "7n" },
+    { label: "a circular object", value: circular, quoted: "an object" },
+    { label: "a function", value: () => 1, quoted: "a function" },
+  ])("names $label that JSON cannot quote", ({ value, quoted }) => {
+    const result = checkResult(value, ONCE);
 
-    expect(result).toStrictEqual(listing);
-  });
-
-  it("returns what is wrong with a value that does not answer its request", () => {
-    const result = checkResult({ status: "ok", cases: [LISTED_APPLE] }, ONCE);
-
-    expect(result).toStrictEqual(expect.any(String));
+    expect(result).toStrictEqual(expect.stringMatching(new RegExp(`: ${quoted}$`, "u")));
   });
 });

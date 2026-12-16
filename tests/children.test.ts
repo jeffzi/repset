@@ -3,7 +3,6 @@ import { extname, join } from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { startChild as startBuiltChild } from "../dist/children.js";
 import type { ChildRequest } from "../src/child-protocol.js";
 import {
   findRuntime,
@@ -12,10 +11,22 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
+import {
+  LOOKUP,
+  NAMES_SHORT_TIMEOUT,
+  NODE,
+  onBuiltNode,
+  OUTPUT_TAIL_BYTES,
+  runOn,
+  SHORT_TIMEOUT_MS,
+  STOP_AFTER_MS,
+  stopSoon,
+  timed,
+} from "./child-start.js";
 import { expectConfigError } from "./config-error.js";
 import { errorOf } from "./error-of.js";
 import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
-import { childFixture, fixturePath } from "./fixture-path.js";
+import { childFixture, fixturePath, pageFixture } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
@@ -37,44 +48,14 @@ const THREE_CASES_LISTED = {
   result: { cases: [{ id: "alpha" }, { id: "beta" }, { id: "gamma" }] },
 } as const;
 
-/** How long after a lookup or a child starts its stop signal fires. */
-const STOP_AFTER_MS = 300;
-
-/** The `timeout` of a child that must be killed; the fixtures that hang without output end by themselves after 5 s. */
-const SHORT_TIMEOUT_MS = 1000;
-
 /**
  * The `timeout` of a child that must write before it is killed, long enough for Node to start on a
  * slow machine. The fixtures it kills hang for longer than this plus `RETURN_MARGIN_MS`.
  */
 const AFTER_WRITE_TIMEOUT_MS = 5000;
 
-/** Matches `SHORT_TIMEOUT_MS` as a whole number. */
-const NAMES_SHORT_TIMEOUT = new RegExp(`\\b${String(SHORT_TIMEOUT_MS)}\\b`, "u");
-
-/** The bytes of output the parent keeps. */
-const OUTPUT_TAIL_BYTES = 16 * 1024;
-
 /** The UTF-8 bytes of "€". */
 const EURO_BYTES = 3;
-
-/** A signal that aborts `STOP_AFTER_MS` from now. */
-function stopSoon(): AbortSignal {
-  const controller = new AbortController();
-  setTimeout(() => {
-    controller.abort();
-  }, STOP_AFTER_MS);
-  return controller.signal;
-}
-
-/** How a runtime lookup is bounded when its probe must not be killed. */
-const LOOKUP = { timeout: KILL_AFTER_MS } as const;
-
-const NODE: FoundRuntime = {
-  runtime: "node",
-  executable: process.execPath,
-  version: process.versions.node,
-};
 
 /** A request the fixtures ignore. */
 const ONCE: ChildRequest = { mode: "once", file: FIXTURES, id: "apple" };
@@ -91,13 +72,6 @@ async function startFixture(
     entry: fixture(name),
     ...options,
   });
-}
-
-/** Runs `start` and returns what it resolved to with the milliseconds it took. */
-async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
-  const started = performance.now();
-  const outcome = await start();
-  return [outcome, performance.now() - started];
 }
 
 const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
@@ -314,12 +288,6 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     describe("when PATH holds it on Windows", () => {
-      const original = Object.getOwnPropertyDescriptor(process, "platform");
-
-      afterEach(() => {
-        if (original !== undefined) Object.defineProperty(process, "platform", original);
-      });
-
       it.each([
         {
           why: "a quoted entry whose directory name holds a semicolon",
@@ -338,7 +306,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         vi.stubEnv("PATH", pathTo(dir));
         // The copy reports Node's version, a newer major than any supported Bun.
         vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
-        Object.defineProperty(process, "platform", { value: "win32" });
+        runOn("win32", process.arch);
 
         const found = await findRuntime("bun", LOOKUP);
 
@@ -588,20 +556,19 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("from the built dist/children.js", () => {
     it("starts the built child entry beside it", async () => {
-      const outcome = await startBuiltChild(NODE, LIST, {
-        timeout: KILL_AFTER_MS,
-        nodeImport: "tsx",
-      });
+      const outcome = await onBuiltNode(LIST, "tsx");
 
       expect(outcome).toMatchObject(THREE_CASES_LISTED);
     });
+  });
 
-    it("fails in phase child when an error nothing catches follows the case on Node", async () => {
-      const outcome = await startBuiltChild(
-        NODE,
-        { mode: "once", file: fixturePath("page", "uncaught.ts"), id: "timer" },
-        { timeout: KILL_AFTER_MS, nodeImport: undefined },
-      );
+  describe("when an error nothing catches follows the case", () => {
+    it("fails in phase child", async () => {
+      const outcome = await onBuiltNode({
+        mode: "once",
+        file: pageFixture("uncaught.ts"),
+        id: "timer",
+      });
 
       expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
     });

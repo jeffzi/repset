@@ -39,11 +39,11 @@ async function loadTools(): Promise<ModuleTools> {
 function withoutStripWarning(run: () => void): void {
   const emitWarning = process.emitWarning.bind(process);
   process.emitWarning = (warning: string | Error, ...rest: unknown[]): void => {
-    const strip =
+    const isStripWarning =
       typeof warning === "string" &&
       warning.startsWith("stripTypeScriptTypes ") &&
       rest[0] === "ExperimentalWarning";
-    if (!strip) Reflect.apply(emitWarning, process, [warning, ...rest]);
+    if (!isStripWarning) Reflect.apply(emitWarning, process, [warning, ...rest]);
   };
   try {
     run();

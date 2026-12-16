@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { functionBytes, profileBytes } from "../src/heap-profile.js";
+import { functionBytes, isPageProfilerAction, profileBytes } from "../src/heap-profile.js";
 
 /** A profile node of the function `functionName`, with `selfSize` bytes of its own and `children`. */
 function frame(functionName: string, selfSize: number, children: object[] = []): object {
@@ -62,5 +62,15 @@ describe("functionBytes", () => {
     const profile = { head: frame("(root)", 1, [{ selfSize: 1, children: [] }]) };
 
     expect(() => functionBytes(profile, "sampleLoop")).toThrow(/heap profile/u);
+  });
+});
+
+describe("isPageProfilerAction", () => {
+  it.each(["allocated", "retained", "stop"])("accepts %s", (action) => {
+    expect(isPageProfilerAction(action)).toBe(true);
+  });
+
+  it.each(["allocate", 1])("refuses %s", (action) => {
+    expect(isPageProfilerAction(action)).toBe(false);
   });
 });

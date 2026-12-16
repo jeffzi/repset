@@ -41,11 +41,13 @@ export const RUNTIME_NAMES: Readonly<Record<Runtime, string>> = {
 };
 
 /** The runtimes whose measuring child reads the heap; any other returns `memory: null`. */
-export const HEAP_READING_RUNTIMES: readonly Runtime[] = ["node", "chromium"];
+export const HEAP_READING_RUNTIMES = ["node", "chromium"] as const satisfies readonly Runtime[];
+
+export type HeapReadingRuntime = (typeof HEAP_READING_RUNTIMES)[number];
 
 /** Whether a measuring child on `runtime` reads the heap. */
 export function hasHeapReading(runtime: Runtime): boolean {
-  return HEAP_READING_RUNTIMES.includes(runtime);
+  return HEAP_READING_RUNTIMES.some((heapRuntime) => heapRuntime === runtime);
 }
 
 /**

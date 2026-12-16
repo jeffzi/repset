@@ -80,7 +80,7 @@ export interface StartHandlers<M extends ChildRequest["mode"]> {
 }
 
 /** A runtime children start on, with the entry of `runtimes` its lookup found it for. */
-interface EntryRuntime {
+interface RuntimeForEntry {
   readonly found: FoundRuntime;
   readonly entry: RuntimeEntry;
 }
@@ -218,7 +218,7 @@ interface Repetition {
  */
 async function startRepetition<R extends ChildRequest>(
   start: GroupStart<R>,
-  { found, entry }: EntryRuntime,
+  { found, entry }: RuntimeForEntry,
   repetition: Repetition,
 ): Promise<SelectedCase[] | undefined> {
   const { options, request, handlers, startChild, childOptions, onDebugFailure } = start;
@@ -254,7 +254,7 @@ async function startRepetition<R extends ChildRequest>(
  * later repetition.
  *
  * @param start - What starting a child takes.
- * @param runtime - The runtime the children run on, with its entry.
+ * @param target - The runtime the children run on, with its entry.
  * @param group - The group's cases, in selection order.
  * @returns Whether the stop signal ended the group: before a child, or by stopping the running one.
  * @throws {@link Error} What `finished`, `dropped` or `onDebugFailure` throws, or what starting a
@@ -262,7 +262,7 @@ async function startRepetition<R extends ChildRequest>(
  */
 async function startGroup<R extends ChildRequest>(
   start: GroupStart<R>,
-  runtime: EntryRuntime,
+  target: RuntimeForEntry,
   group: readonly SelectedCase[],
 ): Promise<boolean> {
   const count = repetitionsOf(group.length, start.options);
@@ -270,7 +270,7 @@ async function startGroup<R extends ChildRequest>(
   for (let number = 1; number <= count; number += 1) {
     const order = isContest(group) ? shuffled(running, start.random) : running;
     const repetition = { group, order, number, remaining: count - number };
-    const failed = await startRepetition(start, runtime, repetition);
+    const failed = await startRepetition(start, target, repetition);
     if (failed === undefined) return true;
     running = running.filter((selected) => !failed.includes(selected));
   }
@@ -330,10 +330,10 @@ export async function startEach<R extends ChildRequest>(
     random: seeded(seed ?? 0),
     onDebugFailure: input.onDebugFailure,
   };
-  for (const runtime of runtimes) {
+  for (const target of runtimes) {
     for (const group of groups) {
-      if (await startGroup(start, runtime, group)) return { options, interrupted: true };
-      handlers.ended?.(runtime.found, runtime.entry, group);
+      if (await startGroup(start, target, group)) return { options, interrupted: true };
+      handlers.ended?.(target.found, target.entry, group);
     }
   }
   return { options, interrupted: false };

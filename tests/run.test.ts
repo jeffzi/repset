@@ -675,17 +675,19 @@ describe("runOnce", () => {
         {
           id: "zeta.bench.ts",
           runtime: "bun",
+          entry: "bun",
           status: "failed",
           error: { phase: "fn", message: "bun zeta.bench.ts once", teardownError: MELON },
         },
-        { id: "a.bench.ts", runtime: "bun", status: "ok" },
+        { id: "a.bench.ts", runtime: "bun", entry: "bun", status: "ok" },
         {
           id: "zeta.bench.ts",
           runtime: "node",
+          entry: "node",
           status: "failed",
           error: { phase: "fn", message: "node zeta.bench.ts once", teardownError: null },
         },
-        { id: "a.bench.ts", runtime: "node", status: "ok" },
+        { id: "a.bench.ts", runtime: "node", entry: "node", status: "ok" },
       ],
     });
   });

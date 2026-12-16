@@ -14,12 +14,13 @@ import {
   findRuntime as realFindRuntime,
   startChild as realStartChild,
 } from "../children.js";
-import { entryRuntime, type RuntimeEntry } from "../measure/runtime.js";
+import type { RuntimeEntry } from "../measure/runtime.js";
 import { ConfigError, resolveOptions } from "../options.js";
+import type { ResultRuntime } from "../report.js";
 import { packageVersion, run, runOnce } from "../run.js";
 import type { OnceInput } from "../schedule.js";
 import { type ChildFunctions, ListingError, selectCases, shownPath } from "../select.js";
-import { errorStack, isInstance, thrownMessage, valueAt } from "../utils.js";
+import { errorStack, isInstance, thrownMessage } from "../utils.js";
 import {
   type Command,
   commandLine,
@@ -31,7 +32,8 @@ import {
 import { type GuardedOutput, guardOutput, type WatchedOutput } from "./guarded-output.js";
 import { progressOn, type Progress } from "./progress.js";
 import { reportTarget, reportText, reportWrites, writeReportOrFail } from "./report-file.js";
-import { failureLines, formatTable, paint } from "./table.js";
+import { failureLines, formatTable, sharesVersion } from "./table.js";
+import { paint } from "./terminal-text.js";
 
 /** Where the command prints: `process.stdout` and `process.stderr` fit. */
 export interface Output {
@@ -167,10 +169,23 @@ function errorLine(message: string, color: boolean): string {
 interface RuntimeNames {
   readonly findRuntime: typeof realFindRuntime;
   /**
-   * Names a runtime: by its name alone, or with its version too when the run looked up more than
-   * one entry on that runtime, so the lines of `chromium` and `chromium@160` tell apart.
+   * Names an entry so the lines of `chromium` and `chromium@160` tell apart.
+   *
+   * @param entry - An entry the wrapped lookup found a runtime for.
+   * @returns Its runtime's name alone when the run looked up no other entry on that runtime. When
+   *   it looked up more, the name and version, or the entry when another entry on that runtime
+   *   reported the same version.
+   * @throws RangeError when the wrapped lookup found no runtime for `entry`.
    */
-  readonly nameOf: (runtime: FoundRuntime) => string;
+  readonly nameOf: (entry: RuntimeEntry) => string;
+  /**
+   * Finds the entry a runtime was looked up for.
+   *
+   * @param runtime - A runtime the wrapped lookup returned.
+   * @returns The entry the wrapped lookup returned it for.
+   * @throws RangeError when the wrapped lookup did not return `runtime`.
+   */
+  readonly entryOf: (runtime: FoundRuntime) => RuntimeEntry;
 }
 
 /**
@@ -181,7 +196,7 @@ interface RuntimeNames {
  * @returns The wrapped lookup, and how a child's line names its runtime.
  */
 function runtimeNames(find: typeof realFindRuntime): RuntimeNames {
-  const looked: RuntimeEntry[] = [];
+  const looked: { readonly found: FoundRuntime; readonly ran: ResultRuntime }[] = [];
   function findRuntime(
     entry: RuntimeEntry,
     options: LookupOptions & { readonly signal?: undefined },
@@ -194,14 +209,27 @@ function runtimeNames(find: typeof realFindRuntime): RuntimeNames {
     entry: RuntimeEntry,
     options: LookupOptions,
   ): Promise<FoundRuntime | undefined> {
-    looked.push(entry);
-    return find(entry, options);
+    const found = await find(entry, options);
+    if (found !== undefined) {
+      looked.push({ found, ran: { name: found.runtime, version: found.version, entry } });
+    }
+    return found;
   }
   return {
     findRuntime,
-    nameOf: (runtime) => {
-      const entries = looked.filter((entry) => entryRuntime(entry) === runtime.runtime);
-      return entries.length > 1 ? `${runtime.runtime} ${runtime.version}` : runtime.runtime;
+    nameOf: (entry) => {
+      const ran = looked.map((each) => each.ran);
+      const own = ran.find((each) => each.entry === entry);
+      if (own === undefined) throw new RangeError(`no runtime was looked up for ${entry}`);
+      if (!ran.some((other) => other.entry !== entry && other.name === own.name)) return own.name;
+      return sharesVersion(own, ran) ? own.entry : `${own.name} ${own.version}`;
+    },
+    entryOf: (runtime) => {
+      const own = looked.find((each) => each.found === runtime);
+      if (own === undefined) {
+        throw new RangeError(`no entry was looked up for ${runtime.runtime} ${runtime.version}`);
+      }
+      return own.ran.entry;
     },
   };
 }
@@ -210,24 +238,17 @@ function runtimeNames(find: typeof realFindRuntime): RuntimeNames {
  * A child starter that shows each child on the progress before it starts it.
  *
  * @param context - The working directory, the progress and the child starter to wrap.
- * @param nameOf - Names the runtime a running or measuring child starts on.
- * @param shown - Receives that name for each running or measuring child, in start order.
+ * @param names - Names the runtime a running or measuring child starts on.
  * @returns The wrapped child starter.
  */
-function announcing(
-  context: Context,
-  nameOf: RuntimeNames["nameOf"],
-  shown: string[],
-): typeof realStartChild {
+function announcing(context: Context, names: RuntimeNames): typeof realStartChild {
   const { cwd, progress, startChild } = context;
   return async (runtime, request, options) => {
     if (request.mode === "list") {
       progress.starting(`listing ${shownPath(cwd, request.file)}`);
     } else {
       const verb = request.mode === "once" ? "running" : "measuring";
-      const name = nameOf(runtime);
-      shown.push(name);
-      progress.starting(`${verb} ${request.id} on ${name}`);
+      progress.starting(`${verb} ${request.id} on ${names.nameOf(names.entryOf(runtime))}`);
     }
     return startChild(runtime, request, options);
   };
@@ -237,24 +258,23 @@ function announcing(
  * What a run, a once run and a selection take from the context alike.
  *
  * @param context - The working directory, the stop signal, the progress and the child functions.
- * @param shown - Receives the name of the runtime each running or measuring child starts on, as
- *   its progress line shows it, in start order.
+ * @param names - The runtime lookup that keeps each entry it looks up, and how a child's line
+ *   names its runtime.
  * @returns The working directory, the stop signal, the runtime lookup, the child starter that
  *   shows each child on the progress, and the plan and debug failure callbacks.
  */
 function childInput(
   context: Context,
-  shown: string[] = [],
+  names: RuntimeNames = runtimeNames(context.findRuntime),
 ): Pick<
   OnceInput,
   "cwd" | "signal" | "findRuntime" | "startChild" | "onPlanned" | "onDebugFailure"
 > {
-  const names = runtimeNames(context.findRuntime);
   return {
     cwd: context.cwd,
     signal: context.signal,
     findRuntime: names.findRuntime,
-    startChild: announcing(context, names.nameOf, shown),
+    startChild: announcing(context, names),
     onPlanned: (total) => {
       context.progress.planned(total);
     },
@@ -370,13 +390,12 @@ const ONCE_INDENT = "  ";
  * @throws The stop signal's reason when it fires while the config file is loading.
  */
 async function once(command: Command, context: Context): Promise<number> {
-  const shown: string[] = [];
-  const outcome = await runOnce({ ...command.input, ...childInput(context, shown) });
+  const names = runtimeNames(context.findRuntime);
+  const outcome = await runOnce({ ...command.input, ...childInput(context, names) });
   context.progress.stop();
   const color = context.colors.stdout;
-  // A once run gives one result per child it started, in start order, the one it stopped excepted.
-  for (const [index, result] of outcome.results.entries()) {
-    const ran = `${result.id} on ${valueAt(shown, index)}`;
+  for (const result of outcome.results) {
+    const ran = `${result.id} on ${names.nameOf(result.entry)}`;
     if (result.status === "ok") {
       context.stdout.write(`${paint("green", "ok", color)} ${ran}\n`);
       continue;

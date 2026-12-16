@@ -162,8 +162,9 @@ holds. Every number is the run's.
 | `results`     | One entry per case and runtime, in run order                         |
 | `contests`    | One entry per contest and runtime, in run order                      |
 
-The report's keys changed after 0.3.0 while `schema` stayed `1`. Check `repset` too when you read
-reports that an older version wrote.
+The report's keys changed after 0.3.0, and `runtime.entry` appeared in results and contests after
+0.4.0, while `schema` stayed `1`. Check `repset` too when you read reports that an older version
+wrote.
 
 `options` holds the values the run used, after the config file and the flags were merged. The
 README's [Configure a project](../README.md#configure-a-project) table describes the options it
@@ -214,7 +215,7 @@ ends, so a file that a killed command leaves behind reads as partial.
 | `time`         | `null` when time was not measured; otherwise an object with `unit` (`"ns/call"`), `median` and `resolution`                                             |
 | `memory`       | `null` when memory was not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                          |
 | `retained`     | `null` when retained bytes were not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                 |
-| `measurements` | One entry per process                                                                                                                                   |
+| `measurements` | One entry per process, or per page in Chromium                                                                                                          |
 
 - `error` holds `phase`, where the case failed, one of the values below; `message`; `stack`;
   `teardownError`, the failure of the teardown that ran after it; and `output`, the end of what the
@@ -247,10 +248,12 @@ ends, so a file that a killed command leaves behind reads as partial.
 In Chromium, the case runs in a page rather than a process:
 
 - Phase `load` also covers a module the page cannot load. `message` names the module, the file that
-  imported it, and why: a CommonJS module, a `node:` built-in, an import by a `.js` name of a `.ts`
-  file, or TypeScript that needs more than its types removed.
-- Phase `child` covers a browser that died or passed its `timeout`, a page that is not cross-origin
-  isolated, whose timer is too coarse to time a case, and an error that nothing in the page caught.
+  imported it, and why. Common causes are a CommonJS module, a `node:` built-in, a missing file, a
+  file that is not JavaScript, a JSON import without `{ type: "json" }`, a `.ts` file imported by
+  its `.js` name, and TypeScript that needs more than its types removed.
+- Phase `child` covers a browser that could not start or died, and a page that passed its `timeout`
+  or gave no usable answer. It also covers a page that is not cross-origin isolated, since its timer
+  is then too coarse to time a case, and an error that nothing in the page caught.
 - `output` holds the end of what the page logged to its console, and its uncaught errors.
 
 ## Measurements

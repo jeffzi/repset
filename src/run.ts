@@ -72,15 +72,20 @@ export interface RunInput extends OnceInput {
   readonly drawSeed?: (() => number) | undefined;
 }
 
-/** One case's once run on one runtime: it ran, or it failed in a phase. */
+/** What every once result holds: the case, and the runtime and entry of `runtimes` it ran for. */
+interface OnceRan {
+  readonly id: string;
+  readonly runtime: Runtime;
+  readonly entry: RuntimeEntry;
+}
+
+/** One case's once run on one runtime entry: it ran, or it failed in a phase. */
 type OnceResult =
-  | { readonly id: string; readonly runtime: Runtime; readonly status: "ok" }
-  | {
-      readonly id: string;
-      readonly runtime: Runtime;
+  | (OnceRan & { readonly status: "ok" })
+  | (OnceRan & {
       readonly status: "failed";
       readonly error: Pick<ChildError, "phase" | "message" | "teardownError">;
-    };
+    });
 
 interface OnceRun {
   readonly interrupted: boolean;
@@ -126,7 +131,7 @@ function resultBase(selected: SelectedCase, runtime: ResultRuntime): ResultBase 
 }
 
 /** The runtime the report records for children that ran on `runtime` for the entry `entry`. */
-function recorded(runtime: FoundRuntime, entry: RuntimeEntry): ResultRuntime {
+function resultRuntime(runtime: FoundRuntime, entry: RuntimeEntry): ResultRuntime {
   return { name: runtime.runtime, version: runtime.version, entry };
 }
 
@@ -278,7 +283,7 @@ function resultHandlers(
       const { phase, message, stack, teardownError } = outcome.error;
       const result = failedResult(
         selected,
-        recorded(runtime, entry),
+        resultRuntime(runtime, entry),
         { phase, message, stack, teardownError, output: outcome.output },
         [
           ...measurements,
@@ -296,7 +301,7 @@ function resultHandlers(
       emit(result);
     },
     ended: (runtime, entry, group) => {
-      const ranOn = recorded(runtime, entry);
+      const ranOn = resultRuntime(runtime, entry);
       const finished = group.flatMap((selected) => {
         const [first, ...rest] = ran.get(selected) ?? [];
         ran.delete(selected);
@@ -514,7 +519,7 @@ export async function run(input: RunInput): Promise<Report> {
  *
  * @param input - The caller's options, the positional files, the stop signal, the plan callback,
  *   and the functions that look a runtime up and start a child.
- * @returns Per case and runtime, that it ran or how it failed, with `interrupted` set when the stop
+ * @returns Per case and runtime entry, that it ran or how it failed, with `interrupted` set when the stop
  *   signal ended it.
  * @throws `ConfigError` When the options are invalid or the selection fails, before any once
  *   child starts.
@@ -529,8 +534,8 @@ export async function runOnce(input: OnceInput): Promise<OnceRun> {
     (_options, selected) => ({ mode: "once", file: selected.path, id: selected.id }),
     {
       passed: (_options, total) => input.onPlanned?.(total),
-      finished: ({ runtime, selected, outcome }) => {
-        const ran = { id: selected.id, runtime: runtime.runtime };
+      finished: ({ runtime, entry, selected, outcome }) => {
+        const ran: OnceRan = { id: selected.id, runtime: runtime.runtime, entry };
         if (outcome.status === "ok") {
           results.push({ ...ran, status: "ok" });
         } else {

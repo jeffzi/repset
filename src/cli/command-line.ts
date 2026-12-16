@@ -19,7 +19,7 @@ import {
 } from "../options.js";
 import { describe, isCount, quotedList } from "../utils.js";
 import type { Colors, Output } from "./command.js";
-import { paint } from "./table.js";
+import { paint } from "./terminal-text.js";
 
 /** Like `Omit`, but `K` must be a key of `T`, so a misspelled or removed key fails to compile. */
 export type StrictOmit<T, K extends keyof T> = Omit<T, K>;

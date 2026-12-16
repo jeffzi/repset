@@ -3,8 +3,6 @@
  *
  * Pure functions from the report's types to text; nothing here prints.
  */
-import { stripVTControlCharacters, styleText } from "node:util";
-
 import type { ChildError } from "../child-protocol.js";
 import { contestOf, hasZeroMedian } from "../judge.js";
 import {
@@ -14,10 +12,18 @@ import {
   type RuntimeEntry,
 } from "../measure/runtime.js";
 import { BYTE_MEASURES, type ByteMeasure, type Measure } from "../options.js";
-import type { Contest, ContestPair, FailedResult, MeasuredResult, Result } from "../report.js";
+import type {
+  Contest,
+  ContestPair,
+  FailedResult,
+  MeasuredResult,
+  Result,
+  ResultRuntime,
+} from "../report.js";
 import { canRead } from "../run.js";
 import { contestKey } from "../schedule.js";
-import { GRAPHEMES, valueAt } from "../utils.js";
+import { valueAt } from "../utils.js";
+import { padTo, paint, visibleWidth } from "./terminal-text.js";
 
 /** Time units from nanoseconds up, each a thousand of the one before. */
 const TIME_UNITS = ["ns", "µs", "ms", "s"] as const;
@@ -60,10 +66,6 @@ const NONE_FINISHED_FOOTER =
 
 const TOO_FEW_FINISHED = "fewer than two contenders finished";
 
-type Style = "bold" | "dim" | "red" | "green";
-
-type Align = "left" | "right";
-
 /** A run of consecutive plain cases, or one contest's results, within a runtime's section. */
 interface Block {
   readonly contest: Contest | null;
@@ -95,41 +97,9 @@ interface TableOptions {
 // Text primitives
 // ---------------------------------------------------------------------------
 
-/**
- * Styles `text` when `color` holds. The caller has judged the stream, so the escape codes come
- * whatever stream `styleText` would judge by default.
- *
- * @param style - The style to apply.
- * @param text - The text to style.
- * @param color - Whether the stream the text goes to shows color.
- * @returns `text` wrapped in the style's escape codes when `color` holds, `text` otherwise.
- */
-export function paint(style: Style, text: string, color: boolean): string {
-  return color ? styleText(style, text, { validateStream: false }) : text;
-}
-
 /** A heading: `title` bold, then ` · detail` dim. */
 function headingText(title: string, detail: string, color: boolean): string {
   return `${paint("bold", title, color)}${paint("dim", ` · ${detail}`, color)}`;
-}
-
-/** The characters a terminal draws two columns wide: East Asian wide and full-width ones, and emoji. */
-const WIDE =
-  /\p{Extended_Pictographic}|[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{20000}-\u{3FFFF}]/u;
-
-/** The columns `text` takes on a terminal: escape codes none, a wide character two, any other one. */
-export function visibleWidth(text: string): number {
-  let width = 0;
-  for (const { segment } of GRAPHEMES.segment(stripVTControlCharacters(text))) {
-    width += WIDE.test(segment) ? 2 : 1;
-  }
-  return width;
-}
-
-/** Pads `text` with spaces to `width` terminal columns, on the side `align` names. */
-function padTo(text: string, width: number, align: Align): string {
-  const fill = " ".repeat(Math.max(0, width - visibleWidth(text)));
-  return align === "left" ? `${text}${fill}` : `${fill}${text}`;
 }
 
 /** Formats `value` with three significant digits, never in exponent form. */
@@ -588,23 +558,41 @@ function blocksOf(results: readonly Result[], contestById: ReadonlyMap<string, C
 }
 
 /**
- * Lays out one runtime's section.
+ * Tells whether another entry ran the same runtime at the same version, so that its name and
+ * version alone cannot tell `own` apart from it.
+ *
+ * @param own - An entry of the run, with the runtime it ran on and the version that reported.
+ * @param ran - Every entry of the run the same way, `own` among them.
+ * @returns Whether an entry other than `own` in `ran` has its runtime and version.
+ */
+export function sharesVersion(own: ResultRuntime, ran: readonly ResultRuntime[]): boolean {
+  return ran.some(
+    (other) =>
+      other.entry !== own.entry && other.name === own.name && other.version === own.version,
+  );
+}
+
+/**
+ * Lays out one runtime entry's section.
  *
  * @param blocks - The section's blocks, in run order.
- * @param options - The table's options: with color, the runtime and version show bold, the CPU, the
- *   note and the column headers dim, and each failure in red.
- * @returns Its heading, the runtime, its version and the host's CPU; a note on the byte measures the
- *   run asked for when the runtime has no heap reading, whose tables then have no byte column; then
- *   each block, a contest's or one after another block opened by a blank line.
+ * @param ran - The runtime of every section's entry, this one's among them.
+ * @param options - The table's options: with color, the title shows bold, the CPU, the note and the
+ *   column headers dim, and each failure in red.
+ * @returns Its heading: the runtime, or the entry when another entry ran the same runtime at the
+ *   same version, then its version and the host's CPU; a note on the byte measures the run asked
+ *   for when the runtime has no heap reading, whose tables then have no byte column; then each
+ *   block, a contest's or one after another block opened by a blank line.
  * @throws RangeError when `blocks` or its first block holds nothing, as a section has a result, or
  *   when a judged contest lists no contender.
  */
 function sectionLines(
   blocks: readonly Block[],
+  ran: readonly ResultRuntime[],
   { color, cpu, measure }: Pick<TableOptions, "color" | "cpu" | "measure">,
 ): string[] {
   const { runtime } = valueAt(valueAt(blocks, 0).results, 0);
-  const title = `${runtime.name} ${runtime.version}`;
+  const title = `${sharesVersion(runtime, ran) ? runtime.entry : runtime.name} ${runtime.version}`;
   const readsHeap = hasHeapReading(runtime.name);
   const unread = readsHeap ? [] : byteMeasuresOf(measure);
   const read = measure.filter((asked) => readsHeap || asked === "time");
@@ -692,7 +680,8 @@ function stoppedContests(
 }
 
 /**
- * Formats the table of a run's results, one section per entry of `runtimes` in run order.
+ * Formats the table of a run's results, one section per runtime entry that has a result, in run
+ * order.
  *
  * @param results - The results that finished, in run order.
  * @param contests - The contests that finished; their contenders' results show in a sub-table each.
@@ -719,7 +708,8 @@ export function formatTable(
     return blocksOf(section, contestById);
   });
   const footer = footerLines(sections.flat(), options);
-  const sectionTexts = sections.map((blocks) => sectionLines(blocks, options).join("\n"));
+  const ran = [...byEntry.values()].map((section) => valueAt(section, 0).runtime);
+  const sectionTexts = sections.map((blocks) => sectionLines(blocks, ran, options).join("\n"));
   const footerBlock = footer.map((line) => paint("dim", line, options.color)).join("\n");
   const parts = footer.length > 0 ? [...sectionTexts, footerBlock] : sectionTexts;
   return `${parts.join("\n\n")}\n`;

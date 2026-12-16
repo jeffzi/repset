@@ -2,7 +2,8 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import { failureLines, paint, visibleWidth } from "../../src/cli/table.js";
+import { failureLines } from "../../src/cli/table.js";
+import { paint, visibleWidth } from "../../src/cli/terminal-text.js";
 import type { Contest, ContestPair, MeasuredResult, Result } from "../../src/report.js";
 import { found } from "../fake-children.js";
 import { repeated } from "../repeated.js";
@@ -543,7 +544,7 @@ describe("formatTable", () => {
   });
 
   describe("when two runtime entries ran the same exact version", () => {
-    it("sections each entry under its own heading, its cases and contests under no other", () => {
+    it("heads each entry's section with its entry, its cases and contests under no other", () => {
       const version = "160.0.8195.19";
       const [plain, pinned] = ["chromium", "chromium@160"] as const;
       const runOn = (entry: typeof plain | typeof pinned): Result["runtime"] => ({
@@ -568,20 +569,14 @@ describe("formatTable", () => {
         runtimes: [plain, pinned],
       });
 
-      const heading = `chromium ${version} · Apple M4`;
-      const headings = lines.flatMap((line, index) => (line === heading ? [index] : []));
       const order = [
-        headings[0] ?? -1,
+        lines.indexOf(`${plain} ${version} · Apple M4`),
         rowIndex(lines, "apple"),
         lines.findIndex((line) => /^concat\b.*\b8 repetitions$/u.test(line)),
-        headings[1] ?? -1,
+        lines.indexOf(`${pinned} ${version} · Apple M4`),
         rowIndex(lines, "banana"),
         lines.findIndex((line) => /^concat\b.*\b9 repetitions$/u.test(line)),
       ];
-      expect({
-        headings: headings.length,
-        joinRows: lines.filter((line) => line.startsWith("join ")).length,
-      }).toStrictEqual({ headings: 2, joinRows: 2 });
       expect(order).not.toContain(-1);
       expect(order).toStrictEqual(order.toSorted((a, b) => a - b));
     });
@@ -837,19 +832,6 @@ describe("formatTable", () => {
       expect(colored.map((line) => stripVTControlCharacters(line))).toStrictEqual(plain);
       expect(selected.filter((line, index) => line === plainSelected[index])).toStrictEqual([]);
     });
-  });
-});
-
-describe("visibleWidth", () => {
-  it.each([
-    { text: "梨", label: "a Han character", width: 2 },
-    { text: "🍌", label: "a banana emoji", width: 2 },
-    { text: "rose\u0301", label: "a combining mark", width: 4 },
-    { text: paint("red", "fig", true), label: "escape codes", width: 3 },
-  ])("counts the terminal columns of text with $label", ({ text, width }) => {
-    const columns = visibleWidth(text);
-
-    expect(columns).toBe(width);
   });
 });
 

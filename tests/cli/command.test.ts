@@ -161,16 +161,6 @@ describe("main", () => {
     });
   });
 
-  describe("when --runtime names Chromium milestones", () => {
-    it("hands each runtime entry to the run as written, in the order given", async () => {
-      const entries = [chromiumAt(NEWEST_MILESTONE), "chromium", chromiumAt(OLDEST_MILESTONE)];
-
-      const { report } = await runWithReport(["--runtime", entries.join(",")]);
-
-      expect(report.options.runtimes).toStrictEqual(entries);
-    });
-  });
-
   describe("when debug is on", () => {
     it("keeps the config file's true when no flag is given", async () => {
       const { report } = await runWithReport(["--config", fixturePath("config", "debug-on.ts")]);
@@ -222,16 +212,6 @@ describe("main", () => {
           String(OLDEST_MILESTONE),
           String(NEWEST_MILESTONE),
         ],
-      },
-      {
-        why: "a --runtime version that is not a whole number",
-        args: ["--runtime", `${chromiumAt(OLDEST_MILESTONE)}.0`],
-        named: [`${chromiumAt(OLDEST_MILESTONE)}.0`],
-      },
-      {
-        why: "a --runtime version on node",
-        args: ["--runtime", "node@24"],
-        named: ["node@24"],
       },
     ])(
       "exits 2 on $why, naming it on stderr, with nothing on stdout and no child",

@@ -16,6 +16,34 @@
   "boundaries": {
     "zones": [
       {
+        "name": "timing-gate",
+        "patterns": ["scripts/timing-gate/**"]
+      },
+      {
+        "name": "supported-versions",
+        "patterns": ["scripts/supported-versions.ts"]
+      },
+      {
+        "name": "design-timing",
+        "patterns": ["scripts/design/timing/**"]
+      },
+      {
+        "name": "design-memory",
+        "patterns": ["scripts/design/memory/**"]
+      },
+      {
+        "name": "design",
+        "patterns": ["scripts/design/**"]
+      },
+      {
+        "name": "prepare-design-reports",
+        "patterns": ["scripts/prepare-design-reports.ts"]
+      },
+      {
+        "name": "scripts",
+        "patterns": ["scripts/**"]
+      },
+      {
         "name": "chromium",
         "patterns": ["src/chromium/**"]
       },
@@ -29,6 +57,34 @@
       }
     ],
     "rules": [
+      {
+        "from": "supported-versions",
+        "allow": ["timing-gate", "design", "scripts", "lib", "children", "chromium"]
+      },
+      {
+        "from": "prepare-design-reports",
+        "allow": ["design", "scripts", "lib", "children", "chromium"]
+      },
+      {
+        "from": "timing-gate",
+        "allow": ["scripts", "lib", "children", "chromium"]
+      },
+      {
+        "from": "design-memory",
+        "allow": ["design-timing", "design", "scripts", "lib", "children", "chromium"]
+      },
+      {
+        "from": "design-timing",
+        "allow": ["design", "scripts", "lib", "children", "chromium"]
+      },
+      {
+        "from": "design",
+        "allow": ["scripts", "lib", "children", "chromium"]
+      },
+      {
+        "from": "scripts",
+        "allow": ["lib", "children", "chromium"]
+      },
       {
         "from": "children",
         "allow": ["chromium", "lib"]

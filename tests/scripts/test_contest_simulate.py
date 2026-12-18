@@ -473,7 +473,7 @@ SUMMARY = re.compile(
     r"(?P<level>[\d.]+) % interval (?P<low>-?[\d.]+) % to (?P<high>-?[\d.]+) %"
 )
 FOUND = ("rank 6", "rank 7", "sign 7")
-CONTESTS = 2000
+CONTESTS = simulate.SIMULATIONS
 
 # Two slower and two faster repetitions, every faster one closer to 1 than any slower one, even
 # after a 5 % gap: a contest is found at 7 when at most one ratio dissents, at 6 when none does.
@@ -624,12 +624,12 @@ def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carl
     out = resample([path])
 
     # Each contest gives 0 or 1, or for 6 less 7 here 0 or -1: the sample SD is sqrt(p(1 - p)) at n - 1.
-    printed = [estimate(row[column]) for row in resampled_rows(out)]
+    estimates = [estimate(row[column]) for row in resampled_rows(out)]
     expected = [
         100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1))
-        for value, _ in printed
+        for value, _ in estimates
     ]
-    assert [se for _, se in printed] == pytest.approx(expected, abs=0.006)
+    assert [se for _, se in estimates] == pytest.approx(expected, abs=0.006)
 
 
 def test_main_when_reports_are_passed_does_summarize_each_gap_by_the_mean_over_cells_of_6_less_7(
@@ -694,7 +694,7 @@ def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_
     assert titles == ["Record 1", "Record 4", "Record 5", "Record 8"]
 
 
-def test_main_when_tables_are_selected_does_print_the_resampled_table_as_among_all_tables(
+def test_main_when_the_resampled_table_is_selected_does_print_it_as_among_all_tables(
     contender_result: ContenderResult, report_file: ReportFile, capsys: pytest.CaptureFixture[str]
 ):
     path = str(report_file(aa_results(contender_result, "apple", SPLIT)))

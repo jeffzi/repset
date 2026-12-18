@@ -728,7 +728,7 @@ def test_main_when_the_pure_body_is_not_removed_in_the_other_set_does_count_noth
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     decision = kept_dir("decision", _cells())
-    other = kept_dir("other", _confirming([_ratio(4.0)] * 300))
+    other = kept_dir("other", _confirming([_ratio(1.0)] + [_ratio(4.0)] * 299))
 
     empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
 

@@ -60,10 +60,7 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 
 @pytest.fixture
 def sampled_report(named_report_file: NamedReportFile) -> SampledReport:
-    """Writes a report of one A/A contest per body on Node from a's (median, calls per sample) per repetition.
-
-    Contender b settles the same counts, reading a's median times exp(0.002 x (repetition index mod 3)).
-    """
+    """Writes one A/A contest per body on Node from a's (median, calls) per repetition, b's medians times exp(0.002 x (index mod 3))."""
 
     def measurement(index: int, order: int, median: float, calls: int) -> dict[str, object]:
         sampling = {"timerResolutionNs": CLOCK_STEP_NS, "callsPerSample": calls}
@@ -177,7 +174,7 @@ def test_critical_correlation_when_bodies_are_seven_does_return_the_smallest_rho
         pytest.param(noise.MAX_EXACT_BODIES + 1, id="too-many-to-count"),
     ],
 )
-def test_critical_correlation_when_no_correlation_can_be_critical_does_return_nan(bodies: int):
+def test_critical_correlation_when_bodies_are_outside_its_range_does_return_nan(bodies: int):
     critical = noise.critical_correlation(bodies)
 
     assert math.isnan(critical)

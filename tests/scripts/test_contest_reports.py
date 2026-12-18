@@ -302,7 +302,7 @@ def _run_tables(argv: list[str]) -> int:
     return reports.run(arguments, lambda options: reports.build_tables(tables, options.table), argv)
 
 
-def test_build_tables_when_no_table_is_named_does_separate_every_table_with_a_blank_line(
+def test_run_when_no_table_is_named_does_separate_every_table_with_a_blank_line(
     capsys: pytest.CaptureFixture[str],
 ):
     code = _run_tables([])

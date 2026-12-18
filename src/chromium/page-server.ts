@@ -201,6 +201,11 @@ function isJsonImport(entry: StaticImport): boolean {
   return entry.attributes?.some(([key, value]) => key === "type" && value === "json") ?? false;
 }
 
+/** Why a browser cannot import a file with `extension` that is neither a module nor JSON. */
+function refusalCause(extension: string): string {
+  return extension === ".cjs" ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
+}
+
 /** Throws when a static import of `target` from `importer` names a file a browser cannot import as written. */
 function checkStaticTarget(entry: StaticImport, target: string, importer: string): void {
   const extension = extname(target);
@@ -213,8 +218,7 @@ function checkStaticTarget(entry: StaticImport, target: string, importer: string
       'it is JSON, which a browser imports only with { type: "json" }',
     );
   }
-  if (extension === ".cjs") throw new LoadError(target, importer, COMMONJS_CAUSE);
-  throw new LoadError(target, importer, NOT_JAVASCRIPT_CAUSE);
+  throw new LoadError(target, importer, refusalCause(extension));
 }
 
 /**
@@ -340,7 +344,7 @@ class Site {
     const extension = extname(file);
     if (extension === ".json") return { status: 200, type: JSON_TYPE, body: text };
     if (!MODULES.has(extension)) {
-      return this.fail(500, new LoadError(file, importer, NOT_JAVASCRIPT_CAUSE));
+      return this.fail(500, new LoadError(file, importer, refusalCause(extension)));
     }
     try {
       return { status: 200, type: JAVASCRIPT, body: this.source(file, text) };

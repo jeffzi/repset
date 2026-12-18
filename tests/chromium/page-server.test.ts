@@ -454,6 +454,37 @@ describe("startPageServer", () => {
       ]);
     });
 
+    it("names CommonJS as the cause for a dynamic import of a .cjs file", async () => {
+      const { dir, entry, server } = await serveEntry({
+        "entry.js": 'export const loaded = import("./common.cjs");\n',
+        "common.cjs": "module.exports = 1;\n",
+      });
+      const entryUrl = server.urlOf(entry);
+      const specifier = firstSpecifier(await moduleText(entryUrl));
+
+      await get(new URL(specifier, entryUrl), "script");
+
+      expect(server.failures).toStrictEqual([
+        {
+          file: join(dir, "common.cjs"),
+          importer: entry,
+          message: expect.stringMatching(/CommonJS/u),
+        },
+      ]);
+    });
+
+    it("names CommonJS as the cause for a .cjs benchmark file", async () => {
+      const dir = project({ "bench.cjs": "module.exports = 1;\n" });
+      const file = join(dir, "bench.cjs");
+      const server = await serve(file);
+
+      await loadGraph(server.urlOf(file));
+
+      expect(server.failures).toStrictEqual([
+        { file, importer: undefined, message: expect.stringMatching(/CommonJS/u) },
+      ]);
+    });
+
     it("fails a module request for a file that is not JavaScript", async () => {
       const { dir, server } = await serveEntry({
         "entry.js": EMPTY_MODULE,

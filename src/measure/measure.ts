@@ -172,8 +172,8 @@ export interface Measurement {
  * Where a case failed: `setup`, `fn` or `teardown` threw, or its first call returned a thenable or
  * a value whose `then` property throws when read; `optimized-away`, the body is too close to the
  * empty body to tell apart; `calibration`, a count passed the cap or a third timing attempt was
- * discarded; `child`, the runtime lacks what measuring needs, or at a fixed count the clock is too
- * coarse to time the empty body.
+ * discarded; `child`, the runtime lacks what measuring needs, or the clock is too coarse to time
+ * the empty body at its count.
  */
 export type Phase = "setup" | "fn" | "teardown" | "optimized-away" | "calibration" | "child";
 
@@ -291,9 +291,9 @@ export async function observedBodyRun<State>(
  *   running but `bun:jsc` cannot be loaded, with the loader's value as cause, before anything runs;
  *   and when the forced GC throws, with the collector's value as cause, after every state left
  *   alive is torn down.
- * @throws MeasureError in phase `child` when, on a run at a fixed count, the empty body reads 0 ns
- *   per call while the body reads above 0, since the clock is too coarse to time that many calls per
- *   sample, naming the zero reading, the body's reading and the count.
+ * @throws MeasureError in phase `child` when the empty body reads 0 ns per call while the body reads
+ *   above 0, at a fixed or a calibrated count, since the clock is too coarse to time that many calls
+ *   per sample, naming the zero reading, the body's reading and the empty body's count.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback's first call returns
  *   a thenable, or a value whose `then` read throws, with the read's error as cause, after every
  *   state left alive is torn down; a per-call case's later calls are not checked.
@@ -370,9 +370,9 @@ export async function measure<State>(
  * @param sampling - The clock, its resolution, the forced GC, and the fixed count if one was given.
  * @returns The body's median or mean per call divided by the empty body's.
  * @throws MeasureError in phase `calibration` when the empty run's warmup count would pass its cap.
- * @throws MeasureError in phase `child` when the forced GC throws, or when at a fixed count the
- *   empty body reads 0 ns while the body reads above 0, naming the zero reading, the body's reading
- *   and the count.
+ * @throws MeasureError in phase `child` when the forced GC throws, or when the empty body reads 0 ns
+ *   while the body reads above 0, at a fixed or a calibrated count, naming the zero reading, the
+ *   body's reading and the empty body's count.
  * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, naming both
  *   medians or both means.
  */
@@ -393,11 +393,11 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
   const statistic = byMedian ? "median" : "mean";
   const bodyNs = body[statistic];
   const emptyNs = emptyStats[statistic];
-  if (!calibrated && emptyNs === 0 && bodyNs > 0) {
+  if (emptyNs === 0 && bodyNs > 0) {
     throw new MeasureError(
       "child",
       new Error(
-        `the empty body reads 0 ns per call against the body's ${formatNs(bodyNs)} ns: the clock is too coarse to time ${String(sampling.callsPerSample)} calls per sample`,
+        `the empty body reads 0 ns per call against the body's ${formatNs(bodyNs)} ns: the clock is too coarse to time ${String(emptyRun.callsPerSample)} calls per sample`,
       ),
     );
   }

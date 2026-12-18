@@ -346,17 +346,20 @@ function skewedBench(kind: Kind, body: Spiked, read: Spiked): Scripted {
 /**
  * Builds a shared-state benchmark whose body costs `bodySteps` resolutions a call, on a scripted
  * clock that stops stepping for the empty body's timed samples: a read that directly follows
- * another read finds the clock one resolution on until the second full collection counted from the
- * body's first call, the empty run's, and unmoved from then on. The empty body's timed samples
- * then read 0 ns. Stubs `globalThis.gc` with the counter.
+ * another read finds the clock one resolution on until the first full collection counted from the
+ * body's first call, the body's, `emptyWarmupSteps` resolutions on until the second, the empty
+ * run's, and unmoved from then on. The empty body's timed samples then read 0 ns. Stubs
+ * `globalThis.gc` with the counter.
  *
  * @param bodySteps - The body's cost per call, in clock resolutions.
+ * @param emptyWarmupSteps - How far a read that follows another moves the clock between the two
+ *   collections, while the empty body warms up, in clock resolutions.
  * @returns The benchmark and its scripted clock.
  */
-function stillForEmptyTiming(bodySteps: number): Scripted {
+function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted {
   let calls = 0;
   let collections = 0;
-  const clock = steppedClock(() => (collections < 2 ? STEP_MS : 0));
+  const clock = steppedClock(() => ([1, emptyWarmupSteps][collections] ?? 0) * STEP_MS);
   vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
     if (calls > 0 && options?.type !== "minor") collections += 1;
   });
@@ -804,6 +807,18 @@ describe("measure", () => {
 
       expect(error.phase).toBe("child");
       expect(error.message).toMatch(wordsInOrder(0, bodySteps * STEP_MS * 1e6, 3));
+    });
+
+    // The empty body warms up on reads 200 resolutions apart, so it settles on one call per sample,
+    // as the body costing 300 resolutions a call does.
+    it("fails a run at a calibrated count whose empty body reads 0 ns while its body reads above 0 in phase child, naming the zero reading, the body's reading and the count", async () => {
+      const bodySteps = 300;
+      const { benchmark, now } = stillForEmptyTiming(bodySteps, 200);
+
+      const error = await failure(measure(benchmark, { now }));
+
+      expect(error.phase).toBe("child");
+      expect(error.message).toMatch(wordsInOrder(0, bodySteps * STEP_MS * 1e6, 1));
     });
 
     it("fails a run at a fixed count whose empty body and body both read 0 ns in phase optimized-away", async () => {

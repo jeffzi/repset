@@ -15,3 +15,8 @@ export function fixturePath(dir: string, ...names: readonly string[]): string {
 export function childFixture(name: string): string {
   return fixturePath("child", name);
 }
+
+/** The absolute path of the page fixture `name`. */
+export function pageFixture(name: string): string {
+  return fixturePath("page", name);
+}

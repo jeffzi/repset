@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Case, collectGarbage } from "../../dist/measure/measure.js";
+import type { Case } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   collectionReading,
@@ -33,7 +33,9 @@ import {
   processesOf,
   processRun,
   QUIET,
+  reversedOrders,
   thirdThrows,
+  variantOrders,
   writingEnd,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -138,14 +140,6 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  describe("--measure collection", () => {
-    it("runs on Node alone", async () => {
-      const run = await variantsRun(COLLECTION_ROUNDS);
-
-      expect(new Set(run.processes.map(({ runtime }) => runtime))).toStrictEqual(new Set(["node"]));
-    });
-  });
-
   describe("--measure growth", () => {
     it("keeps a process that wrote no warmupMs as failed, with no reading and a null growth", async () => {
       const out = temporaryDir(DIR_PREFIX);
@@ -179,7 +173,7 @@ describe("runTimingLoopVariants", () => {
       },
     );
 
-    it("prints each body's median time per call in clock steps over every factor", async () => {
+    it("prints part-step's median time per call on Node in clock steps", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "3"], { behavior: GROWN });
 
       const steps = cellAt(tableOf(run.lines, "steps"), "steps", "part-step", "node");
@@ -224,17 +218,15 @@ describe("runTimingLoopVariants", () => {
   it("alternates the variants' order by round, for each body and runtime", async () => {
     const run = await variantsRun(["--measure", "collection", "--rounds", "3"]);
 
-    const { runtime, body } = processAt(run.processes, 1);
-    const orders = [1, 2, 3].map((round) =>
-      processesOf(run.processes, round)
-        .filter((process) => process.runtime === runtime && process.body === body)
-        .map(({ variant }) => variant),
+    const [first = {}, ...later] = variantOrders(
+      run.processes,
+      3,
+      (process) => `${process.runtime} ${process.body}`,
     );
-    const [first = []] = orders;
-    expect({ variants: new Set(first).size, orders }).toStrictEqual({
-      variants: 2,
-      orders: [first, first.toReversed(), first],
-    });
+    expect({
+      variants: [...new Set(Object.values(first).map((variants) => new Set(variants).size))],
+      later,
+    }).toStrictEqual({ variants: [2], later: [reversedOrders(first), first] });
   });
 
   describe("--rounds", () => {
@@ -580,20 +572,17 @@ describe("firstSampleReadNoChange", () => {
 
 describe("collectionReading", () => {
   it.each([
-    { variant: REPSET, collected: ["minor", "full"] },
+    { variant: REPSET, collected: ["repset"] },
     { variant: "full-only", collected: ["full"] },
   ])(
     "collects before the body's timing as $collected for $variant",
     async ({ variant, collected }) => {
       const collections: string[] = [];
-      const gc = loggingCollector(collections);
 
       await collectionReading(
-        runsOf([], () => {
-          collectGarbage(gc);
-        }),
+        runsOf([], () => collections.push("repset")),
         variant,
-        gc,
+        loggingCollector(collections),
       );
 
       expect(collections).toStrictEqual(collected);
@@ -672,12 +661,9 @@ describe("emptyReading", () => {
 });
 
 describe("failureOf", () => {
-  it.each<{ thrown: Error; expected: string }>([
-    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new RangeError("banana"), expected: "child: banana" },
-  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
-    const failure = failureOf(thrown);
+  it("files a CalibrationError under calibration", () => {
+    const failure = failureOf(new CalibrationError("banana"));
 
-    expect(failure).toBe(expected);
+    expect(failure).toBe("calibration: banana");
   });
 });

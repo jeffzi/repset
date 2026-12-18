@@ -20,6 +20,7 @@ export interface SelectedCase extends ListedCase {
 export type Selection =
   | {
       readonly status: "selected";
+      /** One per entry of the options' `runtimes`, in its order. */
       readonly runtimes: readonly FoundRuntime[];
       readonly cases: readonly SelectedCase[];
     }

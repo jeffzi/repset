@@ -10,7 +10,13 @@ import { fileURLToPath } from "node:url";
 import type { ChildError, MeasureRequest } from "./child-protocol.js";
 import type { FoundRuntime } from "./children.js";
 import { contestOf } from "./judge.js";
-import { HEAP_READING_RUNTIMES, hasHeapReading, type Runtime } from "./measure/runtime.js";
+import {
+  entryRuntime,
+  HEAP_READING_RUNTIMES,
+  hasHeapReading,
+  type Runtime,
+  type RuntimeEntry,
+} from "./measure/runtime.js";
 import { type ByteMeasure, ConfigError, type Measure, type ResolvedOptions } from "./options.js";
 import type {
   CaseMeasurement,
@@ -25,6 +31,7 @@ import type {
   Result,
   ResultBase,
   ResultError,
+  ResultRuntime,
 } from "./report.js";
 import { isContest, type OnceInput, type StartHandlers, startEach } from "./schedule.js";
 import type { SelectedCase } from "./select.js";
@@ -65,15 +72,20 @@ export interface RunInput extends OnceInput {
   readonly drawSeed?: (() => number) | undefined;
 }
 
-/** One case's once run on one runtime: it ran, or it failed in a phase. */
+/** What every once result holds: the case, and the runtime and entry of `runtimes` it ran for. */
+interface OnceRan {
+  readonly id: string;
+  readonly runtime: Runtime;
+  readonly entry: RuntimeEntry;
+}
+
+/** One case's once run on one runtime entry: it ran, or it failed in a phase. */
 type OnceResult =
-  | { readonly id: string; readonly runtime: Runtime; readonly status: "ok" }
-  | {
-      readonly id: string;
-      readonly runtime: Runtime;
+  | (OnceRan & { readonly status: "ok" })
+  | (OnceRan & {
       readonly status: "failed";
       readonly error: Pick<ChildError, "phase" | "message" | "teardownError">;
-    };
+    });
 
 interface OnceRun {
   readonly interrupted: boolean;
@@ -103,19 +115,24 @@ export async function packageVersion(path: string = PACKAGE_JSON): Promise<strin
  * What every result of a case holds, whether it was measured or failed.
  *
  * @param selected - The case.
- * @param runtime - The runtime its children ran on.
+ * @param runtime - The runtime its children ran on, as the report records it.
  * @returns Its id, name, contender, parameters, file, runtime and whether it set up per call.
  */
-function resultBase(selected: SelectedCase, runtime: FoundRuntime): ResultBase {
+function resultBase(selected: SelectedCase, runtime: ResultRuntime): ResultBase {
   return {
     id: selected.id,
     name: selected.name,
     contender: selected.contender,
     params: {},
     file: selected.file,
-    runtime: { name: runtime.runtime, version: runtime.version },
+    runtime,
     setupPerCall: selected.setupPerCall,
   };
+}
+
+/** The runtime the report records for children that ran on `runtime` for the entry `entry`. */
+function resultRuntime(runtime: FoundRuntime, entry: RuntimeEntry): ResultRuntime {
+  return { name: runtime.runtime, version: runtime.version, entry };
 }
 
 // ---------------------------------------------------------------------------
@@ -141,7 +158,7 @@ export function medianOf(values: readonly number[]): number {
  * Builds the result of a case whose every measuring child measured.
  *
  * @param selected - The case.
- * @param runtime - The runtime its children ran on.
+ * @param runtime - The runtime its children ran on, as the report records it.
  * @param measurements - Its measurements, in run order.
  * @returns The measured result: its `time.median` the median of the measurements'
  *   `time.stats.median`s, its `time.resolution` the largest timer step per call among them, and its
@@ -151,7 +168,7 @@ export function medianOf(values: readonly number[]): number {
  */
 function measuredResult(
   selected: SelectedCase,
-  runtime: FoundRuntime,
+  runtime: ResultRuntime,
   measurements: readonly [CaseMeasurement, ...CaseMeasurement[]],
 ): MeasuredResult {
   const timed = measurements.flatMap(({ time }) => (time === null ? [] : [time]));
@@ -189,14 +206,14 @@ function headlineBytes(
  * Builds the result of a case whose measuring child failed.
  *
  * @param selected - The case.
- * @param runtime - The runtime its children ran on.
+ * @param runtime - The runtime its children ran on, as the report records it.
  * @param error - Why its child failed.
  * @param measurements - Its measurements, in run order, the failed child's last.
  * @returns The failed result, with a `null` time, memory and retained.
  */
 function failedResult(
   selected: SelectedCase,
-  runtime: FoundRuntime,
+  runtime: ResultRuntime,
   error: ResultError,
   measurements: FailedResult["measurements"],
 ): FailedResult {
@@ -209,6 +226,24 @@ function failedResult(
     retained: null,
     measurements,
   };
+}
+
+/**
+ * Takes the failed results of `group`'s cases out of `failed`.
+ *
+ * @param failed - The failed results kept until their group's entry is recorded, by case.
+ * @param group - The group whose failed results to take.
+ * @returns Those results, in the order they failed.
+ */
+function takeFailures(
+  failed: Map<SelectedCase, FailedResult>,
+  group: readonly SelectedCase[],
+): FailedResult[] {
+  return [...failed].flatMap(([selected, result]) => {
+    if (!group.includes(selected)) return [];
+    failed.delete(selected);
+    return [result];
+  });
 }
 
 /**
@@ -232,14 +267,8 @@ function resultHandlers(
 ): Pick<StartHandlers<"measure">, "finished" | "ended"> {
   const ran = new Map<SelectedCase, CaseMeasurement[]>();
   const failed = new Map<SelectedCase, FailedResult>();
-  const takeFailures = (group: readonly SelectedCase[]): FailedResult[] =>
-    [...failed].flatMap(([selected, result]) => {
-      if (!group.includes(selected)) return [];
-      failed.delete(selected);
-      return [result];
-    });
   return {
-    finished: ({ runtime, selected, group, outcome, repetition, orderInRepetition }) => {
+    finished: ({ runtime, entry, selected, group, outcome, repetition, orderInRepetition }) => {
       const measurements = ran.get(selected) ?? [];
       if (outcome.status === "ok") {
         const { time: measured, memory, retained } = outcome.result;
@@ -254,7 +283,7 @@ function resultHandlers(
       const { phase, message, stack, teardownError } = outcome.error;
       const result = failedResult(
         selected,
-        runtime,
+        resultRuntime(runtime, entry),
         { phase, message, stack, teardownError, output: outcome.output },
         [
           ...measurements,
@@ -264,20 +293,21 @@ function resultHandlers(
       const contestEnds =
         isContest(group) && group.every((member) => member === selected || failed.has(member));
       if (contestEnds) {
-        const [first, ...rest] = [...takeFailures(group), result];
+        const [first, ...rest] = [...takeFailures(failed, group), result];
         record(contestOf([first, ...rest]));
       } else {
         failed.set(selected, result);
       }
       emit(result);
     },
-    ended: (runtime, group) => {
+    ended: (runtime, entry, group) => {
+      const ranOn = resultRuntime(runtime, entry);
       const finished = group.flatMap((selected) => {
         const [first, ...rest] = ran.get(selected) ?? [];
         ran.delete(selected);
-        return first === undefined ? [] : [measuredResult(selected, runtime, [first, ...rest])];
+        return first === undefined ? [] : [measuredResult(selected, ranOn, [first, ...rest])];
       });
-      const [first, ...rest] = [...takeFailures(group), ...finished];
+      const [first, ...rest] = [...takeFailures(failed, group), ...finished];
       for (const result of finished.slice(0, -1)) emit(result);
       if (isContest(group) && first !== undefined) record(contestOf([first, ...rest]));
       const last = finished.at(-1);
@@ -383,13 +413,13 @@ function measureRequest(
  * Whether a measuring child on `runtime` can read anything `measure` holds. A run starts none on a
  * runtime that cannot, so its report lists that runtime in its options but holds no result on it.
  *
- * @param runtime - The runtime the child would run on.
+ * @param runtime - The runtime the child would run on, or the runtime entry naming it.
  * @param measure - What the run measures of each case.
  * @returns `true` when `runtime` reads the heap or `measure` holds `time`, which every runtime
  *   reads.
  */
-export function canRead(runtime: Runtime, measure: readonly Measure[]): boolean {
-  return hasHeapReading(runtime) || measure.includes("time");
+export function canRead(runtime: RuntimeEntry, measure: readonly Measure[]): boolean {
+  return hasHeapReading(entryRuntime(runtime)) || measure.includes("time");
 }
 
 /**
@@ -489,7 +519,7 @@ export async function run(input: RunInput): Promise<Report> {
  *
  * @param input - The caller's options, the positional files, the stop signal, the plan callback,
  *   and the functions that look a runtime up and start a child.
- * @returns Per case and runtime, that it ran or how it failed, with `interrupted` set when the stop
+ * @returns Per case and runtime entry, that it ran or how it failed, with `interrupted` set when the stop
  *   signal ended it.
  * @throws `ConfigError` When the options are invalid or the selection fails, before any once
  *   child starts.
@@ -504,8 +534,8 @@ export async function runOnce(input: OnceInput): Promise<OnceRun> {
     (_options, selected) => ({ mode: "once", file: selected.path, id: selected.id }),
     {
       passed: (_options, total) => input.onPlanned?.(total),
-      finished: ({ runtime, selected, outcome }) => {
-        const ran = { id: selected.id, runtime: runtime.runtime };
+      finished: ({ runtime, entry, selected, outcome }) => {
+        const ran: OnceRan = { id: selected.id, runtime: runtime.runtime, entry };
         if (outcome.status === "ok") {
           results.push({ ...ran, status: "ok" });
         } else {

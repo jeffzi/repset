@@ -48,7 +48,8 @@ holds. Every number is the run's.
       "file": "docs/snippets/concat.bench.ts",
       "runtime": {
         "name": "node",
-        "version": "26.15.0"
+        "version": "26.15.0",
+        "entry": "node"
       },
       "setupPerCall": false,
       "status": "ok",
@@ -101,7 +102,8 @@ holds. Every number is the run's.
       "params": {},
       "runtime": {
         "name": "node",
-        "version": "26.15.0"
+        "version": "26.15.0",
+        "entry": "node"
       },
       "repetitionCount": 7,
       "contenders": [
@@ -160,8 +162,9 @@ holds. Every number is the run's.
 | `results`     | One entry per case and runtime, in run order                         |
 | `contests`    | One entry per contest and runtime, in run order                      |
 
-The report's keys changed after 0.3.0 while `schema` stayed `1`. Check `repset` too when you read
-reports that an older version wrote.
+The report's keys changed after 0.3.0, and `runtime.entry` appeared in results and contests after
+0.4.0, while `schema` stayed `1`. Check `repset` too when you read reports that an older version
+wrote.
 
 `options` holds the values the run used, after the config file and the flags were merged. The
 README's [Configure a project](../README.md#configure-a-project) table describes the options it
@@ -169,7 +172,7 @@ lists:
 
 | Key                      | What it holds                                                                                 |
 | ------------------------ | --------------------------------------------------------------------------------------------- |
-| `runtimes`               | The runtimes the run used, in order                                                           |
+| `runtimes`               | The runtimes the run used, in order: `node`, `bun`, `chromium` or `chromium@<milestone>`      |
 | `measure`                | What the run measured of each case: any of `time`, `memory` and `retained`                    |
 | `files`                  | The file arguments, or `null` when `include` chose the files; the globs are not in the report |
 | `filter`                 | The `--filter` expression that kept only the cases whose id it matches, or `null`             |
@@ -198,21 +201,21 @@ ends, so a file that a killed command leaves behind reads as partial.
 
 ## Results
 
-| Key            | What it holds                                                                                               |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
-| `id`           | The case's id                                                                                               |
-| `name`         | The benchmark's name                                                                                        |
-| `contender`    | The contender's key, or `null` for a plain case                                                             |
-| `setupPerCall` | Whether every call got a state of its own                                                                   |
-| `params`       | Always `{}`                                                                                                 |
-| `file`         | The benchmark file, relative to the working directory                                                       |
-| `runtime`      | The runtime's `name` and `version`                                                                          |
-| `status`       | `"ok"` or `"failed"`                                                                                        |
-| `error`        | Why a failed case failed, or `null`                                                                         |
-| `time`         | `null` when time was not measured; otherwise an object with `unit` (`"ns/call"`), `median` and `resolution` |
-| `memory`       | `null` when memory was not measured; otherwise an object with `unit` (`"B/call"`) and `median`              |
-| `retained`     | `null` when retained bytes were not measured; otherwise an object with `unit` (`"B/call"`) and `median`     |
-| `measurements` | One entry per process                                                                                       |
+| Key            | What it holds                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | The case's id                                                                                                                                           |
+| `name`         | The benchmark's name                                                                                                                                    |
+| `contender`    | The contender's key, or `null` for a plain case                                                                                                         |
+| `setupPerCall` | Whether every call got a state of its own                                                                                                               |
+| `params`       | Always `{}`                                                                                                                                             |
+| `file`         | The benchmark file, relative to the working directory                                                                                                   |
+| `runtime`      | The runtime's `name` (`node`, `bun` or `chromium`), its `version`, and the `entry` of `options.runtimes` it ran for, as written, such as `chromium@150` |
+| `status`       | `"ok"` or `"failed"`                                                                                                                                    |
+| `error`        | Why a failed case failed, or `null`                                                                                                                     |
+| `time`         | `null` when time was not measured; otherwise an object with `unit` (`"ns/call"`), `median` and `resolution`                                             |
+| `memory`       | `null` when memory was not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                          |
+| `retained`     | `null` when retained bytes were not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                 |
+| `measurements` | One entry per process, or per page in Chromium                                                                                                          |
 
 - `error` holds `phase`, where the case failed, one of the values below; `message`; `stack`;
   `teardownError`, the failure of the teardown that ran after it; and `output`, the end of what the
@@ -226,21 +229,34 @@ ends, so a file that a killed command leaves behind reads as partial.
 
 `error.phase` is one of:
 
-| Phase            | Where the case failed                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `load`           | The benchmark file failed to load, or did not register the case exactly once                 |
-| `setup`          | `setup` threw, or its first call returned a promise or another value with a `then` method    |
-| `fn`             | `fn` threw, or its first call returned a promise or another value with a `then` method       |
-| `teardown`       | `teardown` threw, or its first call returned a promise or another value with a `then` method |
-| `optimized-away` | The body is too close to an empty function to tell apart                                     |
-| `calibration`    | A count of calls per sample passed its cap, or a third timing attempt was discarded          |
-| `child`          | The process gave no result, or the runtime lacks what measuring needs                        |
+| Phase            | Where the case failed                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `load`           | The benchmark file failed to load, or did not register the case exactly once                                 |
+| `setup`          | `setup` threw, or its first call returned a promise or another value with a `then` method                    |
+| `fn`             | `fn` threw, or its first call returned a promise or another value with a `then` method                       |
+| `teardown`       | `teardown` threw, or its first call returned a promise or another value with a `then` method                 |
+| `optimized-away` | The body is too close to an empty function to tell apart                                                     |
+| `calibration`    | A count of calls per sample passed its cap, or a third timing attempt was discarded                          |
+| `child`          | The process gave no result, the runtime lacks what measuring needs, or the clock is too coarse for the count |
 
 - Phase `load` also covers a file that registers the case on one runtime and not on another, or
   registers its id twice there.
 - Phase `child` covers a process that could not start, passed its `timeout`, or ended without a
   result. It also covers a runtime that lacks what measuring needs, such as an exposed garbage
-  collector.
+  collector, and a clock too coarse for the empty body's calls per sample, whether
+  `REPSET_CALLS_PER_SAMPLE` fixed the count or warmup calibrated it: the empty body read 0 ns per
+  call while the body read above 0.
+
+In Chromium, the case runs in a page rather than a process:
+
+- Phase `load` also covers a module the page cannot load. `message` names the module, the file that
+  imported it, and why. Common causes are a CommonJS module, a `node:` built-in, a missing file, a
+  file that is not JavaScript, a JSON import without `{ type: "json" }`, a `.ts` file imported by
+  its `.js` name, and TypeScript that needs more than its types removed.
+- Phase `child` covers a browser that could not start or died, and a page that passed its `timeout`
+  or gave no usable answer. It also covers a page that is not cross-origin isolated, since its timer
+  is then too coarse to time a case, and an error that nothing in the page caught.
+- `output` holds the end of what the page logged to its console, and its uncaught errors.
 
 ## Measurements
 
@@ -281,7 +297,7 @@ its own `time`, `memory` and `retained`.
 - `time.checks.ratioToEmptyBody` compares medians or means, depending on the case. The README's
   [table of limits](../README.md#when-a-case-fails) says which, and the ratio under which the case
   fails.
-- `time.gc` is `null` on Bun, and on Node unless the `debug` option is on.
+- `time.gc` is `null` on Bun and in Chromium, and on Node unless the `debug` option is on.
 - `memory.stats` and `retained.stats` hold the same statistics as `time.stats`, in bytes per call.
   `memory.stats` is `null` when no pair of samples was clean.
 - `time` is `null` when not measured. The entry of a process that failed has `null` for `time`,
@@ -295,7 +311,7 @@ its own `time`, `memory` and `retained`.
 | ----------------- | -------------------------------------------------- |
 | `name`            | The contest's name                                 |
 | `params`          | Always `{}`                                        |
-| `runtime`         | The runtime's `name` and `version`                 |
+| `runtime`         | The runtime's `name`, `version` and `entry`        |
 | `repetitionCount` | The repetitions the contest ran                    |
 | `contenders`      | One entry per contender, described below           |
 | `pairs`           | One entry per pair of contenders that did not fail |

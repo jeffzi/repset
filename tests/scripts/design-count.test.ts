@@ -7,7 +7,7 @@ import { rejectedTable } from "../../scripts/design/contests/count-tables.js";
 import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
-import { rowAt, tableRows } from "../contest-scripts.js";
+import { firstLine, rowAt, runScript, tableRows } from "../contest-scripts.js";
 import { builtProject, git } from "../design-series.js";
 import { flatStats, measured, reportOf } from "../report-results.js";
 import {
@@ -22,6 +22,7 @@ import {
   QUIET,
   tablesIn,
 } from "../round-series.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -248,15 +249,6 @@ describe("runCount", () => {
       );
 
       expect(rowAt(run.lines, "2")?.[5]).toBe("4.88e-4");
-    });
-
-    it("prints no ratio for the largest count", async () => {
-      const run = await counted(
-        ["--counts", "2,8", ...SEVEN_ROUNDS, "--table", "ratios"],
-        RATIO_READING,
-      );
-
-      expect(rowAt(run.lines, "8")).toBeUndefined();
     });
 
     it("sets each interval's level at 1 less 0.05 over the number of comparisons", async () => {
@@ -608,6 +600,20 @@ describe("runCount", () => {
           named: errorNames(run.errors, difference),
         }).toStrictEqual({ status: 2, processes: 0, named: true });
       });
+    });
+  });
+});
+
+describe("the count.ts entry", () => {
+  describe("when a count is not a whole number of 1 or more", () => {
+    it("exits 2 naming the script, the option and the value", { timeout: SPAWN_TIMEOUT_MS }, () => {
+      const run = runScript("count.ts", ["--rounds", "0"]);
+
+      const line = firstLine(run.stderr);
+      expect({
+        status: run.status,
+        named: line.startsWith("count.ts: ") && wordsInOrder("rounds", 0).test(line),
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 });

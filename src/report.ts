@@ -13,13 +13,14 @@ import type {
   MeasuredRetained,
   MeasuredTime,
 } from "./child-protocol.js";
-import type { Runtime } from "./measure/runtime.js";
+import type { Runtime, RuntimeEntry } from "./measure/runtime.js";
 import type { Measure } from "./options.js";
 import { isRecord } from "./utils.js";
 
 /** Every option that shaped the run, after the caller's options and the config were merged. */
 export interface ReportOptions {
-  readonly runtimes: readonly Runtime[];
+  /** As the caller or the config file wrote them. */
+  readonly runtimes: readonly RuntimeEntry[];
   /** What the run measured of each case, in the order the caller or the config file wrote it. */
   readonly measure: readonly Measure[];
   /** The positional files as the caller gave them, or `null` when `include` chose the files. */
@@ -107,12 +108,24 @@ export interface HeadlineMemory {
   readonly median: number | null;
 }
 
+/**
+ * The runtime a result or a contest ran on. `entry` tells apart two entries of `runtimes` on one
+ * runtime, such as `chromium` and `chromium@160`, even when both report the same version.
+ */
+export interface ResultRuntime {
+  readonly name: Runtime;
+  /** The exact version the runtime reported. */
+  readonly version: string;
+  /** The entry of `runtimes` it ran for, as written. */
+  readonly entry: RuntimeEntry;
+}
+
 /** What every result holds, whether its case was measured or failed. */
 export interface ResultBase extends Pick<ListedCase, "id" | "name" | "contender" | "setupPerCall"> {
   readonly params: Readonly<Record<string, never>>;
   /** The benchmark file, relative to the working directory, with `/` separators. */
   readonly file: string;
-  readonly runtime: { readonly name: Runtime; readonly version: string };
+  readonly runtime: ResultRuntime;
 }
 
 /**

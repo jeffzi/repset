@@ -1,9 +1,17 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { type Case, measure, MeasureError, summarize } from "../../src/measure/measure.js";
+import {
+  type Case,
+  measure,
+  MeasureError,
+  summarize,
+  timerResolutionMs,
+} from "../../src/measure/measure.js";
+import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
 import { trappedProxy } from "../thrown-values.js";
+import { wordsInOrder } from "../words-in-order.js";
 import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
 import { STEP_MS } from "./stepped-clock.js";
 
@@ -329,6 +337,39 @@ function skewedBench(kind: Kind, body: Spiked, read: Spiked): Scripted {
       },
       teardown: () => {
         clock.advance(0);
+      },
+    },
+    now: clock.now,
+  };
+}
+
+/**
+ * Builds a shared-state benchmark whose body costs `bodySteps` resolutions a call, on a scripted
+ * clock that stops stepping for the empty body's timed samples: a read that directly follows
+ * another read finds the clock one resolution on until the first full collection counted from the
+ * body's first call, the body's, `emptyWarmupSteps` resolutions on until the second, the empty
+ * run's, and unmoved from then on. The empty body's timed samples then read 0 ns. Stubs
+ * `globalThis.gc` with the counter.
+ *
+ * @param bodySteps - The body's cost per call, in clock resolutions.
+ * @param emptyWarmupSteps - How far a read that follows another moves the clock between the two
+ *   collections, while the empty body warms up, in clock resolutions.
+ * @returns The benchmark and its scripted clock.
+ */
+function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted {
+  let calls = 0;
+  let collections = 0;
+  const clock = steppedClock(() => ([1, emptyWarmupSteps][collections] ?? 0) * STEP_MS);
+  vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
+    if (calls > 0 && options?.type !== "minor") collections += 1;
+  });
+  return {
+    benchmark: {
+      kind: "sharedState",
+      setup: () => 0,
+      fn: () => {
+        calls += 1;
+        clock.advance(bodySteps * STEP_MS);
       },
     },
     now: clock.now,
@@ -757,6 +798,36 @@ describe("measure", () => {
       expect(error.phase).toBe("optimized-away");
       expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
     });
+
+    it("fails a run at a fixed count whose empty body reads 0 ns while its body reads above 0 in phase child, naming the zero reading, the body's reading and the count", async () => {
+      const bodySteps = 300;
+      const { benchmark, now } = stillForEmptyTiming(bodySteps);
+
+      const error = await failure(measure(benchmark, { now, callsPerSample: 3 }));
+
+      expect(error.phase).toBe("child");
+      expect(error.message).toMatch(wordsInOrder(0, bodySteps * STEP_MS * 1e6, 3));
+    });
+
+    // The empty body warms up on reads 200 resolutions apart, so it settles on one call per sample,
+    // as the body costing 300 resolutions a call does.
+    it("fails a run at a calibrated count whose empty body reads 0 ns while its body reads above 0 in phase child, naming the zero reading, the body's reading and the count", async () => {
+      const bodySteps = 300;
+      const { benchmark, now } = stillForEmptyTiming(bodySteps, 200);
+
+      const error = await failure(measure(benchmark, { now }));
+
+      expect(error.phase).toBe("child");
+      expect(error.message).toMatch(wordsInOrder(0, bodySteps * STEP_MS * 1e6, 1));
+    });
+
+    it("fails a run at a fixed count whose empty body and body both read 0 ns in phase optimized-away", async () => {
+      const { benchmark, now } = stillForEmptyTiming(0);
+
+      const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+      expect(error.phase).toBe("optimized-away");
+    });
   });
 
   describe("when a count passes the cap", () => {
@@ -885,6 +956,84 @@ describe("summarize", () => {
       max: 4_000_000,
       mean: 2_500_000,
       sampleCount: 4,
+    });
+  });
+});
+
+describe("runningRuntime", () => {
+  it.each<{ why: string; globals: Readonly<Record<string, unknown>>; runtime: Runtime }>([
+    { why: "a Bun global beside Node's process", globals: { Bun: {} }, runtime: "bun" },
+    {
+      why: "a window and a document beside Node's process",
+      globals: { window: {}, document: {} },
+      runtime: "node",
+    },
+    {
+      why: "a process with no Node version",
+      globals: { process: { versions: {} } },
+      runtime: "chromium",
+    },
+    { why: "no process", globals: { process: undefined }, runtime: "chromium" },
+  ])("names $runtime under $why", ({ globals, runtime }) => {
+    for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+
+    const running = runningRuntime();
+
+    expect(running).toBe(runtime);
+  });
+});
+
+const RESOLUTION = 0.125;
+
+/**
+ * The first transition that spans a single resolution; every one before it spans several.
+ *
+ * Tied to `TRANSITIONS_PER_PASS` (P) in `src/measure/measure.ts`, together with
+ * {@link FINE_TRANSITIONS_END}: both must stay strictly between P and 2P, this one first. The
+ * discarded first pass is then entirely coarse, and the measured second pass runs coarse, fine,
+ * then coarse again, so a probe that keeps its largest, first or last change instead of the
+ * smallest fails. Move both when P changes.
+ */
+const COARSE_TRANSITIONS = 3000;
+
+/** The first transition after {@link COARSE_TRANSITIONS} that spans several resolutions again. */
+const FINE_TRANSITIONS_END = 3500;
+
+/**
+ * Builds a clock that advances by `resolutionsAt(transition)` resolutions per transition, repeating each value a few times.
+ */
+function scriptedClock(
+  resolutionsAt: (transition: number) => number,
+  resolution: number,
+): () => number {
+  let value = 1000;
+  let transition = 0;
+  let repeatsLeft = 1;
+  return () => {
+    if (repeatsLeft === 0) {
+      value += resolutionsAt(transition) * resolution;
+      transition += 1;
+      repeatsLeft = (transition % 3) + 1;
+    }
+    repeatsLeft -= 1;
+    return value;
+  };
+}
+
+describe("timerResolutionMs", () => {
+  describe("when a run of single-resolution transitions falls inside the measured second pass, between coarser ones", () => {
+    it("returns the single resolution", () => {
+      const now = scriptedClock(
+        (transition) =>
+          transition >= COARSE_TRANSITIONS && transition < FINE_TRANSITIONS_END
+            ? 1
+            : 2 + (transition % 2),
+        RESOLUTION,
+      );
+
+      const resolution = timerResolutionMs(now);
+
+      expect(resolution).toBe(RESOLUTION);
     });
   });
 });

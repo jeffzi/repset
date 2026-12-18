@@ -85,7 +85,7 @@ explain how repset avoids both, and what that costs.
 
 The figures come from measurements run while repset was built, mostly on one Apple M2 Max with Node
 26 and Bun 1.4. The `Timing gate calibration` workflow calibrated the timing gate on GitHub's AMD
-EPYC runners.
+EPYC and Intel Xeon runners.
 
 The contest records, and the timing and memory records that embed a table, read report sets
 committed under `scripts/design/reports/`. A set holds the runs of one command line at one commit.
@@ -100,15 +100,20 @@ beside 8 or 16 busy workers.
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
 round. Apart from the runs meant to test noise, nothing else heavy on the CPU ran alongside. The
-contests records' worked example reads one run of `examples/compare.bench.ts`.
+contests records' worked example reads one run of `examples/compare.bench.ts`. The page-server
+figures in the Chromium parts of timing records 3, 16 and 24 and memory records 3 and 8 ran on the
+M2 Max. They used Playwright 1.62.1 (Chromium 151) and 1.66.0 (Chromium 160), at one-minute loads of
+3.4 to 4.7. They show that a page reads values close to Node's, or about half of Node's for memory.
+They rank nothing against Node.
 
 Two limits apply throughout:
 
 - **One machine.** Another CPU can move a figure, as the timing gate's calibration shows across
   runner models. A decision's reasoning holds; its exact numbers may not.
-- **Memory figures belong to one V8,** the JavaScript engine inside Node. Page sizes, the pass's own
-  bytes and the small-integer range are Node 26's. A Node release that changes them can move every
-  memory figure.
+- **Memory figures belong to Node's V8,** unless a record names Chromium. V8 is the JavaScript
+  engine inside Node. Page sizes, the pass's own bytes and the small-integer range are Node 26's. A
+  Node release that changes them can move every memory figure. Chromium's V8 compresses pointers, so
+  its bytes are about half of Node's.
 
 ### The A/A sets
 
@@ -386,7 +391,7 @@ decide most records:
   [the empty-body check](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails),
   [`--expose-gc` in every child](timing.md#19-every-child-runs-with---expose-gc),
   [the tie on the timer](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied) and
-  [memory on Node only](memory.md#3-node-only).
+  [memory on Node and Chromium only](memory.md#3-node-and-chromium-only).
 
 ## Not yet measured
 

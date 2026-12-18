@@ -4,8 +4,8 @@ import { analyzeGaps } from "../../scripts/design/contests/analyze-gaps.js";
 import {
   analysisOptions,
   positionRatios,
+  pText,
   runAnalysis,
-  signedPercent,
   standardDeviation,
 } from "../../scripts/design/contests/report.js";
 import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
@@ -15,11 +15,9 @@ import {
   cellAt,
   CONTEST,
   FAILING_WINDOW,
-  firstLine,
   nonEmpty,
   pairCalling,
   readReports,
-  runScript,
   steadyAt,
   WIDE_RATIOS,
 } from "../contest-scripts.js";
@@ -34,7 +32,6 @@ import {
   reportOf,
 } from "../report-results.js";
 import type { Process } from "../report-results.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
@@ -93,14 +90,14 @@ describe("positionRatios", () => {
 describe("analysisOptions", () => {
   it("throws naming the tables when the one asked for is none of them", () => {
     const error = errorOf(() =>
-      analysisOptions(["kiwi", "fig"], { table: "cherry", paths: ["banana.json"] }),
+      analysisOptions(["kiwi", "fig"], ["--table", "cherry", "banana.json"]),
     );
 
     expect(error.message).toMatch(wordsInOrder("kiwi", "fig"));
   });
 
   it("throws when no report is named", () => {
-    expect(() => analysisOptions([], { table: undefined, paths: [] })).toThrow(Error);
+    expect(() => analysisOptions([], [])).toThrow(Error);
   });
 });
 
@@ -120,11 +117,8 @@ describe("runAnalysis", () => {
     process.argv = ["node", "banana.ts", ...paths];
     const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const status = runAnalysis(
-      "banana.ts",
-      "usage: banana.ts <report.json>",
-      (args) => ({ paths: args }),
-      (reports) => reports.map(({ path }) => path),
+    const status = runAnalysis("banana.ts", "usage: banana.ts <report.json>", [], (reports) =>
+      reports.map(({ path }) => path),
     );
     return {
       status,
@@ -377,27 +371,14 @@ function contestReport(
   });
 }
 
-describe("the contest scripts' count options", () => {
-  describe("when a count is not a whole number of 1 or more", () => {
-    it("exits 2 naming the script, the option and the value", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const run = runScript("count.ts", ["--rounds", "0"]);
-
-      const line = firstLine(run.stderr);
-      expect({
-        status: run.status,
-        named: line.startsWith("count.ts: ") && wordsInOrder("rounds", 0).test(line),
-      }).toStrictEqual({ status: 2, named: true });
-    });
-  });
-});
-
-describe("signedPercent", () => {
+describe("pText", () => {
   it.each([
-    { fraction: 0, printed: "+0.00 %" },
-    { fraction: -0.125, printed: "-12.50 %" },
-  ])("prints $fraction as $printed", ({ fraction, printed }) => {
-    const percent = signedPercent(fraction);
+    { side: "below 0.001", p: 0.000488, text: "4.88e-4" },
+    { side: "at 0.001", p: 0.001, text: "0.00100" },
+    { side: "above 0.001", p: 0.0123, text: "0.0123" },
+  ])("prints a p-value $side as $text", ({ p, text }) => {
+    const printed = pText(p);
 
-    expect(percent).toBe(printed);
+    expect(printed).toBe(text);
   });
 });

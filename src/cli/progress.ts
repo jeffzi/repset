@@ -4,7 +4,7 @@ import { GRAPHEMES } from "../utils.js";
  * child elsewhere.
  */
 import type { Output } from "./command.js";
-import { paint, visibleWidth } from "./table.js";
+import { paint, visibleWidth } from "./terminal-text.js";
 
 /** The frames of the live line's indicator, one per tick. */
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;

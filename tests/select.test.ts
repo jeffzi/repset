@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import type { FoundRuntime, LookupOptions } from "../src/children.js";
+import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
 import { ConfigError, type ResolvedOptions } from "../src/options.js";
 import { selectCases, type SelectedCase, type Selection } from "../src/select.js";
 import { expectConfigError } from "./config-error.js";
@@ -13,7 +14,6 @@ import {
   found,
   type FindRuntime,
   listed,
-  type Runtime,
   type StartChild,
   stopped,
 } from "./fake-children.js";
@@ -62,12 +62,15 @@ const FAILED = failedOutcome("load", "kiwi");
 
 /** A runtime lookup that finds node and is stopped while looking for bun. */
 function stoppedOnBun(
-  runtime: Runtime,
+  runtime: RuntimeEntry,
   options: LookupOptions & { readonly signal?: undefined },
 ): Promise<FoundRuntime>;
-function stoppedOnBun(runtime: Runtime, options: LookupOptions): Promise<FoundRuntime | undefined>;
-async function stoppedOnBun(runtime: Runtime): Promise<FoundRuntime | undefined> {
-  return runtime === "bun" ? undefined : found(runtime);
+function stoppedOnBun(
+  runtime: RuntimeEntry,
+  options: LookupOptions,
+): Promise<FoundRuntime | undefined>;
+async function stoppedOnBun(runtime: RuntimeEntry): Promise<FoundRuntime | undefined> {
+  return runtime === "bun" ? undefined : found(entryRuntime(runtime));
 }
 
 /** Selects from the discovery fixtures, passing the stop signal and the plan callback as given. */

@@ -1,11 +1,12 @@
 # repset
 
-repset times synchronous JavaScript and TypeScript functions on Node and Bun.
+repset times synchronous JavaScript and TypeScript functions on Node, Bun and Chromium.
 
 - [What repset is](#what-repset-is)
 - [Install](#install)
 - [Write a benchmark](#write-a-benchmark)
 - [Run the benchmarks](#run-the-benchmarks)
+- [Run in Chromium](#run-in-chromium)
 - [Read a timing, or fix a failed case](#read-a-timing-or-fix-a-failed-case)
 - [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
@@ -17,8 +18,8 @@ repset times synchronous JavaScript and TypeScript functions on Node and Bun.
 ## What repset is
 
 You write a benchmark file that calls `bench()`, and repset times each case in a fresh process of
-its own on each runtime you name. It prints a table and can write a JSON (JavaScript Object
-Notation) report.
+its own on each runtime you name: Node, Bun, or a headless Chromium page. It prints a table and can
+write a JSON (JavaScript Object Notation) report.
 
 repset keeps its own code out of the timed loop, so the numbers measure your function rather than
 the harness around it. That choice sets its limits:
@@ -32,8 +33,9 @@ the harness around it. That choice sets its limits:
 
 ## Install
 
-repset needs Node 26. Bun is optional, as a second runtime to time the same cases on. Node cases run
-on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
+repset needs Node 26. Bun and Chromium are optional, as other runtimes to time the same cases on.
+Node cases run on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
+Chromium cases need a browser build installed first (see [Run in Chromium](#run-in-chromium)).
 
 The oldest supported versions are Node 26.0 and Bun 1.4. repset does not start on an older version.
 It does not run cases on an older version, or on a newer major such as Node 27 or Bun 2.
@@ -82,7 +84,7 @@ and `fn` receives it. To time a case, a process runs `setup` once, and every tim
 reuses its state. Pass `teardown` to release the state off the clock once timing ends.
 
 A run that [measures memory](#measure-memory) or retained bytes beside time runs `setup` again on
-Node, after timing. `teardown` releases each state.
+Node and in Chromium, after timing. `teardown` releases each state.
 
 Shared state fits a function that leaves its state as it found it, such as a search or a read. It
 also fits one that changes its state while its cost stays the same from call to call, such as a
@@ -186,6 +188,7 @@ Common options:
 | `npx repset benchmarks/sort.bench.ts` | Run only the cases in that file                         |
 | `npx repset --filter '^sort/'`        | Run the cases whose id starts with `sort/`              |
 | `npx repset --runtime node,bun`       | Run every case on Node, then on Bun                     |
+| `npx repset --runtime chromium`       | Run every case in a headless Chromium page              |
 | `npx repset --measure time,memory`    | Measure each case's time and memory                     |
 | `npx repset -o report.json`           | Also write the JSON report to `report.json`             |
 | `npx repset --once`                   | Run every case once, without timing, to check it works  |
@@ -193,18 +196,18 @@ Common options:
 
 repset's exit code tells a script how the run ended:
 
-| Code  | Meaning                                                                                                                              |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `0`   | Every case ran without failing                                                                                                       |
-| `1`   | A case failed, repset could not finish writing its output, or repset crashed                                                         |
-| `2`   | No case ran: a wrong option, config or file, a missing runtime, an unsupported Node or Bun version, or a report file it cannot write |
-| `129` | `SIGHUP` stopped the run                                                                                                             |
-| `130` | `SIGINT` stopped the run, as Ctrl+C does                                                                                             |
-| `141` | The reader of stdout or stderr closed it before the run ended                                                                        |
-| `143` | `SIGTERM` stopped the run                                                                                                            |
+| Code  | Meaning                                                                                                                                               |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | Every case ran without failing                                                                                                                        |
+| `1`   | A case failed, repset could not finish writing its output, or repset crashed                                                                          |
+| `2`   | No case ran: a wrong option, config or file, a missing runtime or browser build, an unsupported Node or Bun version, or a report file it cannot write |
+| `129` | `SIGHUP` stopped the run                                                                                                                              |
+| `130` | `SIGINT` stopped the run, as Ctrl+C does                                                                                                              |
+| `141` | The reader of stdout or stderr closed it before the run ended                                                                                         |
+| `143` | `SIGTERM` stopped the run                                                                                                                             |
 
 Under Bun, repset keeps the engine from inlining `fn`, so every call is a real call that costs about
-1 to 2 ns. Node has no such cost, so comparing a short body across the two runtimes is skewed
+1 to 2 ns. Node and Chromium have no such cost, so comparing a short body across runtimes is skewed
 against Bun by that much.
 
 Node runs TypeScript files by stripping their types, but it does not map an import of `./foo.js` to
@@ -214,6 +217,96 @@ and run repset on the output. Bun needs neither.
 Avoid [tsx](https://github.com/privatenumber/tsx) as the `--node-import` module. It wraps every
 named function in a helper call, so code that creates functions while it is timed reads far too
 slow: one such benchmark read 20,500 ns with tsx and 380 ns without it.
+
+## Run in Chromium
+
+`--runtime chromium` runs each case in a headless Chromium page, in a browser of its own. The table,
+the JSON report, `memory` and `retained` read as they do on Node.
+
+### Install the browser
+
+`chromium` runs the headless shell of the Chromium build that repset's playwright-core pins. Install
+it after you install or upgrade repset, with the playwright-core version repset installed
+(`npm ls playwright-core` prints it):
+
+```sh
+npx playwright-core@<version> install chromium-headless-shell
+```
+
+repset also runs any Chromium milestone released in about the past year. Name one as
+`chromium@<milestone>`, beside or instead of `chromium`; a milestone outside that window fails with
+the range repset supports:
+
+```sh
+npx repset --runtime chromium,chromium@150
+```
+
+Each milestone needs its own build, which `@puppeteer/browsers` installs under `~/.cache/puppeteer`.
+When the build is missing, repset exits with code 2 and prints the exact command that installs it.
+On Linux on Arm, builds start at milestone 153; for an older milestone, repset names the oldest one
+your system has a build for. Each release updates the list of milestones.
+
+Two Chromium versions in one table are two readings, not a verdict. repset measures each case once
+on each version, and two runs of the same build can read several percent apart.
+
+### Write a file that loads in a page
+
+repset serves the benchmark file and each module it imports to the page as they are, one file per
+module, with TypeScript types stripped as Node strips them. A file loads in Chromium when:
+
+- every module it imports is an ES (ECMAScript) module: no CommonJS package, no `node:` built-in;
+- it imports a TypeScript file by its real name, `./foo.ts`, never `./foo.js`;
+- its TypeScript needs only its types removed: an `enum`, for one, does not load.
+
+An import by package name resolves with the `browser`, `import` and `default` conditions. A file
+that does not load names the file, the file that imported it and the reason.
+
+repset loads each benchmark file on the run's first runtime to find its cases. When that runtime is
+Chromium, a file that does not load ends the run with exit code 2 before any case runs. When another
+runtime comes first, each of the file's cases fails on Chromium in `load`.
+
+To fix it, import the ES module build of a CommonJS package, or replace a `node:` built-in with code
+that runs in a browser. You can also keep the file out of Chromium's runs with a config of its own:
+[Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart) shows the reverse case.
+
+A body can `fetch` any file under the working directory, or under the package directory of the
+benchmark file or of any module it imports. Some edge cases:
+
+- An import of a path, a package or a `#` subpath counts, and so does a dynamic import written with
+  a quoted string, even one that never ran.
+- A dynamic import written as a template literal or a computed value adds no directory.
+- A package directory is the nearest folder above the real file, after links, that holds a
+  `package.json`, or that file's own folder when none does. A package with two builds often has a
+  `package.json` in each build folder, so the build folder is its package directory, not its root.
+- repset refuses any other file, including one that a link under those directories leads to.
+
+### Keep files that need the DOM apart
+
+A body can use the DOM (Document Object Model) in Chromium, but the same file fails on Node and Bun.
+Give those files a config of their own that runs Chromium alone, and keep them out of the other
+config's `include`:
+
+```ts
+// repset.dom.config.ts
+import { defineConfig } from "repset";
+
+export default defineConfig({
+  include: ["benchmarks/dom/*.bench.ts"],
+  runtimes: ["chromium"],
+});
+```
+
+```sh
+npx repset --config repset.dom.config.ts
+```
+
+### Short bodies in Chromium
+
+Chromium's clock steps by 5 µs, against well under a microsecond on Node.
+[Calibration](#read-a-timing-or-fix-a-failed-case) covers it for most cases, but two clock reads
+around an empty body take about 97 ns in a page. A `setupPerCall` body that reads under about 145 ns
+per call therefore fails in [`optimized-away`](#when-a-case-fails) in Chromium, where on Node the
+limit is about 32 ns. Give such a body more work per call.
 
 ## Read a timing, or fix a failed case
 
@@ -292,7 +385,9 @@ To rank functions, put them in a single bench call: bench("name", { fn: { a, b }
 `--measure time,memory,retained` also adds a `retained` column: the bytes each further call of `fn`
 leaves alive.
 
-- repset reads memory on Node only. Bun's tables have neither column.
+- repset reads memory on Node and in Chromium. Bun's tables have neither column.
+- Bytes do not compare between Node and Chromium. Chromium stores each pointer in 4 bytes, so the
+  same object often reads about half the bytes it reads on Node.
 - A body that allocates nothing reads 0. repset reports the bytes and never judges them against a
   budget.
 - `--measure memory` skips timing, so it runs faster. repset then reads each body before V8, Node's
@@ -403,17 +498,17 @@ export default defineConfig({
 });
 ```
 
-| Option                   | Flag                         | Type                                   | What it sets                                                                                                                           | Default                          |
-| ------------------------ | ---------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `include`                | file arguments               | `string[]`                             | Globs for benchmark files, relative to the config file; file arguments are relative to the working directory                           | `["**/*.bench.{ts,mts,js,mjs}"]` |
-| `runtimes`               | `--runtime`                  | `("node" \| "bun")[]`                  | Runtimes to run on, in this order                                                                                                      | `["node"]`                       |
-| `minTime`                | `--min-time`                 | number, 0 or more                      | The fewest milliseconds to time each case for                                                                                          | `1000`                           |
-| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more                     | The fewest samples to take of each case                                                                                                | `64`                             |
-| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                     | Repetitions each contest runs; ignored without `time`                                                                                  | by contest size                  |
-| `timeout`                | `--timeout`                  | integer, 1 to 2147483647               | Milliseconds one process may run before its case fails                                                                                 | `600000`                         |
-| `nodeImport`             | `--node-import`              | `string`                               | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun ignores it | none                             |
-| `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]` | What to measure of each case: any of `time`, `memory` and `retained`                                                                   | `["time"]`                       |
-| `debug`                  | `-d`, `--debug`              | `boolean`                              | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                | `false`                          |
+| Option                   | Flag                         | Type                                                          | What it sets                                                                                                                                       | Default                          |
+| ------------------------ | ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `include`                | file arguments               | `string[]`                                                    | Globs for benchmark files, relative to the config file; file arguments are relative to the working directory                                       | `["**/*.bench.{ts,mts,js,mjs}"]` |
+| `runtimes`               | `--runtime`                  | `("node" \| "bun" \| "chromium" \| "chromium@<milestone>")[]` | Runtimes to run on, in this order                                                                                                                  | `["node"]`                       |
+| `minTime`                | `--min-time`                 | number, 0 or more                                             | The fewest milliseconds to time each case for                                                                                                      | `1000`                           |
+| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more                                            | The fewest samples to take of each case                                                                                                            | `64`                             |
+| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                                            | Repetitions each contest runs; ignored without `time`                                                                                              | by contest size                  |
+| `timeout`                | `--timeout`                  | integer, 1 to 2147483647                                      | Milliseconds one process may run before its case fails                                                                                             | `600000`                         |
+| `nodeImport`             | `--node-import`              | `string`                                                      | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun and Chromium ignore it | none                             |
+| `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]`                        | What to measure of each case: any of `time`, `memory` and `retained`                                                                               | `["time"]`                       |
+| `debug`                  | `-d`, `--debug`              | `boolean`                                                     | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                            | `false`                          |
 
 At a count fixed by `REPSET_CALLS_PER_SAMPLE`, a case can stop before `minTime`, when its sample
 buffer fills.

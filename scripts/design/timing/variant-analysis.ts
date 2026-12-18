@@ -23,9 +23,10 @@
  * the cells, paired log ratios and intervals here.
  */
 import { ALPHA, fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
-import { aligned, pText, valueAt } from "../../../src/utils.js";
-import { medianText, NOT_AVAILABLE, percent } from "../contests/report.js";
+import { valueAt } from "../../../src/utils.js";
+import { medianText, NOT_AVAILABLE, percent, pText } from "../contests/report.js";
 import { binomialMasses } from "../contests/share-bound.js";
+import { aligned } from "../layout.js";
 import { MOST_ROUNDS } from "./process-rounds.js";
 
 /** One process's reading of one variant: nanoseconds per call, or `null` on failure. */

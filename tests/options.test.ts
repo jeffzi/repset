@@ -12,10 +12,17 @@ import {
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
-import { expectConfigError } from "./config-error.js";
+import {
+  CHROMIUM_ENTRIES,
+  chromiumAt,
+  NEWEST_MILESTONE,
+  OLDEST_MILESTONE,
+} from "./chromium-versions.js";
+import { expectConfigError, namesWholeNumber } from "./config-error.js";
 import { fixturePath, ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+import { temporaryProject } from "./temporary-dir.js";
 
 const FIXTURES = fixturePath("config");
 
@@ -44,6 +51,13 @@ function fixture(name: string): string {
 /** Resolves `options` from the fixture directory, which holds no `repset.config.*` file. */
 async function resolveHere(options: Partial<OptionsInput> = {}): ReturnType<typeof resolveOptions> {
   return resolveOptions({ cwd: FIXTURES, ...options });
+}
+
+/** A fresh working directory whose `repset.config.mjs` gives `runtimes`, removed when the test ends. */
+function configGivingRuntimes(runtimes: readonly string[]): string {
+  return temporaryProject("repset-config-", {
+    "repset.config.mjs": `export default { runtimes: ${JSON.stringify(runtimes)} };\n`,
+  });
 }
 
 /** What a resolution with nothing given yields. */
@@ -203,6 +217,53 @@ describe("resolveOptions", () => {
         const result = resolveHere(options);
 
         await expectConfigError(result, [option, shown]);
+      },
+    );
+  });
+
+  describe("when Chromium milestones are given", () => {
+    it("keeps each milestone and plain chromium the caller gives, in the order given", async () => {
+      const resolved = await resolveHere({ runtimes: CHROMIUM_ENTRIES });
+
+      expect(resolved.runtimes).toStrictEqual(CHROMIUM_ENTRIES);
+    });
+
+    it.each([
+      { why: "older than the oldest", milestone: OLDEST_MILESTONE - 1 },
+      { why: "newer than the newest", milestone: NEWEST_MILESTONE + 1 },
+    ])(
+      "rejects a milestone $why supported, naming it, the oldest and the newest",
+      async ({ milestone }) => {
+        const entry = chromiumAt(milestone);
+
+        const result = resolveOptions({ cwd: configGivingRuntimes([entry]) });
+
+        await expectConfigError(result, [
+          entry,
+          namesWholeNumber(OLDEST_MILESTONE),
+          namesWholeNumber(NEWEST_MILESTONE),
+        ]);
+      },
+    );
+
+    it.each([
+      {
+        why: "a version that is not a whole number",
+        entry: `chromium@${String(OLDEST_MILESTONE)}.0`,
+        form: `chromium@${String(NEWEST_MILESTONE)}`,
+      },
+      {
+        why: "a version with a leading zero",
+        entry: `chromium@0${String(OLDEST_MILESTONE)}`,
+        form: `chromium@${String(NEWEST_MILESTONE)}`,
+      },
+      { why: "a version on node", entry: "node@24", form: 'write "node"' },
+    ])(
+      "rejects $why, naming the option, the entry and the form to write",
+      async ({ entry, form }) => {
+        const result = resolveOptions({ cwd: configGivingRuntimes([entry]) });
+
+        await expectConfigError(result, ["runtimes", entry, form]);
       },
     );
   });

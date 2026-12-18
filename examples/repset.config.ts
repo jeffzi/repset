@@ -9,6 +9,7 @@ export default defineConfig({
   include: ["*.bench.ts"],
   // Every case runs on Node, then on Bun. Bun must be on your PATH.
   runtimes: ["node", "bun"],
-  // Time, and the heap bytes one call allocates. repset reads memory on Node only.
+  // Time, and the heap bytes one call allocates. repset reads memory on Node and in Chromium; Bun
+  // tables show times alone.
   measure: ["time", "memory"],
 });

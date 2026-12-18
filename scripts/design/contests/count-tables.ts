@@ -5,9 +5,10 @@
  */
 import { ALPHA, hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { pText, valueAt } from "../../../src/utils.js";
+import { valueAt } from "../../../src/utils.js";
+import { percentOf } from "../../percent.js";
 import { TRIES_PER_RUN } from "./accepted-runs.js";
-import { percent, percentOf, standardDeviation } from "./report.js";
+import { percent, pText, standardDeviation } from "./report.js";
 
 export const TABLES = ["counts", "ratios", "rounds", "rejected"] as const;
 

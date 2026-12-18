@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { stringify } from "smol-toml";
@@ -5,8 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import { listVersions, reportResults, runScript } from "../../scripts/supported-versions.js";
 import type { Plan, Report, RunCommand } from "../../scripts/supported-versions.js";
-import type { Runtime } from "../../src/measure/runtime.js";
+import type { ProcessRuntime } from "../../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../../src/supported-versions.js";
+import { chromiumListJson } from "../chromium-versions.js";
 import { errorOf } from "../error-of.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -21,21 +23,32 @@ const OLDEST_BUN = SUPPORTED_VERSIONS.bun.oldest.join(".");
 const PINNED = { node: `${NODE_MAJOR}.80.1`, bun: `${BUN_MAJOR}.90.2` };
 
 /** The releases mise lists when no major above the supported one has any. */
-const SUPPORTED_ONLY: Readonly<Record<Runtime, readonly string[]>> = {
+const SUPPORTED_ONLY: Readonly<Record<ProcessRuntime, readonly string[]>> = {
   node: [`${NODE_MAJOR - 1}.9.0`, OLDEST_NODE, PINNED.node, `${NODE_MAJOR}.81.0`],
   bun: ["0.0.0-9", OLDEST_BUN, PINNED.bun, `${BUN_MAJOR}.91.0`],
 };
 
-/** A project root whose `mise.lock` pins `tools`. */
+const CHROMIUM_LIST = "src/chromium-versions.json";
+
+/** The Chromium milestones the project's `src/chromium-versions.json` lists. */
+const LISTED_MILESTONES = [150, 151];
+
+/** A project root whose `mise.lock` pins `tools`, listing {@link LISTED_MILESTONES}. */
 function rootPinning(tools: Readonly<Record<string, string>>): string {
   const locked = Object.entries(tools).map(([tool, version]) => [tool, [{ version }]]);
+  const listed = LISTED_MILESTONES.map(
+    (milestone) => [milestone, `${String(milestone)}.0.9000.1`] as const,
+  );
   return temporaryProject("supported-versions-", {
     "mise.lock": stringify({ tools: Object.fromEntries(locked) }),
+    [CHROMIUM_LIST]: chromiumListJson(listed),
   });
 }
 
 /** A mise whose `ls-remote` prints the releases of {@link SUPPORTED_ONLY}, or those `releases` gives. */
-function miseListing(releases: Partial<Record<Runtime, readonly string[]>> = {}): RunCommand {
+function miseListing(
+  releases: Partial<Record<ProcessRuntime, readonly string[]>> = {},
+): RunCommand {
   const listed = { ...SUPPORTED_ONLY, ...releases };
   return (_subject, _command, args) => {
     const runtime = args.at(-1) === "node" ? "node" : "bun";
@@ -45,9 +58,9 @@ function miseListing(releases: Partial<Record<Runtime, readonly string[]>> = {})
 
 describe("listVersions", () => {
   it("lists the oldest supported versions, then the ones mise.lock pins", () => {
-    const plan = listVersions(rootPinning(PINNED), miseListing());
+    const { versions, newMajors } = listVersions(rootPinning(PINNED), miseListing());
 
-    expect(plan).toStrictEqual({
+    expect({ versions, newMajors }).toStrictEqual({
       versions: [
         {
           name: expect.stringMatching(wordsInOrder(OLDEST_NODE, OLDEST_BUN)),
@@ -62,6 +75,35 @@ describe("listVersions", () => {
         },
       ],
       newMajors: [],
+    });
+  });
+
+  it("lists each Chromium milestone the project lists, named by its milestone", () => {
+    const { chromium } = listVersions(rootPinning(PINNED), miseListing());
+
+    expect(chromium).toStrictEqual(
+      LISTED_MILESTONES.map((milestone) => ({
+        name: expect.stringMatching(wordsInOrder(milestone)),
+        milestone,
+      })),
+    );
+  });
+
+  it("lists the memory timing check on the oldest listed milestone first", () => {
+    const root = rootPinning(PINNED);
+    writeFileSync(
+      join(root, CHROMIUM_LIST),
+      chromiumListJson([
+        [151, "151.0.9000.1"],
+        [150, "150.0.9000.1"],
+      ]),
+    );
+
+    const { memoryTiming } = listVersions(root, miseListing());
+
+    expect(memoryTiming[0]).toStrictEqual({
+      name: expect.stringMatching(wordsInOrder(150)),
+      milestone: 150,
     });
   });
 
@@ -116,7 +158,7 @@ describe("listVersions", () => {
   });
 
   describe("when a release list cannot be used", () => {
-    it.each<{ when: string; runtime: Runtime; status: number; stdout: string }>([
+    it.each<{ when: string; runtime: ProcessRuntime; status: number; stdout: string }>([
       { when: "mise fails", runtime: "node", status: 1, stdout: `${PINNED.node}\n` },
       { when: "it holds no release", runtime: "bun", status: 0, stdout: "\n" },
     ])("throws naming the command when $when", ({ runtime, status, stdout }) => {
@@ -128,6 +170,17 @@ describe("listVersions", () => {
       const error = errorOf(() => listVersions(root, run));
 
       expect(error.message).toContain(`mise ls-remote ${runtime}`);
+    });
+  });
+
+  describe("when the Chromium list holds no milestones", () => {
+    it("throws naming the list when it is empty", () => {
+      const root = rootPinning(PINNED);
+      writeFileSync(join(root, CHROMIUM_LIST), JSON.stringify([]));
+
+      const error = errorOf(() => listVersions(root, miseListing()));
+
+      expect(error.message).toContain(CHROMIUM_LIST);
     });
   });
 
@@ -146,11 +199,19 @@ const RUN_URL = "https://run.invalid/7";
 
 const PINNED_NAME = "Node 26.15.0, Bun 1.4.5";
 const NEXT_NAME = "Node 27.0.0-alpha.0.3.0, Bun 1.4.5";
+const CHROMIUM_NAME = "Chromium 150";
+const MEMORY_MILESTONE_NAME = "Memory timing on milestone 150";
+const MEMORY_PLAYWRIGHT_NAME = "Memory timing on Playwright's Chromium";
 
 const PLAN: Plan = {
   versions: [
     { name: PINNED_NAME, node: "26.15.0", bun: "1.4.5", allowNewerMajor: false },
     { name: NEXT_NAME, node: "27.0.0-alpha.0.3.0", bun: "1.4.5", allowNewerMajor: true },
+  ],
+  chromium: [{ name: CHROMIUM_NAME, milestone: 150 }],
+  memoryTiming: [
+    { name: MEMORY_MILESTONE_NAME, milestone: 150 },
+    { name: MEMORY_PLAYWRIGHT_NAME, milestone: null },
   ],
   newMajors: [],
 };
@@ -166,13 +227,26 @@ function job(name: string, conclusion: string): Job {
   return { name, conclusion, url: `https://job.invalid/${encodeURIComponent(name)}` };
 }
 
-const ALL_PASSED = [job(PINNED_NAME, "success"), job(NEXT_NAME, "success")];
+const ALL_PASSED = [
+  job(PINNED_NAME, "success"),
+  job(NEXT_NAME, "success"),
+  job(CHROMIUM_NAME, "success"),
+  job(MEMORY_MILESTONE_NAME, "success"),
+  job(MEMORY_PLAYWRIGHT_NAME, "success"),
+];
+
+/** Every job passed, but for the one named `name`, which finished with `conclusion`. */
+function jobsWith(name: string, conclusion: string): Job[] {
+  return [...ALL_PASSED.filter((passed) => passed.name !== name), job(name, conclusion)];
+}
 
 const PINNED_JOB_URL = job(PINNED_NAME, "success").url;
 
 interface Week {
   /** The plan, or `""` when listing the versions failed. */
   readonly plan?: Plan | "";
+  /** The text given to `--plan` in place of `plan`, for a plan the list command never prints. */
+  readonly planText?: string;
   readonly updateResult?: string;
   readonly jobs?: readonly Job[];
   /** The open issues. */
@@ -182,6 +256,7 @@ interface Week {
 /** Reports a week where everything passed and no issue is open, but for what `week` changes. */
 function reportOn({
   plan = PLAN,
+  planText,
   updateResult = "success",
   jobs = ALL_PASSED,
   issues = [],
@@ -191,7 +266,7 @@ function reportOn({
     "issues.json": JSON.stringify(issues),
   });
   return reportResults({
-    plan: plan === "" ? "" : JSON.stringify(plan),
+    plan: planText ?? (plan === "" ? "" : JSON.stringify(plan)),
     updateResult,
     runUrl: RUN_URL,
     jobs: join(dir, "jobs.json"),
@@ -239,7 +314,6 @@ describe("reportResults", () => {
       const report = reportOn({ jobs });
 
       const lines = linesNaming(PINNED_NAME, report);
-
       expect(lines).toStrictEqual([expect.stringContaining(`](${url})`)]);
       expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual([result]);
     });
@@ -254,9 +328,7 @@ describe("reportResults", () => {
         marked: false,
       },
     ])("marks its line as not blocking: $marked, when $when", ({ name, conclusion, marked }) => {
-      const others = ALL_PASSED.filter((passed) => passed.name !== name);
-
-      const report = reportOn({ jobs: [...others, job(name, conclusion)] });
+      const report = reportOn({ jobs: jobsWith(name, conclusion) });
 
       expect(linesNaming(name, report).map((line) => /\bblock/u.test(line))).toStrictEqual([
         marked,
@@ -264,16 +336,56 @@ describe("reportResults", () => {
     });
   });
 
-  it("names each new major in the summary", () => {
-    const report = reportOn({ plan: { ...PLAN, newMajors: ["node 27.0.0", "bun 2.0.0"] } });
+  describe("when a Chromium milestone's job failed", () => {
+    it("gives it one line saying it failed with its job's link", () => {
+      const report = reportOn({ jobs: jobsWith(CHROMIUM_NAME, "failure") });
 
-    expect(report.summary).toMatch(wordsInOrder("node 27.0.0", "bun 2.0.0"));
+      const lines = linesNaming(CHROMIUM_NAME, report);
+      expect(lines).toStrictEqual([expect.stringContaining(`](${job(CHROMIUM_NAME, "").url})`)]);
+      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
+    });
   });
 
-  it("names a cancelled update result in the summary", () => {
-    const report = reportOn({ updateResult: "cancelled" });
+  describe("when a memory timing check's job failed", () => {
+    it("gives it one line saying it failed with its job's link", () => {
+      const report = reportOn({ jobs: jobsWith(MEMORY_PLAYWRIGHT_NAME, "failure") });
 
-    expect(report.summary).toContain("cancelled");
+      const lines = linesNaming(MEMORY_PLAYWRIGHT_NAME, report);
+      expect(lines).toStrictEqual([
+        expect.stringContaining(`](${job(MEMORY_PLAYWRIGHT_NAME, "").url})`),
+      ]);
+      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
+    });
+  });
+
+  describe("when new majors were released", () => {
+    it("names each in the summary", () => {
+      const report = reportOn({ plan: { ...PLAN, newMajors: ["node 27.0.0", "bun 2.0.0"] } });
+
+      expect(report.summary).toMatch(wordsInOrder("node 27.0.0", "bun 2.0.0"));
+    });
+  });
+
+  describe("when the update was cancelled", () => {
+    it("names the cancelled result in the summary", () => {
+      const report = reportOn({ updateResult: "cancelled" });
+
+      expect(report.summary).toContain("cancelled");
+    });
+  });
+
+  describe("when the plan's Chromium jobs are not what the list command prints", () => {
+    it.each([
+      { when: "a milestone has none", plan: { ...PLAN, chromium: [{ name: CHROMIUM_NAME }] } },
+      {
+        when: "a memory timing check's milestone is text",
+        plan: { ...PLAN, memoryTiming: [{ name: MEMORY_MILESTONE_NAME, milestone: "150" }] },
+      },
+    ])("throws naming --plan when $when", ({ plan }) => {
+      const error = errorOf(() => reportOn({ planText: JSON.stringify(plan) }));
+
+      expect(error.message).toContain("--plan");
+    });
   });
 
   describe("when the versions could not be listed", () => {
@@ -286,9 +398,11 @@ describe("reportResults", () => {
 
   describe("when an issue is due", () => {
     it.each<{ when: string; week: Week }>([
+      { when: "the next Node major failed", week: { jobs: jobsWith(NEXT_NAME, "failure") } },
+      { when: "a Chromium milestone failed", week: { jobs: jobsWith(CHROMIUM_NAME, "failure") } },
       {
-        when: "the next Node major failed",
-        week: { jobs: [job(PINNED_NAME, "success"), job(NEXT_NAME, "failure")] },
+        when: "a memory timing check failed",
+        week: { jobs: jobsWith(MEMORY_MILESTONE_NAME, "failure") },
       },
       { when: "a new major exists", week: { plan: { ...PLAN, newMajors: ["bun 2.0.0"] } } },
       { when: "the versions could not be listed", week: { plan: "", jobs: [] } },

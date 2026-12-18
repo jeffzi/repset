@@ -5,10 +5,10 @@
 import { readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { CommandRun } from "../scripts/command-run.js";
 import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../scripts/design/contests/run.js";
-import type { CommandRun } from "../scripts/timing-checks/accuracy.js";
 import type { Report } from "../src/report.js";
 import { runToEnd } from "./run-to-end.js";
 import { temporaryDir, temporaryProject } from "./temporary-dir.js";
@@ -41,7 +41,7 @@ export function repsetExiting(status: number): FakeRepset {
   };
 }
 
-/** A case's result in a fake report, as `<id>@<runtime>:<failed|ok>`. */
+/** A case's result in a fake report, as `<id>@<runtime entry>:<failed|ok>`. */
 type FakeResult = `${string}@${string}:${"failed" | "ok"}`;
 
 /** A repset run that writes a report of `results` to the path after `-o` and exits with `exitStatus`, or lists the one case `banana` when given `--list`. */
@@ -55,8 +55,9 @@ export function repsetReportingOne(
     if (args.includes("--list")) return { status: 0, stdout: "banana\n", stderr: "" };
     const report = reportPathIn(args);
     const written = results.map((result) => {
-      const [, id, runtime, status] = /^(.+)@(.+):(.+)$/u.exec(result) ?? [];
-      return { id, runtime: { name: runtime, version: "1" }, status };
+      const [, id = "", runtime = "", status] = /^([^@]+)@(.+):(.+)$/u.exec(result) ?? [];
+      const name = runtime.split("@")[0];
+      return { id, runtime: { name, version: "1", entry: runtime }, status };
     });
     const options = { runtimes, measure };
     writeFileSync(report, JSON.stringify({ schema: 1, options, results: written, contests: [] }));

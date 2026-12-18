@@ -1,4 +1,4 @@
-import type { RepsetReading } from "../scripts/timing-checks/accuracy.js";
+import type { RepsetReading } from "../scripts/timing-checks/repset-run.js";
 
 /** A repset reading whose timing lasted its `minTime`. */
 export const READING: RepsetReading = {

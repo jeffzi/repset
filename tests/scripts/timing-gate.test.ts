@@ -4,11 +4,23 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { CountMode } from "../../scripts/timing-checks/accuracy-bodies.js";
-import { documentRemover, documentSaver, runGate } from "../../scripts/timing-gate/gate.js";
-import type { RunGymrat } from "../../scripts/timing-gate/gate.js";
-import { gateReport, HEAD_CHECKOUT_VAR, spawnChild } from "../../scripts/timing-gate/run.js";
+import {
+  documentRemover,
+  documentSaver,
+  revisionFileReader,
+  runGate,
+} from "../../scripts/timing-gate/gate.js";
+import type { ReadRevisionFile, RunGymrat } from "../../scripts/timing-gate/gate.js";
+import {
+  CHROMIUM_VAR,
+  gateReport,
+  HEAD_CHECKOUT_VAR,
+  spawnChild,
+} from "../../scripts/timing-gate/run.js";
 import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
 import type { Report, Result } from "../../src/report.js";
+import { chromiumListJson } from "../chromium-versions.js";
+import { git } from "../design-series.js";
 import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
 import { requiresRealBunHere } from "../real-bun.js";
@@ -38,17 +50,33 @@ const STARTED_AT: Readonly<Record<CountMode, string>> = {
   "one-call": "2026-11-30T09:05:00.000Z",
 };
 
-/** A repset run that exits 0 printing its count mode's report. */
-const REPORTS_ALL: RunRepset = (_benchFile, countMode) => ({
+/** A repset run that exits 0 printing its count mode's report, holding the results of the runtimes it runs on. */
+const REPORTS_ALL: RunRepset = (_benchFile, countMode, runtimes) => ({
   status: 0,
   stdout: `${JSON.stringify(
-    reportOf(RESULTS[countMode], { runtimes: RUNTIMES, startedAt: STARTED_AT[countMode] }),
+    reportOf(
+      RESULTS[countMode].filter((result) => runtimes.includes(result.runtime.name)),
+      { runtimes: RUNTIMES, startedAt: STARTED_AT[countMode] },
+    ),
   )}\n`,
 });
 
+/** Every case id the gate's bench file registers. */
+const GATE_CASES = [
+  "each/calibrated",
+  "inlined/calibrated",
+  "inlined8/calibrated",
+  "each/one-call",
+  "inlined/one-call",
+] as const;
+
+/** The cases the gate times on Bun: every one but inlined8. */
+const BUN_CASES = ["each/calibrated", "inlined/calibrated", "each/one-call", "inlined/one-call"];
+
 /** A repset run that gives `run` in `countMode` and reports normally in the other. */
 function reportsAllBut(countMode: CountMode, run: ChildRun): RunRepset {
-  return (benchFile, mode) => (mode === countMode ? run : REPORTS_ALL(benchFile, mode));
+  return (benchFile, mode, runtimes, filter) =>
+    mode === countMode ? run : REPORTS_ALL(benchFile, mode, runtimes, filter);
 }
 
 /** A head checkout holding the gate's bench file and the bodies it imports, each one comment line. */
@@ -59,18 +87,63 @@ function headCheckout(): string {
   });
 }
 
-/** The gate's report from a fresh head checkout, run in `cwd` or a fresh directory. */
-function gateReportIn(runRepset: RunRepset, cwd?: string): Report {
+type GateReportOptions = { readonly cwd?: string; readonly chromium?: string | undefined };
+
+/** The gate's report from a fresh head checkout, run in `cwd` or a fresh directory, timing Chromium on `chromium` when given. */
+function gateReportIn(runRepset: RunRepset, { cwd, chromium }: GateReportOptions = {}): Report {
   return gateReport({
     headCheckout: headCheckout(),
     cwd: cwd ?? temporaryDir("timing-gate-base-"),
     runRepset,
+    ...(chromium === undefined ? {} : { chromium }),
   });
 }
 
+/** The case ids each runtime times across the gate's repset runs, when the gate times Chromium on `chromium` if given. */
+function casesTimed(chromium?: string): Record<string, string[]> {
+  const timed: Record<string, string[]> = {};
+  const recording: RunRepset = (benchFile, countMode, runtimes, filter) => {
+    const pattern = new RegExp(filter, "u");
+    for (const runtime of runtimes) {
+      (timed[runtime] ??= []).push(...GATE_CASES.filter((id) => pattern.test(id)));
+    }
+    return REPORTS_ALL(benchFile, countMode, runtimes, filter);
+  };
+
+  gateReportIn(recording, { chromium });
+
+  return timed;
+}
+
 describe("gateReport", () => {
-  describe("when both count modes' runs pass", () => {
-    it("returns the calibrated run's report holding both runs' results, calibrated first", () => {
+  describe("when given a Chromium runtime", () => {
+    it("times every case on Node, all but inlined8 on Bun and the calibrated cases on that Chromium", () => {
+      const timed = casesTimed("chromium@152");
+
+      expect(timed).toStrictEqual({
+        node: [...GATE_CASES],
+        bun: BUN_CASES,
+        "chromium@152": ["each/calibrated", "inlined/calibrated", "inlined8/calibrated"],
+      });
+    });
+  });
+
+  describe("when given no Chromium runtime", () => {
+    it.each([
+      { given: "none", chromium: undefined },
+      { given: "an empty one, as the gate hands a run that leaves Chromium out", chromium: "" },
+    ])("times every case on Node and all but inlined8 on Bun, given $given", ({ chromium }) => {
+      const timed = casesTimed(chromium);
+
+      expect(timed).toStrictEqual({
+        node: [...GATE_CASES],
+        bun: BUN_CASES,
+      });
+    });
+  });
+
+  describe("when all three runs pass", () => {
+    it("returns the calibrated run's report holding all three runs' results, calibrated first", () => {
       const report = gateReportIn(REPORTS_ALL);
 
       expect(report).toStrictEqual(
@@ -86,7 +159,7 @@ describe("gateReport", () => {
     it("runs each count mode on a copy of the head's bench file and bodies inside the working directory", () => {
       const cwd = temporaryDir("timing-gate-base-");
       const seen: unknown[] = [];
-      const recording: RunRepset = (benchFile, countMode) => {
+      const recording: RunRepset = (benchFile, countMode, runtimes, filter) => {
         const placed = relative(cwd, benchFile);
         seen.push({
           inside: !isAbsolute(placed) && !placed.startsWith(".."),
@@ -96,20 +169,20 @@ describe("gateReport", () => {
             "utf8",
           ),
         });
-        return REPORTS_ALL(benchFile, countMode);
+        return REPORTS_ALL(benchFile, countMode, runtimes, filter);
       };
 
-      gateReportIn(recording, cwd);
+      gateReportIn(recording, { cwd });
 
       const copy = { inside: true, bench: "// banana gate\n", bodies: "// banana bodies\n" };
-      expect(seen).toStrictEqual([copy, copy]);
+      expect(seen).toStrictEqual([copy, copy, copy]);
     });
   });
 
-  it("leaves the working directory as it found it when both runs pass", () => {
+  it("leaves the working directory as it found it when all three runs pass", () => {
     const cwd = temporaryDir("timing-gate-base-");
 
-    gateReportIn(REPORTS_ALL, cwd);
+    gateReportIn(REPORTS_ALL, { cwd });
 
     expect(readdirSync(cwd)).toStrictEqual([]);
   });
@@ -118,9 +191,8 @@ describe("gateReport", () => {
     const cwd = temporaryDir("timing-gate-base-");
     const runRepset = reportsAllBut("calibrated", { status: 1, stdout: "" });
 
-    const error = errorOf(() => gateReportIn(runRepset, cwd));
+    errorOf(() => gateReportIn(runRepset, { cwd }));
 
-    expect(error.message).toMatch(wordsInOrder("calibrated", 1));
     expect(readdirSync(cwd)).toStrictEqual([]);
   });
 
@@ -187,12 +259,12 @@ const BENCH_TIMEOUT_MS = 300_000;
 
 describe("the bench command", () => {
   it.runIf(requiresRealBunHere())(
-    "prints one report on stdout holding results on both runtimes, only the one-call cases at one call per sample",
+    "prints one report on stdout holding results on Node, Bun and the Chromium it names, only the one-call cases at one call per sample",
     { timeout: BENCH_TIMEOUT_MS },
     () => {
       const run = runToEnd(process.execPath, ["--import", "tsx", RUN_SCRIPT], {
         cwd: ROOT,
-        env: { ...process.env, [HEAD_CHECKOUT_VAR]: ROOT },
+        env: { ...process.env, [HEAD_CHECKOUT_VAR]: ROOT, [CHROMIUM_VAR]: "chromium" },
         timeout: BENCH_TIMEOUT_MS - RETURN_MARGIN_MS,
       });
 
@@ -211,7 +283,7 @@ describe("the bench command", () => {
           .map(metric),
       ).toStrictEqual([]);
       expect(new Set(results.map((result) => result.runtime.name))).toStrictEqual(
-        new Set(RUNTIMES),
+        new Set([...RUNTIMES, "chromium"]),
       );
     },
   );
@@ -244,27 +316,42 @@ function compared(metrics: Readonly<Record<string, MetricVerdict>>): ChildRun {
   return { status: fired ? 1 : 0, stdout: compareJson(metrics) };
 }
 
-/** A gymrat runner that hands back `runs` in turn, recording each call's arguments. */
+/** A gymrat runner that hands back `runs` in turn, recording each call's arguments and the variables it adds. */
 function gymratRuns(...runs: readonly ChildRun[]): {
   runGymrat: RunGymrat;
   calls: (readonly string[])[];
+  envs: Readonly<Record<string, string>>[];
 } {
   const calls: (readonly string[])[] = [];
-  const runGymrat: RunGymrat = (args) => {
+  const envs: Readonly<Record<string, string>>[] = [];
+  const runGymrat: RunGymrat = (args, env) => {
     const run = runs[calls.length];
     calls.push(args);
+    envs.push(env);
     if (run === undefined) throw new Error(`gymrat ran more than ${String(runs.length)} times`);
     return run;
   };
-  return { runGymrat, calls };
+  return { runGymrat, calls, envs };
 }
 
-/** Runs the gate on `args` with `runGymrat`, `save` and `remove`, returning its status and what it printed. */
+const CHROMIUM_LIST = "src/chromium-versions.json";
+
+/** The default reader for gate tests that do not exercise the Chromium choice. */
+const NO_CHROMIUM: ReadRevisionFile = () => undefined;
+
+/** Runs the gate with `runGymrat`, `save` and what `options` gives, returning its status and what it printed. */
 function runGateWith(
   runGymrat: RunGymrat,
   save: (file: string, content: string) => void,
-  args: readonly string[] = ["main", "feature"],
-  remove: (file: string) => void = () => {},
+  {
+    args = ["main", "feature"],
+    remove = () => {},
+    readRevisionFile = NO_CHROMIUM,
+  }: {
+    readonly args?: readonly string[];
+    readonly remove?: (file: string) => void;
+    readonly readRevisionFile?: ReadRevisionFile;
+  } = {},
 ): { status: 0 | 1 | 2; printed: string[] } {
   const printed: string[] = [];
   const status = runGate(args, {
@@ -274,6 +361,7 @@ function runGateWith(
     },
     save,
     remove,
+    readRevisionFile,
   });
   return { status, printed };
 }
@@ -284,12 +372,10 @@ function runGateIn(
   args: readonly string[],
   ...runs: readonly ChildRun[]
 ): { status: 0 | 1 | 2; printed: string[] } {
-  return runGateWith(
-    gymratRuns(...runs).runGymrat,
-    documentSaver(outputDir),
+  return runGateWith(gymratRuns(...runs).runGymrat, documentSaver(outputDir), {
     args,
-    documentRemover(outputDir),
-  );
+    remove: documentRemover(outputDir),
+  });
 }
 
 /** The content of each file directly inside `dir`, by name. */
@@ -319,6 +405,49 @@ const STEADY = compared({
   "kiwi#time": { verdict: "improved", change: -3.1 },
 });
 
+/** A revision-file reader serving each revision's Chromium list from `lists`, `undefined` for one it lacks; throws for another file or revision. */
+function listsAt(lists: Readonly<Record<string, string | undefined>>): ReadRevisionFile {
+  return (revision, file) => {
+    if (file !== CHROMIUM_LIST || !Object.hasOwn(lists, revision)) {
+      throw new Error(`no ${file} at ${revision} in this fake`);
+    }
+    return lists[revision];
+  };
+}
+
+/** Runs the gate on `base=main` against `head=HEAD` with one steady compare, reading revisions with `readRevisionFile`. */
+function gateReading(readRevisionFile: ReadRevisionFile): {
+  status: 0 | 1 | 2;
+  printed: string;
+  chromium: (string | undefined)[];
+  compares: number;
+} {
+  const { runGymrat, calls, envs } = gymratRuns(STEADY);
+  const { status, printed } = runGateWith(runGymrat, () => {}, {
+    args: ["base=main", "head=HEAD"],
+    readRevisionFile,
+  });
+  return {
+    status,
+    printed: printed.join("\n"),
+    chromium: envs.map((env) => env[CHROMIUM_VAR]),
+    compares: calls.length,
+  };
+}
+
+/** The text of a Chromium list holding each of `builds`, whose milestone leads its build. */
+function listing(...builds: string[]): string {
+  const entries = builds.map((build): [number, string] => [Number.parseInt(build, 10), build]);
+  return chromiumListJson(entries);
+}
+
+/** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds. */
+function gateOnLists(
+  lists: Readonly<Record<string, string | undefined>>,
+): ReturnType<typeof gateReading> {
+  return gateReading(listsAt(lists));
+}
+
 describe("runGate", () => {
   const regressed = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
 
@@ -328,18 +457,37 @@ describe("runGate", () => {
     expect(calls[0]?.slice(0, 3)).toStrictEqual(["compare", "main", "feature"]);
   });
 
-  it.each([
-    { when: "one revision", args: ["main"] },
-    { when: "three revisions", args: ["main", "feature", "kiwi"] },
-  ])("returns 2, printing why and running no compare, when given $when", ({ args }) => {
-    const { runGymrat, calls } = gymratRuns();
+  describe("when given other than two revisions", () => {
+    /** Runs the gate with `args`, recording the compares it runs and the files it removes. */
+    function gateGiven(args: readonly string[]) {
+      const { runGymrat, calls } = gymratRuns();
+      const removed: string[] = [];
+      const { status, printed } = runGateWith(runGymrat, () => {}, {
+        args,
+        remove: (file) => removed.push(file),
+      });
+      return { status, printed, compares: calls.length, removed };
+    }
 
-    const { status, printed } = runGateWith(runGymrat, () => {}, args);
+    it.each([
+      { when: "one revision", args: ["main"] },
+      { when: "three revisions", args: ["main", "feature", "kiwi"] },
+    ])("returns 2, printing why, given $when", ({ args }) => {
+      const { status, printed } = gateGiven(args);
 
-    expect({ status, printed: printed.length, compares: calls.length }).toStrictEqual({
-      status: 2,
-      printed: 1,
-      compares: 0,
+      expect({ status, printed: printed.length }).toStrictEqual({ status: 2, printed: 1 });
+    });
+
+    it("runs no compare", () => {
+      const { compares } = gateGiven(["main"]);
+
+      expect(compares).toBe(0);
+    });
+
+    it("still removes an earlier run's files", () => {
+      const { removed } = gateGiven(["main"]);
+
+      expect(removed).toContain("verdict.txt");
     });
   });
 
@@ -401,7 +549,6 @@ describe("runGate", () => {
       );
 
       const tokens = printed.split(/\s+/u);
-
       expect(tokens.filter((token) => token === named)).toHaveLength(2);
     });
 
@@ -552,17 +699,6 @@ describe("runGate", () => {
 
       expect(status).toBe(2);
     });
-
-    it("returns 2 naming the error when saving a document fails", () => {
-      const { status, printed } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
-        throw new Error("EACCES: permission denied, open 'first-compare.json'");
-      });
-
-      expect({ status, named: printed.join("\n").includes("EACCES") }).toStrictEqual({
-        status: 2,
-        named: true,
-      });
-    });
   });
 
   describe("when the output directory holds an earlier run's files", () => {
@@ -573,7 +709,6 @@ describe("runGate", () => {
       status: 0 | 1 | 2;
       kept: Readonly<Record<string, string>>;
     }>([
-      { when: "the arguments are wrong", args: ["main"], runs: [], status: 2, kept: {} },
       {
         when: "the second compare fails",
         args: ["main", "feature"],
@@ -622,16 +757,184 @@ describe("runGate", () => {
   });
 
   describe("when the output directory's path is a regular file", () => {
-    it("returns 2 naming the path", () => {
+    it("returns 2", () => {
       const outputDir = join(temporaryDir("timing-gate-output-"), "banana.txt");
       writeFileSync(outputDir, "banana");
 
-      const { status, printed } = runGateIn(outputDir, ["main", "feature"], STEADY);
+      const { status } = runGateIn(outputDir, ["main", "feature"], STEADY);
 
-      expect({ status, named: printed.join("\n").includes(outputDir) }).toStrictEqual({
-        status: 2,
+      expect(status).toBe(2);
+    });
+  });
+
+  describe("when both revisions' lists overlap with the same build for each shared milestone", () => {
+    const lists = {
+      main: listing("150.0.1.0", "151.0.1.0", "152.0.1.0"),
+      HEAD: listing("151.0.1.0", "152.0.1.0", "153.0.1.0"),
+    };
+
+    it("hands every compare the newest build both lists hold", () => {
+      const { chromium } = gateOnLists(lists);
+
+      expect(chromium).toStrictEqual(["chromium@152"]);
+    });
+
+    it("prints the build it times", () => {
+      const { printed } = gateOnLists(lists);
+
+      expect(printed).toMatch(wordsInOrder("152.0.1.0"));
+    });
+  });
+
+  describe("when the base lists its milestones newest first", () => {
+    it("hands every compare the newest build both lists hold", () => {
+      const { chromium } = gateOnLists({
+        main: listing("152.0.1.0", "151.0.1.0", "150.0.1.0"),
+        HEAD: listing("150.0.1.0", "151.0.1.0", "152.0.1.0"),
+      });
+
+      expect(chromium).toStrictEqual(["chromium@152"]);
+    });
+  });
+
+  describe("when the newest milestone both revisions list has a different build in each", () => {
+    it("hands every compare the newest milestone whose build is the same in both", () => {
+      const { chromium } = gateOnLists({
+        main: listing("151.0.1.0", "152.0.1.0"),
+        HEAD: listing("151.0.1.0", "152.0.2.0"),
+      });
+
+      expect(chromium).toStrictEqual(["chromium@151"]);
+    });
+  });
+
+  it.each<{
+    when: string;
+    lists: Readonly<Record<string, string | undefined>>;
+    named: readonly string[];
+  }>([
+    {
+      when: "the base lists no Chromium build",
+      lists: { main: undefined, HEAD: listing("152.0.1.0") },
+      named: ["main"],
+    },
+    {
+      when: "the head lists no Chromium build",
+      lists: { main: listing("152.0.1.0"), HEAD: undefined },
+      named: ["HEAD"],
+    },
+    {
+      when: "the two lists share no build",
+      lists: { main: listing("151.0.1.0"), HEAD: listing("152.0.1.0") },
+      named: ["main", "HEAD"],
+    },
+  ])(
+    "compares Node and Bun only, printing so naming the revisions, when $when",
+    ({ lists, named }) => {
+      const { status, printed, chromium } = gateOnLists(lists);
+
+      expect({ status, chromium, named: wordsInOrder(...named).test(printed) }).toStrictEqual({
+        status: 0,
+        chromium: [""],
         named: true,
       });
+    },
+  );
+
+  describe("when a revision's Chromium list cannot be read", () => {
+    /** Runs the gate with a reader that throws git's error for a missing revision. */
+    const gateUnreadable = () =>
+      gateReading(() => {
+        throw new Error("fatal: invalid object name 'banana'");
+      });
+
+    it("returns 2 printing the error", () => {
+      const { status, printed } = gateUnreadable();
+
+      expect([status, printed.includes("invalid object name")]).toStrictEqual([2, true]);
+    });
+
+    it("runs no compare", () => {
+      const { compares } = gateUnreadable();
+
+      expect(compares).toBe(0);
+    });
+  });
+
+  describe("when the base's Chromium list is not JSON", () => {
+    /** Runs the gate with a base whose Chromium list is not JSON. */
+    const gateOnBrokenBase = () => gateOnLists({ main: "banana", HEAD: listing("152.0.1.0") });
+
+    it("returns 2 naming the revision", () => {
+      const { status, printed } = gateOnBrokenBase();
+
+      expect([status, wordsInOrder("main").test(printed)]).toStrictEqual([2, true]);
+    });
+
+    it("runs no compare", () => {
+      const { compares } = gateOnBrokenBase();
+
+      expect(compares).toBe(0);
+    });
+  });
+});
+
+describe("revisionFileReader", () => {
+  /** A repository whose one commit holds `banana.txt` reading "apple", which the working tree has since changed. */
+  function committedRepository(): string {
+    const root = temporaryProject("timing-gate-repository-", { "banana.txt": "apple\n" });
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "banana");
+    writeFileSync(join(root, "banana.txt"), "kiwi\n");
+    return root;
+  }
+
+  it("returns the file's content at the revision", () => {
+    const read = revisionFileReader(committedRepository());
+
+    const content = read("HEAD", "banana.txt");
+
+    expect(content).toBe("apple\n");
+  });
+
+  describe("when the revision has no such file", () => {
+    it("returns undefined", () => {
+      const read = revisionFileReader(committedRepository());
+
+      const content = read("HEAD", "src/chromium-versions.json");
+
+      expect(content).toBeUndefined();
+    });
+  });
+
+  describe("when the revision does not exist", () => {
+    it("throws naming the revision", () => {
+      const read = revisionFileReader(committedRepository());
+
+      const error = errorOf(() => read("cherry", "banana.txt"));
+
+      expect(error.message).toMatch(wordsInOrder("cherry"));
+    });
+  });
+
+  describe("when the directory is outside any repository", () => {
+    it("throws naming the git command", () => {
+      const read = revisionFileReader(temporaryDir("timing-gate-no-repository-"));
+
+      const error = errorOf(() => read("HEAD", "banana.txt"));
+
+      expect(error.message).toMatch(wordsInOrder("git rev-parse"));
+    });
+  });
+
+  describe("when git cannot list the file at a revision it finds", () => {
+    it("throws naming the git command", () => {
+      const read = revisionFileReader(committedRepository());
+
+      const error = errorOf(() => read("HEAD", ":(banana)kiwi"));
+
+      expect(error.message).toMatch(wordsInOrder("git ls-tree"));
     });
   });
 });

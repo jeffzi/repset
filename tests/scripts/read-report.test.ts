@@ -4,10 +4,11 @@ import { gzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { readReport } from "../../scripts/read-report.js";
+import { parsedJson, readReport } from "../../scripts/read-report.js";
 import { errorOf } from "../error-of.js";
 import { reportOf } from "../report-results.js";
 import { temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const PROJECT_PREFIX = "read-report-";
 
@@ -48,6 +49,18 @@ describe("readReport", () => {
 
       expect(error.message).toContain("kiwi");
       expect(error.message).toContain(path);
+    });
+  });
+});
+
+describe("parsedJson", () => {
+  describe("when the text is not JSON", () => {
+    it("throws naming the text's source, then the parser's reason", () => {
+      const parseError = errorOf(() => JSON.parse("banana"));
+
+      const error = errorOf(() => parsedJson("banana", "kiwi.json"));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi.json", parseError.message));
     });
   });
 });

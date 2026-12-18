@@ -13,9 +13,11 @@ import {
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
+import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import type { FindRuntime } from "../fake-children.js";
+import { requiresRealBunHere } from "../real-bun.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -156,12 +158,12 @@ function lookupOnce(executable: string): FindRuntime {
   return async (runtime) => {
     if (looked) throw new Error("looked up twice");
     looked = true;
-    return { runtime, executable, version: "1.0.0" };
+    return { runtime: entryRuntime(runtime), executable, version: "1.0.0" };
   };
 }
 
 describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  it("runs a bun child on the bun executable", async () => {
+  it.runIf(requiresRealBunHere())("runs a bun child on the bun executable", async () => {
     const script = join(temporaryDir(DIR_PREFIX), "runtime.mjs");
     writeFileSync(script, 'process.exit(typeof Bun === "undefined" ? 1 : 0);\n');
 
@@ -179,7 +181,7 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
     await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi"));
   });
 
-  it("looks a runtime up once for every child it runs", async () => {
+  it("runs a second child on the first child's lookup, looking the runtime up once", async () => {
     const run = childRunner(lookupOnce(process.execPath));
     const script = exitingScript();
     await run("node", [script], "apple");

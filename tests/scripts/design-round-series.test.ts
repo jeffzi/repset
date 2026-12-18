@@ -1,10 +1,13 @@
-import { readdirSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { triesOf } from "../../scripts/design/contests/count-tables.js";
 import { runRounds } from "../../scripts/design/contests/round-series.js";
 import type { RoundScript } from "../../scripts/design/contests/round-series.js";
+import { idleWorkers } from "../design-series.js";
 import { capturedRun } from "../round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 
@@ -82,6 +85,38 @@ describe("runRounds", () => {
       const kept = await capturedRun({}, (input) => runRounds(script, ["--from", out], input));
 
       expect(kept.status).toBe(0);
+    });
+  });
+
+  describe("when a signal stops the series during a round", () => {
+    it("ends that round's try line in , stopped, so triesOf leaves the try out", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const signals = new EventEmitter();
+      const script: RoundScript<null, "rounds"> = {
+        ...bananaScript([]),
+        takesLoad: true,
+        measure: (_measurement, dir, round) => {
+          writeFileSync(join(dir, `round-${String(round)}.txt`), "kiwi\n");
+          if (round === 2) signals.emit("SIGINT");
+        },
+      };
+
+      await capturedRun({}, (input) =>
+        runRounds(script, ["--rounds", "3", "--load", "2", "--out", out], {
+          ...input,
+          signals,
+          startWorkers: idleWorkers,
+        }),
+      );
+
+      const header = readFileSync(join(out, "header.txt"), "utf8");
+      expect({
+        stopped: header
+          .split("\n")
+          .filter((line) => line.startsWith("# round 2, try"))
+          .map((line) => line.endsWith(", stopped")),
+        tries: triesOf(header).map(({ round }) => round),
+      }).toStrictEqual({ stopped: [true], tries: [1] });
     });
   });
 });

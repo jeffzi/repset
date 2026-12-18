@@ -3,7 +3,6 @@ import { extname, join } from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { startChild as startBuiltChild } from "../dist/children.js";
 import type { ChildRequest } from "../src/child-protocol.js";
 import {
   findRuntime,
@@ -12,6 +11,19 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
+import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
+import {
+  LOOKUP,
+  NAMES_SHORT_TIMEOUT,
+  NODE,
+  onBuiltNode,
+  OUTPUT_TAIL_BYTES,
+  runOn,
+  SHORT_TIMEOUT_MS,
+  STOP_AFTER_MS,
+  stopSoon,
+  timed,
+} from "./child-start.js";
 import { expectConfigError } from "./config-error.js";
 import { errorOf } from "./error-of.js";
 import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
@@ -37,44 +49,14 @@ const THREE_CASES_LISTED = {
   result: { cases: [{ id: "alpha" }, { id: "beta" }, { id: "gamma" }] },
 } as const;
 
-/** How long after a lookup or a child starts its stop signal fires. */
-const STOP_AFTER_MS = 300;
-
-/** The `timeout` of a child that must be killed; the fixtures that hang without output end by themselves after 5 s. */
-const SHORT_TIMEOUT_MS = 1000;
-
 /**
  * The `timeout` of a child that must write before it is killed, long enough for Node to start on a
  * slow machine. The fixtures it kills hang for longer than this plus `RETURN_MARGIN_MS`.
  */
 const AFTER_WRITE_TIMEOUT_MS = 5000;
 
-/** Matches `SHORT_TIMEOUT_MS` as a whole number. */
-const NAMES_SHORT_TIMEOUT = new RegExp(`\\b${String(SHORT_TIMEOUT_MS)}\\b`, "u");
-
-/** The bytes of output the parent keeps. */
-const OUTPUT_TAIL_BYTES = 16 * 1024;
-
 /** The UTF-8 bytes of "€". */
 const EURO_BYTES = 3;
-
-/** A signal that aborts `STOP_AFTER_MS` from now. */
-function stopSoon(): AbortSignal {
-  const controller = new AbortController();
-  setTimeout(() => {
-    controller.abort();
-  }, STOP_AFTER_MS);
-  return controller.signal;
-}
-
-/** How a runtime lookup is bounded when its probe must not be killed. */
-const LOOKUP = { timeout: KILL_AFTER_MS } as const;
-
-const NODE: FoundRuntime = {
-  runtime: "node",
-  executable: process.execPath,
-  version: process.versions.node,
-};
 
 /** A request the fixtures ignore. */
 const ONCE: ChildRequest = { mode: "once", file: FIXTURES, id: "apple" };
@@ -93,14 +75,15 @@ async function startFixture(
   });
 }
 
-/** Runs `start` and returns what it resolved to with the milliseconds it took. */
-async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
-  const started = performance.now();
-  const outcome = await start();
-  return [outcome, performance.now() - started];
-}
-
 const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
+
+const [BUN_MAJOR, BUN_MINOR, BUN_PATCH] = SUPPORTED_VERSIONS.bun.oldest;
+
+/** The oldest Bun repset supports. */
+const OLDEST_BUN = `${BUN_MAJOR}.${BUN_MINOR}.${BUN_PATCH}`;
+
+/** The first release of the Bun major after the newest repset supports. */
+const NEXT_BUN_MAJOR = `${SUPPORTED_VERSIONS.bun.newestMajor + 1}.0.0`;
 
 /** Puts alone on `PATH` an executable `bun` file holding `content`, and returns its path. */
 function executableBun(content: string): string {
@@ -210,14 +193,22 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
           const found = findRuntime("bun", LOOKUP);
 
-          await expectConfigError(found, [`bun ${process.versions.node}`, bun, "1.4.0", "2.0.0"]);
+          await expectConfigError(found, [
+            `bun ${process.versions.node}`,
+            bun,
+            OLDEST_BUN,
+            NEXT_BUN_MAJOR,
+          ]);
         });
       });
 
       describe.runIf(POSIX)("when its version is supported", () => {
         it.each([
-          { why: "a two-digit minor above the minimum's", version: "1.10.0" },
-          { why: "a prerelease that counts as the minimum", version: "1.4.0-canary.1" },
+          {
+            why: "a two-digit minor above the minimum's",
+            version: `${BUN_MAJOR}.${BUN_MINOR + 10}.0`,
+          },
+          { why: "a prerelease that counts as the minimum", version: `${OLDEST_BUN}-canary.1` },
         ])("returns it for $why, $version", async ({ version }) => {
           vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
           const executable = printingBun(version);
@@ -230,16 +221,33 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       describe.runIf(POSIX)("when its version is not supported", () => {
         it.each([
-          { why: "an older major with a higher minor", version: "0.10.0", allow: undefined },
-          { why: "a prerelease of the next major", version: "2.0.0-canary.1", allow: undefined },
-          { why: "an older minor with newer majors allowed", version: "1.3.14", allow: "1" },
+          {
+            why: "an older major with a higher minor",
+            version: `${BUN_MAJOR - 1}.${BUN_MINOR + 10}.0`,
+            allow: undefined,
+          },
+          {
+            why: "a prerelease of the next major",
+            version: `${NEXT_BUN_MAJOR}-canary.1`,
+            allow: undefined,
+          },
+          // An oldest release at minor 0 has no older minor in its major to refuse.
+          ...(BUN_MINOR > 0
+            ? [
+                {
+                  why: "an older minor with newer majors allowed",
+                  version: `${BUN_MAJOR}.${BUN_MINOR - 1}.${BUN_PATCH + 14}`,
+                  allow: "1",
+                },
+              ]
+            : []),
         ])("throws a ConfigError for $why, $version", async ({ version, allow }) => {
           vi.stubEnv(ALLOW_NEWER_MAJOR, allow);
           const executable = printingBun(version);
 
           const found = findRuntime("bun", LOOKUP);
 
-          await expectConfigError(found, [executable, "1.4.0"]);
+          await expectConfigError(found, [executable, OLDEST_BUN]);
         });
       });
 
@@ -314,12 +322,6 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     describe("when PATH holds it on Windows", () => {
-      const original = Object.getOwnPropertyDescriptor(process, "platform");
-
-      afterEach(() => {
-        if (original !== undefined) Object.defineProperty(process, "platform", original);
-      });
-
       it.each([
         {
           why: "a quoted entry whose directory name holds a semicolon",
@@ -338,7 +340,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         vi.stubEnv("PATH", pathTo(dir));
         // The copy reports Node's version, a newer major than any supported Bun.
         vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
-        Object.defineProperty(process, "platform", { value: "win32" });
+        runOn("win32", process.arch);
 
         const found = await findRuntime("bun", LOOKUP);
 
@@ -349,7 +351,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
     describe.runIf(POSIX)("when a PATH entry holds quotes outside Windows", () => {
       it("returns the executable of the directory whose name holds them", async () => {
         const dir = join(
-          temporaryProject("repset-bun-", { '"lime"/bun': "#!/bin/sh\necho 1.4.0\n" }),
+          temporaryProject("repset-bun-", { '"lime"/bun': `#!/bin/sh\necho ${OLDEST_BUN}\n` }),
           '"lime"',
         );
         const executable = join(dir, "bun");
@@ -358,7 +360,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
         const found = await findRuntime("bun", LOOKUP);
 
-        expect(found).toStrictEqual({ runtime: "bun", executable, version: "1.4.0" });
+        expect(found).toStrictEqual({ runtime: "bun", executable, version: OLDEST_BUN });
       });
     });
 
@@ -588,10 +590,7 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("from the built dist/children.js", () => {
     it("starts the built child entry beside it", async () => {
-      const outcome = await startBuiltChild(NODE, LIST, {
-        timeout: KILL_AFTER_MS,
-        nodeImport: "tsx",
-      });
+      const outcome = await onBuiltNode(LIST, "tsx");
 
       expect(outcome).toMatchObject(THREE_CASES_LISTED);
     });

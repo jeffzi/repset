@@ -13,6 +13,9 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task lock-tools` — write the exact version and checksum of every tool in `mise.toml` to
   `mise.lock`, for each platform `Taskfile.yml` lists, taking no release younger than 3 days.
   Arguments after `--` go to `mise lock`; `--bump` raises the versions within their ranges.
+- `task browser` — install the Chromium build the installed playwright-core pins. Milestones after
+  `--` also install the build `src/chromium-versions.json` lists for each, under
+  `~/.cache/puppeteer`. `REPSET_TEST_CHROMIUM=<milestone>` runs the browser tests on that build.
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
 - `task check` — every check; run before committing. Fixing steps rewrite files in place. The
@@ -45,26 +48,30 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task -x timing-gate -- <base> <head>` — compare repset's timings at two revisions with gymrat,
   run from the head checkout. gymrat builds each revision in its own worktree, then alternates their
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and
-  Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8`. All
-  ten time metrics gate, at 12 samples (`gymrat.toml`). Without `-x`, Task replaces every failing
-  status with its own 201. The gate exits 0 when no regression is confirmed, 1 only when the same
-  metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
-  document could not be saved, an earlier run's could not be removed, or the arguments were wrong.
-  `TIMING_GATE_OUTPUT_DIR` names a directory to keep each compare's JSON document in, and the
-  verdict, `pass` or `regressed`, in `verdict.txt`; a run first removes those files of an earlier
-  run. gymrat is not in `mise.toml` or on PyPI: install it with
-  `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
-  `Install gymrat` step of `.github/workflows/ci.yml` pins.
+  Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8` on
+  Node alone. In Chromium they time the three calibrated ones, on the newest milestone whose exact
+  build both revisions' `src/chromium-versions.json` list, which `prepare` in `gymrat.toml`
+  installs; when the two lists share none, Chromium is left out. All 12 time metrics gate, at 12
+  samples (`gymrat.toml`). Without `-x`, Task replaces every failing status with its own 201. The
+  gate exits 0 when no regression is confirmed, 1 only when the same metric regresses in two
+  compares in a row, and 2 when it gives no verdict: gymrat failed, a document could not be saved,
+  an earlier run's could not be removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names
+  a directory to keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in
+  `verdict.txt`; a run first removes those files of an earlier run. gymrat is not in `mise.toml` or
+  on PyPI: install it with `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>`
+  is the one the `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
-  (`dist/child.js`) as a case of the same bench file. It exits 1 when a calibrated reading's timing
-  lasted under its `minTime`, or when repset and the baseline differ significantly in the same
-  direction in both rounds. It takes no arguments.
-- `task check-memory-timing` — build, then compare repset's timings on Node with `--measure time`
-  and with `--measure time,memory,retained`, one run of each in alternating pairs. The memory and
-  retained readings run after timing in the same child, so this checks that they leave its timing
-  alone. It exits 1 when a body's timing with memory and retained measured differs significantly
-  from its timing alone, in the same direction, in both rounds.
+  (`dist/child.js`) as a case of the same bench file, and in Chromium on Playwright's build, through
+  the page entry (`dist/page.js`). Chromium runs the calibrated scenarios only. It exits 1 when a
+  calibrated reading's timing lasted under its `minTime`, or when repset and the baseline differ
+  significantly in the same direction in both rounds. It takes no arguments.
+- `task check-memory-timing` — build, then compare repset's timings on Node and in Chromium with
+  `--measure time` and with `--measure time,memory,retained`, one run of each in alternating pairs.
+  A Chromium milestone after `--` runs on that milestone's build instead of Playwright's. The memory
+  and retained readings run after timing in the same child, so this checks that they leave its
+  timing alone. It exits 1 when a body's timing with memory and retained measured differs
+  significantly from its timing alone, in the same direction, in both rounds.
 
 ## Timing checks
 
@@ -78,9 +85,18 @@ failed. At 12 samples a calibrated metric's median detectable change is about 1 
 one-call metric's about 5 to 10%. The worst single compare could detect only 9.9% calibrated and
 14.6% one-call, so a one-call slowdown of 10% or more can still pass.
 
+Chromium's three metrics were calibrated by 12 more runs, on AMD EPYC 7763, 9V45 and 9V74 and Intel
+Xeon Platinum 8573C, 6975P-C and Platinum 8370C runners. No run read `regressed`; one first compare
+read a false regression on Chromium's `inlined8`, and the second compare cleared it. A Chromium
+metric's median detectable change is about 2 to 5% per CPU, and the worst single compare could
+detect 7.4%. Bun does not time `inlined8`: its body is too short for repset's optimized-away check
+to tell from an empty one. Neither the gate nor the accuracy check times Chromium at one call per
+sample: a page's clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric
+could never move.
+
 The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
-after a Node or Bun bump, after a change to the gated bodies, scenarios or sample count, and when a
-runner reports a CPU model other than those three.
+after a Node, Bun or playwright-core bump, after a change to the gated bodies, scenarios or sample
+count, and when a runner reports a CPU model other than those six.
 
 `task check-timing-accuracy` audits whether repset's readings are right at all: run it alone on a
 quiet machine. CI runs it but never fails on it, since a shared runner's noise can tip it either
@@ -114,17 +130,34 @@ request, it runs the test suite on:
 - the Node and Bun that `mise.lock` pins after the update;
 - the newest prerelease of the next Node major, when there is one, with the pinned Bun.
 
+repset supports the Chromium milestones from the one that was Chrome's newest stable release a year
+ago to the one the installed playwright-core pins. Two files hold that window, and the same weekly
+run writes both into the pull request: `package.json` pins playwright-core to its newest release,
+and `scripts/chromium-versions.ts` then rewrites `src/chromium-versions.json` with each milestone's
+build and the platforms it has a headless shell for. Never edit that list by hand. The run then
+tests every listed milestone with the browser tests, and runs `task check-memory-timing` on
+Playwright's build and on the oldest listed milestone.
+
 It comments the results on the pull request. It never merges: approve the pull request's CI run,
 review it, then merge. A manual run on another branch only tests that branch.
 
-The workflow keeps at most one issue open, titled "repset needs a change for a Node or Bun version".
-It replaces the issue's text every week, and closes the issue when nothing needs a change. Read its
-text by line:
+The workflow keeps at most one issue open, titled "repset needs a change for a Node or Bun version",
+whose text also covers Chromium. It replaces the issue's text every week, and closes the issue when
+nothing needs a change. Read its text by line:
 
 - A version marked `failed` links its job. Fix what failed before you merge the pull request. When
   the line says it does not block the pull request, the next Node major broke something: fix it
   before that major is stable.
 - `Released, but not supported by repset yet` names a stable major to add.
+- A `Chromium <milestone>` line marked `failed` names a milestone whose browser tests broke.
+  Reproduce it with `task browser -- <milestone>`, then
+  `REPSET_TEST_CHROMIUM=<milestone> npx vitest run tests/chromium/browser.test.ts`.
+- A `Memory timing on Chromium <milestone>` line marked `failed` names a milestone whose
+  memory-timing check broke: reproduce it with `task browser -- <milestone>`, then
+  `task check-memory-timing -- <milestone>`. `Memory timing on Playwright's Chromium` runs the same
+  check on Playwright's build: reproduce it with `task check-memory-timing`.
+- Fix a failed Chromium line before you merge: the milestone stays supported until it leaves the
+  window.
 - A line about the dependency update, or about versions that could not be listed, links the workflow
   run: fix the job that failed there.
 
@@ -195,6 +228,10 @@ never here.
 
 ## Project layout
 
+- The page entry, `src/page.ts`, runs a request in a Chromium page, as the child entry,
+  `src/child.ts`, runs one in a child process. `src/chromium/page-server.ts` serves it and the
+  benchmark file to the page, and `src/chromium/browser.ts` drives the browser from the parent. Only
+  `src/children.ts` imports `src/chromium/`; fallow's `boundaries` enforce it.
 - The generic-helpers module is `src/utils.ts`. The measure modules import it and load in a browser
   page, so code that needs a Node built-in goes to its home under the shared-code rule instead.
 - Tests, files under `scripts/`, and the package entries (the modules `package.json` `exports` and

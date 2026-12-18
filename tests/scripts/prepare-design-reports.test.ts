@@ -226,7 +226,7 @@ describe("prepareDesignReports", () => {
     it.each([
       { when: "no set", args: [] },
       { when: "two sets", args: [SET, "apple"] },
-    ])("returns 2 and changes nothing given $when", ({ args }) => {
+    ])("returns 2, leaving every file as it was, given $when", ({ args }) => {
       const reportsDir = reportsWith({ [REPORT]: COMPACT });
       const before = textsIn(reportsDir);
 
@@ -238,7 +238,7 @@ describe("prepareDesignReports", () => {
       });
     });
 
-    it("returns 2 and changes nothing given a plain file", () => {
+    it("returns 2, leaving every file as it was, given a plain file", () => {
       const reportsDir = temporaryProject("prepare-design-reports-", {
         "README.md": "# reports\n",
         [`${SET}/m2-light/report.json`]: COMPACT,

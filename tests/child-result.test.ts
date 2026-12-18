@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
-import { readResult } from "../src/child-result.js";
+import { checkResult, readResult } from "../src/child-result.js";
 import { errorOf } from "./error-of.js";
 import {
   failureLine,
@@ -311,6 +311,19 @@ describe("readResult", () => {
       const result = readResult(written, LIST);
 
       expect(result).toStrictEqual(expect.stringMatching(/\{"status":"ok","pear":"x{177}$/u));
+    });
+  });
+});
+
+describe("checkResult", () => {
+  describe("when JSON cannot quote the value", () => {
+    it.each([
+      { label: "a bigint", value: 7n, quoted: "7n" },
+      { label: "a function", value: () => 1, quoted: "a function" },
+    ])("names $label", ({ value, quoted }) => {
+      const result = checkResult(value, ONCE);
+
+      expect(result).toStrictEqual(expect.stringMatching(new RegExp(`: ${quoted}$`, "u")));
     });
   });
 });

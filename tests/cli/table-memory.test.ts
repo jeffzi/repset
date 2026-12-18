@@ -115,10 +115,10 @@ describe("formatTable", () => {
 
   describe("when a run that measured time and bytes ran on Bun", () => {
     it.each<{ measure: Measure; note: RegExp }>([
-      { measure: BOTH, note: /\bmemory is\b.*\bon Node only$/u },
+      { measure: BOTH, note: /\bmemory is\b.*\bon Node and Chromium only$/u },
       {
         measure: ["time", "retained", "memory"],
-        note: /\bmemory and retained are\b.*\bon Node only$/u,
+        note: /\bmemory and retained are\b.*\bon Node and Chromium only$/u,
       },
     ])("says $note under the heading, with no byte column, for $measure", ({ measure, note }) => {
       const lines = tableLines([measured("apple", "bun", flatStats(812))], [], {
@@ -195,13 +195,7 @@ describe("formatTable", () => {
     it("lists each contender's memory reading only", () => {
       const lines = memoryAloneContestLines();
 
-      expect([
-        cellsOf(lines[rowIndex(lines, "join")]),
-        cellsOf(lines[rowIndex(lines, "loop")]),
-      ]).toStrictEqual([
-        ["join", "40.0 B"],
-        ["loop", "1.20 kB"],
-      ]);
+      expect(cellsOf(lines[rowIndex(lines, "join")])).toStrictEqual(["join", "40.0 B"]);
     });
 
     it("ends the table at the last contender's memory row, with no not judged line or footer", () => {

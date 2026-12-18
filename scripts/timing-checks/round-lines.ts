@@ -2,6 +2,7 @@
  * The layout the timing checks share for a judged round: its summary line, then one line per pair.
  */
 import { valueAt } from "../../src/utils.js";
+import { signedPercent } from "../percent.js";
 import type { JudgedRound, RoundSummary } from "./verdict.js";
 
 /**
@@ -12,11 +13,6 @@ import type { JudgedRound, RoundSummary } from "./verdict.js";
  */
 function formatSigned(value: number): string {
   return `${value >= 0 ? "+" : ""}${value.toFixed(2)}`;
-}
-
-/** Formats a fraction as a signed percent with two decimals. */
-function formatSignedPercent(fraction: number): string {
-  return `${formatSigned(fraction * 100)}%`;
 }
 
 function roundLabel(roundIndex: number): string {
@@ -72,7 +68,7 @@ function summaryLine(
   const relativeMean = summary.meanDifference / summary.baselineMedian;
   return scenarioLine(
     name,
-    `${roundLabel(roundIndex)} round  ${sides.baseline} ${summary.baselineMedian.toFixed(1)} ns  ${sides.repset} ${summary.repsetMedian.toFixed(1)} ns  gap ${formatSignedPercent(summary.gap)}  mean diff ${formatSigned(summary.meanDifference)} ns (${formatSignedPercent(relativeMean)})  p=${summary.pValue.toFixed(4)}`,
+    `${roundLabel(roundIndex)} round  ${sides.baseline} ${summary.baselineMedian.toFixed(1)} ns  ${sides.repset} ${summary.repsetMedian.toFixed(1)} ns  gap ${signedPercent(summary.gap)}  mean diff ${formatSigned(summary.meanDifference)} ns (${signedPercent(relativeMean)})  p=${summary.pValue.toFixed(4)}`,
   );
 }
 

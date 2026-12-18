@@ -14,14 +14,16 @@ import { isRecord, property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import {
   type Behavior as BehaviorOf,
+  errorNames,
   keptLineOf,
   keptLinesIn,
   type Machine,
-  errorNames,
   processAt,
   processesOf,
   processRun,
+  reversedOrders,
   thirdThrows,
+  variantOrders,
   writingEnd,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -149,17 +151,15 @@ describe("runMemoryPassVariants", () => {
     it("alternates the variants' order by round, for each body and timing", async () => {
       const run = await variantsRun(["--measure", "collection", "--rounds", "3"]);
 
-      const { body, timing } = processAt(run.processes, 1);
-      const orders = [1, 2, 3].map((round) =>
-        processesOf(run.processes, round)
-          .filter((process) => process.body === body && process.timing === timing)
-          .map(({ variant }) => variant),
+      const [first = {}, ...later] = variantOrders(
+        run.processes,
+        3,
+        (process) => `${process.body} ${process.timing}`,
       );
-      const [first = []] = orders;
-      expect({ variants: new Set(first).size, orders }).toStrictEqual({
-        variants: 2,
-        orders: [first, first.toReversed(), first],
-      });
+      expect({
+        variants: [...new Set(Object.values(first).map((variants) => new Set(variants).size))],
+        later,
+      }).toStrictEqual({ variants: [2], later: [reversedOrders(first), first] });
     });
 
     it("prints the processes, the calls they ended at, those under 64, the flagged pairs and the median bytes", async () => {
@@ -383,6 +383,7 @@ describe("runMemoryPassVariants", () => {
     it("keeps a process whose result lacks what its pass cost as failed", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const { reading, callsPerSample, flaggedPairs } = READ_STEADY;
+
       const measured = await variantsRun(
         [...READING, "--rounds", "1", "--out", out],
         writingFor(
@@ -392,11 +393,11 @@ describe("runMemoryPassVariants", () => {
           READ_STEADY,
         ),
       );
+
       const failed = measured.processes.find(
         (process) =>
           process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
       );
-
       expect(
         failed === undefined ? undefined : keptLineOf(out, failed, PROCESS_KEYS),
       ).toStrictEqual(

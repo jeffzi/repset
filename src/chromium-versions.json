@@ -1,0 +1,92 @@
+[
+  {
+    "milestone": 143,
+    "build": "143.0.7499.192",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 144,
+    "build": "144.0.7559.133",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 145,
+    "build": "145.0.7632.117",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 146,
+    "build": "146.0.7680.165",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 147,
+    "build": "147.0.7727.117",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 148,
+    "build": "148.0.7778.178",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 149,
+    "build": "149.0.7827.155",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 150,
+    "build": "150.0.7871.124",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 151,
+    "build": "151.0.7922.138",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 152,
+    "build": "152.0.7977.82",
+    "platforms": ["linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 153,
+    "build": "153.0.8010.52",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 154,
+    "build": "154.0.8037.92",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 155,
+    "build": "155.0.8059.84",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 156,
+    "build": "156.0.8078.80",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 157,
+    "build": "157.0.8103.78",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 158,
+    "build": "158.0.8127.107",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 159,
+    "build": "159.0.8154.59",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  },
+  {
+    "milestone": 160,
+    "build": "160.0.8195.19",
+    "platforms": ["linux-arm64", "linux64", "mac-arm64", "mac-x64", "win32", "win64"]
+  }
+]

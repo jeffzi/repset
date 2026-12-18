@@ -3,7 +3,7 @@
  * counts them by kind.
  */
 
-import { property } from "../utils.js";
+import { nextTurn, property } from "../utils.js";
 
 /**
  * `detail.kind` values of a Node `gc` performance entry for a young-generation collection: a
@@ -76,13 +76,6 @@ export function observeCollections(): CollectionObserver | undefined {
       observer.disconnect();
     },
   };
-}
-
-/** Resolves after one `setTimeout(0)` turn of the event loop, so pending native callbacks have run. */
-function nextTurn(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 }
 
 /**

@@ -3,8 +3,13 @@ import { afterEach, beforeEach } from "vitest";
 import type { MemoryProbe } from "../src/child.js";
 import type { CollectionDetector, SampleReading } from "../src/measure/memory-pairs.js";
 
+/** Memory record 12's band for a body of `bytes` per call: 8 bytes, or 0.2 % of the size if larger. */
+export function band(bytes: number): number {
+  return Math.max(8, bytes * 0.002);
+}
+
 /** The slot where the `lifecycle.ts` and `contest.ts` child fixtures record each callback they run. */
-export const CALLS = Symbol.for("repset.child-calls");
+const CALLS = Symbol.for("repset.child-calls");
 
 /** Installs an empty call list before each test of the calling file and removes it after. */
 export function useCallList(): void {

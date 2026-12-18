@@ -4,7 +4,6 @@
  * failure a child or a page leaves when it gave none.
  */
 import type {
-  ChildError,
   ChildPhase,
   ChildRequest,
   Failed,
@@ -37,10 +36,7 @@ export interface Captured {
   readonly output: string;
 }
 
-export interface ChildFailed extends Captured {
-  readonly status: "failed";
-  readonly error: ChildError;
-}
+export type ChildFailed = Failed & Captured;
 
 /**
  * How the child process ended: stopped by the caller's signal, killed at its `timeout` in

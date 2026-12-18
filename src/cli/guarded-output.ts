@@ -78,14 +78,13 @@ export function guardOutput(
   return {
     output: {
       write: (text) => {
-        if (failure !== undefined) return false;
+        if (failure !== undefined) return;
         pending = new Promise((done) => {
           stream.write(text, (error) => {
             if (error !== undefined && error !== null) fail(error);
             done();
           });
         });
-        return true;
       },
       // Getters, not copies: a terminal's width changes as it is resized, and the live progress
       // line is cut to the width at each redraw.

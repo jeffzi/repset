@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { realpath as realpathCallback, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -500,13 +501,8 @@ async function answer(
 export async function startPageServer(options: PageServerOptions): Promise<PageServer> {
   const tools = await moduleTools();
   const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, LOOPBACK, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
+  server.listen(0, LOOPBACK);
+  await once(server, "listening");
   let site: Site;
   try {
     const address: AddressInfo | string | null = server.address();
@@ -531,12 +527,7 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
 
 /** Closes `server` and ends its open connections, as `PageServer.close` says. */
 async function stop(server: Server): Promise<void> {
-  const closed = new Promise<void>((resolve, reject) => {
-    server.close((error) => {
-      if (error === undefined) resolve();
-      else reject(error);
-    });
-  });
+  const closed = promisify(server.close.bind(server))();
   const listening = listeningServers();
   server.closeAllConnections();
   await closed;

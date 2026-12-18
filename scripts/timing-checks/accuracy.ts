@@ -19,7 +19,9 @@
  * - Warmup count: in calibrated scenarios, repset's grows from 1 call. The baseline warms up at the
  *   final count from the start.
  * - Timed function: repset calls `sharedStateSample` once per sample and keeps `fn`'s return value.
- *   The baseline calls `timeBare` once, with both loops inline.
+ *   The baseline calls `timeBare` once. Under Node and Bun both its loops stay inline there. In a
+ *   Chromium page it calls its own sample function once per sample, as repset does: with both
+ *   loops in one call, V8's Maglev OSR code inlined the body into the timed loop and read slow.
  * - Who starts the process: repset's parent starts repset's child, after a separate listing child.
  *   This check starts the baseline with `spawnSync`, or on Chromium with repset's `startChild`.
  * - On Chromium the baseline's page loads a generated module first, which defines the `process`

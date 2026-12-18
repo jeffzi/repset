@@ -11,6 +11,7 @@ import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
 import { trappedProxy } from "../thrown-values.js";
+import { wordsInOrder } from "../words-in-order.js";
 import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
 import { STEP_MS } from "./stepped-clock.js";
 
@@ -795,13 +796,14 @@ describe("measure", () => {
       expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
     });
 
-    it("fails a run at a fixed count whose empty body reads 0 ns while its body reads above 0 in phase child, naming the zero reading", async () => {
-      const { benchmark, now } = stillForEmptyTiming(300);
+    it("fails a run at a fixed count whose empty body reads 0 ns while its body reads above 0 in phase child, naming the zero reading, the body's reading and the count", async () => {
+      const bodySteps = 300;
+      const { benchmark, now } = stillForEmptyTiming(bodySteps);
 
-      const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+      const error = await failure(measure(benchmark, { now, callsPerSample: 3 }));
 
       expect(error.phase).toBe("child");
-      expect(error.message).toMatch(/(?<![\d.])0(?![\d.])/);
+      expect(error.message).toMatch(wordsInOrder(0, bodySteps * STEP_MS * 1e6, 3));
     });
 
     it("fails a run at a fixed count whose empty body and body both read 0 ns in phase optimized-away", async () => {

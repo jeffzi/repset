@@ -343,7 +343,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        named: series.stderr.some((text) => text.includes("SIGTERM")),
+        named: errorNames(series.stderr, "SIGTERM"),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
@@ -367,7 +367,7 @@ describe("runSeries", () => {
 
       expect({
         status: series.status,
-        named: series.stderr.some((text) => text.includes("banana")),
+        named: errorNames(series.stderr, "banana"),
       }).toStrictEqual({ status: 2, named: true });
     });
   });
@@ -485,7 +485,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        named: series.stderr.some((text) => text.includes(out)),
+        named: errorNames(series.stderr, out),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
@@ -660,7 +660,7 @@ describe("runSeries", () => {
 
       expect({
         status: series.status,
-        named: series.stderr.some((text) => text.includes("banana.bench.ts: no such file")),
+        named: errorNames(series.stderr, "banana.bench.ts: no such file"),
         files: runFilesIn(out),
         setAside: setAsideIn(out),
       }).toStrictEqual({ status: 2, named: true, files: [], setAside: true });

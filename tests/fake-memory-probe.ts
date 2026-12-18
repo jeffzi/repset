@@ -9,7 +9,7 @@ export function band(bytes: number): number {
 }
 
 /** The slot where the `lifecycle.ts` and `contest.ts` child fixtures record each callback they run. */
-export const CALLS = Symbol.for("repset.child-calls");
+const CALLS = Symbol.for("repset.child-calls");
 
 /** Installs an empty call list before each test of the calling file and removes it after. */
 export function useCallList(): void {

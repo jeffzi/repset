@@ -231,11 +231,16 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
             version: `${NEXT_BUN_MAJOR}-canary.1`,
             allow: undefined,
           },
-          {
-            why: "an older minor with newer majors allowed",
-            version: `${BUN_MAJOR}.${BUN_MINOR - 1}.${BUN_PATCH + 14}`,
-            allow: "1",
-          },
+          // An oldest release at minor 0 has no older minor in its major to refuse.
+          ...(BUN_MINOR > 0
+            ? [
+                {
+                  why: "an older minor with newer majors allowed",
+                  version: `${BUN_MAJOR}.${BUN_MINOR - 1}.${BUN_PATCH + 14}`,
+                  allow: "1",
+                },
+              ]
+            : []),
         ])("throws a ConfigError for $why, $version", async ({ version, allow }) => {
           vi.stubEnv(ALLOW_NEWER_MAJOR, allow);
           const executable = printingBun(version);

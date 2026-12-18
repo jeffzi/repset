@@ -64,7 +64,7 @@ jobs:
         run: |
           oldest=$(mise exec -- node -p "Math.min(...require('./src/chromium-versions.json').map(({ milestone }) => milestone))")
           task browser -- "$oldest"
-          REPSET_TEST_CHROMIUM="$oldest" mise exec -- npx vitest run tests/chromium.test.ts
+          REPSET_TEST_CHROMIUM="$oldest" mise exec -- npx vitest run tests/chromium/browser.test.ts
 
   # The three timing checks share one job, one after the other, so no two measuring processes ever
   # run at once. The timing gate fails a pull request whose repset reads slower than its base

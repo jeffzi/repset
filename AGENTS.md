@@ -151,7 +151,7 @@ nothing needs a change. Read its text by line:
 - `Released, but not supported by repset yet` names a stable major to add.
 - A `Chromium <milestone>` line marked `failed` names a milestone whose browser tests broke.
   Reproduce it with `task browser -- <milestone>`, then
-  `REPSET_TEST_CHROMIUM=<milestone> npx vitest run tests/chromium.test.ts`.
+  `REPSET_TEST_CHROMIUM=<milestone> npx vitest run tests/chromium/browser.test.ts`.
 - A `Memory timing on Chromium <milestone>` line marked `failed` names a milestone whose
   memory-timing check broke: reproduce it with `task browser -- <milestone>`, then
   `task check-memory-timing -- <milestone>`. `Memory timing on Playwright's Chromium` runs the same

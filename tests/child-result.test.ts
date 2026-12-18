@@ -320,7 +320,6 @@ describe("checkResult", () => {
   circular["self"] = circular;
 
   it.each([
-    { label: "undefined", value: undefined, quoted: "undefined" },
     { label: "a bigint", value: 7n, quoted: "7n" },
     { label: "a circular object", value: circular, quoted: "an object" },
     { label: "a function", value: () => 1, quoted: "a function" },

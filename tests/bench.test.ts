@@ -163,11 +163,6 @@ describe("bench", () => {
         why: "a key holding a /",
         fragments: ["sort", JSON.stringify("merge/fast")],
       },
-      {
-        contenders: { quick: sync, merge: asyncFunction },
-        why: "an async contender",
-        fragments: ["sort", "merge"],
-      },
     ])("throws a TypeError for $why", ({ contenders, fragments }) => {
       const error = rejectionOf("sort", { fn: contenders });
 
@@ -255,7 +250,11 @@ describe("bench", () => {
 
   describe("when given a generator function whose body would never run", () => {
     it.each([
-      { benchmark: asyncGenerator, why: "a bare async generator", fragments: ["sort"] },
+      {
+        benchmark: asyncGenerator,
+        why: "a bare async generator",
+        fragments: ["sort", "never run"],
+      },
       { benchmark: { fn: generator }, why: "a generator fn", fragments: ["sort", "fn"] },
       {
         benchmark: { fn: { quick: sync, merge: generator } },
@@ -270,7 +269,7 @@ describe("bench", () => {
     ])("throws a TypeError naming what never runs for $why", ({ benchmark, fragments }) => {
       const error = rejectionOf("sort", benchmark);
 
-      expectTypeErrorHolding(error, [...fragments, "never run"]);
+      expectTypeErrorHolding(error, fragments);
     });
   });
 

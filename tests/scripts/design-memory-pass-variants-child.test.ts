@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sampledHeapReading } from "../../dist/child.js";
-import { type Case, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
+import { type Case, collectGarbage, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
 import type { CollectionDetector } from "../../dist/measure/memory-pairs.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
@@ -22,6 +22,13 @@ const NO_COLLECTION = "no-collection";
 
 /** The fill that allocates no filler bytes before each sample. */
 const NO_FILL = "0";
+
+/** The collections repset's forced collection makes, logged by running it on a logging collector. */
+function repsetCollections(): string[] {
+  const collections: string[] = [];
+  collectGarbage(loggingCollector(collections));
+  return collections;
+}
 
 /** A detector builder whose detectors' `stop` returns `counts` in turn, across all it builds. */
 function detectorCounting(counts: readonly number[]): () => Promise<CollectionDetector> {
@@ -54,7 +61,7 @@ describe("countingFlaggedPairs", () => {
 
 describe("settingsOf", () => {
   it.each([
-    { variant: REPSET, collected: ["minor", "full"] },
+    { variant: REPSET, collected: repsetCollections() },
     { variant: NO_COLLECTION, collected: [] },
   ])(
     "collects before a sample of the collection pass as $collected for $variant",
@@ -75,7 +82,7 @@ describe("settingsOf", () => {
 
     expect({ startCalls: settings.startCalls, collections }).toStrictEqual({
       startCalls: 8,
-      collections: ["minor", "full"],
+      collections: repsetCollections(),
     });
   });
 

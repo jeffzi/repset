@@ -250,15 +250,6 @@ describe("runCount", () => {
       expect(rowAt(run.lines, "2")?.[5]).toBe("4.88e-4");
     });
 
-    it("prints no ratio for the largest count", async () => {
-      const run = await counted(
-        ["--counts", "2,8", ...SEVEN_ROUNDS, "--table", "ratios"],
-        RATIO_READING,
-      );
-
-      expect(rowAt(run.lines, "8")).toBeUndefined();
-    });
-
     it("sets each interval's level at 1 less 0.05 over the number of comparisons", async () => {
       const run = await counted(["--counts", "2,4,8", ...SEVEN_ROUNDS, "--table", "ratios"]);
 

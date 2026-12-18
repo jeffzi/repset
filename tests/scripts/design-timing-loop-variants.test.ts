@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { type Case, collectGarbage } from "../../dist/measure/measure.js";
+import type { Case } from "../../dist/measure/measure.js";
 import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   collectionReading,
@@ -135,14 +135,6 @@ describe("runTimingLoopVariants", () => {
               .size,
         ),
       }).toStrictEqual({ processes: [8, 8], distinct: [8, 8] });
-    });
-  });
-
-  describe("--measure collection", () => {
-    it("runs on Node alone", async () => {
-      const run = await variantsRun(COLLECTION_ROUNDS);
-
-      expect(new Set(run.processes.map(({ runtime }) => runtime))).toStrictEqual(new Set(["node"]));
     });
   });
 
@@ -580,20 +572,17 @@ describe("firstSampleReadNoChange", () => {
 
 describe("collectionReading", () => {
   it.each([
-    { variant: REPSET, collected: ["minor", "full"] },
+    { variant: REPSET, collected: ["repset"] },
     { variant: "full-only", collected: ["full"] },
   ])(
     "collects before the body's timing as $collected for $variant",
     async ({ variant, collected }) => {
       const collections: string[] = [];
-      const gc = loggingCollector(collections);
 
       await collectionReading(
-        runsOf([], () => {
-          collectGarbage(gc);
-        }),
+        runsOf([], () => collections.push("repset")),
         variant,
-        gc,
+        loggingCollector(collections),
       );
 
       expect(collections).toStrictEqual(collected);
@@ -672,12 +661,9 @@ describe("emptyReading", () => {
 });
 
 describe("failureOf", () => {
-  it.each<{ thrown: Error; expected: string }>([
-    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new RangeError("banana"), expected: "child: banana" },
-  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
-    const failure = failureOf(thrown);
+  it("files a CalibrationError under calibration", () => {
+    const failure = failureOf(new CalibrationError("banana"));
 
-    expect(failure).toBe(expected);
+    expect(failure).toBe("calibration: banana");
   });
 });

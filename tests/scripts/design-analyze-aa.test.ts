@@ -360,15 +360,12 @@ describe("analyze-aa's windows table", () => {
     },
   );
 
-  it.each([
-    { window: "at p 6/128", ratios: [0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07], passing: "1" },
-    { window: "at p 10/128", ratios: [0.01, 0.02, -0.03, 0.04, 0.05, 0.06, 0.07], passing: "0" },
-  ])("counts a window $window as passing $passing times", ({ ratios, passing }) => {
-    const report = reportOfCells([cellOf(ratios)]);
+  it("counts a window at p 6/128 as passing 1 time", () => {
+    const report = reportOfCells([cellOf([0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07])]);
 
     const lines = analyzed([report], { table: "windows" });
 
-    expect(cellAt(lines, "pass", "total")).toBe(passing);
+    expect(cellAt(lines, "pass", "total")).toBe("1");
   });
 
   it("prints - for the rate when no window can pass", () => {

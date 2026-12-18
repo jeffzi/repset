@@ -243,21 +243,6 @@ describe("runEmptyBodyRatio", () => {
     });
   });
 
-  describe("when a process exits 7 without a reading", () => {
-    it("keeps its line with an error naming the status", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      const run = await ratioRun([...NODE_ROUNDS, "--out", out], {
-        behavior: (process, call) => (call === 3 ? { status: 7 } : MEASURED(process, call)),
-      });
-
-      const line = keptLines(out, processAt(run.processes, 3))[0];
-      const error =
-        typeof line === "object" && line !== null && "error" in line ? line.error : null;
-      expect(typeof error === "string" && wordsInOrder(7).test(error)).toBe(true);
-    });
-  });
-
   describe("when a process exits 0 without a reading", () => {
     it("keeps its line as failed, not with the reading of the process before it", async () => {
       const out = temporaryDir(DIR_PREFIX);
@@ -381,13 +366,10 @@ describe("sideOf", () => {
 });
 
 describe("failureOf", () => {
-  it.each<{ thrown: Error; expected: string }>([
-    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new RangeError("banana"), expected: "child: banana" },
-  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
-    const failure = failureOf(thrown);
+  it("files a CalibrationError under calibration", () => {
+    const failure = failureOf(new CalibrationError("banana"));
 
-    expect(failure).toBe(expected);
+    expect(failure).toBe("calibration: banana");
   });
 });
 

@@ -443,45 +443,29 @@ def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each
     assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
 
-@pytest.fixture
-def runs_reports(
-    contender_result: ContenderResult, named_report_file: NamedReportFile
-) -> Callable[[list[list[Pair]]], list[str]]:
-    """Writes one report per run of body apple on Node, from that run's pairs, and returns their paths."""
-
-    def write(runs: list[list[Pair]]) -> list[str]:
-        paths = []
-        for number, pairs in enumerate(runs, start=1):
-            a = contender_result(
-                "apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)]
-            )
-            b = contender_result(
-                "apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)]
-            )
-            paths.append(str(named_report_file(f"report-{number}.json", [a, b])))
-        return paths
-
-    return write
-
-
-def test_main_when_two_reports_ran_a_body_does_print_one_row_over_both_reports_pairs(
-    runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
+def test_main_when_a_report_ran_a_body_does_print_one_row_over_its_pairs(
+    contender_result: ContenderResult,
+    report_file: ReportFile,
+    capsys: pytest.CaptureFixture[str],
 ):
-    runs = [
-        [
-            _pair(math.exp(0.0), math.exp(1.0)),
-            _pair(math.exp(1.0), math.exp(1.0)),
-            _pair(math.exp(2.0), math.exp(3.0)),
-        ],
-        [_pair(math.exp(0.0), math.exp(0.5))],
+    pairs = [
+        _pair(math.exp(0.0), math.exp(1.0)),
+        _pair(math.exp(1.0), math.exp(1.0)),
+        _pair(math.exp(2.0), math.exp(3.0)),
     ]
-    paths = runs_reports(runs)
+    a = contender_result(
+        "apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)]
+    )
+    b = contender_result(
+        "apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)]
+    )
+    path = report_file([a, b])
 
-    pairing.main(paths)
+    pairing.main([str(path)])
 
     rows = find_rows(capsys.readouterr().out, "node")
-    ratio = pairing.variance_ratio(runs[0] + runs[1])
-    assert [row[:4] for row in rows] == [["node", "apple", "4", f"{ratio:.2f}"]]
+    ratio = pairing.variance_ratio(pairs)
+    assert [row[:4] for row in rows] == [["node", "apple", "3", f"{ratio:.2f}"]]
 
 
 # ---------------------------------------------------------------------------

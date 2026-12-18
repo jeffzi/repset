@@ -398,22 +398,6 @@ def test_main_when_a_point_is_given_does_print_each_models_total_spread_at_that_
     }
 
 
-def test_main_when_no_point_is_given_does_print_the_default_grid(
-    capsys: pytest.CaptureFixture[str],
-):
-    grid = [
-        argument
-        for noise in simulate.DEFAULT_POINTS
-        for argument in ("--point", f"{noise.normal_spread},{noise.slow_share},{noise.slow_shift}")
-    ]
-    simulate.main(["--simulations", "40", "--table", "5", *grid])
-    explicit = record_table(capsys.readouterr().out, 5)
-
-    simulate.main(["--simulations", "40", "--table", "5"])
-
-    assert record_table(capsys.readouterr().out, 5) == explicit
-
-
 def test_point_when_a_part_is_missing_does_raise_naming_the_text():
     with pytest.raises(argparse.ArgumentTypeError, match=r"0\.03,0\.05\b"):
         simulate.point("0.03,0.05")

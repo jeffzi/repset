@@ -131,7 +131,7 @@ export const CONFIG_NAMES: readonly string[] = [
 ];
 
 /** The largest delay a Node timer keeps; a larger one fires after 1 ms. */
-const MAX_TIMEOUT = 2_147_483_647;
+export const MAX_TIMEOUT = 2_147_483_647;
 
 /** The patterns that pick the benchmark files when no option sets `include`. */
 export const DEFAULT_INCLUDE: readonly string[] = ["**/*.bench.{ts,mts,js,mjs}"];

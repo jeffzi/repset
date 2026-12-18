@@ -28,7 +28,7 @@ import {
   SAMPLING,
 } from "../heap-profile.js";
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
-import { ConfigError } from "../options.js";
+import { ConfigError, MAX_TIMEOUT } from "../options.js";
 import { OutputTail } from "../output-tail.js";
 import { packageVersion } from "../run.js";
 import { describe, thrownMessage } from "../utils.js";
@@ -212,7 +212,8 @@ const LAUNCH_GRACE_MS = 1000;
 const disconnections = new WeakMap<Browser, Promise<void>>();
 
 /**
- * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds.
+ * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds,
+ * or after {@link MAX_TIMEOUT} when that sum would pass it, since a longer timer fires after 1 ms.
  *
  * @param executable - {@link BUILD} for the build Playwright launches, or another build's path.
  * @param timeout - How long the caller waits for the launch, in milliseconds.
@@ -225,7 +226,7 @@ async function launch(executable: string, timeout: number): Promise<Browser> {
   const browser = await playwright.chromium.launch({
     ...LAUNCH,
     ...(executable === BUILD ? {} : { executablePath: executable }),
-    timeout: timeout + LAUNCH_GRACE_MS,
+    timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
   });
   disconnections.set(
     browser,

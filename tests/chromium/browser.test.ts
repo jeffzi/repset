@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
 import { findRuntime, startChild, type Outcome, type StartOptions } from "../../src/children.js";
+import { MAX_TIMEOUT } from "../../src/options.js";
 import { isRecord, parsedJson, property } from "../../src/utils.js";
 import {
   chromiumFound,
@@ -283,6 +284,18 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       runtime: "chromium",
       executable: expect.any(String),
       version: TEST_VERSION,
+    });
+  });
+
+  describe("when the timeout is the largest the options accept", () => {
+    it("returns the version the browser reports", async () => {
+      const found = await findRuntime(TEST_CHROMIUM, { timeout: MAX_TIMEOUT });
+
+      expect(found).toStrictEqual({
+        runtime: "chromium",
+        executable: expect.any(String),
+        version: TEST_VERSION,
+      });
     });
   });
 

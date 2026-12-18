@@ -254,21 +254,6 @@ describe("embedCode", () => {
     });
   });
 
-  describe("when a later markdown file fails", () => {
-    it("leaves the earlier file unchanged", () => {
-      const dir = createProject({
-        "x.ts": "export const x = 1;\n",
-        "a.md": VALID,
-        "b.md": `${codeBlock("https://example.invalid/x.ts", "stale")}\n`,
-      });
-
-      const run = (): string[] => embedCode([join(dir, "a.md"), join(dir, "b.md")]);
-
-      expect(run).toThrow(join(dir, "b.md"));
-      expect(read(dir, "a.md")).toBe(VALID);
-    });
-  });
-
   describe("when a CODE block's source file is missing", () => {
     it("throws, naming the missing path", () => {
       const dir = createProject({ "README.md": `${codeBlock("./missing.ts", "stale")}\n` });

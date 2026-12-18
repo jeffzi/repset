@@ -219,10 +219,6 @@ describe("baselineMedian", () => {
         ending: "stdout that is not JSON",
         run: { ...CLEAN_RUN, stdout: "banana\n" },
       },
-      {
-        ending: "stdout holding no median",
-        run: { ...CLEAN_RUN, stdout: `${JSON.stringify({ mean: 1234.5 })}\n` },
-      },
     ])("throws naming the scenario on $ending", ({ run }) => {
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 

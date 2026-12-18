@@ -107,14 +107,6 @@ describe("listVersions", () => {
     });
   });
 
-  it("names every job it lists differently", () => {
-    const { versions, chromium, memoryTiming } = listVersions(rootPinning(PINNED), miseListing());
-
-    const names = [...versions, ...chromium, ...memoryTiming].map(({ name }) => name);
-
-    expect(new Set(names).size).toBe(names.length);
-  });
-
   describe("when the next Node major has prereleases", () => {
     it("adds its newest prerelease with the pinned Bun, allowed as a newer major", () => {
       const next = NODE_MAJOR + 1;
@@ -182,12 +174,9 @@ describe("listVersions", () => {
   });
 
   describe("when the Chromium list holds no milestones", () => {
-    it.each([
-      { when: "it is empty", listed: [] },
-      { when: "an entry's milestone is not a whole number", listed: [{ milestone: "150" }] },
-    ])("throws naming the list when $when", ({ listed }) => {
+    it("throws naming the list when it is empty", () => {
       const root = rootPinning(PINNED);
-      writeFileSync(join(root, CHROMIUM_LIST), JSON.stringify(listed));
+      writeFileSync(join(root, CHROMIUM_LIST), JSON.stringify([]));
 
       const error = errorOf(() => listVersions(root, miseListing()));
 

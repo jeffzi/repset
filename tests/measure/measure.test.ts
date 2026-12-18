@@ -337,6 +337,36 @@ function skewedBench(kind: Kind, body: Spiked, read: Spiked): Scripted {
 }
 
 /**
+ * Builds a shared-state benchmark whose body costs `bodySteps` resolutions a call, on a scripted
+ * clock that stops stepping for the empty body's timed samples: a read that directly follows
+ * another read finds the clock one resolution on until the second full collection counted from the
+ * body's first call, the empty run's, and unmoved from then on. The empty body's timed samples
+ * then read 0 ns. Stubs `globalThis.gc` with the counter.
+ *
+ * @param bodySteps - The body's cost per call, in clock resolutions.
+ * @returns The benchmark and its scripted clock.
+ */
+function stillForEmptyTiming(bodySteps: number): Scripted {
+  let calls = 0;
+  let collections = 0;
+  const clock = steppedClock(() => (collections < 2 ? STEP_MS : 0));
+  vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
+    if (calls > 0 && options?.type !== "minor") collections += 1;
+  });
+  return {
+    benchmark: {
+      kind: "sharedState",
+      setup: () => 0,
+      fn: () => {
+        calls += 1;
+        clock.advance(bodySteps * STEP_MS);
+      },
+    },
+    now: clock.now,
+  };
+}
+
+/**
  * Builds a benchmark whose warmup count passes the sampler's cap: a clock whose resolution is 1e-9
  * ms puts the cap at two calls per sample, and a body that moves the clock by nothing spans no clock
  * change, so warmup's first sample asks for 100 calls. Stubs `globalThis.gc` with a no-op.
@@ -757,6 +787,23 @@ describe("measure", () => {
 
       expect(error.phase).toBe("optimized-away");
       expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
+    });
+
+    it("fails a run at a fixed count whose empty body reads 0 ns while its body reads above 0 in phase child, naming the zero reading", async () => {
+      const { benchmark, now } = stillForEmptyTiming(300);
+
+      const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+      expect(error.phase).toBe("child");
+      expect(error.message).toMatch(/(?<![\d.])0(?![\d.])/);
+    });
+
+    it("fails a run at a fixed count whose empty body and body both read 0 ns in phase optimized-away", async () => {
+      const { benchmark, now } = stillForEmptyTiming(0);
+
+      const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+      expect(error.phase).toBe("optimized-away");
     });
   });
 

@@ -680,6 +680,11 @@ A case that reads too close to the empty body of its lifecycle fails in phase `o
 `checks.ratioToEmptyBody` is the ratio the process was judged by: of medians for a calibrated
 per-call case and for a calibrated shared-state case on Node, of means otherwise.
 
+At a fixed calls-per-sample count, an empty body that reads 0 ns while the body reads above 0 fails
+the case in phase `child` instead: the clock is too coarse for that count, and the ratio would be
+infinite. The error names the zero reading, the body's reading and the count. An empty body and a
+body that both read 0 ns still fail in phase `optimized-away`.
+
 **Why.** A body the engine optimized away reads like the loop around it. After timing the body,
 repset times an empty body in the same lifecycle, over 64 samples, and compares the two. A reading
 of nothing is not a reading, so repset fails rather than warns

@@ -229,21 +229,22 @@ ends, so a file that a killed command leaves behind reads as partial.
 
 `error.phase` is one of:
 
-| Phase            | Where the case failed                                                                        |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `load`           | The benchmark file failed to load, or did not register the case exactly once                 |
-| `setup`          | `setup` threw, or its first call returned a promise or another value with a `then` method    |
-| `fn`             | `fn` threw, or its first call returned a promise or another value with a `then` method       |
-| `teardown`       | `teardown` threw, or its first call returned a promise or another value with a `then` method |
-| `optimized-away` | The body is too close to an empty function to tell apart                                     |
-| `calibration`    | A count of calls per sample passed its cap, or a third timing attempt was discarded          |
-| `child`          | The process gave no result, or the runtime lacks what measuring needs                        |
+| Phase            | Where the case failed                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `load`           | The benchmark file failed to load, or did not register the case exactly once                                     |
+| `setup`          | `setup` threw, or its first call returned a promise or another value with a `then` method                        |
+| `fn`             | `fn` threw, or its first call returned a promise or another value with a `then` method                           |
+| `teardown`       | `teardown` threw, or its first call returned a promise or another value with a `then` method                     |
+| `optimized-away` | The body is too close to an empty function to tell apart                                                         |
+| `calibration`    | A count of calls per sample passed its cap, or a third timing attempt was discarded                              |
+| `child`          | The process gave no result, the runtime lacks what measuring needs, or the clock is too coarse for a fixed count |
 
 - Phase `load` also covers a file that registers the case on one runtime and not on another, or
   registers its id twice there.
 - Phase `child` covers a process that could not start, passed its `timeout`, or ended without a
   result. It also covers a runtime that lacks what measuring needs, such as an exposed garbage
-  collector.
+  collector, and a clock too coarse for the count `REPSET_CALLS_PER_SAMPLE` fixed: the empty body
+  read 0 ns per call while the body read above 0.
 
 In Chromium, the case runs in a page rather than a process:
 

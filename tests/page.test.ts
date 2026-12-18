@@ -5,10 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChildRequest } from "../src/child-protocol.js";
 import { answerPage } from "../src/page.js";
 import { measureRequest } from "./fake-children.js";
+import { calls, useCallList } from "./fake-memory-probe.js";
 import { childFixture, pageFixture } from "./fixture-path.js";
 import { enabledGc } from "./garbage-collector.js";
-
-const CALLS = Symbol.for("repset.child-calls");
 
 /** Answers `request` as the page does, importing its file by its `file:` URL. */
 async function answered(request: ChildRequest): ReturnType<typeof answerPage> {
@@ -28,21 +27,20 @@ function stubEventTarget(): void {
   vi.stubGlobal("dispatchEvent", target.dispatchEvent.bind(target));
 }
 
+useCallList();
+
 afterEach(() => {
   vi.unstubAllGlobals();
-  Reflect.deleteProperty(globalThis, CALLS);
 });
 
 describe("answerPage", () => {
   describe("when the page is not cross-origin isolated", () => {
     it("fails a measure request in phase child before the case runs", async () => {
-      const calls: string[] = [];
-      Reflect.set(globalThis, CALLS, calls);
       vi.stubGlobal("crossOriginIsolated", false);
 
       const result = await answered(shortMeasure(childFixture("lifecycle.ts"), "quiet"));
 
-      expect({ result, calls }).toStrictEqual({
+      expect({ result, calls: calls() }).toStrictEqual({
         result: {
           status: "failed",
           error: { phase: "child", message: expect.any(String), stack: null, teardownError: null },

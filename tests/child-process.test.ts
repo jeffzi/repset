@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
-import { measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
+import { MEMORY_ONLY, measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
+import { band } from "./fake-memory-probe.js";
 import { childFixture, ROOT } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { KILL_AFTER_MS, POSIX, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
@@ -179,9 +180,8 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       { id: "object", bytes: 40, within: 1 },
       { id: "zero-per-call", bytes: 0, within: 0 },
       { id: "object-per-call", bytes: 40, within: 1 },
-      // Within 0.2 % of the size, the band memory record 12 promises for a large body.
-      { id: "pairs", bytes: 49_200, within: 98.4 },
-      { id: "pairs-per-call", bytes: 49_200, within: 98.4 },
+      { id: "pairs", bytes: 49_200, within: band(49_200) },
+      { id: "pairs-per-call", bytes: 49_200, within: band(49_200) },
     ])(
       "reads $id at $bytes bytes per call, within $within, at 64 calls per sample after timing",
       async ({ id, bytes, within }) => {
@@ -216,7 +216,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         const run = await spawnChild(measuringMemory("pairs"));
 
         expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(
-          98.4,
+          band(49_200),
         );
       });
     });
@@ -227,7 +227,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const run = await spawnChild(measuringMemory("many-objects"));
 
       expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 4_000_000)).toBeLessThanOrEqual(
-        8000,
+        band(4_000_000),
       );
     });
 
@@ -260,6 +260,25 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         });
       });
     });
+  });
+
+  describe("when a measure request asks memory alone of a per-call body that allocates nothing", () => {
+    // Each case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
+    // the same shape has held something else, as it has in a process that ran other cases, and
+    // reading an unboxed fraction is what allocates.
+    it.each(["ignored-fraction", "compared-fraction"])(
+      "reads 0 bytes per call on %s states",
+      async (id) => {
+        const run = await spawnChild(
+          measureRequest(childFixture("per-call-states.ts"), id, MEMORY_ONLY),
+        );
+
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "ok",
+          memory: { stats: { median: expect.closeTo(0, 0) } },
+        });
+      },
+    );
   });
 
   describe("when a measure request asks time and the retained bytes", () => {

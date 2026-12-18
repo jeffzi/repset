@@ -32,6 +32,7 @@ import {
 } from "../chromium-versions.js";
 import { expectConfigError, namesWholeNumber } from "../config-error.js";
 import { type MeasureKinds, MEMORY_ONLY, measureRequest, RETAINED_ONLY } from "../fake-children.js";
+import { band } from "../fake-memory-probe.js";
 import { pageFixture, ROOT } from "../fixture-path.js";
 import { type Ended, runCli } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
@@ -123,11 +124,6 @@ function measureOf(name: string, id: string): ChildRequest {
 /** A request reading the page fixture `name`'s case `id` for `kinds`. */
 function heapOf(name: string, id: string, kinds: MeasureKinds): MeasureRequest {
   return measureRequest(pageFixture(name), id, kinds);
-}
-
-/** Memory record 12's band for a body of `bytes` per call: 8 bytes, or 0.2 % of the size if larger. */
-function band(bytes: number): number {
-  return Math.max(8, bytes * 0.002);
 }
 
 /** How far the median of `outcome`'s `kind` block lies from `bytes`, or `NaN` when it holds none. */

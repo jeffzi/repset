@@ -11,6 +11,7 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
+import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
 import {
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
@@ -75,6 +76,14 @@ async function startFixture(
 }
 
 const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
+
+const [BUN_MAJOR, BUN_MINOR, BUN_PATCH] = SUPPORTED_VERSIONS.bun.oldest;
+
+/** The oldest Bun repset supports. */
+const OLDEST_BUN = `${BUN_MAJOR}.${BUN_MINOR}.${BUN_PATCH}`;
+
+/** The first release of the Bun major after the newest repset supports. */
+const NEXT_BUN_MAJOR = `${SUPPORTED_VERSIONS.bun.newestMajor + 1}.0.0`;
 
 /** Puts alone on `PATH` an executable `bun` file holding `content`, and returns its path. */
 function executableBun(content: string): string {
@@ -184,14 +193,22 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
           const found = findRuntime("bun", LOOKUP);
 
-          await expectConfigError(found, [`bun ${process.versions.node}`, bun, "1.4.0", "2.0.0"]);
+          await expectConfigError(found, [
+            `bun ${process.versions.node}`,
+            bun,
+            OLDEST_BUN,
+            NEXT_BUN_MAJOR,
+          ]);
         });
       });
 
       describe.runIf(POSIX)("when its version is supported", () => {
         it.each([
-          { why: "a two-digit minor above the minimum's", version: "1.10.0" },
-          { why: "a prerelease that counts as the minimum", version: "1.4.0-canary.1" },
+          {
+            why: "a two-digit minor above the minimum's",
+            version: `${BUN_MAJOR}.${BUN_MINOR + 10}.0`,
+          },
+          { why: "a prerelease that counts as the minimum", version: `${OLDEST_BUN}-canary.1` },
         ])("returns it for $why, $version", async ({ version }) => {
           vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
           const executable = printingBun(version);
@@ -204,16 +221,28 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       describe.runIf(POSIX)("when its version is not supported", () => {
         it.each([
-          { why: "an older major with a higher minor", version: "0.10.0", allow: undefined },
-          { why: "a prerelease of the next major", version: "2.0.0-canary.1", allow: undefined },
-          { why: "an older minor with newer majors allowed", version: "1.3.14", allow: "1" },
+          {
+            why: "an older major with a higher minor",
+            version: `${BUN_MAJOR - 1}.${BUN_MINOR + 10}.0`,
+            allow: undefined,
+          },
+          {
+            why: "a prerelease of the next major",
+            version: `${NEXT_BUN_MAJOR}-canary.1`,
+            allow: undefined,
+          },
+          {
+            why: "an older minor with newer majors allowed",
+            version: `${BUN_MAJOR}.${BUN_MINOR - 1}.${BUN_PATCH + 14}`,
+            allow: "1",
+          },
         ])("throws a ConfigError for $why, $version", async ({ version, allow }) => {
           vi.stubEnv(ALLOW_NEWER_MAJOR, allow);
           const executable = printingBun(version);
 
           const found = findRuntime("bun", LOOKUP);
 
-          await expectConfigError(found, [executable, "1.4.0"]);
+          await expectConfigError(found, [executable, OLDEST_BUN]);
         });
       });
 
@@ -317,7 +346,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
     describe.runIf(POSIX)("when a PATH entry holds quotes outside Windows", () => {
       it("returns the executable of the directory whose name holds them", async () => {
         const dir = join(
-          temporaryProject("repset-bun-", { '"lime"/bun': "#!/bin/sh\necho 1.4.0\n" }),
+          temporaryProject("repset-bun-", { '"lime"/bun': `#!/bin/sh\necho ${OLDEST_BUN}\n` }),
           '"lime"',
         );
         const executable = join(dir, "bun");
@@ -326,7 +355,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
         const found = await findRuntime("bun", LOOKUP);
 
-        expect(found).toStrictEqual({ runtime: "bun", executable, version: "1.4.0" });
+        expect(found).toStrictEqual({ runtime: "bun", executable, version: OLDEST_BUN });
       });
     });
 

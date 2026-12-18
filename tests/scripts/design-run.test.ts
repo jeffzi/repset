@@ -30,6 +30,7 @@ import {
 } from "../design-series.js";
 import { ROOT } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
+import { errorNames } from "../round-series.js";
 import { runToEnd } from "../run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
@@ -219,10 +220,7 @@ describe("runSeries", () => {
         status: series.status,
         runs: runs.length,
         stdout: series.stdout,
-        named: series.stderr.some((text) => {
-          const message = text.split("\nusage: ")[0] ?? "";
-          return text.startsWith("run.ts: ") && options.every((option) => message.includes(option));
-        }),
+        named: errorNames(series.stderr, "run.ts: ", ...options),
       }).toStrictEqual({ status: 2, runs: 0, stdout: [], named: true });
     });
   });
@@ -248,7 +246,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        named: series.stderr.some((text) => (text.split("\nusage: ")[0] ?? "").includes(named)),
+        named: errorNames(series.stderr, named),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });

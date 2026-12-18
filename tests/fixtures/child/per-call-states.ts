@@ -21,11 +21,3 @@ bench("compared-fraction", {
   },
   fn: compare,
 });
-
-bench("compared-whole-number", { setupPerCall: true, setup: () => 3, fn: compare });
-
-bench("object", { setupPerCall: true, setup: () => ({ plum: 0.5 }), fn: ignore });
-
-bench("string", { setupPerCall: true, setup: () => "plum", fn: ignore });
-
-bench("undefined", { setupPerCall: true, setup: () => undefined, fn: ignore });

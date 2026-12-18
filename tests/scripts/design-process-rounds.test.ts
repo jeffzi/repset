@@ -17,6 +17,7 @@ import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import type { FindRuntime } from "../fake-children.js";
+import { requiresRealBunHere } from "../real-bun.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -162,7 +163,7 @@ function lookupOnce(executable: string): FindRuntime {
 }
 
 describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  it("runs a bun child on the bun executable", async () => {
+  it.runIf(requiresRealBunHere())("runs a bun child on the bun executable", async () => {
     const script = join(temporaryDir(DIR_PREFIX), "runtime.mjs");
     writeFileSync(script, 'process.exit(typeof Bun === "undefined" ? 1 : 0);\n');
 

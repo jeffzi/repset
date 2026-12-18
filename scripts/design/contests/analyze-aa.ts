@@ -13,16 +13,14 @@
  * - `position`: the position effect read off `orderInRepetition`, per cell at the joint level, then
  *   pooled over each report's cells on one runtime, at `1 − 0.05` over the number of pooled rows.
  *
- *   node --import tsx scripts/design/contests/analyze-aa.ts [--floor-factors <list>]
- *     [--table <name>] <report.json>...
+ *   node --import tsx scripts/design/contests/analyze-aa.ts [--table <name>] <report.json>...
  *
  * The joint family of a report is its own contests, one per body and runtime. A window holds the
  * repetitions repset runs for a two-contender contest that measures time and sets no count.
- * `--floor-factors` lists the timer resolutions per call a window's gap must exceed to count
- * (default `1,1.25,1.5,2`; at 1.25, the judge's own floor); `--table` prints that table alone.
+ * The floors table counts the windows whose gap exceeds 1, 1.25, 1.5 and 2 timer resolutions per
+ * call; 1.25 is the judge's own floor. `--table` prints the one table it names alone.
  */
 import { basename } from "node:path";
-import { parseArgs } from "node:util";
 
 import {
   ALPHA,
@@ -37,9 +35,7 @@ import {
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { aligned, pText } from "../../../src/utils.js";
-import { distinctOption } from "./command.js";
 import {
-  analysisOptions,
   type AnalysisOptions,
   cellName,
   clearsFloor,
@@ -61,12 +57,7 @@ const TABLES = ["cells", "timer", "windows", "floors", "position"] as const;
 
 type TableName = (typeof TABLES)[number];
 
-const USAGE = "usage: analyze-aa.ts [--floor-factors <list>] [--table <name>] <report.json>...";
-
-interface AaOptions extends AnalysisOptions {
-  /** The timer resolutions per call a passing window's gap must exceed, one count per factor. */
-  readonly floorFactors: readonly number[];
-}
+const USAGE = "usage: analyze-aa.ts [--table <name>] <report.json>...";
 
 /** One A/A cell's readings: a two-contender contest on one runtime, both contenders timed. */
 interface Cell {
@@ -320,13 +311,13 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * Analyzes A/A contest reports.
  *
  * @param reports - The reports, each with the path it was read from.
- * @param options - The floor factors and the one table to print.
+ * @param options - The one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
  * @throws Error listing the tables' names when the table asked for is none of them.
  * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
  *   few for an interval at its level, or its two contenders ran different repetitions.
  */
-export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): string[] {
+export function analyzeAa(reports: readonly ReadReport[], options: AnalysisOptions): string[] {
   const names = tableNames(TABLES, options.table);
   const read = reports.map((report, index) => reportCells(report, index + 1));
   const cells = read.flatMap((report) => report.cells);
@@ -334,57 +325,14 @@ export function analyzeAa(reports: readonly ReadReport[], options: AaOptions): s
     cells: () => cellsTable(cells),
     timer: () => timerTable(cells),
     windows: () => windowsTable(read),
-    floors: () => floorsTable(read, options.floorFactors),
+    floors: () => floorsTable(read, FLOOR_FACTORS),
     position: () => positionTable(read),
   };
   return [...read.flatMap(({ header }) => header), ...tableSections(names, tables)];
 }
 
-/**
- * Reads `--floor-factors`.
- *
- * @param text - The comma-separated factors.
- * @returns The factors, in the order given.
- * @throws Error naming `text` when a factor is not a number above 0 or comes twice.
- */
-function floorFactorsOption(text: string): number[] {
-  return distinctOption("--floor-factors", text, (entry) => {
-    const factor = Number(entry);
-    if (!Number.isFinite(factor) || factor <= 0) {
-      throw new Error(`--floor-factors needs numbers above 0, separated by commas, got ${text}`);
-    }
-    return factor;
-  });
-}
-
-/**
- * Parses the command's arguments.
- *
- * @param args - The arguments after the script's path.
- * @returns The options.
- * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
- * @throws Error saying what is wrong when a floor factor is not a number above 0 or comes twice, or
- *   no report is named.
- * @throws Error listing the tables' names when `--table` names none of them.
- */
-function parseAaArgs(args: readonly string[]): AaOptions {
-  const parsed = parseArgs({
-    args: [...args],
-    allowPositionals: true,
-    options: {
-      "floor-factors": { type: "string", default: FLOOR_FACTORS.join(",") },
-      table: { type: "string" },
-    },
-  });
-  const shared = analysisOptions(TABLES, {
-    table: parsed.values.table,
-    paths: parsed.positionals,
-  });
-  return { ...shared, floorFactors: floorFactorsOption(parsed.values["floor-factors"]) };
-}
-
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
    cannot see it. tests/scripts/design-analyze-aa.test.ts runs this script that way. */
 if (import.meta.main) {
-  process.exitCode = runAnalysis("analyze-aa.ts", USAGE, parseAaArgs, analyzeAa);
+  process.exitCode = runAnalysis("analyze-aa.ts", USAGE, TABLES, analyzeAa);
 }

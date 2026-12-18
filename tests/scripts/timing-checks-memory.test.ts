@@ -52,7 +52,9 @@ function summaryLine(
 }
 
 /** Runs the check, returning the scenarios in the order first read and each scenario's printed lines. */
-function printedLines(withMemory: () => number): { scenarios: Scenario[]; lines: string[][] } {
+async function printedLines(
+  withMemory: () => number,
+): Promise<{ scenarios: Scenario[]; lines: string[][] }> {
   const scenarios: Scenario[] = [];
   const readers: Readers = {
     alone: (body, runtime) => {
@@ -64,14 +66,14 @@ function printedLines(withMemory: () => number): { scenarios: Scenario[]; lines:
     withMemory: () => ({ ...READING, median: withMemory() }),
   };
   const printed: string[] = [];
-  runCheck(readers, (text) => {
+  await runCheck(readers, (text) => {
     printed.push(text);
   });
   return { scenarios, lines: printed.map((text) => text.split("\n")) };
 }
 
 describe("runCheck", () => {
-  it("reads every body on Node and on Chromium", () => {
+  it("reads every body on Node and on Chromium", async () => {
     const read = new Set<string>();
     const readers: Readers = {
       alone: (body, runtime) => {
@@ -81,7 +83,7 @@ describe("runCheck", () => {
       withMemory: () => READING,
     };
 
-    runCheck(readers, () => undefined);
+    await runCheck(readers, () => undefined);
 
     expect([...read].toSorted()).toStrictEqual(
       MEMORY_BODY_NAMES.flatMap((body) => [`${body} chromium`, `${body} node`]).toSorted(),
@@ -89,19 +91,19 @@ describe("runCheck", () => {
   });
 
   describe("when no body's timing differs with memory measured", () => {
-    it("returns 0", () => {
-      const status = runCheck(READERS, () => undefined);
+    it("returns 0", async () => {
+      const status = await runCheck(READERS, () => undefined);
 
       expect(status).toBe(0);
     });
 
-    it("prints one line per pair naming the body, runtime, round, pair and both medians, then the verdict", () => {
+    it("prints one line per pair naming the body, runtime, round, pair and both medians, then the verdict", async () => {
       const above = ALONE + 0.5;
       const below = ALONE - 0.5;
       let calls = 0;
       const withMemoryAt = (index: number): number => (index % 2 === 0 ? above : below);
 
-      const { scenarios, lines } = printedLines(() => withMemoryAt(calls++));
+      const { scenarios, lines } = await printedLines(() => withMemoryAt(calls++));
 
       expect(lines.map(([_summary, ...rest]) => rest)).toStrictEqual(
         scenarios.map((scenario) =>
@@ -114,12 +116,14 @@ describe("runCheck", () => {
   });
 
   describe("when timing with memory measured reads higher than timing alone in every pair", () => {
-    it("prints both rounds' summary and first pair line, then the verdict", () => {
+    it("prints both rounds' summary and first pair line, then the verdict", async () => {
       const first = 1100.987_654_321;
       const confirmation = 1200.456_789_123;
       let calls = 0;
 
-      const { scenarios, lines } = printedLines(() => (calls++ % 24 < 12 ? first : confirmation));
+      const { scenarios, lines } = await printedLines(() =>
+        calls++ % 24 < 12 ? first : confirmation,
+      );
 
       const withoutLaterPairs = lines.map((printed) =>
         printed.filter((line) => !/\bpair (?!1:)/u.test(line)),
@@ -137,7 +141,7 @@ describe("runCheck", () => {
   });
 
   describe("when one body fails and the later ones pass", () => {
-    it("returns 1", () => {
+    it("returns 1", async () => {
       const readers: Readers = {
         alone: () => READING,
         withMemory: (body) => ({
@@ -146,14 +150,14 @@ describe("runCheck", () => {
         }),
       };
 
-      const status = runCheck(readers, () => undefined);
+      const status = await runCheck(readers, () => undefined);
 
       expect(status).toBe(1);
     });
   });
 
   describe("when a body's timing differs with memory measured on Chromium only", () => {
-    it("returns 1", () => {
+    it("returns 1", async () => {
       const last = MEMORY_BODY_NAMES.at(-1);
       const readers: Readers = {
         alone: () => READING,
@@ -163,7 +167,7 @@ describe("runCheck", () => {
         }),
       };
 
-      const status = runCheck(readers, () => undefined);
+      const status = await runCheck(readers, () => undefined);
 
       expect(status).toBe(1);
     });

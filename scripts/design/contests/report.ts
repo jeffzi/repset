@@ -4,6 +4,8 @@
  * default repetition count those ratios are read in, how the scripts print an estimate, and how
  * each script's command line reads its reports and its table.
  */
+import { parseArgs } from "node:util";
+
 import {
   ALPHA,
   fewestRepetitions,
@@ -159,24 +161,28 @@ export function clearsFloor(window: Window, factor: number, resolution: number):
 }
 
 /**
- * Reads the options every analysis script's command line holds.
+ * Parses an analysis script's command line: `[--table <name>] <report.json>...`.
  *
  * @param tables - The script's table names.
- * @param values - `--table` as given, and the positional arguments.
+ * @param args - The arguments after the script's path.
  * @returns The report paths and the table.
+ * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
  * @throws Error saying no report is named when there is no path.
  * @throws Error listing `tables` when `--table` names none of them.
  */
 export function analysisOptions(
   tables: readonly string[],
-  values: {
-    readonly table: string | undefined;
-    readonly paths: readonly string[];
-  },
+  args: readonly string[],
 ): AnalysisOptions {
-  if (values.table !== undefined) tableOption(values.table, tables);
-  if (values.paths.length === 0) throw new Error("no report named");
-  return { paths: values.paths, table: values.table };
+  const parsed = parseArgs({
+    args: [...args],
+    allowPositionals: true,
+    options: { table: { type: "string" } },
+  });
+  const { table } = parsed.values;
+  if (table !== undefined) tableOption(table, tables);
+  if (parsed.positionals.length === 0) throw new Error("no report named");
+  return { paths: parsed.positionals, table };
 }
 
 /**
@@ -290,25 +296,24 @@ function completeReport(script: string, path: string): Report {
  *
  * @param script - The script's name, which every error printed to stderr starts with.
  * @param usage - The usage line, printed after the error when the arguments are not valid.
- * @param parse - Turns the arguments after the script's path into the options, throwing an error
- *   that says what is wrong when they are not valid.
+ * @param tables - The script's table names, one of which `--table` may name.
  * @param analyze - Turns the reports, in the arguments' order, into the lines to print, throwing an
  *   error that says what is wrong when it rejects them.
  * @returns 0 once printed, or 2 after printing to stderr what is wrong with the arguments and the
  *   usage, the error naming a file that is not a readable repset report or is an interrupted run's,
  *   or why `analyze` rejected the reports.
  */
-export function runAnalysis<Options extends AnalysisOptions>(
+export function runAnalysis(
   script: string,
   usage: string,
-  parse: (args: readonly string[]) => Options,
-  analyze: (reports: readonly ReadReport[], options: Options) => readonly string[],
+  tables: readonly string[],
+  analyze: (reports: readonly ReadReport[], options: AnalysisOptions) => readonly string[],
 ): 0 | 2 {
   return runCommand(
     {
       name: script,
       usage,
-      parse,
+      parse: (args) => analysisOptions(tables, args),
       work: (options) =>
         analyze(
           options.paths.map((path) => ({ path, report: completeReport(script, path) })),

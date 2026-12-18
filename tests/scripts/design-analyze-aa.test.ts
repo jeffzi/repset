@@ -9,7 +9,6 @@ import {
   cellAt,
   CONTEST,
   FAILING_WINDOW,
-  firstLine,
   nonEmpty,
   pairCalling,
   ratioPercent,
@@ -35,7 +34,6 @@ import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
-const FACTORS = [1, 1.25, 1.5, 2];
 const TABLES = ["cells", "timer", "windows", "floors", "position"];
 
 /** Seven log ratios that agree in sign, each of its own size. */
@@ -113,7 +111,7 @@ interface AnalyzeOptions {
 
 /** The lines `analyzeAa` prints for `reports`, read from `kiwi-1.json` on. */
 function analyzed(reports: readonly Report[], options: AnalyzeOptions = {}): string[] {
-  return analyzeAa(readReports(reports), { paths: [], floorFactors: FACTORS, ...options });
+  return analyzeAa(readReports(reports), { paths: [], ...options });
 }
 
 /** The cell under `column` of table `table` for the one cell of `report`, on Node. */
@@ -181,33 +179,6 @@ describe("analyze-aa", () => {
       expect(
         lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line)),
       ).toBe(true);
-    });
-  });
-
-  describe("--floor-factors", () => {
-    it("prints the floors table for each factor it lists", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const path = reportFile(reportOfCells([cellOf(AGREEING)]));
-
-      const run = runScript("analyze-aa.ts", [
-        "--floor-factors",
-        "1.5,3",
-        "--table",
-        "floors",
-        path,
-      ]);
-
-      const [header] = tableRows(run.stdout.split("\n"));
-      expect(header).toStrictEqual(["report", "1.5×", "3×"]);
-    });
-
-    it.each([
-      { problem: "a word", factors: "7,banana" },
-      { problem: "zero", factors: "0.0" },
-    ])("exits 2 naming the factors when one is $problem", { timeout: SPAWN_TIMEOUT_MS }, (bad) => {
-      const run = runScript("analyze-aa.ts", ["--floor-factors", bad.factors, "kiwi.json"]);
-
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(wordsInOrder("floor-factors", bad.factors));
     });
   });
 });

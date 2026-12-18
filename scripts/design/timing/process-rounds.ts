@@ -187,7 +187,7 @@ export function failureIn(value: unknown, fields: readonly string[]): string | u
 }
 
 /** The lines of the kept file at `path`, without its blank ones. */
-export function nonEmptyLines(path: string): string[] {
+function nonEmptyLines(path: string): string[] {
   return readFileSync(path, "utf8")
     .split("\n")
     .filter((line) => line !== "");

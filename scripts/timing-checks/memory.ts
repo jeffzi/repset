@@ -27,21 +27,18 @@ import { readRepsetRun, type RepsetReading } from "./repset-run.js";
 import { roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
 import { judgeScenario, type Pairs } from "./verdict.js";
 
-/** A runtime the check reads every body on; the real readers pick which Chromium build. */
-export type MemoryRuntime = HeapReadingRuntime;
-
 /** The two sides of a pair: each takes one reading of a body on a runtime. */
 export interface Readers {
   /** Reads the body with `--measure time`. */
-  readonly alone: (body: MemoryBodyName, runtime: MemoryRuntime) => RepsetReading;
+  readonly alone: (body: MemoryBodyName, runtime: HeapReadingRuntime) => RepsetReading;
   /** Reads the body with `--measure time,memory,retained`. */
-  readonly withMemory: (body: MemoryBodyName, runtime: MemoryRuntime) => RepsetReading;
+  readonly withMemory: (body: MemoryBodyName, runtime: HeapReadingRuntime) => RepsetReading;
 }
 
 /** One cell of the body-by-runtime grid `runCheck` judges separately. */
 interface Scenario {
   readonly body: MemoryBodyName;
-  readonly runtime: MemoryRuntime;
+  readonly runtime: HeapReadingRuntime;
 }
 
 type Side = keyof Readers;
@@ -196,14 +193,17 @@ function takeRound(scenario: Scenario, readers: Readers): Pairs {
  *   no body; whatever a caller-supplied reader throws; and whatever `print` throws.
  * @throws RangeError when a round's arrays are empty or differ in length.
  */
-export function runCheck(readers: Readers, print: (text: string) => void = console.log): 0 | 1 {
+export async function runCheck(
+  readers: Readers,
+  print: (text: string) => void = console.log,
+): Promise<0 | 1> {
   let failed = false;
   for (const body of MEMORY_BODY_NAMES) {
     for (const runtime of HEAP_READING_RUNTIMES) {
       const scenario: Scenario = { body, runtime };
       const name = `${body} on ${runtime}`;
-      const verdict = judgeScenario(takeRound(scenario, readers), () =>
-        takeRound(scenario, readers),
+      const verdict = await judgeScenario(takeRound(scenario, readers), () =>
+        Promise.resolve(takeRound(scenario, readers)),
       );
       const lines = roundLines(name, verdict.rounds, SIDES);
       lines.push(scenarioLine(name, verdict.passed ? "pass" : "FAIL"));
@@ -215,11 +215,11 @@ export function runCheck(readers: Readers, print: (text: string) => void = conso
 }
 
 if (import.meta.main) {
-  const runtimeEntries: Readonly<Record<MemoryRuntime, string>> = {
+  const runtimeEntries: Readonly<Record<HeapReadingRuntime, string>> = {
     node: "node",
     chromium: chromiumRuntime(process.argv.slice(2)),
   };
-  process.exitCode = runCheck({
+  process.exitCode = await runCheck({
     alone: (body, runtime) => readRun(body, runtimeEntries[runtime], "alone"),
     withMemory: (body, runtime) => readRun(body, runtimeEntries[runtime], "withMemory"),
   });

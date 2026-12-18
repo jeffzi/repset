@@ -149,31 +149,13 @@ function confirmVerdict<Round extends Pairs>(
  * tested, never the gap's: the two sides' medians can tie while most pairs differ one way.
  *
  * @param first - The scenario's first round of pairs.
- * @param confirmationRound - Produces a new round of pairs; called at most once.
- * @returns The verdict, holding each round taken with its summary, the first round first.
- * @throws RangeError when a round's arrays are empty or differ in length; any error from
- * `confirmationRound` propagates.
- */
-export function judgeScenario<Round extends Pairs>(
-  first: Round,
-  confirmationRound: () => Round,
-): ScenarioVerdict<Round> {
-  const { judged, significant } = judgeFirst(first);
-  if (!significant) return { passed: true, rounds: [judged] };
-  return confirmVerdict(judged, confirmationRound());
-}
-
-/**
- * Judge one scenario as `judgeScenario` does, awaiting the confirmation round.
- *
- * @param first - The scenario's first round of pairs.
  * @param confirmationRound - Produces a new round of pairs; called and awaited at most once, only
  * when the first round reads p < 0.05.
  * @returns The verdict, holding each round taken with its summary, the first round first.
  * @throws RangeError when a round's arrays are empty or differ in length; any rejection from
  * `confirmationRound` propagates.
  */
-export async function judgeScenarioAsync<Round extends Pairs>(
+export async function judgeScenario<Round extends Pairs>(
   first: Round,
   confirmationRound: () => Promise<Round>,
 ): Promise<ScenarioVerdict<Round>> {

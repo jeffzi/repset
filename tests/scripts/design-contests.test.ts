@@ -90,14 +90,14 @@ describe("positionRatios", () => {
 describe("analysisOptions", () => {
   it("throws naming the tables when the one asked for is none of them", () => {
     const error = errorOf(() =>
-      analysisOptions(["kiwi", "fig"], { table: "cherry", paths: ["banana.json"] }),
+      analysisOptions(["kiwi", "fig"], ["--table", "cherry", "banana.json"]),
     );
 
     expect(error.message).toMatch(wordsInOrder("kiwi", "fig"));
   });
 
   it("throws when no report is named", () => {
-    expect(() => analysisOptions([], { table: undefined, paths: [] })).toThrow(Error);
+    expect(() => analysisOptions([], [])).toThrow(Error);
   });
 });
 
@@ -117,11 +117,8 @@ describe("runAnalysis", () => {
     process.argv = ["node", "banana.ts", ...paths];
     const lines = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const status = runAnalysis(
-      "banana.ts",
-      "usage: banana.ts <report.json>",
-      (args) => ({ paths: args }),
-      (reports) => reports.map(({ path }) => path),
+    const status = runAnalysis("banana.ts", "usage: banana.ts <report.json>", [], (reports) =>
+      reports.map(({ path }) => path),
     );
     return {
       status,

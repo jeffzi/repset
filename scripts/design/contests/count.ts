@@ -52,12 +52,12 @@
  * report or header, a wait that ran out, tries spent short of the rounds asked, or at the first
  * process that fails, naming it.
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { join } from "node:path";
 
 import type { ProcessRuntime } from "../../../src/measure/runtime.js";
 import { quotedList } from "../../../src/utils.js";
-import { type RunEnd, throwSpawnError } from "../../command-run.js";
+import { type RunEnd, runEndOf } from "../../command-run.js";
 import { repsetArgs, repsetEnv, repsetReading } from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT, countOption, distinctOption, processRuntimeOption } from "./command.js";
 import {
@@ -240,18 +240,18 @@ function keptComparison(dir: string, header: string): KeptComparison {
  * Runs one process of the comparison with the built repset command, on the driver's own Node.
  *
  * @param countProcess - The process to run.
- * @returns How the process ended.
+ * @returns How the process ended, once it ends; the driver's event loop runs meanwhile, so it
+ *   hears a signal.
  * @throws Error naming the round and count when the command cannot start.
  */
-function runBuiltRepset(countProcess: CountProcess): RunEnd {
+function runBuiltRepset(countProcess: CountProcess): Promise<RunEnd> {
   const { round, count, runtime, caseName, reportPath } = countProcess;
-  const run = spawnSync(
+  const child = spawn(
     process.execPath,
     repsetArgs([BENCH_FILE, "--runtime", runtime, "--filter", `^${caseName}$`], reportPath),
     { env: repsetEnv(count), stdio: ["ignore", "ignore", "inherit"] },
   );
-  throwSpawnError(processName(round, count), run.error);
-  return run;
+  return runEndOf(processName(round, count), child);
 }
 
 /**

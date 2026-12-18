@@ -76,12 +76,7 @@ import {
 } from "./accuracy-bodies.js";
 import { failedInPhase, readRepsetRun, type RepsetReading, TS_LOADER } from "./repset-run.js";
 import { pairPlace, roundLines, scenarioLine, type SideLabels } from "./round-lines.js";
-import {
-  type JudgedRound,
-  judgeScenarioAsync,
-  type Pairs,
-  type ScenarioVerdict,
-} from "./verdict.js";
+import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } from "./verdict.js";
 
 // ---------------------------------------------------------------------------
 // Scenarios, readings and constants
@@ -146,20 +141,6 @@ const SCENARIOS: readonly Scenario[] = [
 
 function scenarioName(scenario: Scenario): string {
   return `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
-}
-
-// ---------------------------------------------------------------------------
-// The command line
-// ---------------------------------------------------------------------------
-
-/**
- * Refuses any command-line argument: the check takes none.
- *
- * @param args - The arguments after the script's path.
- * @throws TypeError naming the argument when `args` holds any.
- */
-export function refuseArguments(args: readonly string[]): void {
-  parseArgs({ args: [...args], options: {} });
 }
 
 // ---------------------------------------------------------------------------
@@ -540,20 +521,6 @@ function scenarioReport(
 // Running the check
 // ---------------------------------------------------------------------------
 
-/**
- * Judges one scenario: its first round, then a confirmation round only when the first is
- * significant.
- *
- * @param scenario - The scenario to judge.
- * @param readers - The two sides' readers.
- * @returns The scenario's verdict.
- * @throws Whatever a reader throws.
- * @throws RangeError when a round's arrays are empty or differ in length.
- */
-async function judgeRounds(scenario: Scenario, readers: Readers): Promise<ScenarioVerdict<Round>> {
-  return judgeScenarioAsync(await takeRound(scenario, readers), () => takeRound(scenario, readers));
-}
-
 /** Lists the host's logical CPUs, as `os.cpus` does. */
 type CpuLister = () => readonly { readonly model: string }[];
 
@@ -593,7 +560,9 @@ export async function runCheck(
   const cpu = cpuName(cpus);
   let failed = false;
   for (const scenario of SCENARIOS) {
-    const verdict = await judgeRounds(scenario, readers);
+    const verdict = await judgeScenario(await takeRound(scenario, readers), () =>
+      takeRound(scenario, readers),
+    );
     const printed = scenarioReport(scenario, verdict, cpu);
     failed ||= !verdict.passed || printed.floorBreaks.length > 0;
     print(printed.lines.join("\n"));
@@ -602,7 +571,9 @@ export async function runCheck(
 }
 
 if (import.meta.main) {
-  refuseArguments(process.argv.slice(2));
+  // The check takes no argument: parseArgs throws a TypeError naming any it is given, except a
+  // lone `--`, which only ends the options.
+  parseArgs({ args: process.argv.slice(2), options: {} });
   const runtimes = await findRuntimes();
   process.exitCode = await runCheck(
     {

@@ -22,7 +22,7 @@ import type {
   Scenario,
 } from "../../scripts/timing-checks/accuracy.js";
 import { roundLines } from "../../scripts/timing-checks/round-lines.js";
-import { judgeScenario, judgeScenarioAsync } from "../../scripts/timing-checks/verdict.js";
+import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
 import type { Pairs } from "../../scripts/timing-checks/verdict.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
 import { RESULT_FD } from "../../src/result-fd.js";
@@ -55,60 +55,60 @@ function pairsOf(differences: readonly number[]): Pairs {
 const REPSET_HIGHER = pairsOf(Array.from({ length: 12 }, () => 100));
 
 /** A confirmation round callback that fails the test when the scenario takes it. */
-function noConfirmation(): Pairs {
+async function noConfirmation(): Promise<Pairs> {
   throw new Error("the confirmation round was taken");
 }
 
 describe("judgeScenario", () => {
-  it("passes a first round that is not significant without a confirmation round", () => {
+  it("passes a first round that is not significant without a confirmation round", async () => {
     const notSignificant = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
 
-    const verdict = judgeScenario(notSignificant, noConfirmation);
+    const verdict = await judgeScenario(notSignificant, noConfirmation);
 
     expect(verdict.passed).toBe(true);
   });
 
-  it("reports the first round's gap as the medians' difference over the baseline median", () => {
+  it("reports the first round's gap as the medians' difference over the baseline median", async () => {
     // Repset medians 1050 against 1000, while the mean paired difference is about 196 ns.
     const skewed = pairsOf([50, 50, 50, 50, 50, 50, 50, 400, 400, 400, 400, 400]);
 
-    const verdict = judgeScenario(skewed, () => skewed);
+    const verdict = await judgeScenario(skewed, async () => skewed);
 
     expect(verdict.rounds[0]?.summary.gap).toBeCloseTo(0.05, 10);
   });
 
-  it("reports the first round's exact sign-flip p over the paired differences", () => {
+  it("reports the first round's exact sign-flip p over the paired differences", async () => {
     // Four of the 4096 sign flips reach the observed |sum| of 1050; a sign test would give 26/4096.
     const mostlyHigher = pairsOf([100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, -50]);
 
-    const verdict = judgeScenario(mostlyHigher, () => mostlyHigher);
+    const verdict = await judgeScenario(mostlyHigher, async () => mostlyHigher);
 
     expect(verdict.rounds[0]?.summary.pValue).toBe(4 / 4096);
   });
 
   describe("when every pair differs by a millionth of its per-call resolution or less", () => {
-    it("reads p 1 at exactly the limit", () => {
+    it("reads p 1 at exactly the limit", async () => {
       const nearTies: Pairs = {
         baseline: Array.from({ length: 12 }, () => 0),
         repset: Array.from({ length: 12 }, () => 4e-6),
         perCallResolutions: Array.from({ length: 12 }, () => 4),
       };
 
-      const verdict = judgeScenario(nearTies, noConfirmation);
+      const verdict = await judgeScenario(nearTies, noConfirmation);
 
       expect(verdict.rounds[0]?.summary.pValue).toBe(1);
     });
   });
 
   describe("when every pair differs by just over a millionth of its per-call resolution", () => {
-    it("fails a confirmed round", () => {
+    it("fails a confirmed round", async () => {
       const justOver: Pairs = {
         baseline: Array.from({ length: 12 }, () => 0),
         repset: Array.from({ length: 12 }, () => 4.1e-6),
         perCallResolutions: Array.from({ length: 12 }, () => 4),
       };
 
-      const verdict = judgeScenario(justOver, () => justOver);
+      const verdict = await judgeScenario(justOver, async () => justOver);
 
       expect(verdict.passed).toBe(false);
     });
@@ -117,18 +117,21 @@ describe("judgeScenario", () => {
   it.each([
     { arrays: "a shorter repset", repset: 11, resolutions: 12 },
     { arrays: "more per-call resolutions", repset: 12, resolutions: 13 },
-  ])("throws a RangeError naming each length for $arrays", ({ repset, resolutions }) => {
-    const unpaired: Pairs = {
-      baseline: Array.from({ length: 12 }, () => 1000),
-      repset: Array.from({ length: repset }, () => 1100),
-      perCallResolutions: Array.from({ length: resolutions }, () => 4),
-    };
+  ])(
+    "rejects with a RangeError naming each length for $arrays",
+    async ({ repset, resolutions }) => {
+      const unpaired: Pairs = {
+        baseline: Array.from({ length: 12 }, () => 1000),
+        repset: Array.from({ length: repset }, () => 1100),
+        perCallResolutions: Array.from({ length: resolutions }, () => 4),
+      };
 
-    const error = errorOf(() => judgeScenario(unpaired, noConfirmation));
+      const judged = judgeScenario(unpaired, noConfirmation);
 
-    expect(error).toBeInstanceOf(RangeError);
-    expect(error.message).toMatch(wordsInOrder(12, repset, resolutions));
-  });
+      await expect(judged).rejects.toThrow(RangeError);
+      await expect(judged).rejects.toThrow(wordsInOrder(12, repset, resolutions));
+    },
+  );
 
   describe("when a significant first round is not confirmed", () => {
     it.each([
@@ -140,30 +143,11 @@ describe("judgeScenario", () => {
         confirmation: "significant, opposite direction",
         differences: Array.from({ length: 12 }, () => -100),
       },
-    ])("passes with a confirmation round $confirmation", ({ differences }) => {
-      const verdict = judgeScenario(REPSET_HIGHER, () => pairsOf(differences));
+    ])("passes with a confirmation round $confirmation", async ({ differences }) => {
+      const verdict = await judgeScenario(REPSET_HIGHER, async () => pairsOf(differences));
 
       expect(verdict.passed).toBe(true);
     });
-  });
-});
-
-describe("judgeScenarioAsync", () => {
-  it("passes a first round that is not significant without awaiting a confirmation round", async () => {
-    const notSignificant = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
-
-    const verdict = await judgeScenarioAsync(notSignificant, async () => noConfirmation());
-
-    expect(verdict.passed).toBe(true);
-  });
-
-  it("fails a significant first round on the one confirmation round it awaits", async () => {
-    const confirmationRound = vi.fn(async () => REPSET_HIGHER);
-
-    const verdict = await judgeScenarioAsync(REPSET_HIGHER, confirmationRound);
-
-    expect(verdict.passed).toBe(false);
-    expect(confirmationRound).toHaveBeenCalledOnce();
   });
 });
 
@@ -646,7 +630,7 @@ describe("runCheck", () => {
 
 describe("roundLines", () => {
   describe("when a confirmation round was taken", () => {
-    it("gives each round's summary then its pair lines in order", () => {
+    it("gives each round's summary then its pair lines in order", async () => {
       // Differences of 50 ns seven times and 400 ns five times: 2 of the 4096 sign flips reach their sum.
       const first: Pairs = {
         baseline: Array.from({ length: 12 }, (_, index) => 1000 + index),
@@ -659,7 +643,7 @@ describe("roundLines", () => {
         repset: Array.from({ length: 12 }, (_, index) => 2000 + index + (index < 11 ? 100 : -50)),
         perCallResolutions: Array.from({ length: 12 }, () => 4),
       };
-      const verdict = judgeScenario(first, () => confirmation);
+      const verdict = await judgeScenario(first, async () => confirmation);
       const pairLines = (round: string, { baseline, repset }: Pairs): unknown[] =>
         baseline.map((median, index) =>
           expect.stringMatching(
@@ -689,14 +673,14 @@ describe("roundLines", () => {
     { direction: "lower", near: 950, far: 600, relative: "(-19.58%)" },
   ])(
     "prints the round's mean paired difference relative to its baseline median as a signed percent with repset $direction",
-    ({ near, far, relative }) => {
+    async ({ near, far, relative }) => {
       // Seven pairs 50 ns apart and five 400 ns apart: a mean difference of about 196 ns.
       const round: Pairs = {
         baseline: Array.from({ length: 12 }, () => 1000),
         repset: Array.from({ length: 12 }, (_, index) => (index < 7 ? near : far)),
         perCallResolutions: Array.from({ length: 12 }, () => 4),
       };
-      const verdict = judgeScenario(round, () => round);
+      const verdict = await judgeScenario(round, async () => round);
 
       const [summary] = roundLines("kiwi", verdict.rounds, {
         baseline: "baseline",

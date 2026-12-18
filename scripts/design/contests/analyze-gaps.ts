@@ -15,7 +15,6 @@
  *
  * `--table` prints that table alone.
  */
-import { parseArgs } from "node:util";
 
 import { ALPHA, hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
@@ -23,7 +22,6 @@ import { medianOf } from "../../../src/run.js";
 import { aligned, pText, wrapped } from "../../../src/utils.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 import {
-  analysisOptions,
   type AnalysisOptions,
   cellName,
   clearsFloor,
@@ -244,31 +242,8 @@ export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOpt
   ];
 }
 
-/**
- * Parses the command's arguments.
- *
- * @param args - The arguments after the script's path.
- * @returns The options.
- * @throws TypeError From `parseArgs` on an unknown option or an option without its value.
- * @throws Error When no report is named.
- * @throws Error listing the tables' names when `--table` names none of them.
- */
-function parseGapsArgs(args: readonly string[]): AnalysisOptions {
-  const parsed = parseArgs({
-    args: [...args],
-    allowPositionals: true,
-    options: {
-      table: { type: "string" },
-    },
-  });
-  return analysisOptions(TABLES, {
-    table: parsed.values.table,
-    paths: parsed.positionals,
-  });
-}
-
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
    cannot see it. tests/scripts/design-contests.test.ts runs this script that way. */
 if (import.meta.main) {
-  process.exitCode = runAnalysis("analyze-gaps.ts", USAGE, parseGapsArgs, analyzeGaps);
+  process.exitCode = runAnalysis("analyze-gaps.ts", USAGE, TABLES, analyzeGaps);
 }

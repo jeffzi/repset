@@ -314,7 +314,6 @@ describe("reportResults", () => {
       const report = reportOn({ jobs });
 
       const lines = linesNaming(PINNED_NAME, report);
-
       expect(lines).toStrictEqual([expect.stringContaining(`](${url})`)]);
       expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual([result]);
     });
@@ -359,16 +358,20 @@ describe("reportResults", () => {
     });
   });
 
-  it("names each new major in the summary", () => {
-    const report = reportOn({ plan: { ...PLAN, newMajors: ["node 27.0.0", "bun 2.0.0"] } });
+  describe("when new majors were released", () => {
+    it("names each in the summary", () => {
+      const report = reportOn({ plan: { ...PLAN, newMajors: ["node 27.0.0", "bun 2.0.0"] } });
 
-    expect(report.summary).toMatch(wordsInOrder("node 27.0.0", "bun 2.0.0"));
+      expect(report.summary).toMatch(wordsInOrder("node 27.0.0", "bun 2.0.0"));
+    });
   });
 
-  it("names a cancelled update result in the summary", () => {
-    const report = reportOn({ updateResult: "cancelled" });
+  describe("when the update was cancelled", () => {
+    it("names the cancelled result in the summary", () => {
+      const report = reportOn({ updateResult: "cancelled" });
 
-    expect(report.summary).toContain("cancelled");
+      expect(report.summary).toContain("cancelled");
+    });
   });
 
   describe("when the plan's Chromium jobs are not what the list command prints", () => {

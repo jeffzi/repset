@@ -126,41 +126,47 @@ describe("updateChromiumVersions", () => {
     expect(listIn(root)).toStrictEqual(listing(143, 160));
   });
 
-  it("takes each milestone's earliest release, whatever order the releases come in", async () => {
-    const root = project();
-    const reversed = { releases: RELEASES.releases.toReversed() };
+  describe("when the releases come oldest first", () => {
+    it("takes each milestone's earliest release", async () => {
+      const root = project();
+      const reversed = { releases: RELEASES.releases.toReversed() };
 
-    await updateChromiumVersions({
-      root,
-      today: TODAY,
-      fetchJson: fetching({ releases: () => reversed }),
+      await updateChromiumVersions({
+        root,
+        today: TODAY,
+        fetchJson: fetching({ releases: () => reversed }),
+      });
+
+      expect(listIn(root)).toStrictEqual(listing(143, 160));
     });
-
-    expect(listIn(root)).toStrictEqual(listing(143, 160));
   });
 
-  it("counts a release that started exactly a year ago", async () => {
-    const root = project();
-    const atCutoff = {
-      releases: [{ version: "144.0.7559.20", serving: { startTime: "2025-12-12T12:00:00Z" } }],
-    };
+  describe("when a release started exactly a year ago", () => {
+    it("counts it", async () => {
+      const root = project();
+      const atCutoff = {
+        releases: [{ version: "144.0.7559.20", serving: { startTime: "2025-12-12T12:00:00Z" } }],
+      };
 
-    await updateChromiumVersions({
-      root,
-      today: TODAY,
-      fetchJson: fetching({ releases: () => atCutoff }),
+      await updateChromiumVersions({
+        root,
+        today: TODAY,
+        fetchJson: fetching({ releases: () => atCutoff }),
+      });
+
+      expect(listIn(root)).toStrictEqual(listing(144, 160));
     });
-
-    expect(listIn(root)).toStrictEqual(listing(144, 160));
   });
 
-  it("keeps the current list and throws naming both milestones when Playwright pins one older than a year ago", async () => {
-    const root = project("142.0.7444.175");
+  describe("when Playwright pins a milestone older than a year ago", () => {
+    it("throws naming both milestones, keeping the current list", async () => {
+      const root = project("142.0.7444.175");
 
-    const updating = updateChromiumVersions({ root, today: TODAY, fetchJson: fetching() });
+      const updating = updateChromiumVersions({ root, today: TODAY, fetchJson: fetching() });
 
-    await expect(updating).rejects.toThrow(wordsInOrder(142, 143));
-    expect(listTextIn(root)).toBe(CURRENT_LIST);
+      await expect(updating).rejects.toThrow(wordsInOrder(142, 143));
+      expect(listTextIn(root)).toBe(CURRENT_LIST);
+    });
   });
 
   it("maps each milestone to its newest build and the platforms its headless shell has", async () => {
@@ -250,7 +256,7 @@ describe("updateChromiumVersions", () => {
         named: wordsInOrder(150, BUILDS_URL),
       },
     ])(
-      "keeps the current list and throws naming the source when $when",
+      "throws naming the source, keeping the current list, when $when",
       async ({ sources, named }) => {
         const root = project();
 
@@ -279,25 +285,30 @@ describe("parsedChromiumList", () => {
     expect(parsed).toStrictEqual(entries);
   });
 
-  it.each<{ when: string; list: unknown }>([
-    { when: "is not a list", list: { milestone: 150 } },
-    { when: "holds no entry", list: [] },
-    {
-      when: "holds a milestone below 1",
-      list: [{ milestone: 0, build: "1.0.0.0", platforms: [] }],
-    },
-    {
-      when: "holds a build that is not text",
-      list: [{ milestone: 150, build: 150, platforms: [] }],
-    },
-    { when: "holds an entry without platforms", list: [{ milestone: 150, build: "150.0.9000.1" }] },
-    {
-      when: "holds a platform that is not text",
-      list: [{ milestone: 150, build: "150.0.9000.1", platforms: [64] }],
-    },
-  ])("throws naming the list when it $when", ({ list }) => {
-    const parsing = (): unknown => parsedChromiumList(JSON.stringify(list), "kiwi");
+  describe("when the list is malformed", () => {
+    it.each<{ when: string; list: unknown }>([
+      { when: "is not a list", list: { milestone: 150 } },
+      { when: "holds no entry", list: [] },
+      {
+        when: "holds a milestone below 1",
+        list: [{ milestone: 0, build: "1.0.0.0", platforms: [] }],
+      },
+      {
+        when: "holds a build that is not text",
+        list: [{ milestone: 150, build: 150, platforms: [] }],
+      },
+      {
+        when: "holds an entry without platforms",
+        list: [{ milestone: 150, build: "150.0.9000.1" }],
+      },
+      {
+        when: "holds a platform that is not text",
+        list: [{ milestone: 150, build: "150.0.9000.1", platforms: [64] }],
+      },
+    ])("throws naming the list when it $when", ({ list }) => {
+      const parsing = (): unknown => parsedChromiumList(JSON.stringify(list), "kiwi");
 
-    expect(parsing).toThrow(/kiwi/u);
+      expect(parsing).toThrow(/kiwi/u);
+    });
   });
 });

@@ -6,7 +6,7 @@ import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
 import { measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
@@ -193,28 +193,32 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       },
     );
 
-    // Without the collection forced before each sample, a collection lands inside the samples
-    // of this body and the pass halves its calls per sample. That holds only while V8's young
-    // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
-    // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
-    // release starts with, so the test keeps catching a removed collection.
-    it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
-      vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
-
-      const run = await spawnChild(measuringMemory("array"));
-
-      expect(resultLine(run.fd3)).toMatchObject({
-        status: "ok",
-        memory: { sampling: { callsPerSample: 64 } },
+    describe("when V8's young generation is capped at 1 MB", () => {
+      beforeEach(() => {
+        vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
       });
-    });
 
-    it("reads pairs within its band while V8's young generation is capped at 1 MB", async () => {
-      vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
+      // Without the collection forced before each sample, a collection lands inside the samples
+      // of this body and the pass halves its calls per sample. That holds only while V8's young
+      // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
+      // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
+      // release starts with, so the test keeps catching a removed collection.
+      it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
+        const run = await spawnChild(measuringMemory("array"));
 
-      const run = await spawnChild(measuringMemory("pairs"));
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "ok",
+          memory: { sampling: { callsPerSample: 64 } },
+        });
+      });
 
-      expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(98.4);
+      it("reads pairs within its band", async () => {
+        const run = await spawnChild(measuringMemory("pairs"));
+
+        expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(
+          98.4,
+        );
+      });
     });
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass

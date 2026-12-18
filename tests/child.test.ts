@@ -388,6 +388,17 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the detector flags a sample", () => {
+      it("starts at half the calls of the first doubling sample a collection lands inside", async () => {
+        const probe = {
+          reading: fakeReading(fakeHeap(40)),
+          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === DOUBLING_SAMPLE),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 4 } } });
+      });
+
       it("halves the calls per sample when the empty sample of a pair is flagged", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(40)),
@@ -482,17 +493,6 @@ describe("the memory pass of a process", () => {
 
         expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 2 } } });
       });
-
-      it("starts at half the calls of the first doubling sample a collection lands inside", async () => {
-        const probe = {
-          reading: fakeReading(fakeHeap(40)),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === DOUBLING_SAMPLE),
-        };
-
-        const result = await passOn("quiet", probe);
-
-        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 4 } } });
-      });
     });
 
     describe("when the case fails during the pass", () => {
@@ -517,25 +517,30 @@ describe("the memory pass of a process", () => {
         {
           why: "a teardown after a sample throws",
           options: { teardownThrowsAt: START_CALLS + 6 },
-          error: { phase: "teardown", message: "peach", teardownError: null },
         },
         {
           why: "fn throws inside a sample and a cleanup teardown throws",
           // Both inside the 8-call doubling sample, whose states are the 8th to the 15th.
           options: { fnThrowsAt: 10, teardownThrowsAt: 9 },
-          error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
         },
-      ])("tears each state down exactly once when $why", async ({ options, error }) => {
+      ])("tears each state down exactly once when $why", async ({ options }) => {
         const record = installHook(options);
+
+        await passOn("hooked-per-call");
+
+        expect(record.torn.toSorted((a, b) => a - b)).toStrictEqual(
+          record.built.toSorted((a, b) => a - b),
+        );
+      });
+
+      it("fails with fn's error, holding the cleanup teardown's, when both throw inside a sample", async () => {
+        installHook({ fnThrowsAt: 10, teardownThrowsAt: 9 });
 
         const result = await passOn("hooked-per-call");
 
-        expect({
-          result,
-          torn: record.torn.toSorted((a, b) => a - b),
-        }).toMatchObject({
-          result: { status: "failed", error },
-          torn: record.built.toSorted((a, b) => a - b),
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
         });
       });
 
@@ -546,7 +551,7 @@ describe("the memory pass of a process", () => {
 
         expect(result).toMatchObject({
           status: "failed",
-          error: { phase: "teardown", message: "peach" },
+          error: { phase: "teardown", message: "peach", teardownError: null },
         });
       });
 

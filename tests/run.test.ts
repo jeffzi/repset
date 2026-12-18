@@ -212,7 +212,7 @@ describe("run", () => {
     });
 
     describe("when the first CPU's model is blank", () => {
-      it("records a null cpu and keeps the coreCount", async () => {
+      it("records a null cpu, keeping the coreCount", async () => {
         const report = await runHere({ cpus: () => [cpu(" \t "), cpu(" \t ")] });
 
         const { cpu: model, coreCount } = report.host;
@@ -279,31 +279,33 @@ describe("run", () => {
       );
     });
 
-    it("judges each contest within its runtime entry, recording the entry on each result and contest, when two entries report the same version", async () => {
-      const entries = ["chromium", chromiumAt(NEWEST_MILESTONE)] as const;
+    describe("when two entries report the same version", () => {
+      it("keeps each entry's results and contests apart, naming the entry on each", async () => {
+        const entries = ["chromium", chromiumAt(NEWEST_MILESTONE)] as const;
 
-      const report = await runHere({
-        runtimes: entries,
-        findRuntime: findOneBuild,
-        startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
-      });
+        const report = await runHere({
+          runtimes: entries,
+          findRuntime: findOneBuild,
+          startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
+        });
 
-      expect({
-        results: report.results.map(({ id, runtime }) => `${runtime.entry} ${id}`),
-        contests: report.contests.map(
-          ({ name, runtime, contenders }) =>
-            `${runtime.entry} ${name} ${contenders
-              .map(({ id }) => id)
-              .toSorted()
-              .join(" ")}`,
-        ),
-      }).toStrictEqual({
-        results: entries.flatMap((entry) => [
-          `${entry} apple`,
-          `${entry} concat/join`,
-          `${entry} concat/loop`,
-        ]),
-        contests: entries.map((entry) => `${entry} concat concat/join concat/loop`),
+        expect({
+          results: report.results.map(({ id, runtime }) => `${runtime.entry} ${id}`),
+          contests: report.contests.map(
+            ({ name, runtime, contenders }) =>
+              `${runtime.entry} ${name} ${contenders
+                .map(({ id }) => id)
+                .toSorted()
+                .join(" ")}`,
+          ),
+        }).toStrictEqual({
+          results: entries.flatMap((entry) => [
+            `${entry} apple`,
+            `${entry} concat/join`,
+            `${entry} concat/loop`,
+          ]),
+          contests: entries.map((entry) => `${entry} concat concat/join concat/loop`),
+        });
       });
     });
   });

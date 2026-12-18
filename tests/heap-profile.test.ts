@@ -17,13 +17,15 @@ describe("profileBytes", () => {
     expect(bytes).toBe(11);
   });
 
-  it.each([
-    { why: "no numeric selfSize", node: { children: [] } },
-    { why: "no children list", node: { selfSize: 1 } },
-  ])("refuses a profile holding a nested node with $why", ({ node }) => {
-    const profile = { head: { selfSize: 1, children: [node] } };
+  describe("when a nested node is malformed", () => {
+    it.each([
+      { why: "no numeric selfSize", node: { children: [] } },
+      { why: "no children list", node: { selfSize: 1 } },
+    ])("refuses a profile whose nested node has $why", ({ node }) => {
+      const profile = { head: { selfSize: 1, children: [node] } };
 
-    expect(() => profileBytes(profile)).toThrow(TypeError);
+      expect(() => profileBytes(profile)).toThrow(TypeError);
+    });
   });
 });
 
@@ -39,29 +41,35 @@ describe("functionBytes", () => {
     expect(bytes).toBe(12);
   });
 
-  it("adds the bytes under each node of the named function", () => {
-    const head = frame("(root)", 1, [
-      frame("sampleLoop", 2),
-      frame("a", 4, [frame("sampleLoop", 8)]),
-    ]);
+  describe("when the named function has nodes on separate branches", () => {
+    it("adds the bytes under each of them", () => {
+      const head = frame("(root)", 1, [
+        frame("sampleLoop", 2),
+        frame("a", 4, [frame("sampleLoop", 8)]),
+      ]);
 
-    const bytes = functionBytes({ head }, "sampleLoop");
+      const bytes = functionBytes({ head }, "sampleLoop");
 
-    expect(bytes).toBe(10);
+      expect(bytes).toBe(10);
+    });
   });
 
-  it("counts a node of the named function under another of it once", () => {
-    const head = frame("sampleLoop", 1, [frame("sampleLoop", 2)]);
+  describe("when a node of the named function sits under another of it", () => {
+    it("counts the inner node once", () => {
+      const head = frame("sampleLoop", 1, [frame("sampleLoop", 2)]);
 
-    const bytes = functionBytes({ head }, "sampleLoop");
+      const bytes = functionBytes({ head }, "sampleLoop");
 
-    expect(bytes).toBe(3);
+      expect(bytes).toBe(3);
+    });
   });
 
-  it("refuses a profile holding a node with no call frame", () => {
-    const profile = { head: frame("(root)", 1, [{ selfSize: 1, children: [] }]) };
+  describe("when a node has no call frame", () => {
+    it("refuses the profile", () => {
+      const profile = { head: frame("(root)", 1, [{ selfSize: 1, children: [] }]) };
 
-    expect(() => functionBytes(profile, "sampleLoop")).toThrow(TypeError);
+      expect(() => functionBytes(profile, "sampleLoop")).toThrow(TypeError);
+    });
   });
 });
 

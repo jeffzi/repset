@@ -155,18 +155,23 @@ describe("startEach", () => {
   });
 
   describe("when one contender of a benchmark is selected", () => {
-    it("runs it once as a plain case with no repetition, forming no contest", async () => {
-      const { started, contests } = await schedule([APPLE, JOIN, LOOP], {
-        input: { filter: "apple|join" },
-      });
+    /** Schedules apple and the join contender alone. */
+    const scheduleJoinAlone = async () =>
+      schedule([APPLE, JOIN, LOOP], { input: { filter: "apple|join" } });
 
-      expect({ started, contests }).toStrictEqual({
-        started: [
-          { runtime: "node", id: "apple", repetition: null, order: null },
-          { runtime: "node", id: "concat/join", repetition: null, order: null },
-        ],
-        contests: 0,
-      });
+    it("runs it once as a plain case with no repetition", async () => {
+      const { started } = await scheduleJoinAlone();
+
+      expect(started).toStrictEqual([
+        { runtime: "node", id: "apple", repetition: null, order: null },
+        { runtime: "node", id: "concat/join", repetition: null, order: null },
+      ]);
+    });
+
+    it("forms no contest", async () => {
+      const { contests } = await scheduleJoinAlone();
+
+      expect(contests).toBe(0);
     });
   });
 

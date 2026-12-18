@@ -316,12 +316,14 @@ describe("readResult", () => {
 });
 
 describe("checkResult", () => {
-  it.each([
-    { label: "a bigint", value: 7n, quoted: "7n" },
-    { label: "a function", value: () => 1, quoted: "a function" },
-  ])("names $label that JSON cannot quote", ({ value, quoted }) => {
-    const result = checkResult(value, ONCE);
+  describe("when JSON cannot quote the value", () => {
+    it.each([
+      { label: "a bigint", value: 7n, quoted: "7n" },
+      { label: "a function", value: () => 1, quoted: "a function" },
+    ])("names $label", ({ value, quoted }) => {
+      const result = checkResult(value, ONCE);
 
-    expect(result).toStrictEqual(expect.stringMatching(new RegExp(`: ${quoted}$`, "u")));
+      expect(result).toStrictEqual(expect.stringMatching(new RegExp(`: ${quoted}$`, "u")));
+    });
   });
 });

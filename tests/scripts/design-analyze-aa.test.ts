@@ -284,20 +284,35 @@ describe("analyze-aa's timer table", () => {
     expect(equal).toBe("3");
   });
 
-  it("prints the coarser contender's timer resolution over the smaller headline median, and 1.25 of them as the floor", () => {
-    // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
-    // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
-    const { results, entry } = cellOf(AGREEING, { resolution: 10, base: 1000 });
-    const [a, b] = results;
-    const coarser: MeasuredResult = {
-      ...b,
-      time: { unit: "ns/call", median: 500, resolution: 15 },
-    };
-    const report = reportOfCells([{ results: [a, coarser], entry }]);
+  describe("when the contenders' resolutions and headline medians differ", () => {
+    /** A cell whose a has a 10 ns resolution, and whose b has a 15 ns one over a 500 ns headline median. */
+    function coarserCell(): Report {
+      // b's headline median, 500 ns, is under every process median, so only the larger resolution
+      // over the smaller headline gives 15 / 500.
+      const { results, entry } = cellOf(AGREEING, { resolution: 10, base: 1000 });
+      const [a, b] = results;
+      const coarser: MeasuredResult = {
+        ...b,
+        time: { unit: "ns/call", median: 500, resolution: 15 },
+      };
+      return reportOfCells([{ results: [a, coarser], entry }]);
+    }
 
-    const printed = ["resolution", "floor"].map((column) => cellOfTable(report, "timer", column));
+    it("prints the coarser resolution over the smaller headline median", () => {
+      const report = coarserCell();
 
-    expect(printed).toStrictEqual(["3.000 %", "3.750 %"]);
+      const resolution = cellOfTable(report, "timer", "resolution");
+
+      expect(resolution).toBe("3.000 %");
+    });
+
+    it("prints 1.25 of that resolution as the floor", () => {
+      const report = coarserCell();
+
+      const floor = cellOfTable(report, "timer", "floor");
+
+      expect(floor).toBe("3.750 %");
+    });
   });
 
   it("prints as a gap above 1 the ratio under 1 that the floor held", () => {

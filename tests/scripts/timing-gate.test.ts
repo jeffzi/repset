@@ -142,8 +142,8 @@ describe("gateReport", () => {
     });
   });
 
-  describe("when both count modes' runs pass", () => {
-    it("returns the calibrated run's report holding both runs' results, calibrated first", () => {
+  describe("when all three runs pass", () => {
+    it("returns the calibrated run's report holding all three runs' results, calibrated first", () => {
       const report = gateReportIn(REPORTS_ALL);
 
       expect(report).toStrictEqual(
@@ -179,7 +179,7 @@ describe("gateReport", () => {
     });
   });
 
-  it("leaves the working directory as it found it when both runs pass", () => {
+  it("leaves the working directory as it found it when all three runs pass", () => {
     const cwd = temporaryDir("timing-gate-base-");
 
     gateReportIn(REPORTS_ALL, { cwd });
@@ -457,28 +457,39 @@ describe("runGate", () => {
     expect(calls[0]?.slice(0, 3)).toStrictEqual(["compare", "main", "feature"]);
   });
 
-  it.each([
-    { when: "one revision", args: ["main"] },
-    { when: "three revisions", args: ["main", "feature", "kiwi"] },
-  ])(
-    "returns 2, printing why, running no compare and still removing an earlier run's files, when given $when",
-    ({ args }) => {
+  describe("when given other than two revisions", () => {
+    /** Runs the gate with `args`, recording the compares it runs and the files it removes. */
+    function gateGiven(args: readonly string[]) {
       const { runGymrat, calls } = gymratRuns();
       const removed: string[] = [];
-
       const { status, printed } = runGateWith(runGymrat, () => {}, {
         args,
         remove: (file) => removed.push(file),
       });
+      return { status, printed, compares: calls.length, removed };
+    }
 
-      expect({
-        status,
-        printed: printed.length,
-        compares: calls.length,
-        removed: removed.includes("verdict.txt"),
-      }).toStrictEqual({ status: 2, printed: 1, compares: 0, removed: true });
-    },
-  );
+    it.each([
+      { when: "one revision", args: ["main"] },
+      { when: "three revisions", args: ["main", "feature", "kiwi"] },
+    ])("returns 2, printing why, given $when", ({ args }) => {
+      const { status, printed } = gateGiven(args);
+
+      expect({ status, printed: printed.length }).toStrictEqual({ status: 2, printed: 1 });
+    });
+
+    it("runs no compare", () => {
+      const { compares } = gateGiven(["main"]);
+
+      expect(compares).toBe(0);
+    });
+
+    it("still removes an earlier run's files", () => {
+      const { removed } = gateGiven(["main"]);
+
+      expect(removed).toContain("verdict.txt");
+    });
+  });
 
   describe("when no metric regressed", () => {
     it("returns 0 after one compare", () => {
@@ -538,7 +549,6 @@ describe("runGate", () => {
       );
 
       const tokens = printed.split(/\s+/u);
-
       expect(tokens.filter((token) => token === named)).toHaveLength(2);
     });
 
@@ -832,31 +842,41 @@ describe("runGate", () => {
   );
 
   describe("when a revision's Chromium list cannot be read", () => {
-    it("returns 2 printing the error and running no compare", () => {
-      const { status, printed, compares } = gateReading(() => {
+    /** Runs the gate with a reader that throws git's error for a missing revision. */
+    const gateUnreadable = () =>
+      gateReading(() => {
         throw new Error("fatal: invalid object name 'banana'");
       });
 
-      expect({ status, named: printed.includes("invalid object name"), compares }).toStrictEqual({
-        status: 2,
-        named: true,
-        compares: 0,
-      });
+    it("returns 2 printing the error", () => {
+      const { status, printed } = gateUnreadable();
+
+      expect([status, printed.includes("invalid object name")]).toStrictEqual([2, true]);
+    });
+
+    it("runs no compare", () => {
+      const { compares } = gateUnreadable();
+
+      expect(compares).toBe(0);
     });
   });
 
-  it.each([{ when: "is not JSON", list: "banana" }])(
-    "returns 2 naming the revision and running no compare when the base's Chromium list $when",
-    ({ list }) => {
-      const { status, printed, compares } = gateOnLists({ main: list, HEAD: listing("152.0.1.0") });
+  describe("when the base's Chromium list is not JSON", () => {
+    /** Runs the gate with a base whose Chromium list is not JSON. */
+    const gateOnBrokenBase = () => gateOnLists({ main: "banana", HEAD: listing("152.0.1.0") });
 
-      expect({ status, named: wordsInOrder("main").test(printed), compares }).toStrictEqual({
-        status: 2,
-        named: true,
-        compares: 0,
-      });
-    },
-  );
+    it("returns 2 naming the revision", () => {
+      const { status, printed } = gateOnBrokenBase();
+
+      expect([status, wordsInOrder("main").test(printed)]).toStrictEqual([2, true]);
+    });
+
+    it("runs no compare", () => {
+      const { compares } = gateOnBrokenBase();
+
+      expect(compares).toBe(0);
+    });
+  });
 });
 
 describe("revisionFileReader", () => {

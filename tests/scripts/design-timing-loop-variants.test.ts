@@ -33,7 +33,9 @@ import {
   processesOf,
   processRun,
   QUIET,
+  reversedOrders,
   thirdThrows,
+  variantOrders,
   writingEnd,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -171,7 +173,7 @@ describe("runTimingLoopVariants", () => {
       },
     );
 
-    it("prints each body's median time per call in clock steps over every factor", async () => {
+    it("prints part-step's median time per call on Node in clock steps", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "3"], { behavior: GROWN });
 
       const steps = cellAt(tableOf(run.lines, "steps"), "steps", "part-step", "node");
@@ -216,17 +218,15 @@ describe("runTimingLoopVariants", () => {
   it("alternates the variants' order by round, for each body and runtime", async () => {
     const run = await variantsRun(["--measure", "collection", "--rounds", "3"]);
 
-    const { runtime, body } = processAt(run.processes, 1);
-    const orders = [1, 2, 3].map((round) =>
-      processesOf(run.processes, round)
-        .filter((process) => process.runtime === runtime && process.body === body)
-        .map(({ variant }) => variant),
+    const [first = {}, ...later] = variantOrders(
+      run.processes,
+      3,
+      (process) => `${process.runtime} ${process.body}`,
     );
-    const [first = []] = orders;
-    expect({ variants: new Set(first).size, orders }).toStrictEqual({
-      variants: 2,
-      orders: [first, first.toReversed(), first],
-    });
+    expect({
+      variants: [...new Set(Object.values(first).map((variants) => new Set(variants).size))],
+      later,
+    }).toStrictEqual({ variants: [2], later: [reversedOrders(first), first] });
   });
 
   describe("--rounds", () => {

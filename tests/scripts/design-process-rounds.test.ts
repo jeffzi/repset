@@ -180,7 +180,7 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
     await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi"));
   });
 
-  it("looks a runtime up once for every child it runs", async () => {
+  it("runs a second child on the first child's lookup, looking the runtime up once", async () => {
     const run = childRunner(lookupOnce(process.execPath));
     const script = exitingScript();
     await run("node", [script], "apple");

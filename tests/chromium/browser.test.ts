@@ -199,10 +199,7 @@ async function headlessShellsOf(parent: number): Promise<number[]> {
   });
 }
 
-/**
- * Kills this process's headless shell once it has run for {@link KILL_BROWSER_AFTER_MS}. The lookup
- * runs first, so the browser it launches and closes is never the one killed.
- */
+/** Kills this process's headless shell after {@link KILL_BROWSER_AFTER_MS}, once the lookup's own browser has closed. */
 async function killBrowserSoon(): Promise<void> {
   await chromiumFound(TEST_CHROMIUM);
   let shells = await headlessShellsOf(process.pid);
@@ -266,10 +263,7 @@ function emptyHome(): string {
   return join(home, ".cache", "puppeteer");
 }
 
-/**
- * A browsers directory holding, at the installed headless shell's path, a script that prints
- * `banana` on stderr and exits 1.
- */
+/** A browsers directory whose headless shell is a script printing `banana` on stderr and exiting 1. */
 function brokenBrowsers(): string {
   const [root = ""] = chromium.executablePath().split(/[/\\]chromium-\d+[/\\]/u);
   const shellDir = join(root, `chromium_headless_shell-${HEADLESS_SHELL.revision}`);
@@ -296,21 +290,25 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  it("throws a ConfigError naming the timeout when the launch runs past it", async () => {
-    const found = findRuntime("chromium", { timeout: 3 });
+  describe("when the launch runs past the timeout", () => {
+    it("throws a ConfigError naming the timeout", async () => {
+      const found = findRuntime("chromium", { timeout: 3 });
 
-    await expectConfigError(found, [/\b3\b/u]);
+      await expectConfigError(found, [/\b3\b/u]);
+    });
   });
 
-  it("returns undefined when the stop signal fires while the browser launches", async () => {
-    const controller = new AbortController();
-    setTimeout(() => {
-      controller.abort();
-    }, 0);
+  describe("when the stop signal fires while the browser launches", () => {
+    it("returns undefined", async () => {
+      const controller = new AbortController();
+      setTimeout(() => {
+        controller.abort();
+      }, 0);
 
-    const found = await findRuntime("chromium", { ...LOOKUP, signal: controller.signal });
+      const found = await findRuntime("chromium", { ...LOOKUP, signal: controller.signal });
 
-    expect(found).toBeUndefined();
+      expect(found).toBeUndefined();
+    });
   });
 
   it("leaves no browser process, server or timer after it returns", async () => {
@@ -583,13 +581,13 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     ])("fails the case in phase child naming $why", async ({ id, message }) => {
       const outcome = await inPage(onceOf("uncaught.ts", id));
 
-      expect(outcome).toMatchObject(noAnswerSaying(expect.stringContaining(message)));
+      expect(outcome).toStrictEqual(noAnswerSaying(expect.stringContaining(message)));
     });
 
     it("fails a listing in phase child naming it", async () => {
       const outcome = await inPage(listOf("uncaught-top.ts"));
 
-      expect(outcome).toMatchObject(noAnswerSaying(expect.stringContaining("grape")));
+      expect(outcome).toStrictEqual(noAnswerSaying(expect.stringContaining("grape")));
     });
 
     it.each([

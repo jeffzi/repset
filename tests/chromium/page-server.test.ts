@@ -583,33 +583,44 @@ describe("startPageServer", () => {
       expect(response.status).toBe(403);
     });
 
-    it("fails an import whose package.json cannot be read and keeps the folder above refused", async () => {
-      const root = project({
-        "work/entry.js": 'import "../lib/pear/src/index.js";\n',
-        "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
-        "lib/pear/src/index.js": EMPTY_MODULE,
-        "lib/pear/notes.txt": "pear",
+    describe("when an imported module's package.json cannot be read", () => {
+      /** Serves an entry importing a module whose own folder's package.json links to itself. */
+      async function unreadablePackage() {
+        const root = project({
+          "work/entry.js": 'import "../lib/pear/src/index.js";\n',
+          "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
+          "lib/pear/src/index.js": EMPTY_MODULE,
+          "lib/pear/notes.txt": "pear",
+        });
+        selfLink(join(root, "lib/pear/src/package.json"));
+        const entry = join(root, "work/entry.js");
+        return { root, entry, server: await serve(entry) };
+      }
+
+      it("fails the import, naming the module, its importer and the error", async () => {
+        const { root, entry, server } = await unreadablePackage();
+
+        const response = await get(server.urlOf(entry), "script");
+
+        expect({ status: response.status, failures: server.failures }).toStrictEqual({
+          status: 500,
+          failures: [
+            {
+              file: join(root, "lib/pear/src/index.js"),
+              importer: entry,
+              message: expect.stringMatching(/ELOOP/u),
+            },
+          ],
+        });
       });
-      selfLink(join(root, "lib/pear/src/package.json"));
-      const entry = join(root, "work/entry.js");
-      const server = await serve(entry);
 
-      const response = await get(server.urlOf(entry), "script");
+      it("keeps the folder above the module refused", async () => {
+        const { root, entry, server } = await unreadablePackage();
+        await get(server.urlOf(entry), "script");
 
-      expect({
-        status: response.status,
-        failures: server.failures,
-        above: (await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty")).status,
-      }).toStrictEqual({
-        status: 500,
-        failures: [
-          {
-            file: join(root, "lib/pear/src/index.js"),
-            importer: entry,
-            message: expect.stringMatching(/ELOOP/u),
-          },
-        ],
-        above: 403,
+        const response = await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty");
+
+        expect(response.status).toBe(403);
       });
     });
 
@@ -690,47 +701,53 @@ describe("startPageServer", () => {
     });
   });
 
-  it("refuses a request whose Host is not its own address", async () => {
-    const { entry, server } = await serveEntry({ "entry.js": EMPTY_MODULE });
-    const { port } = new URL(server.origin);
+  describe("when a request's Host is not its own address", () => {
+    it("answers 403", async () => {
+      const { entry, server } = await serveEntry({ "entry.js": EMPTY_MODULE });
+      const { port } = new URL(server.origin);
 
-    const status = await statusWithHost(server.urlOf(entry), `example.com:${port}`);
+      const status = await statusWithHost(server.urlOf(entry), `example.com:${port}`);
 
-    expect(status).toBe(403);
-  });
-
-  it("closes at once while a request is still arriving", async () => {
-    const dir = project({ "entry.js": EMPTY_MODULE });
-    const server = await startPageServer({ file: join(dir, "entry.js"), cwd: dir });
-    const { host, hostname, port } = new URL(server.origin);
-    const socket = connect(Number(port), hostname);
-    onTestFinished(() => {
-      socket.destroy();
+      expect(status).toBe(403);
     });
-    // The server destroys the socket, so the client may see a reset.
-    socket.on("error", () => {});
-    await once(socket, "connect");
-    const answered = once(socket, "data");
-    socket.write(`POST / HTTP/1.1\r\nHost: ${host}\r\nContent-Length: 10\r\n\r\n`);
-    await answered;
-
-    const closed = await Promise.race([
-      server.close().then(() => true),
-      delay(CLOSE_WAIT_MS).then(() => false),
-    ]);
-
-    expect(closed).toBe(true);
   });
 
-  it("leaves no server listening when the benchmark file's package.json cannot be read", async () => {
-    const dir = project({ "bench/entry.js": EMPTY_MODULE });
-    selfLink(join(dir, "bench/package.json"));
-    const before = listeningServers();
+  describe("when a request is still arriving", () => {
+    it("closes at once", async () => {
+      const dir = project({ "entry.js": EMPTY_MODULE });
+      const server = await startPageServer({ file: join(dir, "entry.js"), cwd: dir });
+      const { host, hostname, port } = new URL(server.origin);
+      const socket = connect(Number(port), hostname);
+      onTestFinished(() => {
+        socket.destroy();
+      });
+      // The server destroys the socket, so the client may see a reset.
+      socket.on("error", () => {});
+      await once(socket, "connect");
+      const answered = once(socket, "data");
+      socket.write(`POST / HTTP/1.1\r\nHost: ${host}\r\nContent-Length: 10\r\n\r\n`);
+      await answered;
 
-    const started = startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir });
+      const closed = await Promise.race([
+        server.close().then(() => true),
+        delay(CLOSE_WAIT_MS).then(() => false),
+      ]);
 
-    await expect(started).rejects.toThrow(/ELOOP/u);
-    expect(listeningServers()).toBe(before);
+      expect(closed).toBe(true);
+    });
+  });
+
+  describe("when the benchmark file's package.json cannot be read", () => {
+    it("rejects, leaving no server listening", async () => {
+      const dir = project({ "bench/entry.js": EMPTY_MODULE });
+      selfLink(join(dir, "bench/package.json"));
+      const before = listeningServers();
+
+      const started = startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir });
+
+      await expect(started).rejects.toThrow(/ELOOP/u);
+      expect(listeningServers()).toBe(before);
+    });
   });
 
   it(

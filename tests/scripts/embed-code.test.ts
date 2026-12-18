@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { embedCode } from "../../scripts/embed-code.js";
+import { errorOf } from "../error-of.js";
 import { temporaryProject } from "../temporary-dir.js";
 
 const FENCE = "```";
@@ -225,7 +226,7 @@ describe("embedCode", () => {
       },
       { position: "last in the file", markdown: `${VALID}\n${UNCLOSED}` },
     ])(
-      "throws, naming the markdown file and writing no file, a block $position",
+      "throws before writing any file, naming the markdown file, for a block $position",
       ({ markdown }) => {
         const dir = createProject({
           "x.ts": "export const x = 1;\n",
@@ -247,10 +248,12 @@ describe("embedCode", () => {
       const src = "https://example.invalid/x.ts";
       const dir = createProject({ "b.md": `${codeBlock(src, "stale")}\n` });
 
-      const run = (): string[] => embedCode([join(dir, "b.md")]);
+      const { message } = errorOf(() => embedCode([join(dir, "b.md")]));
 
-      expect(run).toThrow(src);
-      expect(run).toThrow(join(dir, "b.md"));
+      expect({
+        src: message.includes(src),
+        file: message.includes(join(dir, "b.md")),
+      }).toStrictEqual({ src: true, file: true });
     });
   });
 

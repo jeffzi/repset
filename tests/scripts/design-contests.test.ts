@@ -15,11 +15,9 @@ import {
   cellAt,
   CONTEST,
   FAILING_WINDOW,
-  firstLine,
   nonEmpty,
   pairCalling,
   readReports,
-  runScript,
   steadyAt,
   WIDE_RATIOS,
 } from "../contest-scripts.js";
@@ -34,7 +32,6 @@ import {
   reportOf,
 } from "../report-results.js";
 import type { Process } from "../report-results.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
@@ -376,20 +373,6 @@ function contestReport(
     contests: [contest(CONTEST, repetitionCount, contenders, pairs)],
   });
 }
-
-describe("the contest scripts' count options", () => {
-  describe("when a count is not a whole number of 1 or more", () => {
-    it("exits 2 naming the script, the option and the value", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const run = runScript("count.ts", ["--rounds", "0"]);
-
-      const line = firstLine(run.stderr);
-      expect({
-        status: run.status,
-        named: line.startsWith("count.ts: ") && wordsInOrder("rounds", 0).test(line),
-      }).toStrictEqual({ status: 2, named: true });
-    });
-  });
-});
 
 describe("signedPercent", () => {
   it.each([

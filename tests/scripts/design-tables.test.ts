@@ -215,7 +215,8 @@ describe("generateTables", () => {
   });
 
   describe("when a table fails before a later one", () => {
-    it("returns 2 and still writes the later one", () => {
+    /** Generates a failing cells table, then the windows table, in a fresh project. */
+    function failingThenWindows(): { root: string; status: number } {
       const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const failing: DesignTable = { ...WINDOWS, table: "cells" };
       const run: RunCommand = (_command, args) => ({
@@ -223,13 +224,19 @@ describe("generateTables", () => {
         stdout: "the windows table\n",
         stderr: "",
       });
+      return { root, status: generate(root, [failing, WINDOWS], run).status };
+    }
 
-      const { status } = generate(root, [failing, WINDOWS], run);
+    it("returns 2", () => {
+      const { status } = failingThenWindows();
 
-      expect({ status, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
-        status: 2,
-        output: "the windows table\n",
-      });
+      expect(status).toBe(2);
+    });
+
+    it("still writes the later one", () => {
+      const { root } = failingThenWindows();
+
+      expect(read(root, WINDOWS_OUTPUT)).toBe("the windows table\n");
     });
   });
 

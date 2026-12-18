@@ -175,7 +175,9 @@ describe("chromiumRuntime", () => {
     { given: "no argument", args: [], runtime: "chromium" },
     { given: "a milestone", args: ["150"], runtime: "chromium@150" },
   ])("names $runtime, given $given", ({ args, runtime }) => {
-    expect(chromiumRuntime(args)).toBe(runtime);
+    const named = chromiumRuntime(args);
+
+    expect(named).toBe(runtime);
   });
 
   it("throws naming the argument after the milestone", () => {
@@ -207,8 +209,10 @@ describe("requireHeapReadings", () => {
   });
 
   it("accepts a result holding both readings", () => {
-    expect(() => {
+    const check = (): void => {
       requireHeapReadings("apple", BOTH);
-    }).not.toThrow();
+    };
+
+    expect(check).not.toThrow();
   });
 });

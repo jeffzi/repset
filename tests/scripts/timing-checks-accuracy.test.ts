@@ -619,16 +619,13 @@ describe("runCheck", () => {
   });
 
   describe("when the host lists a CPU", () => {
-    it("ends each scenario with its name, the first listed CPU's model and FAIL", async () => {
+    it("ends each scenario with its name, the CPU's model and FAIL", async () => {
       const readers: Readers = {
         repset: async () => ({ ...READING, median: 1100 }),
         baseline: async () => 1000,
       };
 
-      const { names, lastLines } = await outcomesOn(readers, () => [
-        cpu("Apple M4"),
-        cpu("Banana"),
-      ]);
+      const { names, lastLines } = await outcomesOn(readers, () => [cpu("Apple M4")]);
 
       expect(lastLines).toStrictEqual(
         names.map((name) => expect.stringMatching(wordsInOrder(name, "Apple M4", "FAIL"))),

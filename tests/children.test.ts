@@ -26,7 +26,7 @@ import {
 import { expectConfigError } from "./config-error.js";
 import { errorOf } from "./error-of.js";
 import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
-import { childFixture, fixturePath, pageFixture } from "./fixture-path.js";
+import { childFixture, fixturePath } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
@@ -559,18 +559,6 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const outcome = await onBuiltNode(LIST, "tsx");
 
       expect(outcome).toMatchObject(THREE_CASES_LISTED);
-    });
-  });
-
-  describe("when an error nothing catches follows the case", () => {
-    it("fails in phase child", async () => {
-      const outcome = await onBuiltNode({
-        mode: "once",
-        file: pageFixture("uncaught.ts"),
-        id: "timer",
-      });
-
-      expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
     });
   });
 

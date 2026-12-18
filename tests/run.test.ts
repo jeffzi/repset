@@ -205,6 +205,12 @@ describe("run", () => {
       expect(report.host.cpu).toBe("Apple M4 Pro");
     });
 
+    it("records the first listed CPU's model when the models differ", async () => {
+      const report = await runHere({ cpus: () => [cpu("Apple M4"), cpu("Banana")] });
+
+      expect(report.host.cpu).toBe("Apple M4");
+    });
+
     describe("when the first CPU's model is blank", () => {
       it("records a null cpu and keeps the coreCount", async () => {
         const report = await runHere({ cpus: () => [cpu(" \t "), cpu(" \t ")] });

@@ -181,16 +181,6 @@ describe("main", () => {
     });
   });
 
-  describe("when debug is off", () => {
-    it("writes neither a failed case's stack nor its child's output to stderr", async () => {
-      const stderr = captured();
-
-      await command(workspace(), FILES, { stderr, startChild: failsSort(stderr, []) });
-
-      expect(holdsFailure(stderr.text)).toStrictEqual({ stack: false, output: false });
-    });
-  });
-
   describe("when the command line is wrong", () => {
     it.each([
       { why: "an empty number", args: ["--min-time", ""], named: ["min-time"] },

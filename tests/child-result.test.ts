@@ -316,12 +316,8 @@ describe("readResult", () => {
 });
 
 describe("checkResult", () => {
-  const circular: Record<string, unknown> = {};
-  circular["self"] = circular;
-
   it.each([
     { label: "a bigint", value: 7n, quoted: "7n" },
-    { label: "a circular object", value: circular, quoted: "an object" },
     { label: "a function", value: () => 1, quoted: "a function" },
   ])("names $label that JSON cannot quote", ({ value, quoted }) => {
     const result = checkResult(value, ONCE);

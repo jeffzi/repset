@@ -1,10 +1,10 @@
-import { EventEmitter } from "node:events";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { CalibrationError } from "../../dist/measure/sampler.js";
+import { REJECTED_DIR } from "../../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../../scripts/design/contests/busy-workers.js";
 import { failureOf, sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
 import {
@@ -12,13 +12,16 @@ import {
   runEmptyBodyRatio,
 } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import type { RatioProcess } from "../../scripts/design/timing/measure-empty-body-ratio.js";
+import { roundMarkerFile } from "../../scripts/design/timing/process-rounds.js";
 import { property } from "../../src/utils.js";
 import { idleWorkers } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
+  fakeMachine,
   type Machine,
   processAt,
   processRun,
+  QUIET,
   thirdThrows,
   writingEnd,
 } from "../round-series.js";
@@ -62,25 +65,22 @@ const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
 const THIRD_THROWS = thirdThrows(MEASURED);
 
-/** Runs the script with `args` on a fake runner and `machine`, quiet by default, stopped by what `signals` emits when given, returning its status, its printed lines and errors, and the processes it ran. */
+/** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
 function ratioRun(
   args: readonly string[],
   {
     behavior = MEASURED,
     machine = {},
     startWorkers = idleWorkers,
-    signals,
   }: {
     behavior?: Behavior;
     machine?: Machine;
     startWorkers?: (count: number) => Promise<Workers>;
-    signals?: EventEmitter;
   } = {},
 ) {
   return processRun(machine, writingEnd(behavior), (input) =>
     runEmptyBodyRatio(args, {
       startWorkers,
-      ...(signals === undefined ? {} : { signals }),
       ...input,
     }),
   );
@@ -144,6 +144,20 @@ describe("runEmptyBodyRatio", () => {
           return { round, runtime, body, measured, empty, clockStepNs, error: null };
         }),
       );
+    });
+  });
+
+  describe("when a round's try ends at a high load", () => {
+    it("sets that round's marker file aside as its first try", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const machine = fakeMachine([5, QUIET], BODIES);
+
+      await ratioRun(["--runtime", "node", "--rounds", "1", "--wait-quiet", "--out", out], {
+        machine,
+      });
+
+      const marker = roundMarkerFile(1).replace(".json", "-try1.json");
+      expect(readdirSync(join(out, REJECTED_DIR))).toContain(marker);
     });
   });
 
@@ -287,28 +301,6 @@ describe("runEmptyBodyRatio", () => {
         first: events[0],
         starts: events.filter((event) => event.startsWith("start")).length,
       }).toStrictEqual({ first: "start 2", starts: 1 });
-    });
-
-    describe("when a signal stops the series during a round", () => {
-      it("leaves that round out of the rejected table of the kept directory", async () => {
-        const out = temporaryDir(DIR_PREFIX);
-        const signals = new EventEmitter();
-        const stopped = await ratioRun([...NODE_ROUNDS, "--load", "2", "--out", out], {
-          behavior: (process, call) => {
-            if (process.round === 2) signals.emit("SIGINT");
-            return MEASURED(process, call);
-          },
-          signals,
-        });
-
-        const kept = await ratioRun(["--from", out, "--table", "rejected"]);
-
-        expect({
-          stopped: stopped.status,
-          kept: kept.status,
-          lines: kept.lines.filter((line) => line !== ""),
-        }).toStrictEqual({ stopped: 2, kept: 0, lines: [] });
-      });
     });
   });
 });

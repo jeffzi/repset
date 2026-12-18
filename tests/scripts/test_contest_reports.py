@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import noise
 import numpy as np
 import pytest
 import reports
@@ -137,9 +136,10 @@ def test_load_when_a_gz_file_is_not_gzip_does_raise_naming_the_path(
         pytest.param(None, id="missing"),
         pytest.param(b"banana", id="not-json"),
         pytest.param(b"\xff\xfe", id="not-utf8"),
+        pytest.param(json.dumps({"fruit": "banana"}).encode(), id="not-a-report"),
     ],
 )
-def test_read_report_when_file_cannot_be_read_or_decoded_does_raise_naming_the_path(
+def test_read_report_when_file_is_unreadable_or_not_a_report_does_raise_naming_the_path(
     tmp_path: Path, content: bytes | None
 ):
     path = tmp_path / "banana.json"
@@ -287,23 +287,6 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
             Repetition(1, 1): Process(22.0),
         },
     }
-
-
-# ---------------------------------------------------------------------------
-# main
-# ---------------------------------------------------------------------------
-
-
-def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
-    path = tmp_path / "banana.json"
-    path.write_text(json.dumps({"fruit": "banana"}), encoding="utf8")
-
-    code = noise.main([str(path)])
-
-    assert code == 2
-    assert str(path) in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------

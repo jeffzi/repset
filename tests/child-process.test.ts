@@ -150,6 +150,21 @@ function resultLine(fd3: string): unknown {
 }
 
 describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  describe("when an error nothing catches follows the case", () => {
+    it("exits non-zero without writing a result line", async () => {
+      const run = await spawnChild({
+        mode: "once",
+        file: childFixture("uncaught.ts"),
+        id: "timer",
+      });
+
+      expect({ exitedZero: run.status === 0, fd3: run.fd3 }).toStrictEqual({
+        exitedZero: false,
+        fd3: "",
+      });
+    });
+  });
+
   describe("when the file's name holds a hash", () => {
     it("lists the file's cases", async () => {
       const run = await spawnChild({ mode: "list", file: childFixture("hash#name.ts") });

@@ -222,5 +222,20 @@ describe("startEach", () => {
       const left = total - dropped.reduce((sum, count) => sum + count, 0);
       expect({ dropped, left }).toStrictEqual({ dropped: [2], left: started.length });
     });
+
+    it("hands its failure to no onDebugFailure while debug is off", async () => {
+      const failures: unknown[] = [];
+
+      await schedule([JOIN, LOOP, PLUS], {
+        input: {
+          contestRepetitionCount: 4,
+          debug: false,
+          onDebugFailure: (outcome) => failures.push(outcome),
+        },
+        answer: failsLoopInRepetitionTwo(),
+      });
+
+      expect(failures).toStrictEqual([]);
+    });
   });
 });

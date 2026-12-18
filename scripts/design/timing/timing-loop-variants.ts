@@ -71,12 +71,13 @@ import {
   type ProcessRuntime,
 } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
-import { aligned, isCount, property, valueAt } from "../../../src/utils.js";
+import { isCount, property, valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
+import { aligned } from "../layout.js";
 import {
   acceptedRounds,
   checkRounds,

@@ -47,8 +47,9 @@ import { join } from "node:path";
 
 import { ALPHA, hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
-import { aligned, percentOf, pText, valueAt } from "../../../src/utils.js";
+import { valueAt } from "../../../src/utils.js";
 import { type RunEnd } from "../../command-run.js";
+import { percentOf } from "../../percent.js";
 import { readReport } from "../../read-report.js";
 import {
   caseFailure,
@@ -64,7 +65,7 @@ import {
   roundsForMargin,
   triesOf,
 } from "../contests/count-tables.js";
-import { NOT_AVAILABLE, percent } from "../contests/report.js";
+import { NOT_AVAILABLE, percent, pText } from "../contests/report.js";
 import {
   keptReportPath,
   roundName,
@@ -73,6 +74,7 @@ import {
   runRounds,
   type RoundsInput,
 } from "../contests/round-series.js";
+import { aligned } from "../layout.js";
 import {
   checkRounds,
   DEFAULT_ROUNDS,

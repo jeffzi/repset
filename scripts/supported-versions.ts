@@ -20,11 +20,12 @@ import { parse } from "smol-toml";
 
 import type { ProcessRuntime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.js";
-import { isCount, isRecord, parsedJson, property } from "../src/utils.js";
+import { isCount, isRecord, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
 import { CHROMIUM_LIST, parsedChromiumList } from "./chromium-versions.js";
 import { howRunEnded } from "./command-run.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
+import { parsedJson } from "./read-report.js";
 import { spawnChild } from "./timing-gate/run.js";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */

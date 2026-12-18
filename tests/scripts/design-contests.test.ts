@@ -4,6 +4,7 @@ import { analyzeGaps } from "../../scripts/design/contests/analyze-gaps.js";
 import {
   analysisOptions,
   positionRatios,
+  pText,
   runAnalysis,
   standardDeviation,
 } from "../../scripts/design/contests/report.js";
@@ -369,3 +370,15 @@ function contestReport(
     contests: [contest(CONTEST, repetitionCount, contenders, pairs)],
   });
 }
+
+describe("pText", () => {
+  it.each([
+    { side: "below 0.001", p: 0.000488, text: "4.88e-4" },
+    { side: "at 0.001", p: 0.001, text: "0.00100" },
+    { side: "above 0.001", p: 0.0123, text: "0.0123" },
+  ])("prints a p-value $side as $text", ({ p, text }) => {
+    const printed = pText(p);
+
+    expect(printed).toBe(text);
+  });
+});

@@ -12,7 +12,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isCount, isRecord, parsedJson, property, thrownMessage } from "../src/utils.js";
+import { isCount, isRecord, property, thrownMessage } from "../src/utils.js";
+import { parsedJson } from "./read-report.js";
 
 /** Google's history of Chrome's stable releases on Linux, each with the time it started serving. */
 export const RELEASES_URL =

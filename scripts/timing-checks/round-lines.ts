@@ -1,7 +1,8 @@
 /**
  * The layout the timing checks share for a judged round: its summary line, then one line per pair.
  */
-import { signedPercent, valueAt } from "../../src/utils.js";
+import { valueAt } from "../../src/utils.js";
+import { signedPercent } from "../percent.js";
 import type { JudgedRound, RoundSummary } from "./verdict.js";
 
 /**

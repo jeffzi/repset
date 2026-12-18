@@ -19,7 +19,8 @@
 import { ALPHA, hodgesLehmann, logRatios, resolutionPerCall } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
-import { aligned, percentOf, pText, wrapped } from "../../../src/utils.js";
+import { percentOf } from "../../percent.js";
+import { aligned, wrapped } from "../layout.js";
 import { MARKDOWN_WIDTH } from "./command.js";
 import {
   type AnalysisOptions,
@@ -28,6 +29,7 @@ import {
   estimateLine,
   FLOOR_FACTORS,
   percent,
+  pText,
   type ReadReport,
   readWindows,
   runAnalysis,

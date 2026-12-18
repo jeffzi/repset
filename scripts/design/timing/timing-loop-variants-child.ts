@@ -35,8 +35,8 @@ import { observeCollections, type TimingWindow } from "../../../dist/measure/col
 import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
-  type Collector,
   collectGarbage,
+  type Collector,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
   exposedGc,
@@ -45,9 +45,9 @@ import {
   measureSharedState,
   runtimeNoInline,
   summarize,
+  timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 import { type SamplerResult, sampleSharedState } from "../../../dist/measure/sampler.js";
-import { timerResolutionMs } from "../../../dist/utils.js";
 
 /** The sampling every run of a process shares: the clock, its resolution and the timing minimums. */
 interface Sampling {

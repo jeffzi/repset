@@ -19,7 +19,7 @@ import {
 import type { Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { repetitionsOf } from "../../../src/schedule.js";
-import { percentOf, pText, signedPercent } from "../../../src/utils.js";
+import { percentOf, signedPercent } from "../../percent.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 
@@ -302,4 +302,9 @@ export function runAnalysis(
     process.argv.slice(2),
     CONSOLE_OUTPUT,
   );
+}
+
+/** A p to three significant digits, in exponent form under 0.001 to fit 8 characters. */
+export function pText(p: number): string {
+  return p >= 0.001 ? p.toPrecision(3) : p.toExponential(2);
 }

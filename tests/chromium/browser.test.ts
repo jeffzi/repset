@@ -8,10 +8,11 @@ import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { describe, expect, it, vi } from "vitest";
 
+import { parsedJson } from "../../scripts/read-report.js";
 import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
 import { findRuntime, startChild, type Outcome, type StartOptions } from "../../src/children.js";
 import { MAX_TIMEOUT } from "../../src/options.js";
-import { isRecord, parsedJson, property } from "../../src/utils.js";
+import { isRecord, property } from "../../src/utils.js";
 import {
   chromiumFound,
   LOOKUP,

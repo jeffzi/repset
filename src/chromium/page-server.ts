@@ -40,6 +40,8 @@ const MODULES: ReadonlySet<string> = new Set([".js", ".mjs", ".ts", ".mts"]);
 
 const TYPESCRIPT: ReadonlySet<string> = new Set([".ts", ".mts"]);
 
+const COMMONJS_EXTENSIONS: ReadonlySet<string> = new Set([".cjs", ".cts"]);
+
 /** The `Sec-Fetch-Dest` values of a module load; anything else, a `fetch` included, gets the file's bytes. */
 const MODULE_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
 
@@ -203,7 +205,7 @@ function isJsonImport(entry: StaticImport): boolean {
 
 /** Why a browser cannot import a file with `extension` that is neither a module nor JSON. */
 function refusalCause(extension: string): string {
-  return extension === ".cjs" ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
+  return COMMONJS_EXTENSIONS.has(extension) ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
 }
 
 /** Throws when a static import of `target` from `importer` names a file a browser cannot import as written. */

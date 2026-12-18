@@ -329,6 +329,22 @@ describe("startPageServer", () => {
 
       expect(location).toBeUndefined();
     });
+
+    it("gives no position for a URL that does not parse", async () => {
+      const { server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
+
+      const location = server.locate("banana", 1, 1);
+
+      expect(location).toBeUndefined();
+    });
+
+    it("gives no position for a URL of its own origin that names no served file", async () => {
+      const { server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
+
+      const location = server.locate(new URL("/", server.origin).href, 1, 1);
+
+      expect(location).toBeUndefined();
+    });
   });
 
   describe("when a module cannot be served", () => {
@@ -437,53 +453,62 @@ describe("startPageServer", () => {
       expect(failure?.message).toContain(strippingError(ENUM_TS));
     });
 
-    it("names CommonJS as the cause for a static import of a .cjs file", async () => {
-      const { dir, entry, server } = await serveEntry({
-        "entry.js": 'import "./common.cjs";\n',
-        "common.cjs": "module.exports = 1;\n",
-      });
+    it.each(["common.cjs", "common.cts"])(
+      "names CommonJS as the cause for a static import of %s",
+      async (name) => {
+        const { dir, entry, server } = await serveEntry({
+          "entry.js": `import "./${name}";\n`,
+          [name]: "module.exports = 1;\n",
+        });
 
-      await loadGraph(server.urlOf(entry));
+        await loadGraph(server.urlOf(entry));
 
-      expect(server.failures).toStrictEqual([
-        {
-          file: join(dir, "common.cjs"),
-          importer: entry,
-          message: expect.stringMatching(/CommonJS/u),
-        },
-      ]);
-    });
+        expect(server.failures).toStrictEqual([
+          {
+            file: join(dir, name),
+            importer: entry,
+            message: expect.stringMatching(/CommonJS/u),
+          },
+        ]);
+      },
+    );
 
-    it("names CommonJS as the cause for a dynamic import of a .cjs file", async () => {
-      const { dir, entry, server } = await serveEntry({
-        "entry.js": 'export const loaded = import("./common.cjs");\n',
-        "common.cjs": "module.exports = 1;\n",
-      });
-      const entryUrl = server.urlOf(entry);
-      const specifier = firstSpecifier(await moduleText(entryUrl));
+    it.each(["common.cjs", "common.cts"])(
+      "names CommonJS as the cause for a dynamic import of %s",
+      async (name) => {
+        const { dir, entry, server } = await serveEntry({
+          "entry.js": `export const loaded = import("./${name}");\n`,
+          [name]: "module.exports = 1;\n",
+        });
+        const entryUrl = server.urlOf(entry);
+        const specifier = firstSpecifier(await moduleText(entryUrl));
 
-      await get(new URL(specifier, entryUrl), "script");
+        await get(new URL(specifier, entryUrl), "script");
 
-      expect(server.failures).toStrictEqual([
-        {
-          file: join(dir, "common.cjs"),
-          importer: entry,
-          message: expect.stringMatching(/CommonJS/u),
-        },
-      ]);
-    });
+        expect(server.failures).toStrictEqual([
+          {
+            file: join(dir, name),
+            importer: entry,
+            message: expect.stringMatching(/CommonJS/u),
+          },
+        ]);
+      },
+    );
 
-    it("names CommonJS as the cause for a .cjs benchmark file", async () => {
-      const dir = project({ "bench.cjs": "module.exports = 1;\n" });
-      const file = join(dir, "bench.cjs");
-      const server = await serve(file);
+    it.each(["bench.cjs", "bench.cts"])(
+      "names CommonJS as the cause for the benchmark file %s",
+      async (name) => {
+        const dir = project({ [name]: "module.exports = 1;\n" });
+        const file = join(dir, name);
+        const server = await serve(file);
 
-      await loadGraph(server.urlOf(file));
+        await loadGraph(server.urlOf(file));
 
-      expect(server.failures).toStrictEqual([
-        { file, importer: undefined, message: expect.stringMatching(/CommonJS/u) },
-      ]);
-    });
+        expect(server.failures).toStrictEqual([
+          { file, importer: undefined, message: expect.stringMatching(/CommonJS/u) },
+        ]);
+      },
+    );
 
     it("fails a module request for a file that is not JavaScript", async () => {
       const { dir, server } = await serveEntry({

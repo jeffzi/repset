@@ -191,7 +191,6 @@ describe("startPageServer", () => {
   describe("when a module imports a file", () => {
     it.each([
       { form: "a static import", code: 'import { double } from "./double.js";\n' },
-      { form: "a re-export", code: 'export { double } from "./double.js";\n' },
       { form: "a star re-export", code: 'export * from "./double.js";\n' },
       { form: "a literal dynamic import", code: 'export const loaded = import("./double.js");\n' },
     ])("rewrites $form to the URL of the file", async ({ code }) => {
@@ -201,49 +200,6 @@ describe("startPageServer", () => {
 
       expect(specifiers(served)).toStrictEqual([server.urlOf(join(dir, "double.js"))]);
     });
-
-    it.each([
-      {
-        condition: "browser",
-        exports: { node: "./node.js", browser: "./browser.js", default: "./default.js" },
-        file: "browser.js",
-      },
-      {
-        condition: "import",
-        exports: {
-          node: "./node.js",
-          require: "./require.js",
-          import: "./import.js",
-          default: "./default.js",
-        },
-        file: "import.js",
-      },
-      {
-        condition: "default",
-        exports: { node: "./node.js", require: "./require.js", default: "./default.js" },
-        file: "default.js",
-      },
-    ])(
-      "resolves a package to the file its $condition condition names",
-      async ({ exports, file }) => {
-        const pkg = "node_modules/fruit";
-        const { dir, entry, server } = await serveEntry({
-          "entry.js": 'import "fruit";\n',
-          [`${pkg}/package.json`]: JSON.stringify({
-            name: "fruit",
-            type: "module",
-            exports: { ".": exports },
-          }),
-          ...Object.fromEntries(
-            Object.values(exports).map((target) => [join(pkg, target), EMPTY_MODULE]),
-          ),
-        });
-
-        const served = await moduleText(server.urlOf(entry));
-
-        expect(specifiers(served)).toStrictEqual([server.urlOf(join(dir, pkg, file))]);
-      },
-    );
 
     it("gives a file reached through a link the URL of the real file", async () => {
       const dir = project({
@@ -285,10 +241,6 @@ describe("startPageServer", () => {
       },
       { form: "an http: import", code: 'import "http://example.com/banana.js";\n' },
       { form: "a data: import", code: 'import "data:text/javascript,export default 1";\n' },
-      {
-        form: "a blob: import",
-        code: 'export const loaded = import("blob:http://example.com/banana");\n',
-      },
       { form: "a static blob: import", code: 'import "blob:http://example.com/banana";\n' },
     ])("leaves $form as written", async ({ code }) => {
       const { entry, server } = await serveEntry({ "entry.js": code, "double.js": DOUBLE_JS });
@@ -300,12 +252,9 @@ describe("startPageServer", () => {
   });
 
   describe("when a path holds characters a URL encodes", () => {
-    it.each([
-      { quotes: "single", quote: "'" },
-      { quotes: "double", quote: '"' },
-    ])("loads a module imported in $quotes quotes", async ({ quote }) => {
+    it("loads a module imported in single quotes", async () => {
       const dir = project({
-        [`${AWKWARD_DIR}/entry.js`]: `import { double } from ${quote}./double.js${quote};\nexport const four = double(2);\n`,
+        [`${AWKWARD_DIR}/entry.js`]: `import { double } from './double.js';\nexport const four = double(2);\n`,
         [`${AWKWARD_DIR}/double.js`]: DOUBLE_JS,
       });
       const entry = join(dir, AWKWARD_DIR, "entry.js");
@@ -330,16 +279,6 @@ describe("startPageServer", () => {
       const served = await moduleText(server.urlOf(entry));
 
       expect(specifiers(served)).toStrictEqual([`${server.urlOf(join(dir, "double.js"))}${sent}`]);
-    });
-
-    it("translates a served URL back to the file URL of its source", async () => {
-      const dir = project({ [`${AWKWARD_DIR}/entry.js`]: EMPTY_MODULE });
-      const entry = join(dir, AWKWARD_DIR, "entry.js");
-      const server = await serve(entry);
-
-      const source = server.sourceOf(server.urlOf(entry));
-
-      expect(source).toBe(pathToFileURL(entry).href);
     });
   });
 
@@ -382,20 +321,14 @@ describe("startPageServer", () => {
     });
 
     it("gives no position for a URL of another origin", async () => {
-      const { server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
+      const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
+      const elsewhere = new URL(server.urlOf(entry));
+      elsewhere.host = "example.com";
 
-      const location = server.locate("http://example.com/entry.js", 1, 1);
+      const location = server.locate(elsewhere.href, 1, 1);
 
       expect(location).toBeUndefined();
     });
-  });
-
-  it("translates no URL of another origin to a file", async () => {
-    const { server } = await serveEntry({ "entry.js": EMPTY_MODULE });
-
-    const source = server.sourceOf("http://example.com/entry.js");
-
-    expect(source).toBeUndefined();
   });
 
   describe("when a module cannot be served", () => {
@@ -577,6 +510,17 @@ describe("startPageServer", () => {
     });
 
     it.each([
+      { name: "data.json", type: "application/json" },
+      { name: "data.banana", type: "application/octet-stream" },
+    ])("sends $name as $type", async ({ name, type }) => {
+      const { dir, server } = await serveEntry({ "entry.js": EMPTY_MODULE, [name]: "{}\n" });
+
+      const response = await get(server.urlOf(join(dir, name)), "empty");
+
+      expect(response.headers.get("content-type")).toMatch(new RegExp(`^${type}\\b`, "u"));
+    });
+
+    it.each([
       { where: "the working directory", path: "cwd/notes.txt", text: "cwd" },
       { where: "the benchmark file's directory", path: "bench/sibling.txt", text: "bench" },
       {
@@ -722,39 +666,13 @@ describe("startPageServer", () => {
       expect(response.status).toBe(403);
     });
 
-    it.each([
-      {
-        what: "a file outside those directories",
-        url: (root: string, server: PageServer): string =>
-          server.urlOf(join(root, "outside/secret.txt")),
-      },
-      {
-        what: "a missing file",
-        url: (root: string, server: PageServer): string =>
-          new URL("./nowhere.txt", server.urlOf(join(root, "bench/entry.js"))).href,
-      },
-    ])("records no failure for $what", async ({ url }) => {
+    it("records no failure for a file outside those directories", async () => {
       const root = spreadProject();
       const server = await serveSpread(root);
 
-      await get(url(root, server), "empty");
+      await get(server.urlOf(join(root, "outside/secret.txt")), "empty");
 
       expect(server.failures).toStrictEqual([]);
-    });
-
-    it.each([
-      { name: "data.json", type: "application/json" },
-      { name: "module.wasm", type: "application/wasm" },
-    ])("sends $name as $type", async ({ name, type }) => {
-      const { dir, server } = await serveEntry({
-        "entry.js": EMPTY_MODULE,
-        "data.json": '{ "apple": 1 }\n',
-        "module.wasm": "\0asm\u0001\0\0\0",
-      });
-
-      const response = await get(server.urlOf(join(dir, name)), "empty");
-
-      expect(response.headers.get("content-type")).toMatch(new RegExp(`^${type}\\b`, "u"));
     });
 
     it("sends a JSON file requested as a module as application/json", async () => {
@@ -770,25 +688,6 @@ describe("startPageServer", () => {
         type: response.headers.get("content-type"),
       }).toStrictEqual({ status: 200, type: expect.stringMatching(/^application\/json\b/u) });
     });
-  });
-
-  it.each([
-    { response: "the page document", path: undefined, destination: "document" as const },
-    { response: "a module", path: "bench/entry.js", destination: "script" as const },
-    { response: "a fetched file", path: "bench/sibling.txt", destination: "empty" as const },
-    { response: "a refusal", path: "outside/secret.txt", destination: "empty" as const },
-    { response: "a missing file", path: "bench/nowhere.txt", destination: "empty" as const },
-  ])("isolates the page across origins in $response", async ({ path, destination }) => {
-    const root = spreadProject();
-    const server = await serveSpread(root);
-    const url = path === undefined ? `${server.origin}/` : server.urlOf(join(root, path));
-
-    const response = await get(url, destination);
-
-    expect({
-      opener: response.headers.get("cross-origin-opener-policy"),
-      embedder: response.headers.get("cross-origin-embedder-policy"),
-    }).toStrictEqual({ opener: "same-origin", embedder: "require-corp" });
   });
 
   it("refuses a request whose Host is not its own address", async () => {

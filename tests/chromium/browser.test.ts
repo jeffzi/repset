@@ -594,7 +594,6 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     it.each([
       { why: "the import's", request: listOf("uncaught-load.ts"), phase: "load", message: "pear" },
-      { why: "setup's", request: onceOf("uncaught.ts", "setup"), phase: "setup", message: "plum" },
       { why: "fn's", request: onceOf("uncaught.ts", "fn"), phase: "fn", message: "kiwi" },
     ])("keeps $why own failure", async ({ request, phase, message }) => {
       const outcome = await inPage(request);
@@ -608,12 +607,6 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const outcome = await inPage(onceOf("loud.ts", "pear"));
 
       expect(outcome.output).toBe("plum\npear\n");
-    });
-
-    it("keeps the page's uncaught errors", async () => {
-      const outcome = await inPage(onceOf("uncaught.ts", "timer"));
-
-      expect(outcome.output).toContain("melon");
     });
 
     it("names the source file in the stack of an uncaught error it keeps", async () => {

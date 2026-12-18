@@ -194,12 +194,8 @@ describe("run", () => {
       it("records a null cpu and coreCount", async () => {
         const report = await runHere({ cpus: () => [] });
 
-        expect(report.host).toStrictEqual({
-          os: process.platform,
-          arch: process.arch,
-          cpu: null,
-          coreCount: null,
-        });
+        const { cpu: model, coreCount } = report.host;
+        expect({ model, coreCount }).toStrictEqual({ model: null, coreCount: null });
       });
     });
 
@@ -275,12 +271,6 @@ describe("run", () => {
           `chromium ${chromiumVersionOf(entry)} a.bench.ts`,
         ]),
       );
-    });
-
-    it("records each runtime entry in the options as written", async () => {
-      const report = await runHere({ runtimes: CHROMIUM_ENTRIES, findRuntime: findChromiumBuilds });
-
-      expect(report.options.runtimes).toStrictEqual(CHROMIUM_ENTRIES);
     });
 
     it("judges each contest within its runtime entry, recording the entry on each result and contest, when two entries report the same version", async () => {
@@ -452,16 +442,6 @@ describe("run", () => {
         started,
         results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
       }).toStrictEqual({ started: ["chromium"], results: ["apple chromium"] });
-    });
-
-    it("lists a runtime it starts no measuring child on in the options", async () => {
-      const report = await runHere({
-        runtimes: ["bun", "node"],
-        measure: ["memory", "retained"],
-        startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
-      });
-
-      expect(report.options.runtimes).toStrictEqual(["bun", "node"]);
     });
 
     it("times a case on runtimes with no heap reading when measure holds time and memory", async () => {

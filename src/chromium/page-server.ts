@@ -117,13 +117,6 @@ export interface PageServer {
    */
   urlOf(file: string): string;
   /**
-   * The `file:` URL of the source a served URL stands for.
-   *
-   * @param url - A URL the page loaded.
-   * @returns The source's `file:` URL, or `undefined` when `url` is not one of this server's file URLs.
-   */
-  sourceOf(url: string): string | undefined;
-  /**
    * The source position a position in a served module stands for. An import the server rewrote
    * changes its line's length, so a column after it moves.
    *
@@ -266,7 +259,7 @@ class Site {
     return `${this.origin}${servedPath(realOrSelf(file))}`;
   }
 
-  sourceOf(url: string): string | undefined {
+  private sourceOf(url: string): string | undefined {
     if (!URL.canParse(url)) return undefined;
     const parsed = new URL(url);
     if (parsed.origin !== this.origin) return undefined;
@@ -531,7 +524,6 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
     origin: site.origin,
     failures: site.failures,
     urlOf: (file) => site.urlOf(file),
-    sourceOf: (url) => site.sourceOf(url),
     locate: (url, line, column) => site.locate(url, line, column),
     close: async () => stop(server),
   };

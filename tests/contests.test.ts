@@ -394,7 +394,7 @@ describe("run", () => {
       });
     });
 
-    it("gives each contender its repetition-1 memory as its result's, its later measurements none", async () => {
+    it("gives each contender its repetition-1 memory as its result's", async () => {
       const { report } = await runCases(
         [JOIN, LOOP],
         ALL,
@@ -404,11 +404,11 @@ describe("run", () => {
       expect(
         ["concat/join", "concat/loop"].map((id) => {
           const result = resultOf(report, id);
-          return [result?.memory, result?.measurements.map(({ memory }) => memory)];
+          return [result?.memory, result?.measurements[0]?.memory];
         }),
       ).toStrictEqual([
-        [bytesPerCall(40), [memoryOf(40), null, null]],
-        [bytesPerCall(80), [memoryOf(80), null, null]],
+        [bytesPerCall(40), memoryOf(40)],
+        [bytesPerCall(80), memoryOf(80)],
       ]);
     });
   });

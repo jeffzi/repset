@@ -1555,17 +1555,20 @@ read 11.9 % below the baseline in the first round (p = 0.0005). It read 11.0 % b
 confirmation round (p = 0.0015): about 1970 ns against about 2210 to 2235 ns. The memory-timing
 check passed all four bodies in Chromium on the same run.
 
-That gap came from the baseline loop, not from repset. On the M2 Max, in Chromium 160
-(160.0.8195.19, from playwright-core 1.66.0), repset read about 1170 ns on `inlined` and the
-baseline about 1500 ns; the load of those runs was not recorded. The baseline then ran both its
-loops in one call. V8 compiled that call's timed loop through Maglev's on-stack replacement (OSR)
-and inlined the body into it. In a standalone page, disabling either Maglev inlining or Maglev OSR
-brought the baseline to repset's reading. repset times each sample through one call of its sample
-function, which runs its loop in Turbofan code. In a page, the baseline now does the same through a
-sample function of its own, called once per sample: it read 1148 to 1176 ns there. Under Node and
-Bun the baseline keeps both loops inline. With that change, the accuracy check passed all 10
-scenarios on the M2 Max, at one-minute loads of 2.6 to 4.9. On Chromium's `inlined`, repset read
-1148.2 ns against the baseline's 1147.5 ns, with p = 0.46.
+That gap came from the baseline loop, not from repset. The baseline then ran both its loops in one
+call. V8 compiled that call's timed loop through Maglev's on-stack replacement (OSR) and inlined the
+body into it. In a standalone page, disabling either Maglev inlining or Maglev OSR brought the
+baseline to repset's reading. repset times each sample through one call of its sample function,
+which runs its loop in Turbofan code. In a page, the baseline now does the same through a sample
+function of its own, called once per sample. Under Node and Bun the baseline keeps both loops
+inline.
+
+On the M2 Max, in Chromium 160 (160.0.8195.19, from playwright-core 1.66.0), six rounds rotated
+three readings of `inlined` at repset's counts, at one-minute loads of 1.6 to 1.8. repset read 1145
+to 1155 ns. The baseline with both loops in one call read 1485 to 1495 ns, and the per-sample
+baseline 1145 to 1156 ns. With the per-sample baseline, the accuracy check passed all 10 scenarios
+on the M2 Max, at one-minute loads of 2.6 to 4.9. On Chromium's `inlined`, repset read 1148.2 ns
+against the baseline's 1147.5 ns, with p = 0.46.
 
 **Tried instead.**
 

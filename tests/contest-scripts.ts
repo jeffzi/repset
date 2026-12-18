@@ -1,8 +1,8 @@
 import type { SpawnSyncReturns } from "node:child_process";
 
 import type { ReadReport } from "../scripts/design/contests/report.js";
-import { signedPercent } from "../scripts/design/contests/report.js";
 import type { ContestPair, Report } from "../src/report.js";
+import { signedPercent } from "../src/utils.js";
 import { ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
 

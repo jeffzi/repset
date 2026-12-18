@@ -19,7 +19,7 @@ import {
 import type { Contest, Report } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { repetitionsOf } from "../../../src/schedule.js";
-import { pText } from "../../../src/utils.js";
+import { percentOf, pText, signedPercent } from "../../../src/utils.js";
 import { readReport } from "../../read-report.js";
 import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
 
@@ -222,27 +222,6 @@ export function tableSections<Name extends string>(
  */
 export function percent(logRatio: number): string {
   return signedPercent(Math.exp(logRatio) - 1);
-}
-
-/**
- * Prints a fraction as a signed percentage to two decimals.
- *
- * @param fraction - The fraction, as 0.05 for 5 %.
- * @returns The percentage, `+` before zero or more and `-` before less.
- */
-export function signedPercent(fraction: number): string {
-  return `${fraction >= 0 ? "+" : ""}${percentOf(fraction, 2)}`;
-}
-
-/**
- * Prints a fraction as a percentage.
- *
- * @param fraction - The fraction, as 0.05 for 5 %.
- * @param digits - The decimals to print.
- * @returns The percentage, with a sign only when the fraction is negative.
- */
-export function percentOf(fraction: number, digits: number): string {
-  return `${(fraction * 100).toFixed(digits)} %`;
 }
 
 /**

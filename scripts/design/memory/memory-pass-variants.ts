@@ -80,11 +80,11 @@ import { fileURLToPath } from "node:url";
 
 import { PASS_CALLS } from "../../../dist/measure/memory-pairs.js";
 import { medianOf } from "../../../src/run.js";
-import { aligned, valueAt, wrapped } from "../../../src/utils.js";
+import { aligned, percentOf, valueAt, wrapped } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
-import { medianText, NOT_AVAILABLE, percentOf } from "../contests/report.js";
+import { medianText, NOT_AVAILABLE } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import { shareBound } from "../contests/share-bound.js";
 import {

@@ -669,8 +669,8 @@ describe("roundLines", () => {
   });
 
   it.each([
-    { direction: "higher", near: 1050, far: 1400, relative: "(+19.58%)" },
-    { direction: "lower", near: 950, far: 600, relative: "(-19.58%)" },
+    { direction: "higher", near: 1050, far: 1400, relative: "(+19.58 %)" },
+    { direction: "lower", near: 950, far: 600, relative: "(-19.58 %)" },
   ])(
     "prints the round's mean paired difference relative to its baseline median as a signed percent with repset $direction",
     async ({ near, far, relative }) => {

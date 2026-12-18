@@ -5,7 +5,6 @@ import {
   analysisOptions,
   positionRatios,
   runAnalysis,
-  signedPercent,
   standardDeviation,
 } from "../../scripts/design/contests/report.js";
 import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
@@ -370,14 +369,3 @@ function contestReport(
     contests: [contest(CONTEST, repetitionCount, contenders, pairs)],
   });
 }
-
-describe("signedPercent", () => {
-  it.each([
-    { fraction: 0, printed: "+0.00 %" },
-    { fraction: -0.125, printed: "-12.50 %" },
-  ])("prints $fraction as $printed", ({ fraction, printed }) => {
-    const percent = signedPercent(fraction);
-
-    expect(percent).toBe(printed);
-  });
-});

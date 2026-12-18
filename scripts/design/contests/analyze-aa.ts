@@ -34,14 +34,13 @@ import {
   type TimedResult,
 } from "../../../src/judge.js";
 import type { Contest, ContestPair, Report } from "../../../src/report.js";
-import { aligned, pText } from "../../../src/utils.js";
+import { aligned, percentOf, pText } from "../../../src/utils.js";
 import {
   type AnalysisOptions,
   cellName,
   clearsFloor,
   FLOOR_FACTORS,
   percent,
-  percentOf,
   positionRatios,
   type ReadReport,
   readWindows,

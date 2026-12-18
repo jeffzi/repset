@@ -221,8 +221,56 @@ interface BodySampling extends Sampling, TimedMinimums {}
  *
  * @returns The current high-resolution time, in milliseconds.
  */
-function performanceNow(): number {
+export function performanceNow(): number {
   return performance.now();
+}
+
+/**
+ * Readies the runtime for a body before anything runs: reads the collector, and under Bun keeps the
+ * engine from inlining the body and the empty body.
+ *
+ * @param benchmark - The body's case.
+ * @returns The collector.
+ * @throws MeasureError in phase `child` when no garbage collector is exposed, or when Bun is
+ *   running but `bun:jsc` cannot be loaded, with the loader's value as cause.
+ */
+export async function readiedCollector<State>(benchmark: Case<State>): Promise<Collector> {
+  const gc = exposedGc();
+  const noInline = await runtimeNoInline();
+  noInline?.(benchmark.fn);
+  noInline?.(empty);
+  return gc;
+}
+
+/**
+ * Runs the body of its kind under the collection observer, which counts the collections that land
+ * inside the kept timing attempt.
+ *
+ * @param benchmark - The body's case.
+ * @param sampling - The clock, its resolution, the forced collection, the fixed count if one was
+ *   given, and the timing minimums.
+ * @param timing - Receives the bounds of the body's kept timing attempt.
+ * @returns What the body's sampler returned, and the collections seen during timing, `undefined`
+ *   where the runtime offers no observer.
+ * @throws MeasureError from the body run, as {@link measureSharedState} and {@link measurePerCall}
+ *   throw it; the observer is disconnected either way.
+ */
+export async function observedBodyRun<State>(
+  benchmark: Case<State>,
+  sampling: BodySampling,
+  timing: TimingWindow,
+): Promise<{ readonly run: SamplerResult; readonly gcDuringTiming: GcDuringTiming | undefined }> {
+  const observer = observeCollections();
+  try {
+    const run =
+      benchmark.kind === "sharedState"
+        ? measureSharedState(benchmark, sampling, timing)
+        : measurePerCall(benchmark, sampling, timing);
+    const gcDuringTiming = observer === undefined ? undefined : await observer.during(timing);
+    return { run, gcDuringTiming };
+  } finally {
+    observer?.disconnect();
+  }
 }
 
 /**
@@ -267,10 +315,7 @@ export async function measure<State>(
   benchmark: Case<State>,
   options: MeasureOptions = {},
 ): Promise<Measurement> {
-  const gc = exposedGc();
-  const noInline = await runtimeNoInline();
-  noInline?.(benchmark.fn);
-  noInline?.(empty);
+  const gc = await readiedCollector(benchmark);
 
   const now = options.now ?? performanceNow;
   const resolutionMs = timerResolutionMs(now);
@@ -291,20 +336,7 @@ export async function measure<State>(
     minSamples: options.minSamples ?? DEFAULT_MIN_SAMPLES,
   };
 
-  const observer = observeCollections();
-  let run: SamplerResult;
-  let gcDuringTiming: GcDuringTiming | undefined;
-  try {
-    run =
-      benchmark.kind === "sharedState"
-        ? measureSharedState(benchmark, bodySampling, timing)
-        : measurePerCall(benchmark, bodySampling, timing);
-    if (observer !== undefined) {
-      gcDuringTiming = await observer.during(timing);
-    }
-  } finally {
-    observer?.disconnect();
-  }
+  const { run, gcDuringTiming } = await observedBodyRun(benchmark, bodySampling, timing);
 
   const stats = summarize(run.spans, run.sampleCount, run.callsPerSample);
   const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);

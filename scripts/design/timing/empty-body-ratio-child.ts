@@ -21,29 +21,22 @@
 import { writeFileSync } from "node:fs";
 
 import { registeredCases } from "../../../dist/bench.js";
-import { observeCollections, type TimingWindow } from "../../../dist/measure/collections.js";
-import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
+import type { TimingWindow } from "../../../dist/measure/collections.js";
+import { sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
   collectGarbage,
-  type Collector,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
-  exposedGc,
   failedIn,
-  measurePerCall,
-  measureSharedState,
-  runtimeNoInline,
+  observedBodyRun,
+  performanceNow,
+  readiedCollector,
   summarize,
   timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 
 const NS_PER_MS = 1_000_000;
-
-/** The clock `measure` reads, called on `performance` since an unbound `now` throws on Node. */
-function now(): number {
-  return performance.now();
-}
 
 /** One run's per-call readings in nanoseconds, and the calls each sample ran. */
 export interface Side {
@@ -82,50 +75,6 @@ export function sideOf(spansMs: Float64Array, stored: number, callsPerSample: nu
 }
 
 /**
- * Readies the runtime for a body as `measure` does: reads the collector, and under Bun keeps the
- * engine from inlining the body and the empty body.
- *
- * @param benchmark - The body's case.
- * @returns The collector.
- * @throws MeasureError in phase `child` when no collector is exposed, or when Bun is running but
- *   `bun:jsc` cannot be loaded.
- */
-async function readiedCollector(benchmark: Case<unknown>): Promise<Collector> {
-  const gc = exposedGc();
-  const noInline = await runtimeNoInline();
-  noInline?.(benchmark.fn);
-  noInline?.(empty);
-  return gc;
-}
-
-/**
- * Runs the body of its kind under the collection observer, as `measure` does.
- *
- * @param benchmark - The body's case.
- * @param sampling - The clock, its resolution, the forced collection and the timing minimums.
- * @param timing - Receives the bounds of the body's timed samples.
- * @returns What the body's sampler returned.
- * @throws MeasureError from the body run, as `measure` throws it.
- */
-async function bodyRun(
-  benchmark: Case<unknown>,
-  sampling: Parameters<typeof measureSharedState>[1],
-  timing: TimingWindow,
-): Promise<ReturnType<typeof measureSharedState>> {
-  const observer = observeCollections();
-  try {
-    const run =
-      benchmark.kind === "sharedState"
-        ? measureSharedState(benchmark, sampling, timing)
-        : measurePerCall(benchmark, sampling, timing);
-    if (observer !== undefined) await observer.during(timing);
-    return run;
-  } finally {
-    observer?.disconnect();
-  }
-}
-
-/**
  * Reads one body: its run, then the empty run of its kind, as `measure` runs them.
  *
  * @param benchmark - The body's case.
@@ -134,10 +83,10 @@ async function bodyRun(
  */
 async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
   const gc = await readiedCollector(benchmark);
-  const resolutionMs = timerResolutionMs(now);
+  const resolutionMs = timerResolutionMs(performanceNow);
   const timing: TimingWindow = { startMs: 0, endMs: 0 };
   const sampling = {
-    now,
+    now: performanceNow,
     resolutionMs,
     callsPerSample: undefined,
     collect: () => {
@@ -146,7 +95,7 @@ async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
     },
   };
   const minimums = { minTime: DEFAULT_MIN_TIME, minSamples: DEFAULT_MIN_SAMPLES };
-  const run = await bodyRun(benchmark, { ...sampling, ...minimums }, timing);
+  const { run } = await observedBodyRun(benchmark, { ...sampling, ...minimums }, timing);
   const emptyRun = sampleEmpty({
     kind: benchmark.kind,
     ...sampling,

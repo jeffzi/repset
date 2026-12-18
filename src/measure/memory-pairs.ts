@@ -586,7 +586,6 @@ export interface AsyncSampler {
 
 interface AsyncWindow {
   readonly gc: Collector;
-  readonly collect: (gc: Collector) => void;
   readonly profiler: AsyncProfiler;
   /** Whether the profiler keeps only what is alive at the stop. */
   readonly retained: boolean;
@@ -632,7 +631,6 @@ export async function readHeapAcross<State>(
 ): Promise<HeapBlocks> {
   const allocated: AsyncWindow = {
     gc: exposedGc(),
-    collect: collectGarbage,
     profiler,
     retained: false,
   };
@@ -667,7 +665,7 @@ export async function readHeapAcross<State>(
  *
  * @param benchmark - The case.
  * @param states - The pass's states.
- * @param window - The collector, the forced collection and the profiler.
+ * @param window - The collector and the profiler.
  * @returns The sampler.
  */
 function asyncSamplerOn<State>(
@@ -712,7 +710,7 @@ function asyncSamplerOn<State>(
 /**
  * Takes one sample: the forced collection, the profiler's start, the calls, then its stop.
  *
- * @param window - The collector, the forced collection and the profiler.
+ * @param window - The collector and the profiler.
  * @param call - What each call runs, handed its index.
  * @param calls - The calls.
  * @returns The bytes the profiler recorded under the sample loop, and what the last call returned.
@@ -724,7 +722,7 @@ async function sampledAcross(
   call: (index: number) => unknown,
   calls: number,
 ): Promise<readonly [number, unknown]> {
-  window.collect(window.gc);
+  collectGarbage(window.gc);
   await inChild(async () => window.profiler.start(window.retained));
   const last = repsetSampleLoop(call, calls);
   return [await inChild(window.profiler.stop), last];

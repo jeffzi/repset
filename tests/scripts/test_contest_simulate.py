@@ -6,9 +6,11 @@ import math
 import re
 import statistics
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import numpy as np
 import pytest
+import reports
 import scipy.stats
 import simulate
 from simulate import Claim, Floats, Noise
@@ -109,6 +111,23 @@ def test_floor_calls_when_a_ratio_is_past_the_floor_by_less_than_its_log_gap_doe
 # ---------------------------------------------------------------------------
 # contests of several contenders
 # ---------------------------------------------------------------------------
+
+
+def p_values_at(p: float) -> contextlib.ExitStack[bool | None]:
+    """Patch the signed-rank and sign tests to read `p` for any log ratios."""
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=p))
+    stack.enter_context(mock.patch.object(simulate, "sign_p", autospec=True, return_value=p))
+    return stack
+
+
+def test_contest_claims_when_a_p_equals_alpha_does_claim_it_uncorrected():
+    readings = np.column_stack([0.01 * np.arange(1, 9), np.zeros(8)]).astype(np.float64)
+
+    with p_values_at(reports.ALPHA):
+        claims = simulate.contest_claims(readings)
+
+    assert claims[simulate.NO_CORRECTION] == {(1, 0)}
 
 
 def test_holm_rejects_when_a_p_sits_at_its_threshold_does_reject_it():
@@ -334,6 +353,17 @@ def test_main_when_a_table_prints_a_model_does_print_its_total_spread_beside_it(
         ("normal", "3.0 %", "3.0 %"),
         ("contaminated", "3.0 %", "4.4 %"),
     }
+
+
+def test_main_when_every_p_equals_alpha_does_print_the_rejection_rates_of_ps_just_under_it():
+    argv = ["--simulations", "40", "--table", "4"]
+    with p_values_at(math.nextafter(reports.ALPHA, 0)):
+        under = table_rows(printed(argv), 4)
+
+    with p_values_at(reports.ALPHA):
+        at = table_rows(printed(argv), 4)
+
+    assert at == under
 
 
 # ---------------------------------------------------------------------------
@@ -564,7 +594,7 @@ def test_main_when_reports_are_passed_does_print_a_resampled_row_per_gap_of_each
     ).rename(tmp_path / "first.json")
     second = report_file(aa_results(contender_result, "apple", SPLIT))
 
-    out = resample([first, second])
+    out = printed(["--simulations", "40", "--table", "resampled", str(first), str(second)])
 
     assert sorted((row["body"], row["runtime"], row["gap"]) for row in resampled_rows(out)) == [
         ("apple", "node", "1 %"),
@@ -581,7 +611,7 @@ def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_sca
     # not.
     path = report_file(aa_results(contender_result, "apple", [-0.009975] * 4))
 
-    out = resample([path])
+    out = printed(["--simulations", "40", "--table", "resampled", str(path)])
 
     found = {
         row["gap"]: {estimate(row[column])[0] for column in FOUND} for row in resampled_rows(out)
@@ -624,6 +654,8 @@ def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carl
 
     # Each contest gives 0 or 1: the sample SD is sqrt(p(1 - p)) at n - 1.
     estimates = [estimate(row["rank 6"]) for row in resampled_rows(out)]
+    # A share of 0 or 100 % has a standard error of 0, which any formula would match.
+    assert all(0 < value < 100 for value, _ in estimates)
     expected = [
         100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1))
         for value, _ in estimates
@@ -673,6 +705,8 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
     # Three cells leave 2 degrees of freedom; a 97.5 % interval leaves 1.25 % in each tail.
     quantile = scipy.stats.t.ppf(1 - 0.025 / 2, df=2)
     lines = summaries(out).values()
+    # A standard error of 0 collapses the interval onto the mean, which any quantile would match.
+    assert all(float(match["se"]) > 0 for match in lines)
     assert [(float(match["low"]), float(match["high"])) for match in lines] == [
         pytest.approx(
             (
@@ -683,6 +717,19 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
         )
         for match in lines
     ]
+
+
+def test_main_when_every_p_equals_alpha_does_find_each_slowdown_of_positive_estimate(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    # Every ratio is positive, before and after either gap, so every Hodges-Lehmann estimate is.
+    path = report_file(aa_results(contender_result, "apple", [0.5, 0.52, 0.54, 0.56]))
+
+    with p_values_at(reports.ALPHA):
+        out = printed(["--simulations", "40", "--table", "resampled", str(path)])
+
+    found = {estimate(row[column])[0] for row in resampled_rows(out) for column in FOUND}
+    assert found == {100.0}
 
 
 def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_one(

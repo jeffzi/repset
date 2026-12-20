@@ -50,10 +50,10 @@ of them with replacement and adds a gap on the log scale, ln(1 + gap). Per gap, 
 share of contests in which the signed-rank test finds b slower on the first ratios, record 8's
 smaller count of them, and on all of them, and the sign test on all of them, each with its Monte
 Carlo standard error; then the share at the smaller count less the share at the default, with the
-standard error of the per-contest differences. A slowdown is found when p < 0.05 and the
-Hodges-Lehmann estimate is positive. Under the table, one line per gap averages that difference over
-the cells, with a Student's t interval whose level is Bonferroni-corrected over the summary lines
-printed.
+standard error of the per-contest differences. A slowdown is found when p is at or below 0.05 and
+the Hodges-Lehmann estimate is positive. Under the table, one line per gap averages that difference
+over the cells, with a Student's t interval whose level is Bonferroni-corrected over the summary
+lines printed.
 
 The defaults read from the committed A/A outputs, under `scripts/design/tables/`:
 
@@ -306,7 +306,7 @@ def contest_claims(readings: Floats) -> dict[str, set[Claim]]:
     neighbors = tested[HOLM_NEIGHBORS]
     p_neighbors = [reports.signed_rank_p(_ratios(readings, a, b)) for a, b in neighbors]
     return {
-        NO_CORRECTION: _claims(readings, every, [p < reports.ALPHA for p in p_every]),
+        NO_CORRECTION: _claims(readings, every, [p <= reports.ALPHA for p in p_every]),
         HOLM_EVERY_PAIR: _claims(readings, every, holm_rejects(p_every)),
         HOLM_NEIGHBORS: _claims(readings, neighbors, holm_rejects(p_neighbors)),
     }
@@ -440,8 +440,8 @@ def _rejection_rows(
     rows = []
     for model, noise in _models(normal_spread).items():
         draws = draw_log_ratios(rng, noise, gap, (options.simulations, n))
-        rank = np.mean([reports.signed_rank_p(d) < reports.ALPHA for d in draws])
-        sign = np.mean([sign_p(d) < reports.ALPHA for d in draws])
+        rank = np.mean([reports.signed_rank_p(d) <= reports.ALPHA for d in draws])
+        sign = np.mean([sign_p(d) <= reports.ALPHA for d in draws])
         rows.append(
             [
                 model,
@@ -506,8 +506,8 @@ def _rejection_tables(options: argparse.Namespace) -> dict[str, str]:
 
 
 def _found(log_ratios: Floats, p_value: Callable[[Floats], float]) -> bool:
-    """Whether a test finds b slower: p below alpha, and the Hodges-Lehmann estimate above 0."""
-    return p_value(log_ratios) < reports.ALPHA and hodges_lehmann(log_ratios) > 0
+    """Whether a test finds b slower: p at or below alpha, Hodges-Lehmann estimate above 0."""
+    return p_value(log_ratios) <= reports.ALPHA and hodges_lehmann(log_ratios) > 0
 
 
 def _resampled_contests(

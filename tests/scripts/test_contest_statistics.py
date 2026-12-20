@@ -1,11 +1,13 @@
 import math
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 import estimate
 import noise
 import pairing
 import pytest
+import reports
 from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
 from reports import Pair, Process
 
@@ -464,6 +466,15 @@ def test_count_against_when_window_is_whole_does_count_each_window_class(
     count = estimate.count_against(cells, window=0)
 
     assert (count.windows, count.against, count.passing, count.passing_against) == expected
+
+
+def test_count_against_when_a_windows_p_equals_alpha_does_count_it_passing():
+    cells = [_ratios([0.1 * k for k in range(1, 8)])]
+
+    with mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=reports.ALPHA):
+        count = estimate.count_against(cells, window=0)
+
+    assert count.passing == 1
 
 
 def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_rest():

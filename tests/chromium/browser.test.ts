@@ -183,16 +183,25 @@ async function headlessShellsOf(parent: number): Promise<number[]> {
   });
 }
 
-/** Kills this process's headless shell after {@link KILL_BROWSER_AFTER_MS}, once the lookup's own browser has closed. */
+/** Kills `pid`, unless it has already exited. */
+function killUnlessGone(pid: number): void {
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch (error) {
+    if (property(error, "code") !== "ESRCH") throw error;
+  }
+}
+
+/**
+ * Kills this process's headless shells {@link KILL_BROWSER_AFTER_MS} after the first one starts.
+ * The shells are listed again after the wait: a shell still closing from the lookup's own browser
+ * when the first listing ran has exited by then, and the run's browser has started.
+ */
 async function killBrowserSoon(): Promise<void> {
   await chromiumFound(TEST_CHROMIUM);
-  let shells = await headlessShellsOf(process.pid);
-  while (shells.length === 0) {
-    await delay(SHELL_POLL_MS);
-    shells = await headlessShellsOf(process.pid);
-  }
+  while ((await headlessShellsOf(process.pid)).length === 0) await delay(SHELL_POLL_MS);
   await delay(KILL_BROWSER_AFTER_MS);
-  for (const pid of shells) process.kill(pid, "SIGKILL");
+  for (const pid of await headlessShellsOf(process.pid)) killUnlessGone(pid);
 }
 
 /** Each result of the report `ended` printed as `<id> <status> <runtime name>`. */

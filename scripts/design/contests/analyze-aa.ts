@@ -2,8 +2,8 @@
  * Reads A/A contest reports, whose contests pit two copies `a` and `b` of one function against each
  * other, and prints five tables, one row per cell (a contest on one runtime) unless said otherwise:
  *
- * - `cells`: the exact interval of the per-repetition log ratio at the joint level over every cell,
- *   whether it includes 1×, and the contest's verdict.
+ * - `cells`: the exact interval of the per-repetition log ratio at the joint level over the judged
+ *   cells, whether it includes 1×, and the contest's verdict.
  * - `timer`: the median of `a`, the repetitions of equal medians, how many process medians are
  *   distinct, the timer's resolution per call and floor, the gap the command's ratio stands for, and
  *   the processes that discarded their first timing attempt.
@@ -15,10 +15,12 @@
  *
  *   node --import tsx scripts/design/contests/analyze-aa.ts [--table <name>] <report.json>...
  *
- * The joint family of a report is its own contests, one per body and runtime. A window holds the
- * repetitions repset runs for a two-contender contest that measures time and sets no count.
- * The floors table counts the windows whose gap exceeds 1, 1.25, 1.5 and 2 timer resolutions per
- * call; 1.25 is the judge's own floor. `--table` prints the one table it names alone.
+ * The joint family of a report is its own judged cells: its contests, one per body and runtime,
+ * less those a contender failed in. A report with no judged cell prints `-` for its level. A window
+ * holds the repetitions repset runs for a two-contender contest that measures time and sets no
+ * count. The floors table counts the windows whose gap exceeds 1, 1.25, 1.5 and 2 timer
+ * resolutions per call; 1.25 is the judge's own floor. `--table` prints the one table it names
+ * alone.
  */
 import { basename } from "node:path";
 
@@ -116,16 +118,11 @@ function pairIds(contest: Contest): { readonly a: string; readonly b: string } {
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
  * @param place - The report's place among the reports, from 1.
- * @param level - The intervals' level.
- * @returns The cell, or `undefined` when a contender failed.
+ * @returns The cell without its intervals' level, or `undefined` when a contender failed.
  * @throws RangeError When the contest does not have exactly two contenders, or its two contenders
  *   ran different repetitions.
  */
-function cellOf(
-  report: Report,
-  contest: Contest,
-  { place, level }: { readonly place: number; readonly level: number },
-): Cell | undefined {
+function cellOf(report: Report, contest: Contest, place: number): Omit<Cell, "level"> | undefined {
   const ids = pairIds(contest);
   const a = timedContender(report, contest, ids.a);
   const b = timedContender(report, contest, ids.b);
@@ -140,7 +137,6 @@ function cellOf(
     a,
     ratios,
     position: positionRatios(report, contest),
-    level,
     resolution: resolutionPerCall(a, b),
     floor: timerFloor(a, b),
     pairs: contest.pairs,
@@ -155,29 +151,33 @@ function cellOf(
  *
  * @param read - The report, with the path it was read from.
  * @param place - The report's place among the reports, from 1.
- * @returns The header lines, naming each cell a contender failed in, and the other cells.
+ * @returns The header lines, naming each cell a contender failed in, and the other cells, at the
+ *   joint level over those judged cells.
  * @throws RangeError When a contest does not have exactly two contenders, or its two contenders ran
  *   different repetitions.
  */
 function reportCells(read: ReadReport, place: number): ReportCells {
   const { path, report } = read;
-  const count = report.contests.length;
-  const level = 1 - ALPHA / count;
   const failed = report.results.filter((result) => result.status === "failed").length;
-  const header = [
-    `# report ${place}, ${basename(path)}: seed ${String(report.options.seed)}, joint level 1 − ${ALPHA}/${count}`,
-    `# report ${place}: failed results ${failed}`,
-  ];
-  const cells: Cell[] = [];
+  const failedCells: string[] = [];
+  const judged: Omit<Cell, "level">[] = [];
   for (const contest of report.contests) {
-    const cell = cellOf(report, contest, { place, level });
+    const cell = cellOf(report, contest, place);
     if (cell === undefined) {
-      header.push(`# report ${place}: ${cellName(contest)}: a contender failed`);
+      failedCells.push(`# report ${place}: ${cellName(contest)}: a contender failed`);
     } else {
-      cells.push(cell);
+      judged.push(cell);
     }
   }
-  return { header, cells };
+  const count = judged.length;
+  const level = 1 - ALPHA / count;
+  const levelText = count === 0 ? "-" : `1 − ${ALPHA}/${count}`;
+  const header = [
+    `# report ${place}, ${basename(path)}: seed ${String(report.options.seed)}, joint level ${levelText}`,
+    `# report ${place}: failed results ${failed}`,
+    ...failedCells,
+  ];
+  return { header, cells: judged.map((cell) => Object.assign(cell, { level })) };
 }
 
 /** `items` joined by commas, or `-` when there are none. */

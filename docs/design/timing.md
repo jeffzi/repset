@@ -509,7 +509,7 @@ report  cell                    a median    equal  distinct  resolution  floor  
 -->
 
 ```text
-# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/13
 # report 1: failed results 2
 # report 1: bun aa-allocating: a contender failed
 
@@ -675,7 +675,8 @@ A case that reads too close to the empty body of its lifecycle fails in phase `o
 - On Node, a shared-state case whose calls per sample were calibrated fails when its median per call
   is under 1.42 times the empty body's median.
 - Every other process fails when its mean per call is under 1.42 times the empty body's mean: a
-  shared-state case on Bun, and any case at a fixed calls-per-sample count.
+  calibrated shared-state case on Bun or in Chromium, and any case at a fixed calls-per-sample
+  count.
 
 `checks.ratioToEmptyBody` is the ratio the process was judged by: of medians for a calibrated
 per-call case and for a calibrated shared-state case on Node, of means otherwise.

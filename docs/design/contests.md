@@ -488,8 +488,9 @@ of 97.50 %:
 | `aa-m2-load16`  | under 16 busy workers | +0.03 %, −0.00 % to +0.09 % | +0.00 %, +0.00 % to +0.00 % |
 | `aa-runner`     | on the runner         | −0.01 %, −0.17 % to +0.15 % | −0.12 %, −0.31 % to +0.06 % |
 
-Every pooled interval holds zero. Per cell, at a level of 99.64 %, every interval holds zero too.
-One cell's estimate passes a percent: Node's `aa-each` under 8 busy workers, at +1.05 %, with an
+Every pooled interval holds zero. Per cell, every interval holds zero too, at a level of 99.64 % on
+the M2 sets and of 99.62 % on `aa-runner`, where one contest failed and 13 cells were judged. One
+cell's estimate passes a percent: Node's `aa-each` under 8 busy workers, at +1.05 %, with an
 interval of −0.35 % to +2.60 %, which also holds zero. The decision stands: a random order keeps the
 test exact whatever the effect is, and a fixed order would not.
 
@@ -640,25 +641,25 @@ report  cell                    second/first  low      high     level    p      
 -->
 
 ```text
-# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/13
 # report 1: failed results 2
 # report 1: bun aa-allocating: a contender failed
 
 # position
 report  cell                    second/first  low      high     level    p       slower
-1       node aa-50ns            -0.06 %       -0.44 %  +0.28 %  99.64 %  0.587   49/100
-1       node aa-1us             -0.02 %       -0.27 %  +0.25 %  99.64 %  0.803   49/100
-1       node aa-100us           -0.03 %       -0.32 %  +0.24 %  99.64 %  0.745   51/100
-1       node aa-each            -0.35 %       -2.80 %  +2.39 %  99.64 %  0.731   48/100
-1       node aa-inlined         +0.41 %       -1.52 %  +2.89 %  99.64 %  0.583   48/100
-1       node aa-allocating      +0.25 %       -0.14 %  +1.06 %  99.64 %  0.0541  57/100
-1       node aa-setup-per-call  -0.15 %       -0.66 %  +0.39 %  99.64 %  0.424   43/100
-1       bun aa-50ns             +0.18 %       -0.50 %  +0.87 %  99.64 %  0.488   53/100
-1       bun aa-1us              -0.49 %       -1.23 %  +0.27 %  99.64 %  0.0577  47/100
-1       bun aa-100us            -0.12 %       -0.73 %  +0.55 %  99.64 %  0.536   43/100
-1       bun aa-each             -0.12 %       -1.00 %  +0.58 %  99.64 %  0.585   49/100
-1       bun aa-inlined          -0.15 %       -0.43 %  +0.12 %  99.64 %  0.159   48/100
-1       bun aa-setup-per-call   -0.08 %       -0.80 %  +0.73 %  99.64 %  0.744   46/100
+1       node aa-50ns            -0.06 %       -0.44 %  +0.28 %  99.62 %  0.587   49/100
+1       node aa-1us             -0.02 %       -0.27 %  +0.25 %  99.62 %  0.803   49/100
+1       node aa-100us           -0.03 %       -0.31 %  +0.24 %  99.62 %  0.745   51/100
+1       node aa-each            -0.35 %       -2.78 %  +2.36 %  99.62 %  0.731   48/100
+1       node aa-inlined         +0.41 %       -1.50 %  +2.86 %  99.62 %  0.583   48/100
+1       node aa-allocating      +0.25 %       -0.13 %  +1.04 %  99.62 %  0.0541  57/100
+1       node aa-setup-per-call  -0.15 %       -0.66 %  +0.39 %  99.62 %  0.424   43/100
+1       bun aa-50ns             +0.18 %       -0.49 %  +0.87 %  99.62 %  0.488   53/100
+1       bun aa-1us              -0.49 %       -1.23 %  +0.26 %  99.62 %  0.0577  47/100
+1       bun aa-100us            -0.12 %       -0.72 %  +0.54 %  99.62 %  0.536   43/100
+1       bun aa-each             -0.12 %       -0.99 %  +0.57 %  99.62 %  0.585   49/100
+1       bun aa-inlined          -0.15 %       -0.42 %  +0.12 %  99.62 %  0.159   48/100
+1       bun aa-setup-per-call   -0.08 %       -0.80 %  +0.72 %  99.62 %  0.744   46/100
 1       node                    -0.01 %       -0.17 %  +0.15 %  97.50 %  0.915   345/700
 1       bun                     -0.12 %       -0.31 %  +0.06 %  97.50 %  0.139   286/600
 ```
@@ -1734,25 +1735,25 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 -->
 
 ```text
-# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/13
 # report 1: failed results 2
 # report 1: bun aa-allocating: a contender failed
 
 # cells
 report  cell                    reps  b/a      low      high     p       1×  verdict
-1       node aa-50ns            100   -0.04 %  -0.40 %  +0.31 %  0.736   in  tie repetitions
+1       node aa-50ns            100   -0.04 %  -0.40 %  +0.30 %  0.736   in  tie repetitions
 1       node aa-1us             100   -0.01 %  -0.26 %  +0.27 %  0.895   in  tie repetitions
-1       node aa-100us           100   -0.13 %  -0.43 %  +0.13 %  0.145   in  tie repetitions
-1       node aa-each            100   +1.15 %  -1.40 %  +3.96 %  0.192   in  tie repetitions
-1       node aa-inlined         100   -0.57 %  -2.85 %  +1.44 %  0.379   in  tie repetitions
-1       node aa-allocating      100   +0.01 %  -0.66 %  +0.38 %  0.936   in  tie repetitions
+1       node aa-100us           100   -0.13 %  -0.42 %  +0.13 %  0.145   in  tie repetitions
+1       node aa-each            100   +1.15 %  -1.39 %  +3.94 %  0.192   in  tie repetitions
+1       node aa-inlined         100   -0.57 %  -2.84 %  +1.42 %  0.379   in  tie repetitions
+1       node aa-allocating      100   +0.01 %  -0.65 %  +0.38 %  0.936   in  tie repetitions
 1       node aa-setup-per-call  100   +0.14 %  -0.39 %  +0.67 %  0.424   in  tie repetitions
 1       bun aa-50ns             100   +0.30 %  -0.38 %  +0.97 %  0.194   in  tie repetitions
-1       bun aa-1us              100   -0.53 %  -1.29 %  +0.25 %  0.0475  in  tie timer
-1       bun aa-100us            100   +0.16 %  -0.46 %  +0.84 %  0.484   in  tie repetitions
-1       bun aa-each             100   -0.13 %  -0.89 %  +0.61 %  0.498   in  tie repetitions
-1       bun aa-inlined          100   +0.23 %  -0.06 %  +0.53 %  0.0159  in  tie timer
-1       bun aa-setup-per-call   100   -0.11 %  -0.93 %  +0.63 %  0.667   in  tie repetitions
+1       bun aa-1us              100   -0.53 %  -1.29 %  +0.24 %  0.0475  in  tie timer
+1       bun aa-100us            100   +0.16 %  -0.45 %  +0.84 %  0.484   in  tie repetitions
+1       bun aa-each             100   -0.13 %  -0.88 %  +0.60 %  0.498   in  tie repetitions
+1       bun aa-inlined          100   +0.23 %  -0.05 %  +0.52 %  0.0159  in  tie timer
+1       bun aa-setup-per-call   100   -0.11 %  -0.92 %  +0.62 %  0.667   in  tie repetitions
 ```
 
 <!-- /docs -->
@@ -1901,7 +1902,7 @@ total   5   5      5     4
 -->
 
 ```text
-# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/13
 # report 1: failed results 2
 # report 1: bun aa-allocating: a contender failed
 
@@ -1919,7 +1920,7 @@ total   182      182       7     3.85 %
 -->
 
 ```text
-# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/13
 # report 1: failed results 2
 # report 1: bun aa-allocating: a contender failed
 

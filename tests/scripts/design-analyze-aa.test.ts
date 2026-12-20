@@ -117,6 +117,16 @@ function cellOfTable(report: Report, table: string, column: string): string | un
   return cellAt(lines, column, "1", `node ${CONTEST}`);
 }
 
+/** A report of three contests on Node, the last of which lost its b contender. */
+function reportWithOneFailedContest(): Report {
+  const judged = [cellOf(AGREEING), cellOf(AGREEING, { name: "banana" })];
+  const { results, entry } = cellOf(AGREEING, { name: "cherry" });
+  const failed = failedContender("cherry", "b", []);
+  return reportOf([...judged.flatMap((cell) => cell.results), results[0], failed], {
+    contests: [...judged.map((cell) => cell.entry), entry],
+  });
+}
+
 /** `result` with each process's timing attempts set from `counts`, in process order. */
 function withAttempts(result: MeasuredResult, counts: readonly number[]): MeasuredResult {
   const measurements = result.measurements.map((measurement, index) => {
@@ -156,7 +166,7 @@ describe("analyze-aa", () => {
     });
   });
 
-  it("names the joint level over the report's own contests in its header", () => {
+  it("names the joint level over the report's own judged cells in its header", () => {
     const names = ["apple", "banana", "cherry"];
     const report = reportOfCells(names.map((name) => cellOf(AGREEING, { name })));
 
@@ -176,6 +186,30 @@ describe("analyze-aa", () => {
       expect(lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`).test(line))).toBe(
         true,
       );
+    });
+
+    it("prints - for the joint level when no cell was judged", () => {
+      const { results, entry } = cellOf(AGREEING);
+      const failed = failedContender(CONTEST, "b", []);
+      const report = reportOf([results[0], failed], { contests: [entry] });
+
+      const [header] = analyzed([report]);
+
+      expect(header).toMatch(/joint level -$/u);
+    });
+  });
+
+  describe("when one contest of the report failed and the others were judged", () => {
+    it("names the joint level over the judged cells in its header", () => {
+      const [header] = analyzed([reportWithOneFailedContest()]);
+
+      expect(header).toMatch(/\/2$/u);
+    });
+
+    it("sets a cell's position level at 1 less 0.05 over the judged cells", () => {
+      const lines = analyzed([reportWithOneFailedContest()], { table: "position" });
+
+      expect(cellAt(lines, "level", "1", `node ${CONTEST}`)).toBe("97.50 %");
     });
   });
 });

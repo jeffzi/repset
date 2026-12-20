@@ -47,18 +47,12 @@ export interface ChildRun extends RunEnd {
  * Runs the repset command over the gate's bench file once.
  *
  * @param benchFile - The bench file to run.
- * @param countMode - The count mode the run times in.
- * @param runtimes - The runtime entries to run on, in order.
- * @param filter - The regular expression the ids of the cases to run match.
+ * @param run - The count mode the run times in, the runtime entries to run on, in order, and the
+ *   regular expression the ids of the cases to run match.
  * @returns How the run ended and what it printed on stdout.
  * @throws Error naming the run when the command cannot start.
  */
-export type RunRepset = (
-  benchFile: string,
-  countMode: CountMode,
-  runtimes: readonly string[],
-  filter: string,
-) => ChildRun;
+export type RunRepset = (benchFile: string, run: GateRun) => ChildRun;
 
 /** What {@link gateReport} reads and runs. */
 export interface GateReportInput {
@@ -72,7 +66,7 @@ export interface GateReportInput {
 }
 
 /** One repset run of the gate: the cases of a count mode that `filter` matches, on `runtimes`. */
-interface GateRun {
+export interface GateRun {
   readonly countMode: CountMode;
   readonly runtimes: readonly string[];
   readonly filter: string;
@@ -157,8 +151,8 @@ export function gateReport({ headCheckout, cwd, runRepset, chromium }: GateRepor
   try {
     for (const file of GATE_FILES) cpSync(join(headCheckout, file), join(stage, file));
     const benchFile = join(stage, BENCH_FILE);
-    const reportOf = ({ countMode, runtimes, filter }: GateRun): Report =>
-      runReport(runSubject(countMode, runtimes), runRepset(benchFile, countMode, runtimes, filter));
+    const reportOf = (run: GateRun): Report =>
+      runReport(runSubject(run.countMode, run.runtimes), runRepset(benchFile, run));
     const [firstRun, ...laterRuns] = gateRuns(chromium);
     const first = reportOf(firstRun);
     const reports = [first, ...laterRuns.map(reportOf)];
@@ -240,8 +234,7 @@ if (import.meta.main) {
   const report = gateReport({
     headCheckout,
     cwd,
-    runRepset: (benchFile, countMode, runtimes, filter) =>
-      spawnRepset(cwd, benchFile, { countMode, runtimes, filter }),
+    runRepset: (benchFile, run) => spawnRepset(cwd, benchFile, run),
     chromium: process.env[CHROMIUM_VAR],
   });
   process.stdout.write(`${JSON.stringify(report)}\n`);

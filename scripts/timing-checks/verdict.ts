@@ -106,21 +106,6 @@ function summarizeRound(pairs: Pairs): RoundSummary {
 }
 
 /**
- * Judges a scenario's first round.
- *
- * @param first - The scenario's first round of pairs.
- * @returns The first round with its summary, and whether it needs a confirmation round: only when
- * it reads p < 0.05.
- * @throws RangeError when the round's arrays are empty or differ in length.
- */
-function judgeFirst<Round extends Pairs>(
-  first: Round,
-): { readonly judged: JudgedRound<Round>; readonly significant: boolean } {
-  const judged = { round: first, summary: summarizeRound(first) };
-  return { judged, significant: judged.summary.pValue < SIGNIFICANCE };
-}
-
-/**
  * Judges a significant first round against its confirmation round.
  *
  * @param judgedFirst - The significant first round with its summary.
@@ -159,7 +144,8 @@ export async function judgeScenario<Round extends Pairs>(
   first: Round,
   confirmationRound: () => Promise<Round>,
 ): Promise<ScenarioVerdict<Round>> {
-  const { judged, significant } = judgeFirst(first);
+  const judged = { round: first, summary: summarizeRound(first) };
+  const significant = judged.summary.pValue < SIGNIFICANCE;
   if (!significant) return { passed: true, rounds: [judged] };
   return confirmVerdict(judged, await confirmationRound());
 }

@@ -251,15 +251,14 @@ export async function collectionReading(
   gc: Collector,
 ): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
-  const collection = variant === "repset" ? collect : fullCollection(gc);
+  // Any other variant makes a full collection alone, without the minor one repset makes first.
+  const collection =
+    variant === "repset"
+      ? collect
+      : () => {
+          gc();
+        };
   return { reading: medianOf(await bodyRun(benchmark, sampling, collection)) };
-}
-
-/** A full collection alone, without the minor one repset makes first. */
-function fullCollection(gc: Collector): () => void {
-  return () => {
-    gc();
-  };
 }
 
 /** Whether `variant` names a factor `growth` takes: a whole number above 1. */

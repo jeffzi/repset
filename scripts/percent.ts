@@ -7,7 +7,18 @@
  * @returns The percentage, `+` before zero or more and `-` before less.
  */
 export function signedPercent(fraction: number): string {
-  return `${fraction >= 0 ? "+" : ""}${percentOf(fraction, 2)}`;
+  return `${signedNumber(fraction * 100, 2)} %`;
+}
+
+/**
+ * Prints a number with an explicit sign.
+ *
+ * @param value - The number to print.
+ * @param digits - The decimals to print.
+ * @returns `value` with `digits` decimals, `+` before zero or more and `-` before less.
+ */
+export function signedNumber(value: number, digits: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(digits)}`;
 }
 
 /**

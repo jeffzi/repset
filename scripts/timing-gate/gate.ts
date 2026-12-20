@@ -43,6 +43,7 @@ import { join } from "node:path";
 import { isRecord, property, thrownMessage } from "../../src/utils.js";
 import { CHROMIUM_LIST, type ChromiumVersion, parsedChromiumList } from "../chromium-versions.js";
 import { type CommandRun, howRunEnded, throwSpawnError } from "../command-run.js";
+import { signedNumber } from "../percent.js";
 import { CHROMIUM_VAR, type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
 
 /** Runs gymrat with `args`, adding `env`'s variables to the environment it inherits. */
@@ -182,7 +183,7 @@ function regressions(name: string, run: ChildRun): Regressions {
 /** A change as a signed percentage to one decimal. */
 function percent(change: number | null): string {
   if (change === null) return "a change with no finite percentage";
-  return `${change >= 0 ? "+" : ""}${change.toFixed(1)}%`;
+  return `${signedNumber(change, 1)}%`;
 }
 
 /** The revision a command-line argument names, without the `<label>=` gymrat reads before it. */

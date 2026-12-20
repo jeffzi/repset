@@ -135,6 +135,9 @@ function stepsTable(grown: readonly GrownReading[]): string[] {
   ];
 }
 
+/** The growth figures the `growth` table gives a median of, to one decimal, in its column order. */
+const GROWTH_KEYS = ["warmupSamples", "callsPerSample", "warmupMs"] as const;
+
 /** The `growth` table's groups of a factor's processes, by whether the warmup applied it. */
 const GROUPS = [
   ["applied", true],
@@ -155,29 +158,19 @@ function growthTable(grown: readonly GrownReading[]): string[] {
     const { body, runtime, variant } = valueAt(cell, 0);
     return GROUPS.map(([group, applied]) => {
       const members = cell.filter((line) => line.growth.applied === applied);
-      return [
-        body,
-        runtime,
-        variant,
-        group,
-        String(members.length),
+      const growthMedians = GROWTH_KEYS.map((key) =>
         medianText(
-          members.map(({ growth }) => growth.warmupSamples),
+          members.map(({ growth }) => growth[key]),
           1,
         ),
-        medianText(
-          members.map(({ growth }) => growth.callsPerSample),
-          1,
-        ),
-        medianText(
-          members.map(({ growth }) => growth.warmupMs),
-          1,
-        ),
+      );
+      return [body, runtime, variant, group, String(members.length)].concat(
+        growthMedians,
         medianText(
           members.map(({ reading }) => reading),
           2,
         ),
-      ];
+      );
     });
   });
   return [

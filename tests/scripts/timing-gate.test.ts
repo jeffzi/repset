@@ -12,7 +12,7 @@ import {
 } from "../../scripts/timing-gate/gate.js";
 import type { ReadRevisionFile, RunGymrat } from "../../scripts/timing-gate/gate.js";
 import { CHROMIUM_VAR, gateReport, HEAD_CHECKOUT_VAR } from "../../scripts/timing-gate/run.js";
-import type { ChildRun, RunRepset } from "../../scripts/timing-gate/run.js";
+import type { ChildRun, GateRun, RunRepset } from "../../scripts/timing-gate/run.js";
 import type { Report, Result } from "../../src/report.js";
 import { chromiumListJson } from "../chromium-versions.js";
 import { git } from "../design-series.js";
@@ -20,7 +20,7 @@ import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
 import { requiresRealBunHere } from "../real-bun.js";
 import { parseReport } from "../report-file.js";
-import { flatStats, measured, reportOf } from "../report-results.js";
+import { contest, flatStats, measured, reportOf } from "../report-results.js";
 import { runToEnd } from "../run-to-end.js";
 import { RETURN_MARGIN_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
@@ -39,19 +39,29 @@ const RESULTS: Readonly<Record<CountMode, readonly Result[]>> = {
   ],
 };
 
-/** When each count mode's run started, so a report says which run it came from. */
-const STARTED_AT: Readonly<Record<CountMode, string>> = {
-  calibrated: "2026-11-30T09:00:00.000Z",
-  "one-call": "2026-11-30T09:05:00.000Z",
-};
+/** When the first run, the calibrated one on Node, started. */
+const FIRST_STARTED_AT = "2026-11-30T09:00:00.000Z";
 
-/** A repset run that exits 0 printing its count mode's report, holding the results of the runtimes it runs on. */
-const REPORTS_ALL: RunRepset = (_benchFile, countMode, runtimes) => ({
+/** When a run started, distinct for each of the gate's three runs, so a report says which run it came from. */
+function startedAtOf({ countMode, runtimes }: GateRun): string {
+  if (countMode === "one-call") return "2026-11-30T09:05:00.000Z";
+  return runtimes.includes("bun") ? "2026-11-30T09:02:00.000Z" : FIRST_STARTED_AT;
+}
+
+/** The contest the one-call run reports, after the first run. */
+const LATER_CONTEST = contest("apple", 12, [], []);
+
+/** A repset run that exits 0 printing its count mode's report, holding the results of the runtimes it runs on and, in the one-call run, {@link LATER_CONTEST}. */
+const REPORTS_ALL: RunRepset = (_benchFile, run) => ({
   status: 0,
   stdout: `${JSON.stringify(
     reportOf(
-      RESULTS[countMode].filter((result) => runtimes.includes(result.runtime.name)),
-      { runtimes: RUNTIMES, startedAt: STARTED_AT[countMode] },
+      RESULTS[run.countMode].filter((result) => run.runtimes.includes(result.runtime.name)),
+      {
+        runtimes: RUNTIMES,
+        startedAt: startedAtOf(run),
+        contests: run.countMode === "one-call" ? [LATER_CONTEST] : [],
+      },
     ),
   )}\n`,
 });
@@ -70,8 +80,8 @@ const BUN_CASES = ["each/calibrated", "inlined/calibrated", "each/one-call", "in
 
 /** A repset run that gives `run` in `countMode` and reports normally in the other. */
 function reportsAllBut(countMode: CountMode, run: ChildRun): RunRepset {
-  return (benchFile, mode, runtimes, filter) =>
-    mode === countMode ? run : REPORTS_ALL(benchFile, mode, runtimes, filter);
+  return (benchFile, gateRun) =>
+    gateRun.countMode === countMode ? run : REPORTS_ALL(benchFile, gateRun);
 }
 
 /** A head checkout holding the gate's bench file and the bodies it imports, each one comment line. */
@@ -97,12 +107,12 @@ function gateReportIn(runRepset: RunRepset, { cwd, chromium }: GateReportOptions
 /** The case ids each runtime times across the gate's repset runs, when the gate times Chromium on `chromium` if given. */
 function casesTimed(chromium?: string): Record<string, string[]> {
   const timed: Record<string, string[]> = {};
-  const recording: RunRepset = (benchFile, countMode, runtimes, filter) => {
-    const pattern = new RegExp(filter, "u");
-    for (const runtime of runtimes) {
+  const recording: RunRepset = (benchFile, run) => {
+    const pattern = new RegExp(run.filter, "u");
+    for (const runtime of run.runtimes) {
       (timed[runtime] ??= []).push(...GATE_CASES.filter((id) => pattern.test(id)));
     }
-    return REPORTS_ALL(benchFile, countMode, runtimes, filter);
+    return REPORTS_ALL(benchFile, run);
   };
 
   gateReportIn(recording, { chromium });
@@ -138,13 +148,14 @@ describe("gateReport", () => {
   });
 
   describe("when all three runs pass", () => {
-    it("returns the calibrated run's report holding all three runs' results, calibrated first", () => {
+    it("returns the first run's report holding all three runs' results and contests, calibrated first", () => {
       const report = gateReportIn(REPORTS_ALL);
 
       expect(report).toStrictEqual(
         reportOf([...RESULTS.calibrated, ...RESULTS["one-call"]], {
           runtimes: RUNTIMES,
-          startedAt: STARTED_AT.calibrated,
+          startedAt: FIRST_STARTED_AT,
+          contests: [LATER_CONTEST],
         }),
       );
     });
@@ -162,7 +173,7 @@ describe("gateReport", () => {
     it("runs each count mode on a copy of the head's bench file and bodies inside the working directory", () => {
       const cwd = temporaryDir("timing-gate-base-");
       const seen: unknown[] = [];
-      const recording: RunRepset = (benchFile, countMode, runtimes, filter) => {
+      const recording: RunRepset = (benchFile, run) => {
         const placed = relative(cwd, benchFile);
         seen.push({
           inside: !isAbsolute(placed) && !placed.startsWith(".."),
@@ -172,7 +183,7 @@ describe("gateReport", () => {
             "utf8",
           ),
         });
-        return REPORTS_ALL(benchFile, countMode, runtimes, filter);
+        return REPORTS_ALL(benchFile, run);
       };
 
       gateReportIn(recording, { cwd });

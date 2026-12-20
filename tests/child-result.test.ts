@@ -194,6 +194,11 @@ describe("readResult", () => {
         request: ONCE,
       },
       {
+        why: "a failure in a phase named like an inherited object property",
+        written: failureLine({ ...FN_KIWI, phase: "toString", teardownError: null }),
+        request: ONCE,
+      },
+      {
         why: "a measurement whose collections lack the major count",
         written: measuredLine("ok", {
           time: timeBlock({ ...NODE_GC, nodeMajorCollectionCount: undefined }),

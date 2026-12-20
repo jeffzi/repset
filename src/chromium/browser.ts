@@ -378,7 +378,10 @@ function pageOutcome<M extends ChildRequest["mode"]>(
     return noResult(howItEnded("the page", ended), output);
   }
   if (ended.kind === "failed") {
-    return noResult(`the page gave no answer: ${clean(thrownMessage(ended.error))}`, output);
+    return noResult(
+      `the page gave no answer: ${stripVTControlCharacters(thrownMessage(ended.error))}`,
+      output,
+    );
   }
   const read = checkResult(ended.value, request);
   if (typeof read === "string") return noResult(`the page gave no usable answer: ${read}`, output);
@@ -438,7 +441,7 @@ function sourceStack(stack: string, server: PageServer): string {
  *   version.
  */
 async function launchError(error: unknown): Promise<ConfigError> {
-  const message = clean(thrownMessage(error));
+  const message = stripVTControlCharacters(thrownMessage(error));
   const missing = MISSING_BUILD.exec(message);
   if (missing === null)
     return new ConfigError(`Chromium did not start: ${message}`, { cause: error });
@@ -447,11 +450,6 @@ async function launchError(error: unknown): Promise<ConfigError> {
     `the Chromium build playwright-core ${version} launches is not installed at ${missing[1] ?? ""}: install it with npx playwright-core@${version} install ${BUILD}`,
     { cause: error },
   );
-}
-
-/** Playwright's message without its terminal styling. */
-function clean(message: string): string {
-  return stripVTControlCharacters(message);
 }
 
 /**

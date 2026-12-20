@@ -84,8 +84,6 @@ const CHILD_PHASE_KEYS: Readonly<Record<ChildPhase, true>> = {
   load: true,
 };
 
-const CHILD_PHASES: ReadonlySet<string> = new Set(Object.keys(CHILD_PHASE_KEYS));
-
 /** Every key of {@link Statistics}: a key missing here fails to compile. */
 const STATISTIC_KEYS: Readonly<Record<keyof Statistics, true>> = {
   min: true,
@@ -216,7 +214,7 @@ export function isFailed(value: unknown): value is Failed {
   return (
     hasMessageAndStack(error) &&
     typeof error["phase"] === "string" &&
-    CHILD_PHASES.has(error["phase"]) &&
+    Object.hasOwn(CHILD_PHASE_KEYS, error["phase"]) &&
     (error["teardownError"] === null || hasMessageAndStack(error["teardownError"]))
   );
 }

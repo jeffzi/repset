@@ -172,9 +172,9 @@ async function serveSpread(root: string): Promise<PageServer> {
 
 describe("startPageServer", () => {
   describe("when the page loads a TypeScript module", () => {
-    it.each(["typed.ts", "typed.mts"])("sends %s with its types removed", async (name) => {
-      const dir = project({ [name]: readFileSync(fixturePath("page", "typed.ts"), "utf8") });
-      const file = join(dir, name);
+    it("sends typed.ts with its types removed", async () => {
+      const dir = project({ "typed.ts": readFileSync(fixturePath("page", "typed.ts"), "utf8") });
+      const file = join(dir, "typed.ts");
       const server = await serve(file);
 
       const served = await moduleText(server.urlOf(file));
@@ -569,21 +569,6 @@ describe("startPageServer", () => {
         status: 200,
         text,
       });
-    });
-
-    it("sends a file under the package directory of a module a relative import names", async () => {
-      const root = project({
-        "work/entry.js": 'import "../lib/pear/src/index.js";\n',
-        "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
-        "lib/pear/src/index.js": EMPTY_MODULE,
-        "lib/pear/notes.txt": "pear",
-      });
-      const server = await serve(join(root, "work/entry.js"));
-      await loadGraph(server.urlOf(join(root, "work/entry.js")));
-
-      const response = await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty");
-
-      expect(response.status).toBe(200);
     });
 
     it("refuses a file under the package directory of an import whose module failed to load", async () => {

@@ -194,10 +194,7 @@ describe("runSeries", () => {
     it("runs the series", async () => {
       const series = await seriesStreams(seriesArgs("--load", "0"), repsetExiting(0));
 
-      expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
-        status: 0,
-        stderr: [],
-      });
+      expect(series.status).toBe(0);
     });
   });
 

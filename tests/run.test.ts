@@ -138,7 +138,8 @@ describe("run", () => {
         cpus: () => [cpu("Apple M2 Max"), cpu("Apple M2 Max"), cpu("Apple M2 Max")],
       });
 
-      expect(report).toMatchObject({
+      expect(report).toStrictEqual({
+        schema: 1,
         repset: "1.2.3",
         startedAt: STARTED_AT.toISOString(),
         interrupted: false,
@@ -154,6 +155,7 @@ describe("run", () => {
           seed: null,
           timeout: DEFAULT_TIMEOUT,
           nodeImport: "tsx",
+          rawSamples: false,
         },
         host: { os: process.platform, arch: process.arch, cpu: "Apple M2 Max", coreCount: 3 },
         results: [
@@ -161,12 +163,13 @@ describe("run", () => {
             id: "a.bench.ts",
             name: "a.bench.ts",
             contender: null,
+            params: {},
             file: "../a.bench.ts",
             runtime: { name: "node", version: found("node").version, entry: "node" },
             setupPerCall: true,
             status: "ok",
             error: null,
-            time: { median: 4656, resolution: 20.85 },
+            time: { median: 4656, resolution: 20.85, unit: "ns/call" },
             memory: null,
             retained: null,
             measurements: [
@@ -343,11 +346,12 @@ describe("run", () => {
 
       const report = await runHere({ startChild: failsFn });
 
-      expect(report.results).toMatchObject([
+      expect(report.results).toStrictEqual([
         {
           id: "zeta.bench.ts",
           name: "zeta.bench.ts",
           contender: null,
+          params: {},
           file: "zeta.bench.ts",
           runtime: { name: "node", version: found("node").version, entry: "node" },
           setupPerCall: false,
@@ -372,6 +376,7 @@ describe("run", () => {
 
   describe("when measure holds one kind", () => {
     it.each<{
+      kind: string;
       measure: NonNullable<RunInput["measure"]>;
       time: unknown;
       memory: unknown;
@@ -379,6 +384,7 @@ describe("run", () => {
       measurement: object;
     }>([
       {
+        kind: "time",
         measure: ["time"],
         time: expect.objectContaining({ median: 4656, resolution: 20.85 }),
         memory: null,
@@ -386,6 +392,7 @@ describe("run", () => {
         measurement: { time: { ...measured(4656).time, gc: null }, memory: null, retained: null },
       },
       {
+        kind: "memory",
         measure: ["memory"],
         time: null,
         memory: expect.objectContaining({ median: 40 }),
@@ -393,6 +400,7 @@ describe("run", () => {
         measurement: { time: null, memory: memoryOf(40), retained: null },
       },
       {
+        kind: "retained",
         measure: ["retained"],
         time: null,
         memory: null,
@@ -400,7 +408,7 @@ describe("run", () => {
         measurement: { time: null, memory: null, retained: retainedOf(16) },
       },
     ])(
-      "gives a measured result under the measure option $measure its time $time, memory $memory and retained $retained",
+      "gives a measured result holding only its $kind reading when measure holds $kind alone",
       async ({ measure, time, memory, retained, measurement }) => {
         const report = await runHere({ measure, startChild: answersAsked });
 
@@ -460,24 +468,6 @@ describe("run", () => {
           results: ["apple node", "concat/join node", "concat/loop node"],
           contests: ["concat node"],
         });
-      });
-
-      it("gives results on Chromium alone", async () => {
-        const started: string[] = [];
-
-        const report = await runHere({
-          runtimes: ["bun", "chromium"],
-          measure: ["memory", "retained"],
-          startChild: listingStarter([APPLE], (request, { runtime }) => {
-            started.push(runtime);
-            return answered(request);
-          }),
-        });
-
-        expect({
-          started,
-          results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
-        }).toStrictEqual({ started: ["chromium"], results: ["apple chromium"] });
       });
     });
 

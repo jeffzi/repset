@@ -49,6 +49,7 @@ import { type Ended, runCli } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
 import { POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const run = promisify(execFile);
 
@@ -478,6 +479,20 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
         phase: outcome.status === "failed" ? outcome.error.phase : outcome.status,
         torn: countLines(outcome.output, "teardown"),
       }).toStrictEqual({ phase, torn: built });
+    });
+  });
+
+  describe("when the page asks the heap profiler for an action it does not take", () => {
+    it("fails in load with an error naming that action", async () => {
+      const outcome = await inPage(heapOf("profiler-action.ts", "apple", MEMORY_ONLY));
+
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: {
+          phase: "load",
+          message: expect.stringMatching(wordsInOrder("no action", "banana")),
+        },
+      });
     });
   });
 

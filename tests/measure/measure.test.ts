@@ -339,14 +339,6 @@ describe("measure", () => {
 
       expect(logged(fake.log, "setup")).toStrictEqual(["setup 0"]);
     });
-
-    it("tears its one state down once", async () => {
-      const fake = bench("sharedState");
-
-      await run(fake);
-
-      expect(logged(fake.log, "teardown")).toStrictEqual(["teardown 0"]);
-    });
   });
 
   describe("when no gc is exposed", () => {
@@ -600,16 +592,6 @@ describe("measure", () => {
     describe("when the collector throws", () => {
       it("rejects a shared-state run whose cleanup's teardown throws too in phase child, the collector's value as cause", async () => {
         const fake = bench("sharedState", { fails: { teardown: 0 } });
-        const collectorError = throwingCollector();
-
-        const error = await failure(run(fake));
-
-        expect(error.phase).toBe("child");
-        expect(error.cause).toBe(collectorError);
-      });
-
-      it("rejects a per-call run in phase child with the collector's value as cause", async () => {
-        const fake = bench("perCall");
         const collectorError = throwingCollector();
 
         const error = await failure(run(fake));

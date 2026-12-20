@@ -110,6 +110,9 @@ function keptLineText({
   return JSON.stringify({ round: 1, runtime, body, ...reading, error });
 }
 
+/** The number of bodies in `scripts/design/timing/empty-body-ratio.bench.ts`. */
+const BODY_COUNT = 12;
+
 describe("runEmptyBodyRatio", () => {
   it("runs one process per body and runtime each round", async () => {
     const run = await ratioRun(["--rounds", "2"]);
@@ -120,11 +123,16 @@ describe("runEmptyBodyRatio", () => {
         .map(({ runtime, body }) => `${runtime} ${body}`)
         .toSorted(),
     );
-    const runtimes = new Set(run.processes.map(({ runtime }) => runtime)).size;
-    const bodies = new Set(run.processes.map(({ body }) => body)).size;
-    expect({ processes: first.length, distinct: new Set(first).size, second }).toStrictEqual({
-      processes: runtimes * bodies,
-      distinct: runtimes * bodies,
+    const runtimes = [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted();
+    expect({
+      runtimes,
+      processes: first.length,
+      distinct: new Set(first).size,
+      second,
+    }).toStrictEqual({
+      runtimes: ["bun", "node"],
+      processes: 2 * BODY_COUNT,
+      distinct: 2 * BODY_COUNT,
       second: first,
     });
   });
@@ -306,22 +314,26 @@ describe("runEmptyBodyRatio", () => {
 });
 
 describe("runBuiltProcess", () => {
-  it("reads a body the empty-body check would reject", { timeout: SPAWN_TIMEOUT_MS }, async () => {
-    const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+  it(
+    "ends with status 0 on a body the empty-body check would reject, writing the clock step in nanoseconds",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
 
-    const end = await runBuiltProcess({ round: 1, runtime: "node", body: "nothing", readingPath });
+      const end = await runBuiltProcess({
+        round: 1,
+        runtime: "node",
+        body: "nothing",
+        readingPath,
+      });
 
-    expect(end).toStrictEqual({ status: 0, signal: null });
-  });
-
-  it("writes the clock step in nanoseconds", { timeout: SPAWN_TIMEOUT_MS }, async () => {
-    const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
-
-    await runBuiltProcess({ round: 1, runtime: "node", body: "nothing", readingPath });
-
-    const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
-    expect(isNanosecondStep(property(reading, "clockStepNs"))).toBe(true);
-  });
+      const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
+      expect({ end, step: isNanosecondStep(property(reading, "clockStepNs")) }).toStrictEqual({
+        end: { status: 0, signal: null },
+        step: true,
+      });
+    },
+  );
 
   it(
     "times a per-call body and its empty run one clock pair per call",

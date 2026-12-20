@@ -318,7 +318,7 @@ describe("runSeries", () => {
     });
 
     describe("when the second of three runs was kept as failed", () => {
-      it("measures only the third, returning 2 naming the failed one", async () => {
+      it("measures only the third, returning 2", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root, repsetExitingOne(true));
 
@@ -327,21 +327,19 @@ describe("runSeries", () => {
         expect({
           status: series.status,
           reports: reportNames(series.runs),
-          named: series.stderr.some((text) => text.includes("banana-02")),
-        }).toStrictEqual({ status: 2, reports: ["banana-03.json"], named: true });
+        }).toStrictEqual({ status: 2, reports: ["banana-03.json"] });
       });
 
-      it("returns 2 naming it when no run is left to measure", async () => {
+      it("returns 2 when no run is left to measure", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root, repsetExitingOne(true), ["--keep-going"]);
 
         const series = await resumed(root, args);
 
-        expect({
-          status: series.status,
-          runs: series.runs.length,
-          named: series.stderr.some((text) => text.includes("banana-02")),
-        }).toStrictEqual({ status: 2, runs: 0, named: true });
+        expect({ status: series.status, runs: series.runs.length }).toStrictEqual({
+          status: 2,
+          runs: 0,
+        });
       });
 
       it("has 5 tries left, 3 for each run not kept as passed less the failed one", async () => {

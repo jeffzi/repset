@@ -185,30 +185,18 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
 
       describe.runIf(POSIX)("when its version is not supported", () => {
-        it.each([
-          {
-            why: "an older major with a higher minor",
-            version: `${BUN_MAJOR - 1}.${BUN_MINOR + 10}.0`,
-            allow: undefined,
+        // An oldest release at minor 0 has no older minor in its major to refuse.
+        it.runIf(BUN_MINOR > 0)(
+          "throws a ConfigError for an older minor with newer majors allowed",
+          async () => {
+            vi.stubEnv(ALLOW_NEWER_MAJOR, "1");
+            const executable = printingBun(`${BUN_MAJOR}.${BUN_MINOR - 1}.${BUN_PATCH + 14}`);
+
+            const found = findRuntime("bun", LOOKUP);
+
+            await expectConfigError(found, [executable, OLDEST_BUN]);
           },
-          // An oldest release at minor 0 has no older minor in its major to refuse.
-          ...(BUN_MINOR > 0
-            ? [
-                {
-                  why: "an older minor with newer majors allowed",
-                  version: `${BUN_MAJOR}.${BUN_MINOR - 1}.${BUN_PATCH + 14}`,
-                  allow: "1",
-                },
-              ]
-            : []),
-        ])("throws a ConfigError for $why, $version", async ({ version, allow }) => {
-          vi.stubEnv(ALLOW_NEWER_MAJOR, allow);
-          const executable = printingBun(version);
-
-          const found = findRuntime("bun", LOOKUP);
-
-          await expectConfigError(found, [executable, OLDEST_BUN]);
-        });
+        );
       });
 
       describe.runIf(POSIX)("when what it prints does not start with three numbers", () => {

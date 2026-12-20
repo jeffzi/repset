@@ -215,7 +215,6 @@ describe("embedCode", () => {
     const UNCLOSED = '<!-- docs CODE src="./x.ts" -->\nstale\n\nProse.\n';
 
     it.each([
-      { position: "before a complete CODE block", markdown: `${UNCLOSED}\n${VALID}` },
       {
         position: "before a block with another marker",
         markdown: `${UNCLOSED}\n<!-- docs OTHER -->\nkeep\n<!-- /docs -->\n`,

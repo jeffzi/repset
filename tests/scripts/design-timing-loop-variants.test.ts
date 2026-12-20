@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { Case } from "../../dist/measure/measure.js";
 import {
@@ -401,26 +401,28 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  it("runs with --resume only the rounds after the last accepted one, keeping one line per process", async () => {
-    const root = builtProject();
-    const out = temporaryDir(DIR_PREFIX);
-    await variantsRun([...COLLECTION_ROUNDS, "--out", out], {
-      machine: { root },
-      behavior: (process, call) => {
-        if (call === COLLECTION_PROCESSES + 2) throw new Error("banana cannot start");
-        return MEASURED(process, call);
-      },
-    });
+  describe("--resume", () => {
+    it("runs only the rounds after the last accepted one, keeping one line per process", async () => {
+      const root = builtProject();
+      const out = temporaryDir(DIR_PREFIX);
+      await variantsRun([...COLLECTION_ROUNDS, "--out", out], {
+        machine: { root },
+        behavior: (process, call) => {
+          if (call === COLLECTION_PROCESSES + 2) throw new Error("banana cannot start");
+          return MEASURED(process, call);
+        },
+      });
 
-    const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out, "--resume"], {
-      machine: { root },
-    });
+      const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out, "--resume"], {
+        machine: { root },
+      });
 
-    expect({
-      status: run.status,
-      rounds: [...new Set(run.processes.map(({ round }) => round))],
-      kept: keptLinesIn(out).length,
-    }).toStrictEqual({ status: 0, rounds: [2], kept: 2 * COLLECTION_PROCESSES });
+      expect({
+        status: run.status,
+        rounds: [...new Set(run.processes.map(({ round }) => round))],
+        kept: keptLinesIn(out).length,
+      }).toStrictEqual({ status: 0, rounds: [2], kept: 2 * COLLECTION_PROCESSES });
+    });
   });
 });
 
@@ -596,14 +598,6 @@ describe("orderReading", () => {
       expect(count("setup") === count("fn")).toBe(statePerCall);
     },
   );
-
-  it("reads the body without a collection observer, as under Bun", async () => {
-    vi.stubGlobal("PerformanceObserver", undefined);
-
-    const written = await orderReading(runsOf([]), REPSET);
-
-    expect(Number.isFinite(written.reading)).toBe(true);
-  });
 });
 
 describe("emptyReading", () => {

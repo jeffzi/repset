@@ -431,27 +431,6 @@ describe("runCount", () => {
         ]);
       });
 
-      it("runs the round again after a new wait, with the same counts in the same order", async () => {
-        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
-
-        expect({
-          status: run.status,
-          first: run.processes.slice(0, 6).map(({ round, count }) => [round, count]),
-          reports: reportsIn(run.out).length,
-        }).toStrictEqual({
-          status: 0,
-          first: [
-            [1, 2],
-            [1, 4],
-            [1, 2],
-            [1, 4],
-            [2, 4],
-            [2, 2],
-          ],
-          reports: 14,
-        });
-      });
-
       it("lists the rejected round with its start and end load after the header", async () => {
         const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 

@@ -16,6 +16,11 @@ describe("versionStanding", () => {
       standing: "supported",
     },
     {
+      why: "an older major with a higher minor",
+      version: `${BUN_MAJOR - 1}.${BUN_MINOR + 10}.0`,
+      standing: "older",
+    },
+    {
       why: "a prerelease that counts as the minimum",
       version: `${OLDEST_BUN}-canary.1`,
       standing: "supported",

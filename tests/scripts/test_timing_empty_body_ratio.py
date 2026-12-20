@@ -314,9 +314,10 @@ def test_main_when_reports_are_passed_does_print_each_checked_bodys_row(
     assert row == pytest.approx([2.0, 3.5, "1 of 5", "65.7 %"])
 
 
-def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_as_na(
+def _all_failed_checks_row(
     kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
-):
+) -> list[float | str]:
+    """The checks table's cells for `nothing` on Node, whose only process failed."""
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
     report = named_report_file("report.json", [failed_result("nothing")])
 
@@ -326,7 +327,23 @@ def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_
         numbers(row)
         for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "nothing")]
     )
-    assert row == ["n/a", "n/a", "1 of 1", "100.0 %"]
+    return row
+
+
+def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_as_na(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    row = _all_failed_checks_row(kept_dir, named_report_file, capsys)
+
+    assert row[:2] == ["n/a", "n/a"]
+
+
+def test_main_when_every_process_of_a_checked_body_failed_does_count_each_as_optimized_away(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    row = _all_failed_checks_row(kept_dir, named_report_file, capsys)
+
+    assert row[2:] == ["1 of 1", "100.0 %"]
 
 
 def test_main_when_a_checked_process_failed_in_another_phase_does_not_count_it_as_optimized_away(
@@ -421,11 +438,11 @@ def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_s
     assert find_row(out, "shared-state bun", "outcome") == ["nothing separates"]
 
 
-def test_main_when_placement_table_places_a_threshold_does_print_n_and_l_on_both_statistics(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
-    # The pure body's highest ratio, 1.50, is N: it is on the removed side. Differences are the
-    # ratios less 1, every sample SD being 1.
+def _placed_threshold_output(kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]) -> str:
+    """The placement table for a decision set whose pure body's highest ratio, 1.50, is N.
+
+    N is on the removed side. Differences are the ratios less 1, every sample SD being 1.
+    """
     changed = {
         "nothing": _spread(1.0, 1.45),
         "roots-4-unused": _spread(1.0, 1.50),
@@ -435,24 +452,36 @@ def test_main_when_placement_table_places_a_threshold_does_print_n_and_l_on_both
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
-    out = capsys.readouterr().out
-    ratio_n, ratio_l = (
-        find_row(out, "shared-state node", "ratio", "N"),
-        find_row(out, "shared-state node", "ratio", "L"),
-    )
+    return capsys.readouterr().out
+
+
+def test_main_when_placement_table_places_a_threshold_does_print_n_from_the_removed_side(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    out = _placed_threshold_output(kept_dir, capsys)
+
+    ratio_n = find_row(out, "shared-state node", "ratio", "N")
     difference_n = find_row(out, "shared-state node", "difference", "N")
-    difference_l = find_row(out, "shared-state node", "difference", "L")
     assert ratio_n is not None
-    assert ratio_l is not None
     assert difference_n is not None
-    assert difference_l is not None
     assert float(ratio_n[0]) == pytest.approx(1.50)
+    assert float(difference_n[0]) == pytest.approx(0.50)
+
+
+def test_main_when_placement_table_places_a_threshold_does_print_l_from_the_placing_body(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    out = _placed_threshold_output(kept_dir, capsys)
+
+    ratio_l = find_row(out, "shared-state node", "ratio", "L")
+    difference_l = find_row(out, "shared-state node", "difference", "L")
+    assert ratio_l is not None
+    assert difference_l is not None
     assert [ratio_l[0], float(ratio_l[1]), ratio_l[2]] == [
         "object-2",
         pytest.approx(2.0),
         "qualifies",
     ]
-    assert float(difference_n[0]) == pytest.approx(0.50)
     assert [difference_l[0], float(difference_l[1]), difference_l[2]] == [
         "object-2",
         pytest.approx(1.0),

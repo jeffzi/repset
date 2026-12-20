@@ -24,11 +24,11 @@ def _reading(body: str, side: str, bytes_per_call: float) -> dict[str, object]:
 @pytest.fixture
 def memory_report(named_report_file: NamedReportFile) -> MemoryReport:
     """Returns a function that writes a report of a run with the given `--measure` and results, and returns its path."""
-    numbers = itertools.count(1)
+    file_numbers = itertools.count(1)
 
     def write(measure: list[str], results: list[dict[str, object]]) -> Path:
         return named_report_file(
-            f"report-{next(numbers)}.json", results, options={"measure": measure}
+            f"report-{next(file_numbers)}.json", results, options={"measure": measure}
         )
 
     return write

@@ -44,6 +44,14 @@
         "patterns": ["scripts/**"]
       },
       {
+        "name": "cli-modules",
+        "patterns": ["src/cli/**"]
+      },
+      {
+        "name": "cli",
+        "patterns": ["src/cli.ts"]
+      },
+      {
         "name": "chromium",
         "patterns": ["src/chromium/**"]
       },
@@ -59,31 +67,47 @@
     "rules": [
       {
         "from": "supported-versions",
-        "allow": ["timing-gate", "design", "scripts", "lib", "children", "chromium"]
+        "allow": ["timing-gate", "design", "scripts", "lib", "cli-modules", "children", "chromium"]
       },
       {
         "from": "prepare-design-reports",
-        "allow": ["design", "scripts", "lib", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
       },
       {
         "from": "timing-gate",
-        "allow": ["scripts", "lib", "children", "chromium"]
+        "allow": ["scripts", "lib", "cli-modules", "children", "chromium"]
       },
       {
         "from": "design-memory",
-        "allow": ["design-timing", "design", "scripts", "lib", "children", "chromium"]
+        "allow": [
+          "design-timing",
+          "design",
+          "scripts",
+          "lib",
+          "cli-modules",
+          "children",
+          "chromium"
+        ]
       },
       {
         "from": "design-timing",
-        "allow": ["design", "scripts", "lib", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
       },
       {
         "from": "design",
-        "allow": ["scripts", "lib", "children", "chromium"]
+        "allow": ["scripts", "lib", "cli-modules", "children", "chromium"]
       },
       {
         "from": "scripts",
-        "allow": ["lib", "children", "chromium"]
+        "allow": ["lib", "cli-modules", "children", "chromium"]
+      },
+      {
+        "from": "cli",
+        "allow": ["cli-modules", "lib", "children"]
+      },
+      {
+        "from": "cli-modules",
+        "allow": ["lib", "children"]
       },
       {
         "from": "children",

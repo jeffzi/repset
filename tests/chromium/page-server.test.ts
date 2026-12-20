@@ -172,9 +172,9 @@ async function serveSpread(root: string): Promise<PageServer> {
 
 describe("startPageServer", () => {
   describe("when the page loads a TypeScript module", () => {
-    it("sends typed.ts with its types removed", async () => {
-      const dir = project({ "typed.ts": readFileSync(fixturePath("page", "typed.ts"), "utf8") });
-      const file = join(dir, "typed.ts");
+    it.each(["typed.ts", "typed.mts"])("sends %s with its types removed", async (name) => {
+      const dir = project({ [name]: readFileSync(fixturePath("page", "typed.ts"), "utf8") });
+      const file = join(dir, name);
       const server = await serve(file);
 
       const served = await moduleText(server.urlOf(file));

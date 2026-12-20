@@ -784,6 +784,17 @@ describe("measure", () => {
     });
   });
 
+  describe("when the runtime offers no collection observer", () => {
+    it("reports no collections seen while timing", async () => {
+      const fake = bench("sharedState");
+      vi.stubGlobal("PerformanceObserver", undefined);
+
+      const result = await measure(fake.benchmark, { now: fake.now, callsPerSample: 2 });
+
+      expect(result.gc).toBeNull();
+    });
+  });
+
   describe("when it returns a result", () => {
     it("returns the timed statistics with the resolution, the fixed count, the collections seen while timing and the ratio to the empty body", async () => {
       const fake = bench("sharedState");

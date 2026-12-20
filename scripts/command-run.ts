@@ -13,6 +13,11 @@ export interface RunEnd {
   readonly signal?: NodeJS.Signals | null;
 }
 
+/** How a `spawnSync` run ended: its exit status and signal, and the error it reported, if any. */
+export interface SpawnEnd extends RunEnd {
+  readonly error?: Error | undefined;
+}
+
 /** How a command ended and what it printed to each stream. */
 export interface CommandRun extends RunEnd {
   readonly stdout: string;
@@ -34,6 +39,14 @@ function cannotStart(subject: string, error: Error): Error {
   return new Error(`${subject} cannot start: ${error.message}`, { cause: error });
 }
 
+function overflowed(error: Error): boolean {
+  return property(error, "code") === "ENOBUFS";
+}
+
+function overflow(subject: string): string {
+  return `${subject} printed more than spawnSync's buffer holds and was stopped`;
+}
+
 /**
  * Throws a spawn failure as an error naming what failed: a command that cannot start, such as a
  * missing executable, or one `spawnSync` stopped because it printed more than its buffer holds.
@@ -45,12 +58,26 @@ function cannotStart(subject: string, error: Error): Error {
  */
 export function throwSpawnError(subject: string, error: Error | undefined): void {
   if (error === undefined) return;
-  if (property(error, "code") === "ENOBUFS") {
-    throw new Error(`${subject} printed more than spawnSync's buffer holds and was stopped`, {
-      cause: error,
-    });
-  }
+  if (overflowed(error)) throw new Error(overflow(subject), { cause: error });
   throw cannotStart(subject, error);
+}
+
+/**
+ * Says why a `spawnSync` run that did not end cleanly failed, without throwing. The spawn error
+ * comes first: `spawnSync` kills a command that overflows its buffer, and that signal is not why it
+ * failed.
+ *
+ * @param subject - What ran, as the sentence's subject.
+ * @param end - The run's exit status and signal, and the error `spawnSync` reported, if any.
+ * @returns `<subject> cannot start: <message>` when the command could not start,
+ *   `<subject> printed more than spawnSync's buffer holds and was stopped: <message>` when it
+ *   overflowed the buffer, and how it ended, as {@link howRunEnded} says, when no error was reported.
+ */
+export function runFailure(subject: string, end: SpawnEnd): string {
+  const { error } = end;
+  if (error === undefined) return howRunEnded(subject, end);
+  if (overflowed(error)) return `${overflow(subject)}: ${error.message}`;
+  return cannotStart(subject, error).message;
 }
 
 /**

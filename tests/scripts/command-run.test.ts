@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { throwSpawnError } from "../../scripts/command-run.js";
+import { runFailure, throwSpawnError } from "../../scripts/command-run.js";
 import { errorOf } from "../error-of.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -37,6 +37,37 @@ describe("throwSpawnError", () => {
       };
 
       expect(check).not.toThrow();
+    });
+  });
+});
+
+describe("runFailure", () => {
+  describe("when the command could not start", () => {
+    it("names the subject and the spawn error", () => {
+      const error = Object.assign(new Error("spawnSync banana ENOENT"), { code: "ENOENT" });
+
+      const reason = runFailure("repset", { status: null, signal: null, error });
+
+      expect(reason).toMatch(wordsInOrder("repset", "spawnSync banana ENOENT"));
+    });
+  });
+
+  describe("when the command printed past spawnSync's buffer and was then killed", () => {
+    it("names the buffer error rather than the signal", () => {
+      const error = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
+
+      const reason = runFailure("repset", { status: null, signal: "SIGTERM", error });
+
+      expect(reason).toMatch(wordsInOrder("repset", "spawnSync node ENOBUFS"));
+      expect(reason).not.toMatch(/SIGTERM/u);
+    });
+  });
+
+  describe("when the spawn reported no error", () => {
+    it("names the subject and the signal that ended it", () => {
+      const reason = runFailure("repset", { status: null, signal: "SIGKILL" });
+
+      expect(reason).toMatch(wordsInOrder("repset", "SIGKILL"));
     });
   });
 });

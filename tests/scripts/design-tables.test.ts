@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RunEnd } from "../../scripts/command-run.js";
-import { generateTables } from "../../scripts/design-tables.js";
+import { generateTables, runCommand } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
 import { temporaryProject, textAt } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -243,6 +243,60 @@ describe("generateTables", () => {
         status: 2,
         printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "SIGKILL"))],
       });
+    });
+  });
+
+  describe("when a table's command printed past its buffer and was then killed", () => {
+    it("returns 2 naming the table's script and the buffer error rather than the signal", () => {
+      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const error = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
+      const run: RunCommand = () => ({
+        status: null,
+        signal: "SIGTERM",
+        error,
+        stdout: "",
+        stderr: "",
+      });
+
+      const { status, printed } = generate(root, [WINDOWS], run);
+
+      expect({ status, printed }).toStrictEqual({
+        status: 2,
+        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "spawnSync node ENOBUFS"))],
+      });
+      expect(printed.join("\n")).not.toMatch(/SIGTERM/u);
+    });
+  });
+});
+
+describe("runCommand", () => {
+  describe("when the command cannot start", () => {
+    it("reports the spawn error with an empty stderr", () => {
+      const root = temporaryProject(PREFIX, {});
+
+      const { error, stderr } = runCommand("banana", [], root);
+
+      expect({
+        code: error === undefined ? undefined : Reflect.get(error, "code"),
+        stderr,
+      }).toStrictEqual({
+        code: "ENOENT",
+        stderr: "",
+      });
+    });
+  });
+
+  describe("when the command starts", () => {
+    it("passes its stderr through", () => {
+      const root = temporaryProject(PREFIX, {});
+
+      const { error, stderr } = runCommand(
+        process.execPath,
+        ["--eval", 'process.stderr.write("apple")'],
+        root,
+      );
+
+      expect({ error, stderr }).toStrictEqual({ error: undefined, stderr: "apple" });
     });
   });
 });

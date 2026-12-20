@@ -291,9 +291,10 @@ barely move it, where they would inflate an ordinary standard deviation.
 ### Shared-state and per-call case
 
 A shared-state case builds its state once with `setup` for timing, and every timed call of `fn`
-reuses it. A run that measures memory or retained bytes beside time runs `setup` again on Node,
-after timing, and `teardown` releases each state. A per-call case sets `setupPerCall: true`: each
-call gets a fresh state, built before the call and torn down after it, off the clock.
+reuses it. A run that measures memory or retained bytes beside time runs `setup` again on a runtime
+that reads the heap, after timing, and `teardown` releases each state. A per-call case sets
+`setupPerCall: true`: each call gets a fresh state, built before the call and torn down after it,
+off the clock.
 
 ### Sink
 

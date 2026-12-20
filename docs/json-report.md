@@ -11,7 +11,8 @@ always present, with `null` where a value does not apply.
 The report below is a run of the README's
 [`concat` contest](../README.md#compare-functions-in-a-contest) that measured `time` alone, cut to
 one result holding one measurement: `results` leaves out `concat/join`, which `contests` still
-holds. Every number is the run's.
+holds. Every number is the run's. The run came from an unreleased build after release 0.4.0, which
+still reports its version as `0.4.0`.
 
 ```json
 {
@@ -162,9 +163,9 @@ holds. Every number is the run's.
 | `results`     | One entry per case and runtime, in run order                         |
 | `contests`    | One entry per contest and runtime, in run order                      |
 
-The report's keys changed after 0.3.0, and `runtime.entry` appeared in results and contests after
-0.4.0, while `schema` stayed `1`. Check `repset` too when you read reports that an older version
-wrote.
+The report's keys changed after release 0.3.0, and `runtime.entry` appeared in results and contests
+after release 0.4.0, while `schema` stayed `1`: reports written by release 0.4.0 or earlier hold no
+`runtime.entry`. Check `repset` too when you read reports that an older version wrote.
 
 `options` holds the values the run used, after the config file and the flags were merged. The
 README's [Configure a project](../README.md#configure-a-project) table describes the options it

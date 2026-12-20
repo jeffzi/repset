@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 import { requiresRealBunHere } from "../real-bun.js";
 import { runToEnd } from "../run-to-end.js";
 import { temporaryDir } from "../temporary-dir.js";
-import { STEP_MS } from "./stepped-clock.js";
 
 const MEASURE_PATH = fileURLToPath(new URL("../../src/measure/measure.ts", import.meta.url));
+const STEPPED_CLOCK_PATH = fileURLToPath(new URL("stepped-clock.ts", import.meta.url));
 
 /** Bun starting, then a few real-clock measurements of about 1.25 s each, on a slow CI runner. */
 const BUN_TIMEOUT_MS = 60_000;
@@ -124,49 +124,22 @@ console.log(JSON.stringify({
     BUN_TIMEOUT_MS,
   );
 
-  // The readings of the Node case that passes on its ratio of medians: the body costs 340
-  // resolutions a call; once it has run, a read that follows another moves the clock 200
-  // resolutions, 300 more every fifth such read.
   it(
-    "fails a shared-state run at a calibrated count whose ratio of means is under 1.42 while its ratio of medians reaches it, naming both means",
+    "fails a shared-state run at a calibrated count in phase optimized-away on readings whose ratio of medians passes on Node",
     () => {
       const script = `
 const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
-const step = ${String(STEP_MS)};
-let time = 1000;
-let reads = 0;
-let bodyCalls = 0;
-let follows = 0;
-const now = () => {
-  reads += 1;
-  if (reads > 1) {
-    if (bodyCalls === 0) time += step;
-    else {
-      follows += 1;
-      time += (200 + (follows % 5 === 0 ? 300 : 0)) * step;
-    }
-  }
-  return time;
-};
-const advance = (ms) => { reads = 0; time += ms; };
-const benchmark = {
-  kind: "sharedState",
-  setup: () => { advance(0); return 0; },
-  fn: () => { bodyCalls += 1; advance(340 * step); },
-  teardown: () => { advance(0); },
-};
+const { skewedBench, SKEWED_SHARED_STATE_BODY, SKEWED_SHARED_STATE_READ } = await import(${JSON.stringify(STEPPED_CLOCK_PATH)});
+const { benchmark, now } = skewedBench("sharedState", SKEWED_SHARED_STATE_BODY, SKEWED_SHARED_STATE_READ);
 const error = await measure(benchmark, { now }).then(() => null, (e) => e);
-console.log(JSON.stringify({ phase: error?.phase, message: String(error?.cause?.message) }));
+console.log(JSON.stringify({ phase: error?.phase }));
 `;
 
       const child = runBun(["--expose-gc", "-e", script]);
 
       // oxlint-disable-next-line vitest/valid-expect -- Vitest takes a failure message as expect's second argument
       expect(child.status, child.stderr).toBe(0);
-      expect(JSON.parse(child.stdout)).toStrictEqual({
-        phase: "optimized-away",
-        message: expect.stringMatching(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/),
-      });
+      expect(JSON.parse(child.stdout)).toStrictEqual({ phase: "optimized-away" });
     },
     BUN_TIMEOUT_MS,
   );

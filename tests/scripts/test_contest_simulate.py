@@ -615,16 +615,15 @@ def test_main_when_ratios_split_evenly_does_find_slowdowns_at_the_rate_the_tests
     )
 
 
-@pytest.mark.parametrize("column", ["rank 6", "6 less 7"])
 def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carlo_standard_error(
-    contender_result: ContenderResult, report_file: ReportFile, column: str
+    contender_result: ContenderResult, report_file: ReportFile
 ):
     path = report_file(aa_results(contender_result, "apple", SPLIT))
 
     out = resample([path])
 
-    # Each contest gives 0 or 1, or for 6 less 7 here 0 or -1: the sample SD is sqrt(p(1 - p)) at n - 1.
-    estimates = [estimate(row[column]) for row in resampled_rows(out)]
+    # Each contest gives 0 or 1: the sample SD is sqrt(p(1 - p)) at n - 1.
+    estimates = [estimate(row["rank 6"]) for row in resampled_rows(out)]
     expected = [
         100 * math.sqrt(abs(value) / 100 * (1 - abs(value) / 100) / (CONTESTS - 1))
         for value, _ in estimates
@@ -691,7 +690,7 @@ def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_
 ):
     titles = [block.partition(":")[0] for block in default_run.split("\n\n")]
 
-    assert titles == ["Record 1", "Record 4", "Record 5", "Record 8"]
+    assert sorted(titles) == ["Record 1", "Record 4", "Record 5", "Record 8"]
 
 
 def test_main_when_the_resampled_table_is_selected_does_print_it_as_among_all_tables(

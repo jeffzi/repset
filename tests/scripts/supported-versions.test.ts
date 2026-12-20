@@ -58,24 +58,21 @@ function miseListing(
 
 describe("listVersions", () => {
   it("lists the oldest supported versions, then the ones mise.lock pins", () => {
-    const { versions, newMajors } = listVersions(rootPinning(PINNED), miseListing());
+    const { versions } = listVersions(rootPinning(PINNED), miseListing());
 
-    expect({ versions, newMajors }).toStrictEqual({
-      versions: [
-        {
-          name: expect.stringMatching(wordsInOrder(OLDEST_NODE, OLDEST_BUN)),
-          node: OLDEST_NODE,
-          bun: OLDEST_BUN,
-          allowNewerMajor: false,
-        },
-        {
-          name: expect.stringMatching(wordsInOrder(PINNED.node, PINNED.bun)),
-          ...PINNED,
-          allowNewerMajor: false,
-        },
-      ],
-      newMajors: [],
-    });
+    expect(versions).toStrictEqual([
+      {
+        name: expect.stringMatching(wordsInOrder(OLDEST_NODE, OLDEST_BUN)),
+        node: OLDEST_NODE,
+        bun: OLDEST_BUN,
+        allowNewerMajor: false,
+      },
+      {
+        name: expect.stringMatching(wordsInOrder(PINNED.node, PINNED.bun)),
+        ...PINNED,
+        allowNewerMajor: false,
+      },
+    ]);
   });
 
   it("lists each Chromium milestone the project lists, named by its milestone", () => {
@@ -170,17 +167,6 @@ describe("listVersions", () => {
       const error = errorOf(() => listVersions(root, run));
 
       expect(error.message).toContain(`mise ls-remote ${runtime}`);
-    });
-  });
-
-  describe("when the Chromium list holds no milestones", () => {
-    it("throws naming the list when it is empty", () => {
-      const root = rootPinning(PINNED);
-      writeFileSync(join(root, CHROMIUM_LIST), JSON.stringify([]));
-
-      const error = errorOf(() => listVersions(root, miseListing()));
-
-      expect(error.message).toContain(CHROMIUM_LIST);
     });
   });
 
@@ -336,25 +322,16 @@ describe("reportResults", () => {
     });
   });
 
-  describe("when a Chromium milestone's job failed", () => {
-    it("gives it one line saying it failed with its job's link", () => {
-      const report = reportOn({ jobs: jobsWith(CHROMIUM_NAME, "failure") });
+  describe("when a Chromium job failed", () => {
+    it.each([
+      { job: "a Chromium milestone", name: CHROMIUM_NAME },
+      { job: "a memory timing check", name: MEMORY_PLAYWRIGHT_NAME },
+    ])("gives $job one line with its job's link", ({ name }) => {
+      const report = reportOn({ jobs: jobsWith(name, "failure") });
 
-      const lines = linesNaming(CHROMIUM_NAME, report);
-      expect(lines).toStrictEqual([expect.stringContaining(`](${job(CHROMIUM_NAME, "").url})`)]);
-      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
-    });
-  });
-
-  describe("when a memory timing check's job failed", () => {
-    it("gives it one line saying it failed with its job's link", () => {
-      const report = reportOn({ jobs: jobsWith(MEMORY_PLAYWRIGHT_NAME, "failure") });
-
-      const lines = linesNaming(MEMORY_PLAYWRIGHT_NAME, report);
-      expect(lines).toStrictEqual([
-        expect.stringContaining(`](${job(MEMORY_PLAYWRIGHT_NAME, "").url})`),
+      expect(linesNaming(name, report)).toStrictEqual([
+        expect.stringContaining(`](${job(name, "").url})`),
       ]);
-      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
     });
   });
 

@@ -35,8 +35,7 @@ export function calls(): unknown[] {
  */
 export const PAIRS = 21;
 
-/** Mirrors `PASS_CALLS` in `src/measure/memory-pairs.ts`, the calls per sample before any halving. */
-export const START_CALLS = 64;
+export { PASS_CALLS as START_CALLS } from "../src/measure/memory-pairs.js";
 
 /** What the fake heap records in the call list at each reading. */
 export const READ = "read";

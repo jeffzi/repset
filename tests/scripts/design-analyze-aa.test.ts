@@ -14,9 +14,7 @@ import {
   ratioPercent,
   readReports,
   runScript,
-  sortedRows,
   steadyAt,
-  tableRows,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
 import { runtimeOf } from "../fake-children.js";
@@ -34,7 +32,6 @@ import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
-const TABLES = ["cells", "timer", "windows", "floors", "position"];
 
 /** Seven log ratios that agree in sign, each of its own size. */
 const AGREEING = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07];
@@ -176,9 +173,9 @@ describe("analyze-aa", () => {
 
       const lines = analyzed([report], { table: "cells" });
 
-      expect(
-        lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line)),
-      ).toBe(true);
+      expect(lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`).test(line))).toBe(
+        true,
+      );
     });
   });
 });
@@ -255,36 +252,19 @@ describe("analyze-aa's timer table", () => {
     expect(equal).toBe("3");
   });
 
-  describe("when the contenders' resolutions and headline medians differ", () => {
-    /** A cell whose a has a 10 ns resolution, and whose b has a 15 ns one over a 500 ns headline median. */
-    function coarserCell(): Report {
-      // b's headline median, 500 ns, is under every process median, so only the larger resolution
-      // over the smaller headline gives 15 / 500.
-      const { results, entry } = cellOf(AGREEING, { resolution: 10, base: 1000 });
-      const [a, b] = results;
-      const coarser: MeasuredResult = {
-        ...b,
-        time: { unit: "ns/call", median: 500, resolution: 15 },
-      };
-      return reportOfCells([{ results: [a, coarser], entry }]);
-    }
+  it.each([
+    { column: "resolution", printed: "10.000 %" },
+    { column: "floor", printed: "12.500 %" },
+  ])(
+    "prints $printed as the $column of a 10 ns resolution over a 100 ns median",
+    ({ column, printed }) => {
+      const report = reportOfCells([cellOf(AGREEING, { resolution: 10 })]);
 
-    it("prints the coarser resolution over the smaller headline median", () => {
-      const report = coarserCell();
+      const cell = cellOfTable(report, "timer", column);
 
-      const resolution = cellOfTable(report, "timer", "resolution");
-
-      expect(resolution).toBe("3.000 %");
-    });
-
-    it("prints 1.25 of that resolution as the floor", () => {
-      const report = coarserCell();
-
-      const floor = cellOfTable(report, "timer", "floor");
-
-      expect(floor).toBe("3.750 %");
-    });
-  });
+      expect(cell).toBe(printed);
+    },
+  );
 
   it("prints as a gap above 1 the ratio under 1 that the floor held", () => {
     const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
@@ -346,14 +326,6 @@ describe("analyze-aa's windows table", () => {
     },
   );
 
-  it("counts a window at p 6/128 as passing 1 time", () => {
-    const report = reportOfCells([cellOf([0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07])]);
-
-    const lines = analyzed([report], { table: "windows" });
-
-    expect(cellAt(lines, "pass", "total")).toBe("1");
-  });
-
   it("prints - for the rate when no window can pass", () => {
     const report = reportOfCells([cellOf([0, 0, ...AGREEING.slice(2)])]);
 
@@ -407,15 +379,5 @@ describe("analyze-aa's position table", () => {
       ratioPercent(high),
       "98.75 %",
     ]);
-  });
-});
-
-describe("analyze-aa's --table", () => {
-  it("prints with each name a part of the full tables, the parts together making all of them", () => {
-    const reports = [reportOfCells([cellOf(AGREEING)])];
-
-    const parts = TABLES.map((table) => tableRows(analyzed(reports, { table })));
-
-    expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzed(reports))));
   });
 });

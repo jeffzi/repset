@@ -2,7 +2,13 @@ import { onTestFinished } from "vitest";
 
 import { startChild as startBuiltChild } from "../dist/children.js";
 import type { ChildRequest } from "../src/child-protocol.js";
-import { findRuntime, type FoundRuntime, type Outcome } from "../src/children.js";
+import {
+  findRuntime,
+  type FoundRuntime,
+  type Outcome,
+  startChild,
+  type StartOptions,
+} from "../src/children.js";
 import { namesWholeNumber } from "./config-error.js";
 import { KILL_AFTER_MS } from "./spawn-limits.js";
 
@@ -44,6 +50,21 @@ export async function timed<T>(start: () => Promise<T>): Promise<[T, number]> {
 /** Runs `request` in a Node child started from the built child entry, importing `nodeImport` first when given. */
 export async function onBuiltNode(request: ChildRequest, nodeImport?: string): Promise<Outcome> {
   return startBuiltChild(NODE, request, { timeout: KILL_AFTER_MS, nodeImport });
+}
+
+/** Runs `request` on `runtime` from `entry`, killed after `KILL_AFTER_MS` and importing nothing unless `options` says otherwise. */
+export async function startFrom<R extends ChildRequest>(
+  runtime: FoundRuntime,
+  entry: string,
+  request: R,
+  options: Partial<StartOptions> = {},
+): Promise<Outcome<R["mode"]>> {
+  return startChild(runtime, request, {
+    timeout: KILL_AFTER_MS,
+    nodeImport: undefined,
+    entry,
+    ...options,
+  });
 }
 
 /** Makes this process report `platform` and `arch` until the test ends. */

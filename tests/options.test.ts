@@ -19,7 +19,7 @@ import {
   OLDEST_MILESTONE,
 } from "./chromium-versions.js";
 import { expectConfigError, namesWholeNumber } from "./config-error.js";
-import { fixturePath, ROOT } from "./fixture-path.js";
+import { configFixture, fixturePath, ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { temporaryProject } from "./temporary-dir.js";
@@ -41,11 +41,6 @@ function minSampleCountInNode(config: string): string {
   });
   if (run.status !== 0) throw new Error(`resolving ${config} exited ${run.status}: ${run.stderr}`);
   return run.stdout;
-}
-
-/** The absolute path of the config fixture `name`. */
-function fixture(name: string): string {
-  return fixturePath("config", name);
 }
 
 /** Resolves `options` from the fixture directory, which holds no `repset.config.*` file. */
@@ -84,13 +79,13 @@ describe("resolveOptions", () => {
     });
 
     it("reads the one config file the working directory holds", async () => {
-      const resolved = await resolveOptions({ cwd: fixture("found") });
+      const resolved = await resolveOptions({ cwd: configFixture("found") });
 
       expect(resolved.minSampleCount).toBe(3);
     });
 
     it("rejects a working directory that holds several config files, naming them", async () => {
-      const result = resolveOptions({ cwd: fixture("several") });
+      const result = resolveOptions({ cwd: configFixture("several") });
 
       await expectConfigError(result, ["repset.config.ts", "repset.config.mts"]);
     });
@@ -144,7 +139,7 @@ describe("resolveOptions", () => {
     it("rejects with the signal's reason", async () => {
       const reason = new Error("banana");
 
-      const resolving = resolveOptions({ cwd: fixture("found") }, AbortSignal.abort(reason));
+      const resolving = resolveOptions({ cwd: configFixture("found") }, AbortSignal.abort(reason));
 
       await expect(resolving).rejects.toBe(reason);
     });
@@ -250,14 +245,14 @@ describe("resolveOptions", () => {
       {
         why: "a version that is not a whole number",
         entry: `chromium@${String(OLDEST_MILESTONE)}.0`,
-        form: `chromium@${String(NEWEST_MILESTONE)}`,
+        form: namesWholeNumber(NEWEST_MILESTONE),
       },
       {
         why: "a version with a leading zero",
         entry: `chromium@0${String(OLDEST_MILESTONE)}`,
-        form: `chromium@${String(NEWEST_MILESTONE)}`,
+        form: namesWholeNumber(NEWEST_MILESTONE),
       },
-      { why: "a version on node", entry: "node@24", form: 'write "node"' },
+      { why: "a version on node", entry: "node@24", form: '"node"' },
     ])(
       "rejects $why, naming the option, the entry and the form to write",
       async ({ entry, form }) => {
@@ -330,19 +325,19 @@ describe("resolveOptions", () => {
     it("bases include on the config file's directory", async () => {
       const resolved = await resolveHere({ config: "nested/include.ts" });
 
-      expect(resolved.includeBase).toBe(fixture("nested"));
+      expect(resolved.includeBase).toBe(configFixture("nested"));
     });
 
     it.each([
       {
         name: "nested/dot-import.ts",
         written: "./loader.mjs",
-        resolved: pathToFileURL(fixture("nested/loader.mjs")).href,
+        resolved: pathToFileURL(configFixture("nested/loader.mjs")).href,
       },
       {
         name: "nested/parent-import.ts",
         written: "../loader.mjs",
-        resolved: pathToFileURL(fixture("loader.mjs")).href,
+        resolved: pathToFileURL(configFixture("loader.mjs")).href,
       },
     ])(
       "resolves the config file's $written to the file URL beside it, keeping it as written",

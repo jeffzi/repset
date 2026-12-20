@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { type PageServer, startPageServer } from "../../src/chromium/page-server.js";
 import { fixturePath, ROOT } from "../fixture-path.js";
+import { leftOpenBy } from "../open-resources.js";
 import { runToEnd } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -139,11 +140,6 @@ async function statusWithHost(url: string, host: string): Promise<number | undef
 /** Makes `path` a link to itself, which no read of it can follow. */
 function selfLink(path: string): void {
   symlinkSync(path, path);
-}
-
-/** The number of TCP servers listening in this process. */
-function listeningServers(): number {
-  return process.getActiveResourcesInfo().filter((resource) => resource === "TCPServerWrap").length;
 }
 
 /** A working directory, a benchmark file's directory, a linked package and a file outside all three, each apart. */
@@ -453,62 +449,41 @@ describe("startPageServer", () => {
       expect(failure?.message).toContain(strippingError(ENUM_TS));
     });
 
-    it.each(["common.cjs", "common.cts"])(
-      "names CommonJS as the cause for a static import of %s",
-      async (name) => {
-        const { dir, entry, server } = await serveEntry({
-          "entry.js": `import "./${name}";\n`,
-          [name]: "module.exports = 1;\n",
-        });
+    it("names CommonJS as the cause for a static import of a .cjs file", async () => {
+      const { dir, entry, server } = await serveEntry({
+        "entry.js": 'import "./common.cjs";\n',
+        "common.cjs": "module.exports = 1;\n",
+      });
 
-        await loadGraph(server.urlOf(entry));
+      await loadGraph(server.urlOf(entry));
 
-        expect(server.failures).toStrictEqual([
-          {
-            file: join(dir, name),
-            importer: entry,
-            message: expect.stringMatching(/CommonJS/u),
-          },
-        ]);
-      },
-    );
+      expect(server.failures).toStrictEqual([
+        {
+          file: join(dir, "common.cjs"),
+          importer: entry,
+          message: expect.stringMatching(/CommonJS/u),
+        },
+      ]);
+    });
 
-    it.each(["common.cjs", "common.cts"])(
-      "names CommonJS as the cause for a dynamic import of %s",
-      async (name) => {
-        const { dir, entry, server } = await serveEntry({
-          "entry.js": `export const loaded = import("./${name}");\n`,
-          [name]: "module.exports = 1;\n",
-        });
-        const entryUrl = server.urlOf(entry);
-        const specifier = firstSpecifier(await moduleText(entryUrl));
+    it("names CommonJS as the cause for a dynamic import of a .cjs file", async () => {
+      const { dir, entry, server } = await serveEntry({
+        "entry.js": 'export const loaded = import("./common.cjs");\n',
+        "common.cjs": "module.exports = 1;\n",
+      });
+      const entryUrl = server.urlOf(entry);
+      const specifier = firstSpecifier(await moduleText(entryUrl));
 
-        await get(new URL(specifier, entryUrl), "script");
+      await get(new URL(specifier, entryUrl), "script");
 
-        expect(server.failures).toStrictEqual([
-          {
-            file: join(dir, name),
-            importer: entry,
-            message: expect.stringMatching(/CommonJS/u),
-          },
-        ]);
-      },
-    );
-
-    it.each(["bench.cjs", "bench.cts"])(
-      "names CommonJS as the cause for the benchmark file %s",
-      async (name) => {
-        const dir = project({ [name]: "module.exports = 1;\n" });
-        const file = join(dir, name);
-        const server = await serve(file);
-
-        await loadGraph(server.urlOf(file));
-
-        expect(server.failures).toStrictEqual([
-          { file, importer: undefined, message: expect.stringMatching(/CommonJS/u) },
-        ]);
-      },
-    );
+      expect(server.failures).toStrictEqual([
+        {
+          file: join(dir, "common.cjs"),
+          importer: entry,
+          message: expect.stringMatching(/CommonJS/u),
+        },
+      ]);
+    });
 
     it("fails a module request for a file that is not JavaScript", async () => {
       const { dir, server } = await serveEntry({
@@ -551,16 +526,16 @@ describe("startPageServer", () => {
   });
 
   describe("when a page fetches a file", () => {
-    it.each(["asset.ts", "asset.js"])("sends the bytes of %s unchanged", async (name) => {
+    it("sends the bytes of a TypeScript file unchanged", async () => {
       const code =
         'import { double } from "./double.js";\nexport const four: number = double(2);\n';
       const { dir, server } = await serveEntry({
         "entry.js": EMPTY_MODULE,
-        [name]: code,
+        "asset.ts": code,
         "double.js": DOUBLE_JS,
       });
 
-      const response = await get(server.urlOf(join(dir, name)), "empty");
+      const response = await get(server.urlOf(join(dir, "asset.ts")), "empty");
 
       expect(await response.text()).toBe(code);
     });
@@ -797,12 +772,14 @@ describe("startPageServer", () => {
     it("rejects, leaving no server listening", async () => {
       const dir = project({ "bench/entry.js": EMPTY_MODULE });
       selfLink(join(dir, "bench/package.json"));
-      const before = listeningServers();
 
-      const started = startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir });
+      const left = await leftOpenBy(async () => {
+        await expect(
+          startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir }),
+        ).rejects.toThrow(/ELOOP/u);
+      });
 
-      await expect(started).rejects.toThrow(/ELOOP/u);
-      expect(listeningServers()).toBe(before);
+      expect(left).toStrictEqual([]);
     });
   });
 

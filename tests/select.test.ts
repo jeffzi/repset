@@ -17,24 +17,17 @@ import {
   type StartChild,
   stopped,
 } from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
-
-/** The discovery fixtures the selection tests list. */
-const FIXTURES = fixturePath("discovery");
+import { discoveryFixture } from "./fixture-path.js";
+import { DISCOVERY } from "./run-here.js";
 
 /** The working directory the include-base tests run from, outside the discovery fixtures. */
 const TESTS = fileURLToPath(new URL(".", import.meta.url));
-
-/** The absolute path of the discovery fixture `name`. */
-function fixture(name: string): string {
-  return join(FIXTURES, name);
-}
 
 /** Resolved options for the discovery fixtures, with `overrides` applied. */
 function optionsWith(overrides: Partial<ResolvedOptions> = {}): ResolvedOptions {
   return {
     include: ["**/*.bench.{ts,mts}"],
-    includeBase: FIXTURES,
+    includeBase: DISCOVERY,
     runtimes: ["node"],
     minTime: 1000,
     minSampleCount: 64,
@@ -88,7 +81,7 @@ async function select(
   return selectCases({
     options: optionsWith(input.options),
     files: input.files ?? [],
-    cwd: input.cwd ?? FIXTURES,
+    cwd: input.cwd ?? DISCOVERY,
     findRuntime: input.findRuntime ?? findAny,
     startChild: input.startChild ?? onePerFile,
     signal: input.signal,
@@ -134,11 +127,11 @@ describe("selectCases", () => {
 
   describe("when no positional file is given", () => {
     it("matches the include globs against includeBase, not cwd", async () => {
-      const selection = await select({ options: { includeBase: fixture("nested") } });
+      const selection = await select({ options: { includeBase: discoveryFixture("nested") } });
 
       expect(pathsOf(selection)).toStrictEqual([
-        fixture(join("nested", "deep", "inner.bench.ts")),
-        fixture(join("nested", "mid.bench.ts")),
+        discoveryFixture(join("nested", "deep", "inner.bench.ts")),
+        discoveryFixture(join("nested", "mid.bench.ts")),
       ]);
     });
 
@@ -156,9 +149,9 @@ describe("selectCases", () => {
       const selection = await select({ cwd: TESTS });
 
       expect(pathsOf(selection).filter((path) => path.includes("nested"))).toStrictEqual([
-        fixture("nested/deep/inner.bench.ts"),
-        fixture("nested/mid.bench.ts"),
-        fixture("nested2.bench.ts"),
+        discoveryFixture("nested/deep/inner.bench.ts"),
+        discoveryFixture("nested/mid.bench.ts"),
+        discoveryFixture("nested2.bench.ts"),
       ]);
     });
   });
@@ -167,7 +160,7 @@ describe("selectCases", () => {
     it("takes an argument naming an existing file whose name holds glob characters as that file", async () => {
       const selection = await select({ files: ["[ab].bench.ts"] });
 
-      expect(pathsOf(selection)).toStrictEqual([fixture("[ab].bench.ts")]);
+      expect(pathsOf(selection)).toStrictEqual([discoveryFixture("[ab].bench.ts")]);
     });
 
     it.each([
@@ -185,10 +178,10 @@ describe("selectCases", () => {
       const selection = await select({ files });
 
       expect(pathsOf(selection)).toStrictEqual([
-        fixture("zeta.bench.ts"),
-        fixture("[ab].bench.ts"),
-        fixture("a.bench.ts"),
-        fixture("nested2.bench.ts"),
+        discoveryFixture("zeta.bench.ts"),
+        discoveryFixture("[ab].bench.ts"),
+        discoveryFixture("a.bench.ts"),
+        discoveryFixture("nested2.bench.ts"),
       ]);
     });
   });
@@ -295,7 +288,7 @@ describe("selectCases", () => {
       const selection = await select({
         options: { runtimes: ["node", "bun"] },
         files: ["../a.bench.ts", "deep/inner.bench.ts"],
-        cwd: fixture("nested"),
+        cwd: discoveryFixture("nested"),
         startChild,
       });
 
@@ -307,7 +300,7 @@ describe("selectCases", () => {
             id: "a.bench.ts",
             name: "a.bench.ts",
             contender: null,
-            path: fixture("a.bench.ts"),
+            path: discoveryFixture("a.bench.ts"),
             file: "../a.bench.ts",
             setupPerCall: false,
           },
@@ -315,7 +308,7 @@ describe("selectCases", () => {
             id: "inner.bench.ts",
             name: "inner.bench.ts",
             contender: null,
-            path: fixture("nested/deep/inner.bench.ts"),
+            path: discoveryFixture("nested/deep/inner.bench.ts"),
             file: "deep/inner.bench.ts",
             setupPerCall: true,
           },

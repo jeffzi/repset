@@ -200,6 +200,16 @@ export function failedOutcome(
   return { status: "failed", error: { phase, message, stack: null, teardownError }, output: "" };
 }
 
+/** A child's own failure in `phase` with no stack and no teardown failure, its message matching `message`. */
+export function errorMatching(phase: ChildPhase, message: unknown): object {
+  return { phase, message, stack: null, teardownError: null };
+}
+
+/** An outcome in which the child failed in `phase`, its message matching `message` and its output `output`. */
+export function failedMatching(phase: ChildPhase, message: unknown, output: unknown = ""): object {
+  return { status: "failed", error: errorMatching(phase, message), output };
+}
+
 /** The failure of a cleanup teardown that threw an `Error`, as the child encodes it. */
 export const MELON = { message: "melon", stack: "at teardown" } as const;
 

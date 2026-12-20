@@ -32,9 +32,11 @@ describe("throwSpawnError", () => {
 
   describe("when the spawn reported no error", () => {
     it("returns without throwing", () => {
-      expect(() => {
+      const check = (): void => {
         throwSpawnError("repset", undefined);
-      }).not.toThrow();
+      };
+
+      expect(check).not.toThrow();
     });
   });
 });

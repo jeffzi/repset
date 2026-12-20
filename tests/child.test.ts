@@ -125,14 +125,12 @@ const RETAINED_READ = "retained read";
 /** The calls of each doubling sample of a pass starting at `START_CALLS`: 1, 2, 4 up to it. */
 const DOUBLING_CALLS = Array.from({ length: Math.log2(START_CALLS) + 1 }, (_, power) => 2 ** power);
 
-/**
- * A fake retained reading that records each read as `RETAINED_READ` and reads
- * `bytes(sampleCalls, empty)` for a sample of `sampleCalls` calls. An empty sample makes no body
- * call, so its calls are taken as the body sample's before it.
- */
+/** A fake retained reading that records each read as `RETAINED_READ` and reads bytes per sample. */
 function retainedByCalls(
   bytes: (sampleCalls: number, empty: boolean) => number,
 ): () => Promise<SampleReading> {
+  // Each sample reads `bytes(sampleCalls, empty)`. An empty sample makes no body call, so its
+  // calls are taken as the body sample's before it.
   let bodyCalls = 0;
   return async () => ({
     start: () => {
@@ -149,11 +147,9 @@ function retainedByCalls(
   });
 }
 
-/**
- * The bytes a sample retains, 40 more per call in a body sample than in an empty one: 100 plus 48
- * per call for a body sample, 60 plus 8 per call for an empty one.
- */
+/** The bytes a sample retains, 40 more per call in a body sample than in an empty one. */
 function fortyPerCall(sampleCalls: number, empty: boolean): number {
+  // 100 plus 48 per call for a body sample, 60 plus 8 per call for an empty one.
   return empty ? 60 + 8 * sampleCalls : 100 + 48 * sampleCalls;
 }
 

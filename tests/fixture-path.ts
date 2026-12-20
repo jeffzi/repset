@@ -20,3 +20,18 @@ export function childFixture(name: string): string {
 export function pageFixture(name: string): string {
   return fixturePath("page", name);
 }
+
+/** The absolute path of the children fixture `name`. */
+export function childrenFixture(name: string): string {
+  return fixturePath("children", name);
+}
+
+/** The absolute path of the config fixture `name`. */
+export function configFixture(name: string): string {
+  return fixturePath("config", name);
+}
+
+/** The absolute path of the discovery fixture `name`. */
+export function discoveryFixture(name: string): string {
+  return fixturePath("discovery", name);
+}

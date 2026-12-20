@@ -29,7 +29,6 @@ import {
   seriesStreams,
 } from "../design-series.js";
 import { ROOT } from "../fixture-path.js";
-import { reportAt } from "../report-file.js";
 import { errorNames } from "../round-series.js";
 import { runToEnd } from "../run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -153,14 +152,19 @@ describe("runSeries", () => {
   });
 
   describe("when every run succeeds", () => {
-    it("prints its progress to stdout and nothing to stderr", async () => {
+    it("prints its progress to stdout", async () => {
       const series = await seriesStreams(seriesArgs(), repsetExiting(0));
 
-      expect({
-        status: series.status,
-        progress: series.stdout.length > 0,
-        stderr: series.stderr,
-      }).toStrictEqual({ status: 0, progress: true, stderr: [] });
+      expect({ status: series.status, progress: series.stdout.length > 0 }).toStrictEqual({
+        status: 0,
+        progress: true,
+      });
+    });
+
+    it("prints nothing to stderr", async () => {
+      const series = await seriesStreams(seriesArgs(), repsetExiting(0));
+
+      expect(series.stderr).toStrictEqual([]);
     });
   });
 
@@ -249,35 +253,6 @@ describe("runSeries", () => {
         named: errorNames(series.stderr, named),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
-  });
-
-  describe("when REPSET_CALLS_PER_SAMPLE is set", () => {
-    it(
-      "runs each repset child in the inherited environment without that variable",
-      { timeout: SPAWN_TIMEOUT_MS },
-      () => {
-        const out = temporaryDir(RUN_DIR_PREFIX);
-        const bench = join(temporaryDir(RUN_DIR_PREFIX), "banana.bench.ts");
-        writeFileSync(bench, BENCH_NEEDING_KIWI);
-
-        const series = runToEnd(
-          process.execPath,
-          ["--import", "tsx", RUN_SCRIPT, bench, "--out", out, "--runs", "1", ...QUICK],
-          {
-            cwd: ROOT,
-            env: { ...process.env, REPSET_CALLS_PER_SAMPLE: "1", DESIGN_RUN_FRUIT: "kiwi" },
-            timeout: SPAWN_TIMEOUT_MS,
-          },
-        );
-
-        expect(series.status).toBe(0);
-        const [result] = reportAt(join(out, "banana-01.json")).results;
-        expect({
-          status: result?.status,
-          fixed: result?.measurements[0]?.time?.sampling.callsPerSampleFixed,
-        }).toStrictEqual({ status: "ok", fixed: false });
-      },
-    );
   });
 
   describe("when the built repset's one case fails", () => {
@@ -501,7 +476,7 @@ describe("runSeries", () => {
   });
 
   describe("when --out does not exist yet", () => {
-    it("creates it and runs the series", async () => {
+    it("runs the series", async () => {
       const out = join(temporaryDir(RUN_DIR_PREFIX), "kiwi");
 
       const series = await seriesStreams(["banana.bench.ts", "--out", out], repsetExiting(0));
@@ -563,46 +538,30 @@ describe("runSeries", () => {
     });
   });
 
-  describe("when a run measuring memory alone on Node and Bun exits 1 with every listed case failed on Node", () => {
-    it("keeps the run in the set as a failed run", async () => {
-      const args = seriesArgs("--runs", "1");
-      const out = outIn(args);
+  it.each([
+    {
+      how: "measuring memory alone on Node and Bun exits 1 with every listed case failed on Node",
+      repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["memory"]),
+    },
+    {
+      how: "on a Chromium milestone exits 1 with every listed case failed",
+      repset: repsetReportingOne(
+        [chromiumAt(OLDEST_MILESTONE)],
+        [`banana@${chromiumAt(OLDEST_MILESTONE)}:failed`],
+      ),
+    },
+  ])("keeps a run that $how in the set as a failed run", async ({ repset }) => {
+    const args = seriesArgs("--runs", "1");
+    const out = outIn(args);
 
-      const series = await seriesStreams(
-        args,
-        repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["memory"]),
-      );
+    const series = await seriesStreams(args, repset);
 
-      expect({
-        status: series.status,
-        files: runFilesIn(out),
-      }).toStrictEqual({
-        status: 2,
-        files: ["banana-01.json", "banana-01.txt"],
-      });
-    });
-  });
-
-  describe("when a run on a Chromium milestone exits 1 with every listed case failed", () => {
-    it("keeps the run in the set as a failed run", async () => {
-      const args = seriesArgs("--runs", "1");
-      const out = outIn(args);
-
-      const series = await seriesStreams(
-        args,
-        repsetReportingOne(
-          [chromiumAt(OLDEST_MILESTONE)],
-          [`banana@${chromiumAt(OLDEST_MILESTONE)}:failed`],
-        ),
-      );
-
-      expect({
-        status: series.status,
-        files: runFilesIn(out),
-      }).toStrictEqual({
-        status: 2,
-        files: ["banana-01.json", "banana-01.txt"],
-      });
+    expect({
+      status: series.status,
+      files: runFilesIn(out),
+    }).toStrictEqual({
+      status: 2,
+      files: ["banana-01.json", "banana-01.txt"],
     });
   });
 

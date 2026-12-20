@@ -193,30 +193,6 @@ export function processesOf<Process extends { round: number }>(
   return processes.filter((process) => process.round === round);
 }
 
-/** For each of rounds 1 to `rounds`, the order its processes ran the variants in, by the group `groupOf` names. */
-export function variantOrders<Process extends { round: number; variant: string }>(
-  processes: readonly Process[],
-  rounds: number,
-  groupOf: (process: Process) => string,
-): Record<string, string[]>[] {
-  return Array.from({ length: rounds }, (_, index) => {
-    const groups = Object.groupBy(processesOf(processes, index + 1), groupOf);
-    return Object.fromEntries(
-      Object.entries(groups).map(([group, inGroup = []]) => [
-        group,
-        inGroup.map(({ variant }) => variant),
-      ]),
-    );
-  });
-}
-
-/** `orders` with each group's variants reversed. */
-export function reversedOrders(orders: Record<string, string[]>): Record<string, string[]> {
-  return Object.fromEntries(
-    Object.entries(orders).map(([group, variants]) => [group, variants.toReversed()]),
-  );
-}
-
 /** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */
 export function keptLinesIn(dir: string): unknown[] {
   return readdirSync(dir)

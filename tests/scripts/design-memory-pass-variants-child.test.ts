@@ -1,12 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { sampledHeapReading } from "../../dist/child.js";
 import { type Case, collectGarbage, DEFAULT_MIN_SAMPLES } from "../../dist/measure/measure.js";
 import type { CollectionDetector } from "../../dist/measure/memory-pairs.js";
-import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   countingFlaggedPairs,
-  failureOf,
   passReadingOf,
   readingPassOf,
   readingSettingsOf,
@@ -74,16 +72,18 @@ describe("settingsOf", () => {
     },
   );
 
-  it("starts the start pass at the variant's calls, collecting before each sample", () => {
-    const collections: string[] = [];
+  it("starts the start pass at the variant's calls", () => {
     const settings = settingsOf("start", "8");
 
-    settings.collect(loggingCollector(collections));
+    expect(settings.startCalls).toBe(8);
+  });
 
-    expect({ startCalls: settings.startCalls, collections }).toStrictEqual({
-      startCalls: 8,
-      collections: repsetCollections(),
-    });
+  it("collects before each sample of the start pass as repset does", () => {
+    const collections: string[] = [];
+
+    settingsOf("start", "8").collect(loggingCollector(collections));
+
+    expect(collections).toStrictEqual(repsetCollections());
   });
 
   it.each([
@@ -126,6 +126,7 @@ describe("readingSettingsOf", () => {
 
   it("allocates before each sample a young filler of the fill's bytes", async () => {
     const reading = await sampledHeapReading();
+    onTestFinished(() => reading.end?.());
     const fullGc = enabledGc();
     const gc = (): Promise<void> => {
       fullGc();
@@ -140,7 +141,6 @@ describe("readingSettingsOf", () => {
     allocatedBy(200_000);
 
     const filled = allocatedBy(200_000) - allocatedBy(0);
-    reading.end?.();
 
     expect(Math.abs(filled - 200_000)).toBeLessThanOrEqual(2000);
   });
@@ -252,12 +252,4 @@ describe("readingPassOf", () => {
       expect(written.flaggedPairs).toBe(1);
     },
   );
-});
-
-describe("failureOf", () => {
-  it("files a CalibrationError under calibration", () => {
-    const failure = failureOf(new CalibrationError("banana"));
-
-    expect(failure).toBe("calibration: banana");
-  });
 });

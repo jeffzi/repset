@@ -290,6 +290,36 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
 
 
 # ---------------------------------------------------------------------------
+# load_sampling
+# ---------------------------------------------------------------------------
+
+
+def test_load_sampling_when_timer_resolution_is_zero_does_raise_naming_the_path(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    result = {
+        **contender_result("apple", "a", []),
+        "measurements": [
+            {
+                "repetition": 1,
+                "orderInRepetition": 1,
+                "time": {
+                    "stats": {"median": 10.0},
+                    "sampling": {"timerResolutionNs": 0, "callsPerSample": 100},
+                },
+            }
+        ],
+    }
+    path = report_file([result])
+    cells = reports.load([path])
+
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load_sampling([path], cells)
+
+    assert str(path) in str(error_info.value)
+
+
+# ---------------------------------------------------------------------------
 # build_tables
 # ---------------------------------------------------------------------------
 
@@ -347,6 +377,18 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
     assert paired == {("apple", "node"): [Pair(Process(10.0), Process(11.0))]}
+
+
+# ---------------------------------------------------------------------------
+# repeated
+# ---------------------------------------------------------------------------
+
+
+def test_repeated_when_no_body_has_two_pairs_does_raise_naming_the_runtime():
+    bodies = {"apple": [Pair(Process(1.0), Process(1.0))]}
+
+    with pytest.raises(reports.ReportError, match=r"\bbun\b"):
+        reports.repeated("bun", bodies)
 
 
 # ---------------------------------------------------------------------------

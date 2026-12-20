@@ -16,8 +16,10 @@ import {
   failed,
   failedContender,
   flatStats,
+  judgedContest,
   measured,
   onRuntime,
+  pair,
   processesAt,
   rowIndex,
   type Runtime,
@@ -27,40 +29,6 @@ import {
 
 /** Statistics whose times and sample count print wider than those of `flatStats(812)`. */
 const WIDE_STATS: Stats = { ...flatStats(4656), p75: 2_340_000, sampleCount: 1200 };
-
-/** The verdict of contenders `a` and `b` of contest `name`: the faster's key, or the kind of tie. */
-function pair(
-  name: string,
-  [a, b]: readonly [string, string],
-  [ratio, interval]: readonly [number, readonly [number, number]],
-  verdict: { readonly faster: string } | { readonly tie: "repetitions" | "timer" },
-): ContestPair {
-  return {
-    a: `${name}/${a}`,
-    b: `${name}/${b}`,
-    ratio,
-    interval,
-    p: 0.01,
-    pAdjusted: 0.01,
-    faster: "faster" in verdict ? `${name}/${verdict.faster}` : null,
-    tie: "tie" in verdict ? verdict.tie : null,
-  };
-}
-
-/** The entry of contest `name` judged over `repetitions` repetitions, `fast` proven faster than `slow` with a ratio of 2 within `interval`. */
-function judgedContest(
-  name: string,
-  repetitions: number,
-  [fast, slow]: readonly [string, string],
-  interval: readonly [number, number] = [1.9, 2.1],
-): Contest {
-  return contest(
-    name,
-    repetitions,
-    [contender(`${name}/${fast}`, 100, 1, 1), contender(`${name}/${slow}`, 200, 2, 2)],
-    [pair(name, [fast, slow], [2, interval], { faster: fast })],
-  );
-}
 
 /** The results of the two contenders of `judgedContest(name, …, [fast, slow])`. */
 function judgedResults(name: string, [fast, slow]: readonly [string, string]): MeasuredResult[] {
@@ -460,7 +428,7 @@ describe("formatTable", () => {
       { interval: [1.99, 2.064], text: "2.00× ±4 %", why: "3.2 % above, the wider side" },
       { interval: [1.9, 2.1], text: "2.00× ±5 %", why: "exactly 5 % on both sides" },
     ])("prints its ratio of 2 within $interval as $text: $why", ({ interval, text }) => {
-      const entry = judgedContest("concat", 8, ["join", "loop"], interval);
+      const entry = judgedContest("concat", 8, ["join", "loop"], { interval });
 
       const lines = tableLines(judgedResults("concat", ["join", "loop"]), [entry]);
 
@@ -681,6 +649,7 @@ describe("formatTable", () => {
           const text = footer(results, [entry]);
 
           expect(text).toMatch(/\S/u);
+          expect(text).not.toMatch(/\brepetition/u);
           expect(otherFooters).not.toContain(text);
         });
       });
@@ -693,7 +662,7 @@ describe("formatTable", () => {
 
           const text = footer([...zero.results, ...few.results], [zero.entry, few.entry]);
 
-          expect(text).toMatch(/\S/u);
+          expect(text).toMatch(/\brepetition/u);
           expect(loneFooters).not.toContain(text);
         });
       });

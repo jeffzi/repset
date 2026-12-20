@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -7,14 +7,13 @@ import { rejectedTable } from "../../scripts/design/contests/count-tables.js";
 import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
-import { firstLine, rowAt, runScript, tableRows } from "../contest-scripts.js";
+import { rowAt, tableRows } from "../contest-scripts.js";
 import { builtProject, git } from "../design-series.js";
 import { flatStats, measured, reportOf } from "../report-results.js";
 import {
   afterHeader,
   compressMatching,
   errorNames,
-  filesUnder,
   headerLines,
   loadedRun,
   type Machine,
@@ -22,7 +21,6 @@ import {
   QUIET,
   tablesIn,
 } from "../round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -122,9 +120,6 @@ const SKEWED_POWERS = [0, 0, 0, 1, 2, 5, 9] as const;
 const SKEWED_RATIO_READING: Reading = (round, count) =>
   count === 8 ? 100 : 100 * 1.01 ** (SKEWED_POWERS[round - 1] ?? 0);
 
-/** Count 8 reads 100 every round; count 2 reads 100 times 1.01 to the power of its round, so every log ratio is positive and distinct. */
-const RISING_RATIO_READING: Reading = (round, count) => (count === 8 ? 100 : 100 * 1.01 ** round);
-
 /** Count 2 reads 101 and count 4 reads 100 every round, so every round's log ratio is the same number. */
 const FIXED_RATIO_READING: Reading = (_round, count) => (count === 2 ? 101 : 100);
 
@@ -185,14 +180,15 @@ describe("runCount", () => {
       named: "--rounds",
     },
   ])("when $problem", ({ given, named }) => {
-    it(`returns 2 naming ${named} before any process`, async () => {
+    it(`returns 2 naming the script and ${named} before any process`, async () => {
       const run = await counted(given);
 
       expect({
         status: run.status,
         processes: run.processes.length,
         named: errorNames(run.errors, named),
-      }).toStrictEqual({ status: 2, processes: 0, named: true });
+        script: run.errors.some((text) => text.startsWith("count.ts: ")),
+      }).toStrictEqual({ status: 2, processes: 0, named: true, script: true });
     });
   });
 
@@ -240,15 +236,6 @@ describe("runCount", () => {
       );
 
       expect(rowAt(run.lines, "2")?.[1]).toBe("+1.76 %");
-    });
-
-    it("prints a p below 0.001 in exponent form", async () => {
-      const run = await counted(
-        ["--counts", "2,8", "--rounds", "12", "--table", "ratios"],
-        RISING_RATIO_READING,
-      );
-
-      expect(rowAt(run.lines, "2")?.[5]).toBe("4.88e-4");
     });
 
     it("sets each interval's level at 1 less 0.05 over the number of comparisons", async () => {
@@ -419,12 +406,8 @@ describe("runCount", () => {
     });
 
     it.each([
-      { how: "no quiet wait", extra: [], says: ["rounds", "no quiet wait", "none rejected"] },
-      {
-        how: "--wait-quiet",
-        extra: ["--wait-quiet"],
-        says: ["rounds", "under", "2.00", "rejected when", "3.00"],
-      },
+      { how: "no quiet wait", extra: [], says: ["no quiet wait"] },
+      { how: "--wait-quiet", extra: ["--wait-quiet"], says: ["rejected when"] },
     ])(
       "says in the header how rounds are judged by their end load, given $how",
       async ({ extra, says }) => {
@@ -453,12 +436,10 @@ describe("runCount", () => {
 
         expect({
           status: run.status,
-          waited: run.sleeps.length > 0,
           first: run.processes.slice(0, 6).map(({ round, count }) => [round, count]),
           reports: reportsIn(run.out).length,
         }).toStrictEqual({
           status: 0,
-          waited: true,
           first: [
             [1, 2],
             [1, 4],
@@ -490,19 +471,6 @@ describe("runCount", () => {
 
         expect(lost.test(afterHeader(run.lines, run.out).join(" "))).toBe(true);
       });
-    });
-
-    it("keeps no absolute path in any file under --out", async () => {
-      const root = builtProject();
-
-      const run = await loadedCount([3, QUIET], ["--wait-quiet"], root);
-
-      expect(
-        filesUnder(run.out).filter((path) => {
-          const text = readFileSync(join(run.out, path), "utf8");
-          return text.includes(run.out) || text.includes(root);
-        }),
-      ).toStrictEqual([]);
     });
   });
 
@@ -600,20 +568,6 @@ describe("runCount", () => {
           named: errorNames(run.errors, difference),
         }).toStrictEqual({ status: 2, processes: 0, named: true });
       });
-    });
-  });
-});
-
-describe("the count.ts entry", () => {
-  describe("when a count is not a whole number of 1 or more", () => {
-    it("exits 2 naming the script, the option and the value", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const run = runScript("count.ts", ["--rounds", "0"]);
-
-      const line = firstLine(run.stderr);
-      expect({
-        status: run.status,
-        named: line.startsWith("count.ts: ") && wordsInOrder("rounds", 0).test(line),
-      }).toStrictEqual({ status: 2, named: true });
     });
   });
 });

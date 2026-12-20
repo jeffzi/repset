@@ -14,24 +14,28 @@ import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 describe("repsetEnv", () => {
-  it("copies the inherited environment without REPSET_CALLS_PER_SAMPLE", () => {
-    vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
-    vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
+  describe("when no count is given", () => {
+    it("copies the inherited environment without REPSET_CALLS_PER_SAMPLE", () => {
+      vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
+      vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
 
-    const env = repsetEnv();
+      const env = repsetEnv();
 
-    expect(env).not.toHaveProperty("REPSET_CALLS_PER_SAMPLE");
-    expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
+      expect(env).not.toHaveProperty("REPSET_CALLS_PER_SAMPLE");
+      expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
+    });
   });
 
-  it("sets REPSET_CALLS_PER_SAMPLE to the fixed count over the inherited value", () => {
-    vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
-    vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
+  describe("when a count is given", () => {
+    it("sets REPSET_CALLS_PER_SAMPLE to the count over the inherited value", () => {
+      vi.stubEnv("REPSET_CALLS_PER_SAMPLE", "1");
+      vi.stubEnv("REPSET_ENV_FRUIT", "kiwi");
 
-    const env = repsetEnv(4);
+      const env = repsetEnv(4);
 
-    expect(env["REPSET_CALLS_PER_SAMPLE"]).toBe("4");
-    expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
+      expect(env["REPSET_CALLS_PER_SAMPLE"]).toBe("4");
+      expect(env["REPSET_ENV_FRUIT"]).toBe("kiwi");
+    });
   });
 });
 

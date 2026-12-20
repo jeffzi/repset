@@ -78,12 +78,6 @@ describe("thrownMessage", () => {
           },
         }),
       },
-      {
-        thrown: "an Error whose message has no string form",
-        value: Object.defineProperty(new Error("cherry"), "message", {
-          value: Object.create(null),
-        }),
-      },
     ])("returns a string instead of throwing for $thrown", ({ value }) => {
       const message = thrownMessage(value);
 

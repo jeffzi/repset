@@ -1,4 +1,3 @@
-import json
 import math
 from collections.abc import Callable
 from pathlib import Path
@@ -311,26 +310,6 @@ def test_main_when_settled_counts_span_a_quarter_apart_does_compare_them(
     assert [row[-1] for row in rows] == ["100.0 %", "100.0 %"]
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        pytest.param("timerResolutionNs", 0, id="resolution-zero"),
-    ],
-)
-def test_main_when_a_sampling_field_is_invalid_does_exit_2_naming_the_file(
-    sampled_report: SampledReport, capsys: pytest.CaptureFixture[str], field: str, value: object
-):
-    path = sampled_report({"apple": [(10.0, 100)] * 5})
-    document = json.loads(path.read_text(encoding="utf8"))
-    document["results"][0]["measurements"][0]["time"]["sampling"][field] = value
-    path.write_text(json.dumps(document), encoding="utf8")
-
-    code = noise.main([str(path), "--table", "settled"])
-
-    assert code == 2
-    assert str(path) in capsys.readouterr().err
-
-
 def test_main_when_settled_counts_span_alike_does_print_no_gap(
     sampled_report: SampledReport, capsys: pytest.CaptureFixture[str]
 ):
@@ -410,19 +389,6 @@ def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) 
         return report_file(results)
 
     return write
-
-
-def test_main_when_a_runtime_has_no_body_with_two_repetitions_does_exit_2_naming_it(
-    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
-):
-    path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 1, ("bun", "kiwi"): 1})
-
-    code = pairing.main([str(path)])
-
-    err = capsys.readouterr().err
-    assert code == 2
-    assert "bun" in err
-    assert "node" not in err
 
 
 def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each_such_body(

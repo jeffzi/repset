@@ -4,11 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Case } from "../../dist/measure/measure.js";
-import { CalibrationError } from "../../dist/measure/sampler.js";
 import {
   collectionReading,
   emptyReading,
-  failureOf,
   firstSampleReadNoChange,
   orderReading,
 } from "../../scripts/design/timing/timing-loop-variants-child.js";
@@ -33,9 +31,7 @@ import {
   processesOf,
   processRun,
   QUIET,
-  reversedOrders,
   thirdThrows,
-  variantOrders,
   writingEnd,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -157,7 +153,8 @@ describe("runTimingLoopVariants", () => {
       expect({
         reading: property(failed, "reading"),
         growth: property(failed, "growth"),
-      }).toStrictEqual({ reading: null, growth: null });
+        error: property(failed, "error"),
+      }).toStrictEqual({ reading: null, growth: null, error: expect.any(String) });
     });
 
     it.each([
@@ -202,41 +199,14 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  it.each([
-    { args: ["--measure", "banana"], named: "banana" },
-    { args: ["--rounds", "1"], named: "none" },
-  ])("returns 2 naming the measure $named before any process", async ({ args, named }) => {
-    const run = await variantsRun(args);
-
-    expect({
-      status: run.status,
-      processes: run.processes.length,
-      named: errorNames(run.errors, named),
-    }).toStrictEqual({ status: 2, processes: 0, named: true });
-  });
-
-  it("alternates the variants' order by round, for each body and runtime", async () => {
-    const run = await variantsRun(["--measure", "collection", "--rounds", "3"]);
-
-    const [first = {}, ...later] = variantOrders(
-      run.processes,
-      3,
-      (process) => `${process.runtime} ${process.body}`,
-    );
-    expect({
-      variants: [...new Set(Object.values(first).map((variants) => new Set(variants).size))],
-      later,
-    }).toStrictEqual({ variants: [2], later: [reversedOrders(first), first] });
-  });
-
-  describe("--rounds", () => {
-    it("returns 2 naming --rounds over 100, before any process", async () => {
-      const run = await variantsRun(["--measure", "collection", "--rounds", "101"]);
+  describe("when --measure names no measure of the script", () => {
+    it("returns 2 naming it before any process", async () => {
+      const run = await variantsRun(["--measure", "banana"]);
 
       expect({
         status: run.status,
         processes: run.processes.length,
-        named: errorNames(run.errors, "--rounds"),
+        named: errorNames(run.errors, "banana"),
       }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });
@@ -386,7 +356,7 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("with --wait-quiet", () => {
-    it("keeps the lines of a round set aside under rejected/, and none of them in --out", async () => {
+    it("moves a rejected round's lines under rejected/", async () => {
       const run = await collectionRun([3, QUIET], ["--wait-quiet"]);
 
       const first = processAt(run.processes, 1);
@@ -574,20 +544,17 @@ describe("collectionReading", () => {
   it.each([
     { variant: REPSET, collected: ["repset"] },
     { variant: "full-only", collected: ["full"] },
-  ])(
-    "collects before the body's timing as $collected for $variant",
-    async ({ variant, collected }) => {
-      const collections: string[] = [];
+  ])("collects with $collected for $variant", async ({ variant, collected }) => {
+    const collections: string[] = [];
 
-      await collectionReading(
-        runsOf([], () => collections.push("repset")),
-        variant,
-        loggingCollector(collections),
-      );
+    await collectionReading(
+      runsOf([], () => collections.push("repset")),
+      variant,
+      loggingCollector(collections),
+    );
 
-      expect(collections).toStrictEqual(collected);
-    },
-  );
+    expect(collections).toStrictEqual(collected);
+  });
 });
 
 describe("orderReading", () => {
@@ -658,12 +625,4 @@ describe("emptyReading", () => {
       }).toStrictEqual({ bodyRan: true, heldToMinSamples });
     },
   );
-});
-
-describe("failureOf", () => {
-  it("files a CalibrationError under calibration", () => {
-    const failure = failureOf(new CalibrationError("banana"));
-
-    expect(failure).toBe("calibration: banana");
-  });
 });

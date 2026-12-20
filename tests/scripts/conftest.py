@@ -111,3 +111,9 @@ def find_row(out: str, *keys: str) -> list[str] | None:
     """The columns after `keys` of the first row of `out` whose first columns are `keys`, None when no row is."""
     rows = find_rows(out, *keys)
     return rows[0][len(keys) :] if rows else None
+
+
+def numbers(columns: list[str] | None) -> list[float | str]:
+    """`columns`, which must be present, with each cell that reads as a plain decimal number as a float."""
+    assert columns is not None
+    return [float(cell) if re.fullmatch(r"-?[\d.]+", cell) else cell for cell in columns]

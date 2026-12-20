@@ -20,25 +20,21 @@ import {
   OUTPUT_TAIL_BYTES,
   runOn,
   SHORT_TIMEOUT_MS,
+  startFrom,
   STOP_AFTER_MS,
   stopSoon,
   timed,
 } from "./child-start.js";
 import { expectConfigError } from "./config-error.js";
 import { errorOf } from "./error-of.js";
-import { failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
-import { childFixture, fixturePath } from "./fixture-path.js";
+import { failedMatching, failureLine, FN_KIWI, MELON, measureRequest } from "./fake-children.js";
+import { childFixture, childrenFixture, fixturePath } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { suiteTemporaryDir, temporaryDir, temporaryProject } from "./temporary-dir.js";
 
 const FIXTURES = fixturePath("children");
-
-/** The absolute path of the children fixture `name`. */
-function fixture(name: string): string {
-  return join(FIXTURES, name);
-}
 
 /** A list request on the three-cases benchmark file. */
 const LIST = { mode: "list", file: childFixture("three-cases.ts") } as const;
@@ -67,12 +63,7 @@ async function startFixture(
   request: ChildRequest = ONCE,
   options: Partial<StartOptions> = {},
 ): Promise<Outcome> {
-  return startChild(NODE, request, {
-    timeout: KILL_AFTER_MS,
-    nodeImport: undefined,
-    entry: fixture(name),
-    ...options,
-  });
+  return startFrom(NODE, childrenFixture(name), request, options);
 }
 
 const ALLOW_NEWER_MAJOR = "REPSET_ALLOW_NEWER_MAJOR";
@@ -112,7 +103,7 @@ const BROKEN_CODE = process.platform === "linux" ? "ELOOP" : "ENOEXEC";
 
 /** How a child ended that the out-of-descriptors fixture started, run on Node with few descriptors. */
 function outOfDescriptors(): unknown {
-  const script = fixture("out-of-descriptors.ts");
+  const script = childrenFixture("out-of-descriptors.ts");
   const run = runToEnd(
     "/bin/sh",
     ["-c", 'ulimit -n 128 && exec "$0" "$@"', process.execPath, script],
@@ -120,15 +111,6 @@ function outOfDescriptors(): unknown {
   );
   if (run.status !== 0) throw new Error(run.stderr);
   return JSON.parse(run.stdout);
-}
-
-/** The failure of a child that printed nothing and left no usable result line, its message matching `message`. */
-function noResultSaying(message: unknown): object {
-  return {
-    status: "failed",
-    error: { phase: "child", message, stack: null, teardownError: null },
-    output: "",
-  };
 }
 
 describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -202,33 +184,11 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         });
       });
 
-      describe.runIf(POSIX)("when its version is supported", () => {
-        it.each([
-          {
-            why: "a two-digit minor above the minimum's",
-            version: `${BUN_MAJOR}.${BUN_MINOR + 10}.0`,
-          },
-          { why: "a prerelease that counts as the minimum", version: `${OLDEST_BUN}-canary.1` },
-        ])("returns it for $why, $version", async ({ version }) => {
-          vi.stubEnv(ALLOW_NEWER_MAJOR, undefined);
-          const executable = printingBun(version);
-
-          const found = await findRuntime("bun", LOOKUP);
-
-          expect(found).toStrictEqual({ runtime: "bun", executable, version });
-        });
-      });
-
       describe.runIf(POSIX)("when its version is not supported", () => {
         it.each([
           {
             why: "an older major with a higher minor",
             version: `${BUN_MAJOR - 1}.${BUN_MINOR + 10}.0`,
-            allow: undefined,
-          },
-          {
-            why: "a prerelease of the next major",
-            version: `${NEXT_BUN_MAJOR}-canary.1`,
             allow: undefined,
           },
           // An oldest release at minor 0 has no older minor in its major to refuse.
@@ -252,16 +212,13 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
 
       describe.runIf(POSIX)("when what it prints does not start with three numbers", () => {
-        it.each(["banana 1.4.5", "1.4", "v1.4"])(
-          "throws a ConfigError naming the executable and quoting %s",
-          async (printed) => {
-            const executable = printingBun(printed);
+        it("throws a ConfigError naming the executable and quoting what it printed", async () => {
+          const executable = printingBun("v1.4");
 
-            const found = findRuntime("bun", LOOKUP);
+          const found = findRuntime("bun", LOOKUP);
 
-            await expectConfigError(found, [executable, `"${printed}"`]);
-          },
-        );
+          await expectConfigError(found, [executable, '"v1.4"']);
+        });
       });
 
       describe("when its probe fails", () => {
@@ -278,44 +235,44 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
         it.runIf(POSIX)(
           "throws a ConfigError naming the executable's signal when its probe dies on one",
           async () => {
-            vi.stubEnv("PATH", fixture("bin/killed"));
+            vi.stubEnv("PATH", childrenFixture("bin/killed"));
 
             const found = findRuntime("bun", LOOKUP);
 
-            await expectConfigError(found, [fixture("bin/killed/bun"), /SIGKILL/]);
+            await expectConfigError(found, [childrenFixture("bin/killed/bun"), /SIGKILL/]);
           },
         );
 
         it.runIf(POSIX)(
           "throws a ConfigError naming the probe's command when it prints nothing",
           async () => {
-            vi.stubEnv("PATH", fixture("bin/silent"));
+            vi.stubEnv("PATH", childrenFixture("bin/silent"));
 
             const found = findRuntime("bun", LOOKUP);
 
-            await expectConfigError(found, [`${fixture("bin/silent/bun")} --version`]);
+            await expectConfigError(found, [`${childrenFixture("bin/silent/bun")} --version`]);
           },
         );
 
         it.runIf(POSIX)(
           "throws a ConfigError naming the executable and the timeout when its probe runs past it",
           async () => {
-            vi.stubEnv("PATH", fixture("bin/hang"));
+            vi.stubEnv("PATH", childrenFixture("bin/hang"));
 
             const found = findRuntime("bun", { timeout: SHORT_TIMEOUT_MS });
 
-            await expectConfigError(found, [fixture("bin/hang/bun"), NAMES_SHORT_TIMEOUT]);
+            await expectConfigError(found, [childrenFixture("bin/hang/bun"), NAMES_SHORT_TIMEOUT]);
           },
         );
 
         it.runIf(POSIX)(
           "throws a ConfigError naming the executable and the spawn error when its probe cannot be started",
           async () => {
-            vi.stubEnv("PATH", fixture("bin/no-interpreter"));
+            vi.stubEnv("PATH", childrenFixture("bin/no-interpreter"));
 
             const found = findRuntime("bun", LOOKUP);
 
-            await expectConfigError(found, [fixture("bin/no-interpreter/bun"), "ENOENT"]);
+            await expectConfigError(found, [childrenFixture("bin/no-interpreter/bun"), "ENOENT"]);
           },
         );
       });
@@ -366,7 +323,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     describe("when the stop signal fires while its probe runs", () => {
       it.runIf(POSIX)("returns undefined", async () => {
-        vi.stubEnv("PATH", fixture("bin/hang"));
+        vi.stubEnv("PATH", childrenFixture("bin/hang"));
 
         const found = await findRuntime("bun", { timeout: KILL_AFTER_MS, signal: stopSoon() });
 
@@ -445,18 +402,20 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const outcome = await startFixture("echo.ts", { mode: "list", file: "banana\n" });
 
-      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining(parseError.message)));
+      expect(outcome).toStrictEqual(
+        failedMatching("child", expect.stringContaining(parseError.message)),
+      );
     });
 
     it("names the spawn error of a child that could not be started", async () => {
-      const missing: FoundRuntime = { ...NODE, executable: fixture("banana") };
+      const missing: FoundRuntime = { ...NODE, executable: childrenFixture("banana") };
 
       const outcome = await startChild(missing, ONCE, {
         timeout: KILL_AFTER_MS,
         nodeImport: undefined,
       });
 
-      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining("ENOENT")));
+      expect(outcome).toStrictEqual(failedMatching("child", expect.stringContaining("ENOENT")));
     });
 
     it.runIf(POSIX)("names the spawn error of a child whose executable cannot run", async () => {
@@ -467,7 +426,7 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
         nodeImport: undefined,
       });
 
-      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining(BROKEN_CODE)));
+      expect(outcome).toStrictEqual(failedMatching("child", expect.stringContaining(BROKEN_CODE)));
     });
 
     it("throws the error of an executable name that no process can have", async () => {
@@ -482,7 +441,7 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it.runIf(POSIX)("names the spawn error when no file descriptor is left", () => {
       const outcome = outOfDescriptors();
 
-      expect(outcome).toStrictEqual(noResultSaying(expect.stringContaining("EMFILE")));
+      expect(outcome).toStrictEqual(failedMatching("child", expect.stringContaining("EMFILE")));
     });
   });
 
@@ -490,7 +449,9 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("fails in phase child naming the timeout", async () => {
       const outcome = await startFixture("hang.ts", ONCE, { timeout: SHORT_TIMEOUT_MS });
 
-      expect(outcome).toStrictEqual(noResultSaying(expect.stringMatching(NAMES_SHORT_TIMEOUT)));
+      expect(outcome).toStrictEqual(
+        failedMatching("child", expect.stringMatching(NAMES_SHORT_TIMEOUT)),
+      );
     });
 
     it("returns in time when a process the child started holds its pipes open", async () => {

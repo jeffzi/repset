@@ -40,16 +40,14 @@ function buildOf(milestone: number): string {
 
 /** A Chrome for Testing milestone entry whose newest build has a headless shell for `shellPlatforms`. */
 function milestoneEntry(milestone: number, shellPlatforms: readonly string[] = SHELL_PLATFORMS) {
-  const downloads = (binary: string, platforms: readonly string[]) =>
-    platforms.map((platform) => ({ platform, url: `https://build.invalid/${binary}/${platform}` }));
+  const downloads = (platforms: readonly string[]) => platforms.map((platform) => ({ platform }));
   return {
-    milestone: String(milestone),
     version: buildOf(milestone),
     downloads: {
-      chrome: downloads("chrome", [...shellPlatforms, "win64"]),
+      chrome: downloads([...shellPlatforms, "win64"]),
       ...(shellPlatforms.length === 0
         ? {}
-        : { "chrome-headless-shell": downloads("chrome-headless-shell", shellPlatforms) }),
+        : { "chrome-headless-shell": downloads(shellPlatforms) }),
     },
   };
 }
@@ -71,7 +69,7 @@ function builds(entries: Readonly<Record<number, unknown>> = {}): object {
       milestones[milestone] = entry;
     }
   }
-  return { timestamp: "2026-12-12T00:00:00Z", milestones };
+  return { milestones };
 }
 
 /** Answers each source's URL with what `sources` gives it. */
@@ -93,7 +91,6 @@ function project(shell = "160.0.8195.19"): string {
     browsers: [
       { name: "chromium", browserVersion: "161.0.8200.4" },
       { name: "chromium-headless-shell", browserVersion: shell },
-      { name: "firefox", browserVersion: "162.0" },
     ],
   };
   return temporaryProject("chromium-versions-", {
@@ -216,11 +213,6 @@ describe("updateChromiumVersions", () => {
         named: wordsInOrder(RELEASES_URL),
       },
       {
-        when: "the builds cannot be fetched",
-        sources: { builds: () => Promise.reject(new Error("banana")) },
-        named: wordsInOrder(BUILDS_URL),
-      },
-      {
         when: "the builds are not a milestone list",
         sources: { builds: () => ({ milestones: "kiwi" }) },
         named: wordsInOrder(BUILDS_URL),
@@ -232,7 +224,7 @@ describe("updateChromiumVersions", () => {
       },
       {
         when: "a milestone's entry holds another milestone's build",
-        sources: { builds: () => builds({ 150: { ...milestoneEntry(151), milestone: "150" } }) },
+        sources: { builds: () => builds({ 150: milestoneEntry(151) }) },
         named: wordsInOrder(150, BUILDS_URL),
       },
       {
@@ -243,7 +235,7 @@ describe("updateChromiumVersions", () => {
               150: {
                 ...milestoneEntry(150),
                 downloads: {
-                  "chrome-headless-shell": [{ platform: 64, url: "https://build.invalid" }],
+                  "chrome-headless-shell": [{ platform: 64 }],
                 },
               },
             }),

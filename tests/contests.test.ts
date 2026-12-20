@@ -75,11 +75,44 @@ async function judge(
 
 describe("run", () => {
   describe("when a contest runs", () => {
+    it("gives each contender one measurement per repetition in run order", async () => {
+      const byRepetition: Record<string, number[]> = {
+        "concat/join": [50, 10, 40, 20],
+        "concat/loop": [30, 60, 5, 70],
+      };
+      const answer: Answer = (request, call) => {
+        return measuredOutcome(byRepetition[request.id]?.[call] ?? 0);
+      };
+
+      const { report, started } = await runCases(
+        [JOIN, LOOP],
+        { contestRepetitionCount: 4 },
+        answer,
+      );
+
+      const expectedOf = (id: "concat/join" | "concat/loop"): unknown[] => {
+        const orders = started.flatMap((startedId, index) =>
+          startedId === id ? [(index % 2) + 1] : [],
+        );
+        const measurements = orders.map((order, repetition) => [
+          repetition + 1,
+          order,
+          byRepetition[id]?.[repetition],
+        ]);
+        return [id, measurements];
+      };
+      expect(
+        report.results
+          .toSorted((left, right) => left.id.localeCompare(right.id))
+          .map((result) => [result.id, measurementsOf(result)]),
+      ).toStrictEqual([expectedOf("concat/join"), expectedOf("concat/loop")]);
+    });
+
     it.each([
       { repetitions: 3, medians: { "concat/join": 40, "concat/loop": 30 } },
       { repetitions: 4, medians: { "concat/join": 30, "concat/loop": 45 } },
     ])(
-      "gives each contender one measurement per repetition in run order, its median the median of theirs, over $repetitions repetitions",
+      "gives each contender the median of its repetitions' medians over $repetitions repetitions",
       async ({ repetitions, medians }) => {
         const byRepetition: Record<string, number[]> = {
           "concat/join": [50, 10, 40, 20],
@@ -89,34 +122,20 @@ describe("run", () => {
           return measuredOutcome(byRepetition[request.id]?.[call] ?? 0);
         };
 
-        const { report, started } = await runCases(
+        const { report } = await runCases(
           [JOIN, LOOP],
           { contestRepetitionCount: repetitions },
           answer,
         );
 
-        const expectedOf = (id: "concat/join" | "concat/loop"): unknown[] => {
-          const orders = started.flatMap((startedId, index) =>
-            startedId === id ? [(index % 2) + 1] : [],
-          );
-          const measurements = orders.map((order, repetition) => [
-            repetition + 1,
-            order,
-            byRepetition[id]?.[repetition],
-          ]);
-          return [id, "concat", id.slice("concat/".length), nsPerCall(medians[id]), measurements];
-        };
         expect(
           report.results
             .toSorted((left, right) => left.id.localeCompare(right.id))
-            .map((result) => [
-              result.id,
-              result.name,
-              result.contender,
-              result.time,
-              measurementsOf(result),
-            ]),
-        ).toStrictEqual([expectedOf("concat/join"), expectedOf("concat/loop")]);
+            .map((result) => [result.id, result.name, result.contender, result.time]),
+        ).toStrictEqual([
+          ["concat/join", "concat", "join", nsPerCall(medians["concat/join"])],
+          ["concat/loop", "concat", "loop", nsPerCall(medians["concat/loop"])],
+        ]);
       },
     );
 

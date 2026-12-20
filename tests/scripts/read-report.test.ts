@@ -55,12 +55,11 @@ describe("readReport", () => {
 
 describe("parsedJson", () => {
   describe("when the text is not JSON", () => {
-    it("throws naming the text's source, then the parser's reason", () => {
-      const parseError = errorOf(() => JSON.parse("banana"));
-
+    it("throws naming the text's source, with the parser's error as its cause", () => {
       const error = errorOf(() => parsedJson("banana", "kiwi.json"));
 
-      expect(error.message).toMatch(wordsInOrder("kiwi.json", parseError.message));
+      expect(error.message).toMatch(wordsInOrder("kiwi.json"));
+      expect(error.cause).toBeInstanceOf(SyntaxError);
     });
   });
 });

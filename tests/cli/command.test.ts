@@ -244,7 +244,7 @@ describe("main", () => {
   });
 
   describe("when --help is given", () => {
-    it("succeeds with the usage on stdout for --help", async () => {
+    it("exits 0 with output on stdout and nothing on stderr", async () => {
       const dir = workspace();
 
       const { code, stdout, stderr } = await command(dir, ["--help"], {

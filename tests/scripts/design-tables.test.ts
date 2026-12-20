@@ -1,13 +1,13 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import type { RunEnd } from "../../scripts/command-run.js";
 import { generateTables } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
-import { temporaryProject } from "../temporary-dir.js";
+import { temporaryProject, textAt } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
+
+/** The prefix of each test project directory. */
+const PREFIX = "design-tables-";
 
 const REPORTS = "scripts/design/reports";
 
@@ -45,11 +45,6 @@ function fakeRunner(end: RunEnd, stdout: string): { run: RunCommand; calls: Call
   return { run, calls };
 }
 
-/** A fresh directory holding each of `files`, removed when the test ends. */
-function createProject(files: Readonly<Record<string, string>>): string {
-  return temporaryProject("design-tables-", files);
-}
-
 /** Generates `tables` under `root` with `run`, returning the status and every printed line. */
 function generate(
   root: string,
@@ -67,27 +62,22 @@ function generate(
   return { status, printed };
 }
 
-/** The UTF-8 text of `path` under `root`. */
-function read(root: string, path: string): string {
-  return readFileSync(join(root, path), "utf8");
-}
-
 describe("generateTables", () => {
   describe("when every set a table reads exists", () => {
     it("writes the command's output to <script>-<set>-<table>.txt", () => {
-      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(EXITED_0, "the windows table\n");
 
       const { status } = generate(root, [WINDOWS], run);
 
-      expect({ status, output: read(root, WINDOWS_OUTPUT) }).toStrictEqual({
+      expect({ status, output: textAt(root, WINDOWS_OUTPUT) }).toStrictEqual({
         status: 0,
         output: "the windows table\n",
       });
     });
 
     it("runs a TypeScript script under node with tsx from the root, on the set's reports in order, asking for the table", () => {
-      const root = createProject({
+      const root = temporaryProject(PREFIX, {
         [`${REPORTS}/aa-runner/b.json.gz`]: "",
         [`${REPORTS}/aa-runner/a.json.gz`]: "",
         [`${REPORTS}/aa-runner/a.header.txt`]: "",
@@ -115,7 +105,7 @@ describe("generateTables", () => {
     });
 
     it("runs a Python script with uv on the locked environment, passing a set's directory or a path inside it", () => {
-      const root = createProject({
+      const root = temporaryProject(PREFIX, {
         [`${REPORTS}/empty-body-ratio-decision/m2-light/node-sorting.jsonl`]: "",
       });
       const table: DesignTable = {
@@ -154,7 +144,9 @@ describe("generateTables", () => {
   describe("when a table's output file exists and a set it reads is missing", () => {
     it("returns 2 naming the set, without running it", () => {
       const table: DesignTable = { ...WINDOWS, name: "kiwi" };
-      const root = createProject({ [`${TABLES}/analyze-aa-kiwi-windows.txt`]: "kept\n" });
+      const root = temporaryProject(PREFIX, {
+        [`${TABLES}/analyze-aa-kiwi-windows.txt`]: "kept\n",
+      });
       const { run, calls } = fakeRunner(EXITED_0, "");
 
       const { status, printed } = generate(root, [table], run);
@@ -169,7 +161,7 @@ describe("generateTables", () => {
 
   describe("when one set a table reads exists, another is missing and it has no output file", () => {
     it("returns 0 naming the table as not yet measured, without running it", () => {
-      const root = createProject({ [`${REPORTS}/aa-m2-light-1/a.json.gz`]: "" });
+      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-m2-light-1/a.json.gz`]: "" });
       const table: DesignTable = {
         script: "scripts/design/contests/analyze-aa.ts",
         args: [{ reportsOf: "aa-m2-light-1" }, { reportsOf: "aa-m2-light-2" }],
@@ -190,7 +182,7 @@ describe("generateTables", () => {
 
   describe("when a table's command exits non-zero", () => {
     it("returns 2 naming the script, the set and the table", () => {
-      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(EXITED_2, "half a table\n");
 
       const { status, printed } = generate(root, [WINDOWS], run);
@@ -202,7 +194,7 @@ describe("generateTables", () => {
     });
 
     it("leaves the table's file as it was", () => {
-      const root = createProject({
+      const root = temporaryProject(PREFIX, {
         [`${REPORTS}/aa-runner/a.json.gz`]: "",
         [WINDOWS_OUTPUT]: "kept\n",
       });
@@ -210,14 +202,14 @@ describe("generateTables", () => {
 
       generate(root, [WINDOWS], run);
 
-      expect(read(root, WINDOWS_OUTPUT)).toBe("kept\n");
+      expect(textAt(root, WINDOWS_OUTPUT)).toBe("kept\n");
     });
   });
 
   describe("when a table fails before a later one", () => {
     /** Generates a failing cells table, then the windows table, in a fresh project. */
     function failingThenWindows(): { root: string; status: number } {
-      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const failing: DesignTable = { ...WINDOWS, table: "cells" };
       const run: RunCommand = (_command, args) => ({
         ...(args.includes("cells") ? EXITED_2 : EXITED_0),
@@ -236,13 +228,13 @@ describe("generateTables", () => {
     it("still writes the later one", () => {
       const { root } = failingThenWindows();
 
-      expect(read(root, WINDOWS_OUTPUT)).toBe("the windows table\n");
+      expect(textAt(root, WINDOWS_OUTPUT)).toBe("the windows table\n");
     });
   });
 
   describe("when a signal ends a table's command", () => {
     it("returns 2 naming the table's script and the signal", () => {
-      const root = createProject({ [`${REPORTS}/aa-runner/a.json.gz`]: "" });
+      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner({ status: null, signal: "SIGKILL" }, "half a table\n");
 
       const { status, printed } = generate(root, [WINDOWS], run);

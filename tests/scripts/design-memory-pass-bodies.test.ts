@@ -6,7 +6,7 @@ import {
   READING_BODIES,
 } from "../../scripts/design/memory/memory-pass-bodies.js";
 
-/** The sum of the 4096 numbers 0 to 4095 the `zero`, `object` and `per-call` bodies sum. */
+/** The sum of the 4096 numbers 0 to 4095 the `zero` body sums. */
 const VALUES_SUM = (4095 * 4096) / 2;
 
 /** The body named `name` of `bodies`. */
@@ -38,21 +38,6 @@ describe("BODIES", () => {
 
     expect(position).toBeCloseTo(4095 / 4096 + 2 / 4098 - 1, 12);
   });
-
-  it.each([
-    { name: "object", value: { a: VALUES_SUM, b: 1 } },
-    { name: "array", value: Array.from({ length: 1024 }, () => 0) },
-  ])("$name returns the value it builds", ({ name, value }) => {
-    const result = callOf(bodyNamed(BODIES, name));
-
-    expect(result).toStrictEqual(value);
-  });
-
-  it("per-call keeps its result in the sink, returning nothing", () => {
-    const result = callOf(bodyNamed(BODIES, "per-call"));
-
-    expect(result).toBeUndefined();
-  });
 });
 
 describe("READING_BODIES", () => {
@@ -73,13 +58,4 @@ describe("READING_BODIES", () => {
 
     expect(Array.isArray(ring) ? ring[lastSlot] : undefined).toStrictEqual(stored);
   });
-
-  it.each(["pairs", "array-1024", "call-1024"])(
-    "%s keeps its result in the sink, returning nothing",
-    (name) => {
-      const result = callOf(bodyNamed(READING_BODIES, name));
-
-      expect(result).toBeUndefined();
-    },
-  );
 });

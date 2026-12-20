@@ -64,10 +64,7 @@ describe("checkCoverageFresh", () => {
   describe("when only Python bytecode under tests/ is newer than the coverage report", () => {
     it("returns without throwing", () => {
       const dir = createProject(
-        {
-          "tests/scripts/test_stats.py": OLDER,
-          "tests/scripts/__pycache__/test_stats.pyc": COVERAGE_MTIME + 100,
-        },
+        { "tests/scripts/__pycache__/test_stats.pyc": COVERAGE_MTIME + 100 },
         COVERAGE_MTIME,
       );
 
@@ -130,13 +127,7 @@ describe("checkCoverageFresh", () => {
   describe("when a Python test source is newer than the coverage report", () => {
     it("throws naming the source", () => {
       const source = "tests/scripts/test_stats.py";
-      const dir = createProject(
-        {
-          [source]: COVERAGE_MTIME + 100,
-          "tests/scripts/__pycache__/test_stats.pyc": OLDER,
-        },
-        COVERAGE_MTIME,
-      );
+      const dir = createProject({ [source]: COVERAGE_MTIME + 100 }, COVERAGE_MTIME);
 
       const check = (): void => {
         checkCoverageFresh(dir);

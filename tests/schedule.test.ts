@@ -134,12 +134,16 @@ describe("startEach", () => {
       ]);
     });
 
-    it("runs 12 repetitions for 8 contenders when contestRepetitionCount is not given", async () => {
-      const cases = Array.from({ length: 8 }, (_, index) => contender(`c${String(index)}`));
+    describe("when contestRepetitionCount is not given", () => {
+      it("runs 12 repetitions for 8 contenders", async () => {
+        const cases = Array.from({ length: 8 }, (_, index) => contender(`c${String(index)}`));
 
-      const { started } = await schedule(cases);
+        const { started } = await schedule(cases);
 
-      expect(cases.map(({ id }) => startsOf(started, id))).toStrictEqual(Array<number>(8).fill(12));
+        expect(cases.map(({ id }) => startsOf(started, id))).toStrictEqual(
+          Array<number>(8).fill(12),
+        );
+      });
     });
   });
 

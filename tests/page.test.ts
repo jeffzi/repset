@@ -4,10 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChildRequest } from "../src/child-protocol.js";
 import { answerPage } from "../src/page.js";
-import { measureRequest } from "./fake-children.js";
+import { errorMatching, measureRequest } from "./fake-children.js";
 import { calls, useCallList } from "./fake-memory-probe.js";
 import { childFixture, pageFixture } from "./fixture-path.js";
-import { enabledGc } from "./garbage-collector.js";
 
 /** Answers `request` as the page does, importing its file by its `file:` URL. */
 async function answered(request: ChildRequest): ReturnType<typeof answerPage> {
@@ -43,17 +42,15 @@ describe("answerPage", () => {
       expect({ result, calls: calls() }).toStrictEqual({
         result: {
           status: "failed",
-          error: { phase: "child", message: expect.any(String), stack: null, teardownError: null },
+          error: errorMatching("child", expect.any(String)),
         },
         calls: [],
       });
     });
   });
 
-  describe("when the page is cross-origin isolated", () => {
+  describe("when the page reports a value nothing caught", () => {
     beforeEach(() => {
-      vi.stubGlobal("crossOriginIsolated", true);
-      vi.stubGlobal("gc", enabledGc());
       stubEventTarget();
     });
 
@@ -67,12 +64,7 @@ describe("answerPage", () => {
 
         expect(result).toStrictEqual({
           status: "failed",
-          error: {
-            phase: "child",
-            message: expect.stringContaining(message),
-            stack: null,
-            teardownError: null,
-          },
+          error: errorMatching("child", expect.stringContaining(message)),
         });
       },
     );
@@ -80,7 +72,10 @@ describe("answerPage", () => {
     it("keeps the phase and message of a case that failed on its own", async () => {
       const result = await answered({ mode: "once", file: pageFixture("events.ts"), id: "fn" });
 
-      expect(result).toMatchObject({ status: "failed", error: { phase: "fn", message: "kiwi" } });
+      expect(result).toStrictEqual({
+        status: "failed",
+        error: { phase: "fn", message: "kiwi", stack: expect.any(String), teardownError: null },
+      });
     });
   });
 });

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -30,6 +30,11 @@ export function temporaryProject(prefix: string, files: Readonly<Record<string, 
     writeFileSync(target, content);
   }
   return dir;
+}
+
+/** The UTF-8 text of `path` under `dir`. */
+export function textAt(dir: string, path: string): string {
+  return readFileSync(join(dir, path), "utf8");
 }
 
 /** A fresh directory named from `prefix`, created before the suite's tests and removed after them. */

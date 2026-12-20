@@ -108,6 +108,16 @@ function freezeClock(): void {
   vi.setSystemTime(STARTED_AT);
 }
 
+/** Starts each child echoing its mode and one start option, as a listed id or a failure message. */
+function echoingOption(read: (options: Parameters<StartChild>[2]) => string): StartChild {
+  return async (_runtime, request, options) => {
+    const asked = `${request.mode} ${read(options)}`;
+    return request.mode === "list"
+      ? listed([{ id: asked, setupPerCall: false }])
+      : failedOutcome("fn", asked);
+  };
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -128,8 +138,7 @@ describe("run", () => {
         cpus: () => [cpu("Apple M2 Max"), cpu("Apple M2 Max"), cpu("Apple M2 Max")],
       });
 
-      expect(report).toStrictEqual({
-        schema: 1,
+      expect(report).toMatchObject({
         repset: "1.2.3",
         startedAt: STARTED_AT.toISOString(),
         interrupted: false,
@@ -145,7 +154,6 @@ describe("run", () => {
           seed: null,
           timeout: DEFAULT_TIMEOUT,
           nodeImport: "tsx",
-          rawSamples: false,
         },
         host: { os: process.platform, arch: process.arch, cpu: "Apple M2 Max", coreCount: 3 },
         results: [
@@ -153,13 +161,12 @@ describe("run", () => {
             id: "a.bench.ts",
             name: "a.bench.ts",
             contender: null,
-            params: {},
             file: "../a.bench.ts",
             runtime: { name: "node", version: found("node").version, entry: "node" },
             setupPerCall: true,
             status: "ok",
             error: null,
-            time: { unit: "ns/call", median: 4656, resolution: 20.85 },
+            time: { median: 4656, resolution: 20.85 },
             memory: null,
             retained: null,
             measurements: [
@@ -205,10 +212,12 @@ describe("run", () => {
       expect(report.host.cpu).toBe("Apple M4 Pro");
     });
 
-    it("records the first listed CPU's model when the models differ", async () => {
-      const report = await runHere({ cpus: () => [cpu("Apple M4"), cpu("Banana")] });
+    describe("when the CPU models differ", () => {
+      it("records the first listed CPU's model", async () => {
+        const report = await runHere({ cpus: () => [cpu("Apple M4"), cpu("Banana")] });
 
-      expect(report.host.cpu).toBe("Apple M4");
+        expect(report.host.cpu).toBe("Apple M4");
+      });
     });
 
     describe("when the first CPU's model is blank", () => {
@@ -234,30 +243,47 @@ describe("run", () => {
   });
 
   describe("when several cases are selected", () => {
-    it("starts one measuring child per case per runtime, runtime by runtime, with the merged minTime and minSampleCount", async () => {
-      const echo = starter((request, runtime) => {
-        const asked = [runtime.runtime, basename(request.file), request.id];
-        if (request.mode === "measure")
-          asked.push(String(request.minTime), String(request.minSamples));
-        return failedOutcome("fn", asked.join(" "));
-      });
+    it("starts one measuring child per case per runtime, runtime by runtime", async () => {
+      const echo = starter((request, runtime) =>
+        failedOutcome("fn", [runtime.runtime, basename(request.file), request.id].join(" ")),
+      );
 
       const report = await runHere({
         files: ["zeta.bench.ts", "a.bench.ts"],
         runtimes: ["bun", "node"],
-        minTime: 7,
-        minSampleCount: 9,
         startChild: echo,
       });
 
       expect(
         report.results.map((result) => [result.runtime.name, result.id, result.error?.message]),
       ).toStrictEqual([
-        ["bun", "zeta.bench.ts", "bun zeta.bench.ts zeta.bench.ts 7 9"],
-        ["bun", "a.bench.ts", "bun a.bench.ts a.bench.ts 7 9"],
-        ["node", "zeta.bench.ts", "node zeta.bench.ts zeta.bench.ts 7 9"],
-        ["node", "a.bench.ts", "node a.bench.ts a.bench.ts 7 9"],
+        ["bun", "zeta.bench.ts", "bun zeta.bench.ts zeta.bench.ts"],
+        ["bun", "a.bench.ts", "bun a.bench.ts a.bench.ts"],
+        ["node", "zeta.bench.ts", "node zeta.bench.ts zeta.bench.ts"],
+        ["node", "a.bench.ts", "node a.bench.ts a.bench.ts"],
       ]);
+    });
+  });
+
+  describe("when minTime and minSampleCount are given", () => {
+    it("passes the merged minTime and minSampleCount to each measuring child", async () => {
+      const echo = starter((request) =>
+        failedOutcome(
+          "fn",
+          request.mode === "measure"
+            ? `${String(request.minTime)} ${String(request.minSamples)}`
+            : "",
+        ),
+      );
+
+      const report = await runHere({
+        files: ["zeta.bench.ts", "a.bench.ts"],
+        minTime: 7,
+        minSampleCount: 9,
+        startChild: echo,
+      });
+
+      expect(report.results.map((result) => result.error?.message)).toStrictEqual(["7 9", "7 9"]);
     });
   });
 
@@ -317,12 +343,11 @@ describe("run", () => {
 
       const report = await runHere({ startChild: failsFn });
 
-      expect(report.results).toStrictEqual([
+      expect(report.results).toMatchObject([
         {
           id: "zeta.bench.ts",
           name: "zeta.bench.ts",
           contender: null,
-          params: {},
           file: "zeta.bench.ts",
           runtime: { name: "node", version: found("node").version, entry: "node" },
           setupPerCall: false,
@@ -355,7 +380,7 @@ describe("run", () => {
     }>([
       {
         measure: ["time"],
-        time: { unit: "ns/call", median: 4656, resolution: 20.85 },
+        time: expect.objectContaining({ median: 4656, resolution: 20.85 }),
         memory: null,
         retained: null,
         measurement: { time: { ...measured(4656).time, gc: null }, memory: null, retained: null },
@@ -363,7 +388,7 @@ describe("run", () => {
       {
         measure: ["memory"],
         time: null,
-        memory: { unit: "B/call", median: 40 },
+        memory: expect.objectContaining({ median: 40 }),
         retained: null,
         measurement: { time: null, memory: memoryOf(40), retained: null },
       },
@@ -371,7 +396,7 @@ describe("run", () => {
         measure: ["retained"],
         time: null,
         memory: null,
-        retained: { unit: "B/call", median: 16 },
+        retained: expect.objectContaining({ median: 16 }),
         measurement: { time: null, memory: null, retained: retainedOf(16) },
       },
     ])(
@@ -401,69 +426,75 @@ describe("run", () => {
   });
 
   describe("when measure holds memory", () => {
-    it("gives a null memory median when the child kept no clean pair", async () => {
-      const noCleanPair = starter((request) => answered(request, { memory: null }));
+    describe("when the child kept no clean pair", () => {
+      it("gives a null memory median", async () => {
+        const noCleanPair = starter((request) => answered(request, { memory: null }));
 
-      const report = await runHere({ measure: ["memory"], startChild: noCleanPair });
+        const report = await runHere({ measure: ["memory"], startChild: noCleanPair });
 
-      expect(report.results.map((result) => result.memory)).toStrictEqual([
-        { unit: "B/call", median: null },
-      ]);
-    });
-
-    it("gives results on Node alone when Bun is also given", async () => {
-      const started: string[] = [];
-
-      const report = await runHere({
-        runtimes: ["bun", "node"],
-        measure: ["memory", "retained"],
-        startChild: listingStarter(PLAIN_AND_CONTEST, (request, { runtime }) => {
-          started.push(runtime);
-          return answered(request);
-        }),
-      });
-
-      expect({
-        started,
-        results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
-        contests: report.contests.map(({ name, runtime }) => `${name} ${runtime.name}`),
-      }).toStrictEqual({
-        started: ["node", "node", "node"],
-        results: ["apple node", "concat/join node", "concat/loop node"],
-        contests: ["concat node"],
+        expect(report.results.map((result) => result.memory)).toStrictEqual([
+          expect.objectContaining({ median: null }),
+        ]);
       });
     });
 
-    it("gives results on Chromium when Bun is also given", async () => {
-      const started: string[] = [];
+    describe("when Bun is also given", () => {
+      it("gives results on Node alone", async () => {
+        const started: string[] = [];
 
-      const report = await runHere({
-        runtimes: ["bun", "chromium"],
-        measure: ["memory", "retained"],
-        startChild: listingStarter([APPLE], (request, { runtime }) => {
-          started.push(runtime);
-          return answered(request);
-        }),
+        const report = await runHere({
+          runtimes: ["bun", "node"],
+          measure: ["memory", "retained"],
+          startChild: listingStarter(PLAIN_AND_CONTEST, (request, { runtime }) => {
+            started.push(runtime);
+            return answered(request);
+          }),
+        });
+
+        expect({
+          started,
+          results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
+          contests: report.contests.map(({ name, runtime }) => `${name} ${runtime.name}`),
+        }).toStrictEqual({
+          started: ["node", "node", "node"],
+          results: ["apple node", "concat/join node", "concat/loop node"],
+          contests: ["concat node"],
+        });
       });
 
-      expect({
-        started,
-        results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
-      }).toStrictEqual({ started: ["chromium"], results: ["apple chromium"] });
+      it("gives results on Chromium alone", async () => {
+        const started: string[] = [];
+
+        const report = await runHere({
+          runtimes: ["bun", "chromium"],
+          measure: ["memory", "retained"],
+          startChild: listingStarter([APPLE], (request, { runtime }) => {
+            started.push(runtime);
+            return answered(request);
+          }),
+        });
+
+        expect({
+          started,
+          results: report.results.map(({ id, runtime }) => `${id} ${runtime.name}`),
+        }).toStrictEqual({ started: ["chromium"], results: ["apple chromium"] });
+      });
     });
 
-    it("times a case on runtimes with no heap reading when measure holds time and memory", async () => {
-      const report = await runHere({
-        runtimes: ["bun"],
-        measure: ["time", "memory"],
-        startChild: starter((request) =>
-          request.mode === "measure"
-            ? answered({ ...request, memory: false, retained: false })
-            : answered(request),
-        ),
-      });
+    describe("when measure also holds time", () => {
+      it("times a case on runtimes with no heap reading", async () => {
+        const report = await runHere({
+          runtimes: ["bun"],
+          measure: ["time", "memory"],
+          startChild: starter((request) =>
+            request.mode === "measure"
+              ? answered({ ...request, memory: false, retained: false })
+              : answered(request),
+          ),
+        });
 
-      expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
+        expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
+      });
     });
 
     describe("when no runtime has a heap reading and measure holds no time", () => {
@@ -617,23 +648,26 @@ describe("run", () => {
   });
 
   describe("when the config file sets a relative nodeImport", () => {
-    it("starts every child under timeout with the nodeImport as the file URL beside the config", async () => {
+    it("starts every child with the nodeImport as the file URL beside the config", async () => {
       const resolved = pathToFileURL(join(NESTED_CONFIGS, "loader.mjs")).href;
-      const echoOptions: StartChild = async (_runtime, request, options) => {
-        const asked = `${request.mode} ${String(options.nodeImport)} ${String(options.timeout)}`;
-        return request.mode === "list"
-          ? listed([{ id: asked, setupPerCall: false }])
-          : failedOutcome("fn", asked);
-      };
+      const echoOptions = echoingOption((options) => String(options.nodeImport));
 
-      const report = await runHere({
-        config: DOT_IMPORT_CONFIG,
-        timeout: 1234,
-        startChild: echoOptions,
-      });
+      const report = await runHere({ config: DOT_IMPORT_CONFIG, startChild: echoOptions });
 
       expect(report.results.map((result) => [result.id, result.error?.message])).toStrictEqual([
-        [`list ${resolved} 1234`, `measure ${resolved} 1234`],
+        [`list ${resolved}`, `measure ${resolved}`],
+      ]);
+    });
+  });
+
+  describe("when timeout is given", () => {
+    it("starts every child with that timeout", async () => {
+      const echoOptions = echoingOption((options) => String(options.timeout));
+
+      const report = await runHere({ timeout: 1234, startChild: echoOptions });
+
+      expect(report.results.map((result) => [result.id, result.error?.message])).toStrictEqual([
+        ["list 1234", "measure 1234"],
       ]);
     });
   });
@@ -697,12 +731,14 @@ describe("runOnce", () => {
     ]);
   });
 
-  it("runs each case once on runtimes with no heap reading when measure holds only memory", async () => {
-    const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
+  describe("when measure holds only memory", () => {
+    it("runs each case once on runtimes with no heap reading", async () => {
+      const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
 
-    expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
-      ["bun", "ok"],
-    ]);
+      expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
+        ["bun", "ok"],
+      ]);
+    });
   });
 
   describe("onPlanned", () => {

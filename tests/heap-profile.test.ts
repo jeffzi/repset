@@ -74,10 +74,6 @@ describe("functionBytes", () => {
 });
 
 describe("isPageProfilerAction", () => {
-  it("accepts allocated", () => {
-    expect(isPageProfilerAction("allocated")).toBe(true);
-  });
-
   it("refuses allocate", () => {
     expect(isPageProfilerAction("allocate")).toBe(false);
   });

@@ -87,16 +87,20 @@ function expectRelativelyClose(actual: number, expected: number): void {
 }
 
 describe("signedRankP", () => {
-  it("gives 1 when no difference is nonzero", () => {
-    const p = signedRankP([0, 0]);
+  describe("when no difference is nonzero", () => {
+    it("gives 1", () => {
+      const p = signedRankP([0, 0]);
 
-    expect(p).toBe(1);
+      expect(p).toBe(1);
+    });
   });
 
-  it("caps p at 1 when both tails of a central rank sum exceed half", () => {
-    const p = signedRankP([1, 2, -3]);
+  describe("when both tails of a central rank sum exceed half", () => {
+    it("caps p at 1", () => {
+      const p = signedRankP([1, 2, -3]);
 
-    expect(p).toBe(1);
+      expect(p).toBe(1);
+    });
   });
 
   it("gives equal magnitudes their average rank", () => {
@@ -136,11 +140,13 @@ describe("hodgesLehmann", () => {
 });
 
 describe("signedRankInterval", () => {
-  it("throws a RangeError naming the level and the count when too few differences reach it", () => {
-    const error = errorOf(() => signedRankInterval([0.1, 0.2], 0.95));
+  describe("when too few differences reach the level", () => {
+    it("throws a RangeError naming the level and the count", () => {
+      const error = errorOf(() => signedRankInterval([0.1, 0.2], 0.95));
 
-    expect(error).toBeInstanceOf(RangeError);
-    expect(error.message).toMatch(wordsInOrder(0.95, 2));
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder(0.95, 2));
+    });
   });
 
   it.each(INTERVALS.filter(({ name }) => name !== "ties, n = 10" && name !== "untied, n = 54"))(

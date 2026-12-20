@@ -406,9 +406,10 @@ describe("runSeries", () => {
 
     describe("when --out holds no started series", () => {
       it("returns 2 naming the directory before any run", async () => {
+        const root = builtProject();
         const out = temporaryDir(RUN_DIR_PREFIX);
 
-        const series = await resumed(builtProject(), ["banana.bench.ts", "--out", out]);
+        const series = await resumed(root, ["banana.bench.ts", "--out", out]);
 
         expect({
           status: series.status,
@@ -489,7 +490,9 @@ describe("startArgsOf", () => {
     { given: ["--out=kiwi", "--runs", "2"], inline: true, kept: ["--runs", "2"] },
     { given: ["--out=kiwi", "--runs", "2"], inline: false, kept: ["--out=kiwi", "--runs", "2"] },
   ])("keeps $kept of $given when inline values are read is $inline", ({ given, inline, kept }) => {
-    expect(startArgsOf(given, START_ONLY, inline)).toStrictEqual(kept);
+    const args = startArgsOf(given, START_ONLY, inline);
+
+    expect(args).toStrictEqual(kept);
   });
 });
 
@@ -498,6 +501,8 @@ describe("loadText", () => {
     { load: 2.996, text: "2.99" },
     { load: 2.3, text: "2.30" },
   ])("prints $load as $text, never above the load it reads", ({ load, text }) => {
-    expect(loadText(load)).toBe(text);
+    const printed = loadText(load);
+
+    expect(printed).toBe(text);
   });
 });

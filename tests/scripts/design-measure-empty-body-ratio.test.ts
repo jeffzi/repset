@@ -3,10 +3,9 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CalibrationError } from "../../dist/measure/sampler.js";
 import { REJECTED_DIR } from "../../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../../scripts/design/contests/busy-workers.js";
-import { failureOf, sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
+import { sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
 import {
   runBuiltProcess,
   runEmptyBodyRatio,
@@ -115,15 +114,19 @@ describe("runEmptyBodyRatio", () => {
   it("runs one process per body and runtime each round", async () => {
     const run = await ratioRun(["--rounds", "2"]);
 
-    const rounds = [1, 2].map((round) =>
-      run.processes.filter((process) => process.round === round),
+    const [first = [], second = []] = [1, 2].map((round) =>
+      run.processes
+        .filter((process) => process.round === round)
+        .map(({ runtime, body }) => `${runtime} ${body}`)
+        .toSorted(),
     );
-    expect({
-      processes: rounds.map((processes) => processes.length),
-      distinct: rounds.map(
-        (processes) => new Set(processes.map(({ runtime, body }) => `${runtime} ${body}`)).size,
-      ),
-    }).toStrictEqual({ processes: [2 * BODIES, 2 * BODIES], distinct: [2 * BODIES, 2 * BODIES] });
+    const runtimes = new Set(run.processes.map(({ runtime }) => runtime)).size;
+    const bodies = new Set(run.processes.map(({ body }) => body)).size;
+    expect({ processes: first.length, distinct: new Set(first).size, second }).toStrictEqual({
+      processes: runtimes * bodies,
+      distinct: runtimes * bodies,
+      second: first,
+    });
   });
 
   describe("--out", () => {
@@ -272,7 +275,7 @@ describe("runEmptyBodyRatio", () => {
   });
 
   describe("--load", () => {
-    /** Runs the ratio rounds with `--load 2`, returning each process, worker start and stop in order. */
+    /** Runs the ratio rounds with `--load 2`, returning each process and worker start in order. */
     async function loadedEvents(): Promise<string[]> {
       const events: string[] = [];
       await ratioRun([...NODE_ROUNDS, "--load", "2"], {
@@ -284,10 +287,7 @@ describe("runEmptyBodyRatio", () => {
           events.push(`start ${count}`);
           return Promise.resolve({
             processIds: [],
-            stop: () => {
-              events.push("stop");
-              return Promise.resolve();
-            },
+            stop: () => Promise.resolve(),
           });
         },
       });
@@ -306,26 +306,22 @@ describe("runEmptyBodyRatio", () => {
 });
 
 describe("runBuiltProcess", () => {
-  it(
-    "reads a body the empty-body check would reject, with the clock step in nanoseconds",
-    { timeout: SPAWN_TIMEOUT_MS },
-    async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+  it("reads a body the empty-body check would reject", { timeout: SPAWN_TIMEOUT_MS }, async () => {
+    const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
 
-      const end = await runBuiltProcess({
-        round: 1,
-        runtime: "node",
-        body: "nothing",
-        readingPath,
-      });
+    const end = await runBuiltProcess({ round: 1, runtime: "node", body: "nothing", readingPath });
 
-      const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
-      expect({
-        end,
-        clockStep: isNanosecondStep(property(reading, "clockStepNs")),
-      }).toStrictEqual({ end: { status: 0, signal: null }, clockStep: true });
-    },
-  );
+    expect(end).toStrictEqual({ status: 0, signal: null });
+  });
+
+  it("writes the clock step in nanoseconds", { timeout: SPAWN_TIMEOUT_MS }, async () => {
+    const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+
+    await runBuiltProcess({ round: 1, runtime: "node", body: "nothing", readingPath });
+
+    const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
+    expect(isNanosecondStep(property(reading, "clockStepNs"))).toBe(true);
+  });
 
   it(
     "times a per-call body and its empty run one clock pair per call",
@@ -354,14 +350,6 @@ describe("sideOf", () => {
     const { sd } = sideOf(spansMs, 3, 2);
 
     expect(sd).toBeCloseTo(1000, 6);
-  });
-});
-
-describe("failureOf", () => {
-  it("files a CalibrationError under calibration", () => {
-    const failure = failureOf(new CalibrationError("banana"));
-
-    expect(failure).toBe("calibration: banana");
   });
 });
 

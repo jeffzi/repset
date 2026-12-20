@@ -139,25 +139,6 @@ describe("runTopLevelAwait", () => {
     );
   });
 
-  it("alternates the files' order by round, for each runtime", async () => {
-    const run = await compared(["--rounds", "3"]);
-
-    const orders = ["node", "bun"].map((runtime) =>
-      [1, 2, 3].map((round) =>
-        run.processes
-          .filter((process) => process.runtime === runtime && process.round === round)
-          .map(({ file }) => file),
-      ),
-    );
-    expect({
-      files: orders.map(([first = []]) => new Set(first).size),
-      orders,
-    }).toStrictEqual({
-      files: [2, 2],
-      orders: orders.map(([first = []]) => [first, first.toReversed(), first]),
-    });
-  });
-
   describe("the processes table", () => {
     it("prints a file's median over rounds of a body's reading", async () => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });

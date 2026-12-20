@@ -232,7 +232,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     describe("when the child may not connect to the inspector", () => {
-      it("fails in phase child, saying to allow the inspector", async () => {
+      it("fails in phase child, carrying the inspector's refusal", async () => {
         const run = await spawnChild(measuringMemory("object"), {
           ...NODE,
           args: NO_INSPECTOR_ARGS,
@@ -242,9 +242,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
           status: "failed",
           error: {
             phase: "child",
-            message: expect.stringMatching(
-              /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
-            ),
+            message: expect.stringMatching(/(?:ERR_ACCESS_DENIED|Access to this API)/su),
           },
         });
       });

@@ -195,28 +195,34 @@ describe("requireHeapReadings", () => {
   const BYTES = { unit: "B/call", median: 40 } as const;
   const BOTH = { ...measured("apple", "node", null, BYTES), retained: BYTES };
 
-  it("names the run and the one reading a result lacks", () => {
-    const error = errorOf(() => {
-      requireHeapReadings("apple", { ...BOTH, memory: null });
-    });
+  describe("when a result lacks one reading", () => {
+    it("throws naming the run and that reading", () => {
+      const error = errorOf(() => {
+        requireHeapReadings("apple", { ...BOTH, memory: null });
+      });
 
-    expect(error.message).toMatch(wordsInOrder("apple", "memory"));
-    expect(error.message).not.toContain("retained");
+      expect(error.message).toMatch(wordsInOrder("apple", "memory"));
+      expect(error.message).not.toContain("retained");
+    });
   });
 
-  it("names both readings a result lacks", () => {
-    const error = errorOf(() => {
-      requireHeapReadings("apple", { ...BOTH, memory: null, retained: null });
-    });
+  describe("when a result lacks both readings", () => {
+    it("throws naming both", () => {
+      const error = errorOf(() => {
+        requireHeapReadings("apple", { ...BOTH, memory: null, retained: null });
+      });
 
-    expect(error.message).toMatch(wordsInOrder("apple", "memory", "retained"));
+      expect(error.message).toMatch(wordsInOrder("apple", "memory", "retained"));
+    });
   });
 
-  it("accepts a result holding both readings", () => {
-    const check = (): void => {
-      requireHeapReadings("apple", BOTH);
-    };
+  describe("when a result holds both readings", () => {
+    it("accepts it", () => {
+      const check = (): void => {
+        requireHeapReadings("apple", BOTH);
+      };
 
-    expect(check).not.toThrow();
+      expect(check).not.toThrow();
+    });
   });
 });

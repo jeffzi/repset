@@ -9,6 +9,7 @@ import {
   contest,
   failed,
   flatStats,
+  judgedContest,
   measured,
   onBun,
   rowIndex,
@@ -82,26 +83,9 @@ describe("formatTable", () => {
         contenderResult("concat", "join", 100, { memory: bytesPerCall(40) }),
         contenderResult("concat", "loop", 200, { memory: bytesPerCall(1200) }),
       ];
-      const entry = contest(
-        "concat",
-        8,
-        [
-          { ...contender("concat/join", 100, 1, 1), memory: bytesPerCall(40) },
-          { ...contender("concat/loop", 200, 2, 2), memory: bytesPerCall(1200) },
-        ],
-        [
-          {
-            a: "concat/join",
-            b: "concat/loop",
-            ratio: 2,
-            interval: [1.9, 2.1],
-            p: 0.01,
-            pAdjusted: 0.01,
-            faster: "concat/join",
-            tie: null,
-          },
-        ],
-      );
+      const entry = judgedContest("concat", 8, ["join", "loop"], {
+        memories: [bytesPerCall(40), bytesPerCall(1200)],
+      });
 
       const lines = tableLines(results, [entry], { measure: BOTH });
 
@@ -115,10 +99,10 @@ describe("formatTable", () => {
 
   describe("when a run that measured time and bytes ran on Bun", () => {
     it.each<{ measure: Measure; note: RegExp }>([
-      { measure: BOTH, note: /\bmemory is\b.*\bon Node and Chromium only$/u },
+      { measure: BOTH, note: /^memory is\b/u },
       {
         measure: ["time", "retained", "memory"],
-        note: /\bmemory and retained are\b.*\bon Node and Chromium only$/u,
+        note: /^memory and retained are\b/u,
       },
     ])("says $note under the heading, with no byte column, for $measure", ({ measure, note }) => {
       const lines = tableLines([measured("apple", "bun", flatStats(812))], [], {

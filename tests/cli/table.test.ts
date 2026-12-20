@@ -729,14 +729,10 @@ describe("formatTable", () => {
 
         const lines = tableLines(results, [threeWayContest("parse", 9, ["repetitions", "timer"])]);
 
-        const notes = notesUnder(lines, "scan");
-        expect(notes).toHaveLength(2);
-        expect(notes).toStrictEqual(
-          expect.arrayContaining([
-            expect.stringMatching(notePattern("parse", ["regex", "split"], ["scan"], 18)),
-            expect.stringMatching(notePattern("parse", ["split", "scan"], ["regex"], null)),
-          ]),
-        );
+        expect(notesUnder(lines, "scan")).toStrictEqual([
+          expect.stringMatching(notePattern("parse", ["regex", "split"], ["scan"], 18)),
+          expect.stringMatching(notePattern("parse", ["split", "scan"], ["regex"], null)),
+        ]);
       });
     });
   });

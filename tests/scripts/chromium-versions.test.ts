@@ -11,6 +11,7 @@ import {
 } from "../../scripts/chromium-versions.js";
 import type { FetchJson } from "../../scripts/chromium-versions.js";
 import { chromiumListJson } from "../chromium-versions.js";
+import { span } from "../span.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -52,15 +53,10 @@ function milestoneEntry(milestone: number, shellPlatforms: readonly string[] = S
   };
 }
 
-/** Every whole milestone from `first` through `last`, both included. */
-function milestonesFrom(first: number, last: number): number[] {
-  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
-}
-
 /** Chrome for Testing's newest build of each milestone from 140 to 161, but for what `entries` replaces. */
 function builds(entries: Readonly<Record<number, unknown>> = {}): object {
   const milestones: Record<string, unknown> = Object.fromEntries(
-    milestonesFrom(140, 161).map((milestone) => [String(milestone), milestoneEntry(milestone)]),
+    span(140, 161).map((milestone) => [String(milestone), milestoneEntry(milestone)]),
   );
   for (const [milestone, entry] of Object.entries(entries)) {
     if (entry === undefined) {
@@ -111,7 +107,7 @@ function listIn(root: string): unknown {
 
 /** The entries a list of every milestone from `first` through `last` holds, whatever their builds. */
 function listing(first: number, last: number): unknown[] {
-  return milestonesFrom(first, last).map((milestone) => expect.objectContaining({ milestone }));
+  return span(first, last).map((milestone) => expect.objectContaining({ milestone }));
 }
 
 describe("updateChromiumVersions", () => {

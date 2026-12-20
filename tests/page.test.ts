@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChildRequest } from "../src/child-protocol.js";
 import { answerPage } from "../src/page.js";
@@ -27,10 +27,6 @@ function stubEventTarget(): void {
 }
 
 useCallList();
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe("answerPage", () => {
   describe("when the page is not cross-origin isolated", () => {

@@ -330,22 +330,24 @@ describe("runTopLevelAwait", () => {
     });
   });
 
-  it("runs with --resume only the rounds after the last accepted one", async () => {
-    const root = builtProject();
-    const out = temporaryDir(DIR_PREFIX);
-    await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
-      machine: { root },
-      fails: ({ round }) => round === 3,
-    });
+  describe("--resume", () => {
+    it("runs only the rounds after the last accepted one", async () => {
+      const root = builtProject();
+      const out = temporaryDir(DIR_PREFIX);
+      await compared([...SEVEN_ROUNDS, ...NODE, "--out", out], {
+        machine: { root },
+        fails: ({ round }) => round === 3,
+      });
 
-    const run = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out, "--resume"], {
-      machine: { root },
-    });
+      const run = await compared([...SEVEN_ROUNDS, ...NODE, "--out", out, "--resume"], {
+        machine: { root },
+      });
 
-    expect({
-      status: run.status,
-      rounds: [...new Set(run.processes.map(({ round }) => round))],
-    }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7] });
+      expect({
+        status: run.status,
+        rounds: [...new Set(run.processes.map(({ round }) => round))],
+      }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7] });
+    });
   });
 });
 

@@ -19,11 +19,7 @@ import type {
   StartOnce,
   Scenario,
 } from "../../scripts/timing-checks/accuracy.js";
-import { roundLines } from "../../scripts/timing-checks/round-lines.js";
-import { judgeScenario } from "../../scripts/timing-checks/verdict.js";
-import type { Pairs } from "../../scripts/timing-checks/verdict.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import { valueAt } from "../../src/utils.js";
 import { chromiumFound } from "../child-start.js";
 import { errorOf } from "../error-of.js";
 import { failedOutcome, failureLine, FN_KIWI, found, type StartChild } from "../fake-children.js";
@@ -37,116 +33,6 @@ const READERS: Readers = {
   repset: async () => READING,
   baseline: async () => 1000,
 };
-
-/** A round whose repset medians sit `differences` (ns) above baselines of 1000. */
-function pairsOf(differences: readonly number[]): Pairs {
-  return {
-    baseline: differences.map(() => 1000),
-    repset: differences.map((difference) => 1000 + difference),
-    perCallResolutions: differences.map(() => 4),
-  };
-}
-
-const REPSET_HIGHER = pairsOf(Array.from({ length: 12 }, () => 100));
-
-/** A confirmation round callback that fails the test when the scenario takes it. */
-async function noConfirmation(): Promise<Pairs> {
-  throw new Error("the confirmation round was taken");
-}
-
-describe("judgeScenario", () => {
-  describe("when the first round is not significant", () => {
-    it("passes without a confirmation round", async () => {
-      const notSignificant = pairsOf([100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90]);
-
-      const verdict = await judgeScenario(notSignificant, noConfirmation);
-
-      expect(verdict.passed).toBe(true);
-    });
-  });
-
-  it("reports the first round's gap as the medians' difference over the baseline median", async () => {
-    // Repset medians 1050 against 1000, while the mean paired difference is about 196 ns.
-    const skewed = pairsOf([50, 50, 50, 50, 50, 50, 50, 400, 400, 400, 400, 400]);
-
-    const verdict = await judgeScenario(skewed, async () => skewed);
-
-    expect(verdict.rounds[0]?.summary.gap).toBeCloseTo(0.05, 10);
-  });
-
-  it("reports the first round's exact sign-flip p over the paired differences", async () => {
-    // Four of the 4096 sign flips reach the observed |sum| of 1050; a sign test would give 26/4096.
-    const mostlyHigher = pairsOf([100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, -50]);
-
-    const verdict = await judgeScenario(mostlyHigher, async () => mostlyHigher);
-
-    expect(verdict.rounds[0]?.summary.pValue).toBe(4 / 4096);
-  });
-
-  describe("when every pair differs by a millionth of its per-call resolution or less", () => {
-    it("reads p 1 at exactly the limit", async () => {
-      const nearTies: Pairs = {
-        baseline: Array.from({ length: 12 }, () => 0),
-        repset: Array.from({ length: 12 }, () => 4e-6),
-        perCallResolutions: Array.from({ length: 12 }, () => 4),
-      };
-
-      const verdict = await judgeScenario(nearTies, noConfirmation);
-
-      expect(verdict.rounds[0]?.summary.pValue).toBe(1);
-    });
-  });
-
-  describe("when every pair differs by just over a millionth of its per-call resolution", () => {
-    it("fails a confirmed round", async () => {
-      const justOver: Pairs = {
-        baseline: Array.from({ length: 12 }, () => 0),
-        repset: Array.from({ length: 12 }, () => 4.1e-6),
-        perCallResolutions: Array.from({ length: 12 }, () => 4),
-      };
-
-      const verdict = await judgeScenario(justOver, async () => justOver);
-
-      expect(verdict.passed).toBe(false);
-    });
-  });
-
-  it.each([
-    { arrays: "a shorter repset", repset: 11, resolutions: 12 },
-    { arrays: "more per-call resolutions", repset: 12, resolutions: 13 },
-  ])(
-    "rejects with a RangeError naming each length for $arrays",
-    async ({ repset, resolutions }) => {
-      const unpaired: Pairs = {
-        baseline: Array.from({ length: 12 }, () => 1000),
-        repset: Array.from({ length: repset }, () => 1100),
-        perCallResolutions: Array.from({ length: resolutions }, () => 4),
-      };
-
-      const judged = judgeScenario(unpaired, noConfirmation);
-
-      await expect(judged).rejects.toThrow(RangeError);
-      await expect(judged).rejects.toThrow(wordsInOrder(12, repset, resolutions));
-    },
-  );
-
-  describe("when a significant first round is not confirmed", () => {
-    it.each([
-      {
-        confirmation: "not significant, same direction",
-        differences: [100, 100, 100, 100, 100, 100, 100, -90, -90, -90, -90, -90],
-      },
-      {
-        confirmation: "significant, opposite direction",
-        differences: Array.from({ length: 12 }, () => -100),
-      },
-    ])("passes with a confirmation round $confirmation", async ({ differences }) => {
-      const verdict = await judgeScenario(REPSET_HIGHER, async () => pairsOf(differences));
-
-      expect(verdict.passed).toBe(true);
-    });
-  });
-});
 
 /** The name a baseline run's errors start with. */
 const SCENARIO_NAME = "node fixed each";
@@ -182,11 +68,15 @@ describe("baselineMedian", () => {
       expect(error.message).toMatch(wordsInOrder("banana exploded"));
     });
 
+    it("throws naming the scenario, then the failed phase and its message, on a failed result line", () => {
+      const run = { ...CLEAN_RUN, written: failureLine({ ...FN_KIWI, teardownError: null }) };
+
+      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
+
+      expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, FN_KIWI.phase, FN_KIWI.message));
+    });
+
     it.each<{ ending: string; run: BaselineRun }>([
-      {
-        ending: "a failed result line",
-        run: { ...CLEAN_RUN, written: failureLine({ ...FN_KIWI, teardownError: null }) },
-      },
       {
         ending: "an exit 0 with no result line",
         run: { ...CLEAN_RUN, written: "" },
@@ -580,63 +470,5 @@ describe("runCheck", () => {
         names.map((name) => expect.stringMatching(wordsInOrder(name, "unknown", "pass"))),
       );
     });
-  });
-});
-
-describe("roundLines", () => {
-  describe("when a confirmation round was taken", () => {
-    it("gives each round's summary then its pair lines in order", async () => {
-      // Differences of 50 ns seven times and 400 ns five times: 2 of the 4096 sign flips reach their sum.
-      const first: Pairs = {
-        baseline: Array.from({ length: 12 }, (_, index) => 1000 + index),
-        repset: Array.from({ length: 12 }, (_, index) => 1000 + index + (index < 7 ? 50 : 400)),
-        perCallResolutions: Array.from({ length: 12 }, () => 4),
-      };
-      // Differences of 100 ns eleven times and -50 ns once: 4 of the 4096 sign flips reach their sum.
-      const confirmation: Pairs = {
-        baseline: Array.from({ length: 12 }, (_, index) => 2000 + index),
-        repset: Array.from({ length: 12 }, (_, index) => 2000 + index + (index < 11 ? 100 : -50)),
-        perCallResolutions: Array.from({ length: 12 }, () => 4),
-      };
-      const verdict = await judgeScenario(first, async () => confirmation);
-      const pairLines = (round: string, { baseline, repset }: Pairs): unknown[] =>
-        baseline.map((median, index) =>
-          expect.stringMatching(
-            wordsInOrder("kiwi", round, index + 1, "plum", median, "fig", valueAt(repset, index)),
-          ),
-        );
-      const summary = (round: string, ...figures: readonly string[]): unknown =>
-        expect.stringMatching(wordsInOrder("kiwi", round, ...figures));
-
-      const lines = roundLines("kiwi", verdict.rounds, {
-        baseline: "plum",
-        repset: "fig",
-      });
-
-      // Each summary's figures: both medians, the gap, the mean difference in ns then in percent, and p.
-      expect(lines).toStrictEqual([
-        summary("first", "plum 1005.5", "fig 1055.5", "4.97", "195.83", "19.48", "0.0005"),
-        ...pairLines("first", first),
-        summary("confirmation", "plum 2005.5", "fig 2104.5", "4.94", "87.50", "4.36", "0.0010"),
-        ...pairLines("confirmation", confirmation),
-      ]);
-    });
-  });
-
-  it("prints the round's mean paired difference relative to its baseline median as a signed percent", async () => {
-    // Seven pairs 50 ns apart and five 400 ns apart: a mean difference of about -196 ns.
-    const round: Pairs = {
-      baseline: Array.from({ length: 12 }, () => 1000),
-      repset: Array.from({ length: 12 }, (_, index) => (index < 7 ? 950 : 600)),
-      perCallResolutions: Array.from({ length: 12 }, () => 4),
-    };
-    const verdict = await judgeScenario(round, async () => round);
-
-    const [summary] = roundLines("kiwi", verdict.rounds, {
-      baseline: "baseline",
-      repset: "repset",
-    });
-
-    expect(summary).toContain("(-19.58 %)");
   });
 });

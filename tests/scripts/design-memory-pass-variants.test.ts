@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
+import { BODIES } from "../../scripts/design/memory/memory-pass-bodies.js";
+import { TIMINGS } from "../../scripts/design/memory/memory-pass-kept.js";
 import {
   type PassProcess,
   runBuiltProcess,
@@ -131,11 +133,10 @@ describe("runMemoryPassVariants", () => {
           .map(({ body, timing, variant }) => `${body} ${timing} ${variant}`)
           .toSorted(),
       );
-      const bodies = new Set(run.processes.map(({ body }) => body)).size;
-      const settings = new Set(run.processes.map(({ timing, variant }) => `${timing} ${variant}`));
+      const expected = BODIES.length * TIMINGS.length * 2;
       expect({ processes: first.length, distinct: new Set(first).size, second }).toStrictEqual({
-        processes: bodies * settings.size,
-        distinct: bodies * settings.size,
+        processes: expected,
+        distinct: expected,
         second: first,
       });
     });

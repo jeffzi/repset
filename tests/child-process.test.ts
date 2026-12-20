@@ -242,7 +242,9 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
           status: "failed",
           error: {
             phase: "child",
-            message: expect.stringMatching(/(?:ERR_ACCESS_DENIED|Access to this API)/su),
+            message: expect.stringMatching(
+              /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
+            ),
           },
         });
       });

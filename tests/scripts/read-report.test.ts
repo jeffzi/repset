@@ -30,14 +30,14 @@ describe("readReport", () => {
   });
 
   describe("when the file is gzip-compressed", () => {
-    it("reads the same report as its uncompressed file", () => {
+    it("reads the report its decompressed text holds", () => {
       const text = JSON.stringify(reportOf([]));
-      const dir = temporaryProject(PROJECT_PREFIX, { "report.json": text });
-      writeFileSync(join(dir, "report.json.gz"), gzipSync(text));
+      const path = join(temporaryProject(PROJECT_PREFIX, {}), "report.json.gz");
+      writeFileSync(path, gzipSync(text));
 
-      const report = readReport("kiwi", join(dir, "report.json.gz"));
+      const report = readReport("kiwi", path);
 
-      expect(report).toStrictEqual(readReport("kiwi", join(dir, "report.json")));
+      expect(report).toStrictEqual(JSON.parse(text));
     });
   });
 

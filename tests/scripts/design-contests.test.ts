@@ -390,6 +390,16 @@ describe("analyzeGaps", () => {
 
       expect(printed).toStrictEqual(["1", "0", "0 of 0", "-"]);
     });
+
+    describe("when a run's contest judged no pair", () => {
+      it("adds none of its windows", () => {
+        const withoutPair = calling(gapReport([...steadyAt(1.1), ...steadyAt(1.1)]), undefined);
+
+        const lines = analyzedGaps([gapReport(steadyAt(1.1)), withoutPair], "floors");
+
+        expect(cellAt(lines, "windows", `node ${CONTEST}`, "1×")).toBe("1");
+      });
+    });
   });
 });
 

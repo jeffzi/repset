@@ -119,9 +119,9 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
   const ratios = logRatios(base, slow);
   const call = callOf(pair, base.id);
   cell.calls[call] += 1;
+  if (pair === undefined) return;
   const resolution = resolutionPerCall(base, slow);
   cell.windows.push(...readWindows(ratios).map((window) => ({ window, resolution })));
-  if (pair === undefined) return;
   cell.ratios.push(...ratios);
   if (call === "tie") {
     cell.ties.push(

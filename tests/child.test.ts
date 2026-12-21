@@ -177,6 +177,8 @@ interface HookedRecord {
 }
 
 interface HookOptions {
+  /** The setup call, counted from zero, that throws `kiwi`. */
+  readonly setupThrowsAt?: number;
   /** The fn call, counted from zero, that throws `cherry`. */
   readonly fnThrowsAt?: number;
   /** The teardown call, counted from zero, that throws `peach`. */
@@ -221,6 +223,7 @@ function installHook(options: HookOptions): HookedRecord {
     if (callback === "fn" && fnCalls++ === options.fnThrowsAt) throw new Error("cherry");
     if (callback === "teardown") tearDownHooked(record, state, options);
     if (callback !== "setup") return undefined;
+    if (record.built.length === options.setupThrowsAt) throw new Error("kiwi");
     if (options.collect !== undefined && record.torn.length > checked) {
       options.collect();
       const since = record.torn.slice(checked);
@@ -496,6 +499,11 @@ describe("the memory pass of a process", () => {
           why: "fn throws inside a sample and a cleanup teardown throws",
           // Both inside the 8-call doubling sample, whose states are the 8th to the 15th.
           options: { fnThrowsAt: 10, teardownThrowsAt: 9 },
+        },
+        {
+          why: "a setup throws inside a sample after others of it were built",
+          // Inside the 8-call doubling sample, after its first two states.
+          options: { setupThrowsAt: 10 },
         },
       ])("tears each state down exactly once when $why", async ({ options }) => {
         const record = installHook(options);

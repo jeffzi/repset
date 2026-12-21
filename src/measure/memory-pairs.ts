@@ -134,7 +134,7 @@ export function* heapPass<State, Sampler>(
   asked: HeapAsked,
 ): SampleSteps<Sampler, HeapBlocks> {
   const teardown = benchmark.teardown ?? keep;
-  const run: PassRun<State> = { slots: [], built: 0, phase: "setup" };
+  const run: PassRun<State> = { slots: [], phase: "setup" };
   try {
     if (benchmark.kind === "perCall") {
       withCaseState(benchmark, keep);
@@ -464,7 +464,6 @@ type StateSlot<State> = readonly [null, State];
  */
 export interface PassRun<State> {
   readonly slots: Array<StateSlot<State>>;
-  built: number;
   phase: Phase;
 }
 
@@ -508,7 +507,7 @@ function perCallSampler<State>(
  * The state `run` built at `index`.
  *
  * @param run - The built states.
- * @param index - A built state's index, below `run.built`.
+ * @param index - A built state's index, below `run.slots.length`.
  * @returns The state, whatever its value.
  * @throws RangeError when no state was built at `index`.
  */
@@ -517,19 +516,18 @@ function stateAt<State>(run: PassRun<State>, index: number): State {
 }
 
 /**
- * Builds states into a run, counting each as built once its setup returns, and marks `setup` as the
- * callback running.
+ * Builds states into a run, each slotted once its setup returns, and marks `setup` as the callback
+ * running.
  *
  * @param setup - Builds one state.
- * @param run - Receives the states and the count built; its phase becomes `setup`.
+ * @param run - Receives the states, one slot each; its phase becomes `setup`.
  * @param calls - The number of states to build.
- * @throws The value `setup` threw, with the states built before it still counted in `run.built`.
+ * @throws The value `setup` threw, with the states built before it still in `run.slots`.
  */
 function buildStates<State>(setup: () => State, run: PassRun<State>, calls: number): void {
   run.phase = "setup";
   for (let call = 0; call < calls; call++) {
     run.slots[call] = [null, setup()];
-    run.built = call + 1;
   }
 }
 
@@ -538,8 +536,8 @@ function buildStates<State>(setup: () => State, run: PassRun<State>, calls: numb
  *
  * @param teardown - The case's teardown.
  * @param run - The states built and not torn down; none are left afterwards, and its slots are
- *   emptied, those past the built count included, so no torn-down state stays reachable into a
- *   later sample, where its collection would land between that sample's readings.
+ *   emptied, so no torn-down state stays reachable into a later sample, where its collection would
+ *   land between that sample's readings.
  * @param throwing - Whether to throw the first teardown's failure, or hand it back.
  * @returns The first teardown's failure, or `null` when none failed.
  * @throws MeasureError in phase `teardown` when `throwing` and a teardown threw or returned a
@@ -550,8 +548,7 @@ function tearDownStates<State>(
   run: PassRun<State>,
   throwing = true,
 ): MeasureError | null {
-  const built = run.built;
-  run.built = 0;
+  const built = run.slots.length;
   run.phase = "teardown";
   let failure: MeasureError | null = null;
   for (let call = 0; call < built; call++) {

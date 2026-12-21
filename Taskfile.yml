@@ -98,6 +98,9 @@ tasks:
       # tsc keeps the output of deleted sources.
       - '{{.MISE}} node -e "fs.rmSync(''dist'', { recursive: true, force: true })"'
       - "{{.MISE}} npx tsc -p tsconfig.build.json"
+      # npm makes the bin executable when it installs or links the package, not after a rebuild, and
+      # tsc writes it without the bit.
+      - '{{.MISE}} node -e "fs.chmodSync(''dist/cli.js'', 0o755)"'
 
   check:
     desc: Run the checks, fixing what they can; ONLY=<names> runs some, files after -- narrow them

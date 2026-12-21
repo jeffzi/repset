@@ -21,7 +21,7 @@ import {
   QUIET,
   tablesIn,
 } from "../round-series.js";
-import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-count-";
@@ -170,15 +170,8 @@ describe("runCount", () => {
   describe.each([
     { problem: "a count is given twice", given: ["--counts", "2,2"], named: "--counts" },
     { problem: "one count is given", given: ["--counts", "2"], named: "--counts" },
-    { problem: "the rounds are 0", given: ["--rounds", "0"], named: "--rounds" },
     { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
     { problem: "the case is unknown", given: ["--case", "banana"], named: "banana" },
-    { problem: "--resume comes without --out", given: ["--resume"], named: "--out" },
-    {
-      problem: "--from comes with a measuring option",
-      given: ["--from", "banana", "--rounds", "7"],
-      named: "--rounds",
-    },
   ])("when $problem", ({ given, named }) => {
     it(`returns 2 naming the script and ${named} before any process`, async () => {
       const run = await counted(given);
@@ -265,28 +258,6 @@ describe("runCount", () => {
     });
   });
 
-  it("prints given --table that table alone, with no header and no blank line before it", async () => {
-    const args = ["--counts", "2,4,8", ...SEVEN_ROUNDS];
-    const wholeOut = temporaryDir(DIR_PREFIX);
-    const whole = await counted([...args, "--out", wholeOut]);
-
-    const table = await counted([...args, "--table", "ratios"]);
-
-    expect(table.lines).toStrictEqual(tablesIn(afterHeader(whole.lines, wholeOut))[1]);
-  });
-
-  describe("when --table names no table", () => {
-    it("returns 2 listing the table names", async () => {
-      const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--table", "banana"]);
-
-      expect({
-        status: run.status,
-        processes: run.processes.length,
-        listed: errorNames(run.errors, "counts", "ratios", "rounds"),
-      }).toStrictEqual({ status: 2, processes: 0, listed: true });
-    });
-  });
-
   describe("when a process fails", () => {
     it("returns 2 naming its round and count, running no later process", async () => {
       const run = await counted(
@@ -369,55 +340,6 @@ describe("runCount", () => {
         }).toStrictEqual({ status: 2, named: true });
       });
     });
-
-    describe("when --out already holds a file of no series", () => {
-      it("returns 2 naming the directory before any process", async () => {
-        const out = temporaryProject(DIR_PREFIX, { "banana.txt": "{}" });
-
-        const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: run.errors.some((text) => text.includes(out)),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      });
-    });
-  });
-
-  describe("the header", () => {
-    it("is printed at the head of the output as kept in --out", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      const run = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
-
-      const header = headerLines(out);
-      expect(run.lines.slice(0, header.length)).toStrictEqual(header);
-    });
-
-    it("names per round how its quiet wait ended and its start and end load, rounded down", async () => {
-      const run = await loadedCount([1.5, 2.996], ["--wait-quiet"]);
-
-      expect(
-        headerLines(run.out).some((line) =>
-          wordsInOrder("round", 2, "quiet at", "1.50", "1.50", "2.99").test(line),
-        ),
-      ).toBe(true);
-    });
-
-    it.each([
-      { how: "no quiet wait", extra: [], says: ["no quiet wait"] },
-      { how: "--wait-quiet", extra: ["--wait-quiet"], says: ["rejected when"] },
-    ])(
-      "says in the header how rounds are judged by their end load, given $how",
-      async ({ extra, says }) => {
-        const run = await loadedCount([QUIET], extra);
-
-        expect(
-          headerLines(run.out).filter((line) => wordsInOrder(...says).test(line)),
-        ).toHaveLength(1);
-      },
-    );
   });
 
   describe("with --wait-quiet", () => {

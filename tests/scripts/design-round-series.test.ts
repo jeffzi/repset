@@ -101,6 +101,23 @@ describe("runRounds", () => {
     });
   });
 
+  describe("when a script that takes --load gets --wait-quiet with a --load above 0", () => {
+    it("returns 2 naming --wait-quiet before any round", async () => {
+      const measured: number[] = [];
+      const script = { ...bananaScript(measured), takesLoad: true };
+
+      const run = await capturedRun({}, (input) =>
+        runRounds(script, ["--wait-quiet", "--load", "2"], input),
+      );
+
+      expect({
+        status: run.status,
+        measured,
+        named: run.errors.some((text) => text.includes("--wait-quiet")),
+      }).toStrictEqual({ status: 2, measured: [], named: true });
+    });
+  });
+
   describe("when --table names no table", () => {
     it("returns 2 listing the table names before any round", async () => {
       const measured: number[] = [];

@@ -1267,7 +1267,7 @@ away, the high one 1.0 %. One number for both sides can overstate the interval b
 it. The JSON report keeps both bounds in `contests[].pairs[].interval`.
 
 **Tried instead.** The median of the per-repetition ratios. `estimate.py` reads it in windows of 7
-repetitions over the five A/A sets. It pointed against the signed-rank estimate in 10, 5, 11, 8 and
+repetitions over the five A/A sets. It pointed against the signed-rank statistic in 10, 5, 11, 8 and
 14 windows, of 196, 196, 196, 196 and 182. The windows where the test passed cannot tell the two
 apart: with 7 repetitions, the test passes only when at most 1 of them dissents, so the median never
 points the other way. The Hodges–Lehmann estimate stays because it agrees with the test by

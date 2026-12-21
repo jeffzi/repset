@@ -79,6 +79,15 @@ CI runs the three timing tasks in the required `Timing checks` job. The `Timing 
 `.github/workflows/ci.yml` says which base each event compares against. `task check` runs none of
 them.
 
+The head checkout's `scripts/timing-gate/run.ts` drives both revisions' builds, so the base build's
+report gets the head's `isReport`, which reads the `schema` number and the `results` and `contests`
+arrays, and the base build gets the head's flag names and name for `REPSET_CALLS_PER_SAMPLE`. A pull
+request that raises `schema`, renames `results` or `contests`, or renames a flag the gate passes to
+repset, gets no verdict: the base run fails, the gate exits 2, and the required `Timing checks` job
+fails. Any other change to the report's keys passes the check. A pull request that renames
+`REPSET_CALLS_PER_SAMPLE` fails nothing, but the base build ignores the new name, so its one-call
+metrics time calibrated counts. No setting overrides the base or the runner.
+
 On unchanged code, 12 CI runs on AMD EPYC 7763, 9V74 and 9V45 runners ran the gate. Two first
 compares read a false regression, on 3 metrics in all; the second compare cleared both, so no run
 failed. At 12 samples a calibrated metric's median detectable change is about 1 to 6% per CPU, and a

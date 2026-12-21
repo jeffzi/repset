@@ -17,6 +17,16 @@
  * `TIMING_GATE_CHROMIUM` names a Chromium runtime entry, such as `chromium@152`, the calibrated
  * cases run on it after Node; the gate sets it to the build both revisions list, or to empty to
  * leave Chromium out.
+ *
+ * The head checkout's runner also drives the base revision's build: it checks the base build's
+ * report with the head's `isReport`, which reads the `schema` number and the `results` and
+ * `contests` arrays, and passes the head's flag names and the head's name for
+ * `REPSET_CALLS_PER_SAMPLE`. A pull request that raises `schema`, renames `results` or `contests`,
+ * or renames a flag this command passes, gets no verdict: the base run fails, the gate exits 2, and
+ * the required `Timing checks` job fails. Any other change to the report's keys passes the check. A
+ * pull request that renames `REPSET_CALLS_PER_SAMPLE` fails nothing: the base build ignores the new
+ * name and calibrates its one-call run, so the one-call metrics compare a calibrated base with a
+ * one-call head. Nothing overrides the base or the runner.
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";

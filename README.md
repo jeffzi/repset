@@ -530,8 +530,9 @@ A run that does not measure `time` measures nothing on Bun, so `results` and `co
 entry. Bun must still be installed when `runtimes` lists it.
 
 Every key is always present, with `null` where a value does not apply, so a script checks `schema`
-rather than each key. The keys changed after 0.3.0 while `schema` stayed `1`, so also check
-`repset`, the version that wrote the report, when you read older reports.
+rather than each key. The keys changed after 0.3.0, and `runtime.entry` appeared after 0.4.0, while
+`schema` stayed `1`, so also check `repset`, the version that wrote the report, when you read older
+reports.
 
 The [JSON report reference](https://github.com/jeffzi/repset/blob/main/docs/json-report.md)
 describes every key.

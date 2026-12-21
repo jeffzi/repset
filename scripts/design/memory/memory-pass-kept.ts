@@ -16,7 +16,7 @@ export const TIMINGS = ["after-timing", "alone"] as const;
 export type Timing = (typeof TIMINGS)[number];
 
 /** A kept file's name as `keptFile` writes it: a change to `keptFile` changes this pattern. */
-const KEPT_FILE = /^(?:collection|start|reading)-.+\.jsonl$/u;
+const KEPT_FILE = new RegExp(`^(?:${MEASURE_NAMES.join("|")})-.+\\.jsonl$`, "u");
 
 /** What a process's pass read: its median, `null` with no clean pair, its end count, its flags. */
 interface PassOutcome {

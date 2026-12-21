@@ -1,26 +1,30 @@
-import { EventEmitter } from "node:events";
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CalibrationError } from "../../dist/measure/sampler.js";
+import { REJECTED_DIR } from "../../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../../scripts/design/contests/busy-workers.js";
-import { failureOf, sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
+import { sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
 import {
   runBuiltProcess,
   runEmptyBodyRatio,
 } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import type { RatioProcess } from "../../scripts/design/timing/measure-empty-body-ratio.js";
+import { roundMarkerFile } from "../../scripts/design/timing/process-rounds.js";
 import { property } from "../../src/utils.js";
 import { idleWorkers } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
+  fakeMachine,
   type Machine,
   processAt,
   processRun,
+  QUIET,
   thirdThrows,
   writingEnd,
+  builtReading,
+  keptLinesIn,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -62,25 +66,22 @@ const MEASURED: Behavior = (process) => ({ status: 0, written: readingOf(process
 /** A behavior whose third process exits 1 after its body threw `banana`, the rest measured. */
 const THIRD_THROWS = thirdThrows(MEASURED);
 
-/** Runs the script with `args` on a fake runner and `machine`, quiet by default, stopped by what `signals` emits when given, returning its status, its printed lines and errors, and the processes it ran. */
+/** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
 function ratioRun(
   args: readonly string[],
   {
     behavior = MEASURED,
     machine = {},
     startWorkers = idleWorkers,
-    signals,
   }: {
     behavior?: Behavior;
     machine?: Machine;
     startWorkers?: (count: number) => Promise<Workers>;
-    signals?: EventEmitter;
   } = {},
 ) {
   return processRun(machine, writingEnd(behavior), (input) =>
     runEmptyBodyRatio(args, {
       startWorkers,
-      ...(signals === undefined ? {} : { signals }),
       ...input,
     }),
   );
@@ -91,10 +92,9 @@ function keptLines(
   out: string,
   { runtime, body }: Pick<RatioProcess, "runtime" | "body">,
 ): unknown[] {
-  return readFileSync(join(out, `${runtime}-${body}.jsonl`), "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line): unknown => JSON.parse(line));
+  return keptLinesIn(out).filter(
+    (line) => property(line, "runtime") === runtime && property(line, "body") === body,
+  );
 }
 
 /** A kept line of round 1 for `runtime` and `body` holding a full reading, and `error` (none by default). */
@@ -115,15 +115,24 @@ describe("runEmptyBodyRatio", () => {
   it("runs one process per body and runtime each round", async () => {
     const run = await ratioRun(["--rounds", "2"]);
 
-    const rounds = [1, 2].map((round) =>
-      run.processes.filter((process) => process.round === round),
+    const [first = [], second = []] = [1, 2].map((round) =>
+      run.processes
+        .filter((process) => process.round === round)
+        .map(({ runtime, body }) => `${runtime} ${body}`)
+        .toSorted(),
     );
+    const runtimes = [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted();
     expect({
-      processes: rounds.map((processes) => processes.length),
-      distinct: rounds.map(
-        (processes) => new Set(processes.map(({ runtime, body }) => `${runtime} ${body}`)).size,
-      ),
-    }).toStrictEqual({ processes: [2 * BODIES, 2 * BODIES], distinct: [2 * BODIES, 2 * BODIES] });
+      runtimes,
+      processes: first.length,
+      distinct: new Set(first).size,
+      second,
+    }).toStrictEqual({
+      runtimes: ["bun", "node"],
+      processes: 2 * BODIES,
+      distinct: 2 * BODIES,
+      second: first,
+    });
   });
 
   describe("--out", () => {
@@ -144,6 +153,20 @@ describe("runEmptyBodyRatio", () => {
           return { round, runtime, body, measured, empty, clockStepNs, error: null };
         }),
       );
+    });
+  });
+
+  describe("when a round's try ends at a high load", () => {
+    it("sets that round's marker file aside as its first try", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const machine = fakeMachine([5, QUIET], BODIES);
+
+      await ratioRun(["--runtime", "node", "--rounds", "1", "--wait-quiet", "--out", out], {
+        machine,
+      });
+
+      const marker = roundMarkerFile(1).replace(".json", "-try1.json");
+      expect(readdirSync(join(out, REJECTED_DIR))).toContain(marker);
     });
   });
 
@@ -243,21 +266,6 @@ describe("runEmptyBodyRatio", () => {
     });
   });
 
-  describe("when a process exits 7 without a reading", () => {
-    it("keeps its line with an error naming the status", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      const run = await ratioRun([...NODE_ROUNDS, "--out", out], {
-        behavior: (process, call) => (call === 3 ? { status: 7 } : MEASURED(process, call)),
-      });
-
-      const line = keptLines(out, processAt(run.processes, 3))[0];
-      const error =
-        typeof line === "object" && line !== null && "error" in line ? line.error : null;
-      expect(typeof error === "string" && wordsInOrder(7).test(error)).toBe(true);
-    });
-  });
-
   describe("when a process exits 0 without a reading", () => {
     it("keeps its line as failed, not with the reading of the process before it", async () => {
       const out = temporaryDir(DIR_PREFIX);
@@ -266,14 +274,21 @@ describe("runEmptyBodyRatio", () => {
         behavior: (process, call) => (call === 3 ? { status: 0 } : MEASURED(process, call)),
       });
 
-      expect(keptLines(out, processAt(run.processes, 3))[0]).toStrictEqual(
-        expect.objectContaining({ measured: null, empty: null, error: expect.any(String) }),
-      );
+      const { runtime, body } = processAt(run.processes, 3);
+      expect(keptLines(out, { runtime, body })[0]).toStrictEqual({
+        round: 1,
+        runtime,
+        body,
+        measured: null,
+        empty: null,
+        clockStepNs: null,
+        error: expect.any(String),
+      });
     });
   });
 
   describe("--load", () => {
-    /** Runs the ratio rounds with `--load 2`, returning each process, worker start and stop in order. */
+    /** Runs the ratio rounds with `--load 2`, returning each process and worker start in order. */
     async function loadedEvents(): Promise<string[]> {
       const events: string[] = [];
       await ratioRun([...NODE_ROUNDS, "--load", "2"], {
@@ -285,10 +300,7 @@ describe("runEmptyBodyRatio", () => {
           events.push(`start ${count}`);
           return Promise.resolve({
             processIds: [],
-            stop: () => {
-              events.push("stop");
-              return Promise.resolve();
-            },
+            stop: () => Promise.resolve(),
           });
         },
       });
@@ -303,50 +315,27 @@ describe("runEmptyBodyRatio", () => {
         starts: events.filter((event) => event.startsWith("start")).length,
       }).toStrictEqual({ first: "start 2", starts: 1 });
     });
-
-    describe("when a signal stops the series during a round", () => {
-      it("leaves that round out of the rejected table of the kept directory", async () => {
-        const out = temporaryDir(DIR_PREFIX);
-        const signals = new EventEmitter();
-        const stopped = await ratioRun([...NODE_ROUNDS, "--load", "2", "--out", out], {
-          behavior: (process, call) => {
-            if (process.round === 2) signals.emit("SIGINT");
-            return MEASURED(process, call);
-          },
-          signals,
-        });
-
-        const kept = await ratioRun(["--from", out, "--table", "rejected"]);
-
-        expect({
-          stopped: stopped.status,
-          kept: kept.status,
-          lines: kept.lines.filter((line) => line !== ""),
-        }).toStrictEqual({ stopped: 2, kept: 0, lines: [] });
-      });
-    });
   });
 });
 
 describe("runBuiltProcess", () => {
   it(
-    "reads a body the empty-body check would reject, with the clock step in nanoseconds",
+    "ends with status 0 on a body the empty-body check would reject, writing the clock step in nanoseconds",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          runtime: "node",
+          body: "nothing",
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        runtime: "node",
-        body: "nothing",
-        readingPath,
+      expect({ end, step: isNanosecondStep(property(reading, "clockStepNs")) }).toStrictEqual({
+        end: { status: 0, signal: null },
+        step: true,
       });
-
-      const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
-      expect({
-        end,
-        clockStep: isNanosecondStep(property(reading, "clockStepNs")),
-      }).toStrictEqual({ end: { status: 0, signal: null }, clockStep: true });
     },
   );
 
@@ -354,11 +343,10 @@ describe("runBuiltProcess", () => {
     "times a per-call body and its empty run one clock pair per call",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({ round: 1, runtime: "node", body: "per-call-nothing", readingPath }),
+      );
 
-      await runBuiltProcess({ round: 1, runtime: "node", body: "per-call-nothing", readingPath });
-
-      const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       expect({
         measured: property(property(reading, "measured"), "median"),
         empty: property(property(reading, "empty"), "median"),
@@ -377,17 +365,6 @@ describe("sideOf", () => {
     const { sd } = sideOf(spansMs, 3, 2);
 
     expect(sd).toBeCloseTo(1000, 6);
-  });
-});
-
-describe("failureOf", () => {
-  it.each<{ thrown: Error; expected: string }>([
-    { thrown: new CalibrationError("banana"), expected: "calibration: banana" },
-    { thrown: new RangeError("banana"), expected: "child: banana" },
-  ])("files a $thrown.name under $expected", ({ thrown, expected }) => {
-    const failure = failureOf(thrown);
-
-    expect(failure).toBe(expected);
   });
 });
 

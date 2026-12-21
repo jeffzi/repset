@@ -1,5 +1,6 @@
 /**
- * The weekly check of the Node and Bun versions repset supports.
+ * The weekly check of the Node and Bun versions and the Chromium milestones repset supports, and of
+ * the memory timing check on Chromium.
  *
  *   node --import tsx scripts/supported-versions.ts list
  *   node --import tsx scripts/supported-versions.ts report --plan <list's output, or ""> \
@@ -17,12 +18,14 @@ import { parseArgs } from "node:util";
 
 import { parse } from "smol-toml";
 
-import type { Runtime } from "../src/measure/runtime.js";
+import type { ProcessRuntime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.js";
-import { isCount, isRecord, parsedJson, property } from "../src/utils.js";
+import { isCount, isRecord, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
+import { CHROMIUM_LIST, parsedChromiumList } from "./chromium-versions.js";
+import { howRunEnded } from "./command-run.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
-import { howRunEnded } from "./timing-checks/accuracy.js";
+import { parsedJson } from "./read-report.js";
 import { spawnChild } from "./timing-gate/run.js";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
@@ -45,9 +48,28 @@ interface TestedVersion {
   readonly allowNewerMajor: boolean;
 }
 
+/** One Chromium milestone to run the browser tests on. */
+interface TestedMilestone {
+  /** The name of the workflow job that runs the browser tests on this milestone. */
+  readonly name: string;
+  readonly milestone: number;
+}
+
+/** One Chromium build to run the memory timing check on. */
+interface TestedMemoryTiming {
+  /** The name of the workflow job that runs the check on this build. */
+  readonly name: string;
+  /** The milestone whose listed build the check runs on, or `null` for Playwright's build. */
+  readonly milestone: number | null;
+}
+
 /** What `list` prints. */
 export interface Plan {
   readonly versions: readonly TestedVersion[];
+  /** Each milestone `src/chromium-versions.json` lists. */
+  readonly chromium: readonly TestedMilestone[];
+  /** The oldest milestone `src/chromium-versions.json` lists, then Playwright's build. */
+  readonly memoryTiming: readonly TestedMemoryTiming[];
   /** The newest stable release of each major above the supported one, as `node 27.0.0`. */
   readonly newMajors: readonly string[];
 }
@@ -83,7 +105,7 @@ interface Release {
  * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
  *   fails, or lists no release.
  */
-function releasesOf(runtime: Runtime, cwd: string, run: RunCommand): Release[] {
+function releasesOf(runtime: ProcessRuntime, cwd: string, run: RunCommand): Release[] {
   const args = ["ls-remote", runtime];
   const command = `mise ${args.join(" ")}`;
   const listing = run(command, "mise", args, { cwd, env: process.env });
@@ -101,7 +123,7 @@ function releasesOf(runtime: Runtime, cwd: string, run: RunCommand): Release[] {
 }
 
 /** The newest stable release of each major of `runtime` above the supported one, as `node 27.0.0`. */
-function newMajorsOf(runtime: Runtime, releases: readonly Release[]): string[] {
+function newMajorsOf(runtime: ProcessRuntime, releases: readonly Release[]): string[] {
   const newest = new Map<number, string>();
   for (const { version, major, stable } of releases) {
     if (stable && versionStanding(runtime, version) === "newer-major") newest.set(major, version);
@@ -117,7 +139,7 @@ function newMajorsOf(runtime: Runtime, releases: readonly Release[]): string[] {
  * @returns The pinned version.
  * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
  */
-function pinnedVersion(lock: unknown, runtime: Runtime): string {
+function pinnedVersion(lock: unknown, runtime: ProcessRuntime): string {
   const firstEntry = property(property(property(lock, "tools"), runtime), 0);
   const version = property(firstEntry, "version");
   if (typeof version !== "string") throw new Error(`${LOCKFILE} pins no version of ${runtime}`);
@@ -129,16 +151,48 @@ function testedVersion(node: string, bun: string, allowNewerMajor: boolean): Tes
 }
 
 /**
+ * Lists the Chromium milestones the project supports.
+ *
+ * @param root - The project's root.
+ * @returns Each milestone `src/chromium-versions.json` lists, in its order.
+ * @throws Error from the filesystem when the list cannot be read.
+ * @throws Error naming the list when it is not a list of Chromium builds.
+ */
+function testedMilestones(root: string): TestedMilestone[] {
+  const listed = parsedChromiumList(readFileSync(join(root, CHROMIUM_LIST), "utf8"), CHROMIUM_LIST);
+  return listed.map(({ milestone }) => ({ name: `Chromium ${String(milestone)}`, milestone }));
+}
+
+/**
+ * Picks the Chromium builds the memory timing check runs on: the oldest supported milestone, then
+ * Playwright's own build (the one with no milestone), in the order the jobs run.
+ *
+ * @param chromium - The milestones the project supports, at least one.
+ * @returns The oldest of `chromium`, then Playwright's build.
+ */
+function memoryTimingBuilds(chromium: readonly TestedMilestone[]): TestedMemoryTiming[] {
+  const oldest = Math.min(...chromium.map(({ milestone }) => milestone));
+  return [
+    { name: `Memory timing on Chromium ${String(oldest)}`, milestone: oldest },
+    { name: "Memory timing on Playwright's Chromium", milestone: null },
+  ];
+}
+
+/**
  * Lists the versions to run the suite on, and the majors repset does not support yet.
  *
  * @param root - The project's root, whose `mise.lock` pins the newest supported versions.
  * @param run - Runs mise.
  * @returns The oldest supported pair, the pinned pair, then the newest prerelease of the next Node
- *   major with the pinned Bun when there is one; and the new majors.
+ *   major with the pinned Bun when there is one; each Chromium milestone `src/chromium-versions.json`
+ *   lists; the oldest of them and Playwright's build for the memory timing check; and the new
+ *   majors.
  * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
  *   fails, or lists no release.
  * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
  * @throws Error from the filesystem or the TOML parser when `mise.lock` cannot be read.
+ * @throws Error naming `src/chromium-versions.json` when it is not a list of milestones, or from the
+ *   filesystem when it cannot be read.
  */
 export function listVersions(root: string, run: RunCommand = spawnChild): Plan {
   const lock = parse(readFileSync(join(root, LOCKFILE), "utf8"));
@@ -149,12 +203,15 @@ export function listVersions(root: string, run: RunCommand = spawnChild): Plan {
 
   const { oldest, newestMajor } = SUPPORTED_VERSIONS.node;
   const next = nodeReleases.findLast(({ major, stable }) => !stable && major === newestMajor + 1);
+  const chromium = testedMilestones(root);
   return {
     versions: [
       testedVersion(oldest.join("."), SUPPORTED_VERSIONS.bun.oldest.join("."), false),
       testedVersion(node, bun, false),
       ...(next === undefined ? [] : [testedVersion(next.version, bun, true)]),
     ],
+    chromium,
+    memoryTiming: memoryTimingBuilds(chromium),
     newMajors: [...newMajorsOf("node", nodeReleases), ...newMajorsOf("bun", bunReleases)],
   };
 }
@@ -167,12 +224,28 @@ function isTestedVersion(value: unknown): value is TestedVersion {
   );
 }
 
+function isTestedMilestone(value: unknown): value is TestedMilestone {
+  return isRecord(value) && typeof value["name"] === "string" && isCount(value["milestone"], 1);
+}
+
+function isTestedMemoryTiming(value: unknown): value is TestedMemoryTiming {
+  return (
+    isRecord(value) &&
+    typeof value["name"] === "string" &&
+    (value["milestone"] === null || isCount(value["milestone"], 1))
+  );
+}
+
 function isPlan(value: unknown): value is Plan {
   if (!isRecord(value)) return false;
-  const { versions, newMajors } = value;
+  const { versions, chromium, memoryTiming, newMajors } = value;
   return (
     Array.isArray(versions) &&
     versions.every(isTestedVersion) &&
+    Array.isArray(chromium) &&
+    chromium.every(isTestedMilestone) &&
+    Array.isArray(memoryTiming) &&
+    memoryTiming.every(isTestedMemoryTiming) &&
     Array.isArray(newMajors) &&
     newMajors.every((major) => typeof major === "string")
   );
@@ -260,6 +333,17 @@ function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[
   return { action: due ? "update" : "close", number };
 }
 
+/** One tested Node and Bun pair's, Chromium milestone's or memory timing build's line in the summary. */
+interface Result {
+  readonly passed: boolean;
+  readonly line: string;
+}
+
+/** Joins the summary lines of a group of results, one per line. */
+function lines(group: readonly Result[]): string {
+  return group.map(({ line }) => line).join("\n");
+}
+
 /**
  * Summarizes a run of the weekly check, and decides what to do with its issue.
  *
@@ -272,18 +356,29 @@ function issueAction(due: boolean, openIssues: readonly Record<string, unknown>[
 export function reportResults(flags: ReportFlags): Report {
   const plan = readPlan(flags.plan);
   const jobs = readObjects(flags.jobs);
-  const { versions, newMajors }: Plan = plan ?? { versions: [], newMajors: [] };
+  const { versions, chromium, memoryTiming, newMajors }: Plan = plan ?? {
+    versions: [],
+    chromium: [],
+    memoryTiming: [],
+    newMajors: [],
+  };
   const runLink = `[workflow run](${flags.runUrl})`;
 
-  const results = versions.map(({ name, allowNewerMajor }) => {
+  const jobResult = (name: string, blocking: boolean): Result => {
     const job = jobs.find((candidate) => candidate["name"] === name);
     const passed = job?.["conclusion"] === "success";
     const jobUrl = job?.["url"];
     const url = typeof jobUrl === "string" ? jobUrl : flags.runUrl;
     const link = `[${passed ? "passed" : "failed"}](${url})`;
-    const note = !passed && allowNewerMajor ? " (does not block the pull request)" : "";
+    const note = !passed && !blocking ? " (does not block the pull request)" : "";
     return { passed, line: `- ${name}: ${link}${note}` };
-  });
+  };
+  const versionResults = versions.map(({ name, allowNewerMajor }) =>
+    jobResult(name, !allowNewerMajor),
+  );
+  const chromiumResults = chromium.map(({ name }) => jobResult(name, true));
+  const memoryTimingResults = memoryTiming.map(({ name }) => jobResult(name, true));
+  const results = [...versionResults, ...chromiumResults, ...memoryTimingResults];
 
   const problems: string[] = [];
   const listed: string[] = [];
@@ -292,7 +387,11 @@ export function reportResults(flags: ReportFlags): Report {
   } else {
     listed.push(
       "The test suite on each Node and Bun version:",
-      results.map(({ line }) => line).join("\n"),
+      lines(versionResults),
+      "The browser tests on each Chromium milestone:",
+      lines(chromiumResults),
+      "The memory timing check on Chromium:",
+      lines(memoryTimingResults),
     );
   }
   if (flags.updateResult !== "success") {

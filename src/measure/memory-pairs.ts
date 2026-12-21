@@ -1,7 +1,7 @@
 /**
  * The memory pass: the samples it takes of a case, in which order, and the readings it makes of
  * them. {@link heapPass} yields one sample request at a time, so a Node child answers each with the
- * synchronous samplers below, and a browser page can answer across awaits.
+ * synchronous samplers below, and a browser page with the asynchronous ones, across awaits.
  *
  * The pass reads the bytes a sample of body calls allocates, and those of a sample of as many calls
  * of a function that does nothing, in the case's own lifecycle: the paired difference cancels the
@@ -22,7 +22,9 @@ import type {
 import { valueAt } from "../utils.js";
 import {
   type Case,
+  collectGarbage,
   type Collector,
+  exposedGc,
   failedIn,
   keep,
   MeasureError,
@@ -132,7 +134,7 @@ export function* heapPass<State, Sampler>(
   asked: HeapAsked,
 ): SampleSteps<Sampler, HeapBlocks> {
   const teardown = benchmark.teardown ?? keep;
-  const run: PassRun<State> = { slots: [], built: 0, phase: "setup" };
+  const run: PassRun<State> = { slots: [], phase: "setup" };
   try {
     if (benchmark.kind === "perCall") {
       withCaseState(benchmark, keep);
@@ -462,7 +464,6 @@ type StateSlot<State> = readonly [null, State];
  */
 export interface PassRun<State> {
   readonly slots: Array<StateSlot<State>>;
-  built: number;
   phase: Phase;
 }
 
@@ -506,7 +507,7 @@ function perCallSampler<State>(
  * The state `run` built at `index`.
  *
  * @param run - The built states.
- * @param index - A built state's index, below `run.built`.
+ * @param index - A built state's index, below `run.slots.length`.
  * @returns The state, whatever its value.
  * @throws RangeError when no state was built at `index`.
  */
@@ -515,19 +516,18 @@ function stateAt<State>(run: PassRun<State>, index: number): State {
 }
 
 /**
- * Builds states into a run, counting each as built once its setup returns, and marks `setup` as the
- * callback running.
+ * Builds states into a run, each slotted once its setup returns, and marks `setup` as the callback
+ * running.
  *
  * @param setup - Builds one state.
- * @param run - Receives the states and the count built; its phase becomes `setup`.
+ * @param run - Receives the states, one slot each; its phase becomes `setup`.
  * @param calls - The number of states to build.
- * @throws The value `setup` threw, with the states built before it still counted in `run.built`.
+ * @throws The value `setup` threw, with the states built before it still in `run.slots`.
  */
 function buildStates<State>(setup: () => State, run: PassRun<State>, calls: number): void {
   run.phase = "setup";
   for (let call = 0; call < calls; call++) {
     run.slots[call] = [null, setup()];
-    run.built = call + 1;
   }
 }
 
@@ -536,8 +536,8 @@ function buildStates<State>(setup: () => State, run: PassRun<State>, calls: numb
  *
  * @param teardown - The case's teardown.
  * @param run - The states built and not torn down; none are left afterwards, and its slots are
- *   emptied, those past the built count included, so no torn-down state stays reachable into a
- *   later sample, where its collection would land between that sample's readings.
+ *   emptied, so no torn-down state stays reachable into a later sample, where its collection would
+ *   land between that sample's readings.
  * @param throwing - Whether to throw the first teardown's failure, or hand it back.
  * @returns The first teardown's failure, or `null` when none failed.
  * @throws MeasureError in phase `teardown` when `throwing` and a teardown threw or returned a
@@ -548,8 +548,7 @@ function tearDownStates<State>(
   run: PassRun<State>,
   throwing = true,
 ): MeasureError | null {
-  const built = run.built;
-  run.built = 0;
+  const built = run.slots.length;
   run.phase = "teardown";
   let failure: MeasureError | null = null;
   for (let call = 0; call < built; call++) {
@@ -559,4 +558,184 @@ function tearDownStates<State>(
   run.slots.length = 0;
   if (throwing && failure !== null) throw failure;
   return failure;
+}
+
+// ---------------------------------------------------------------------------
+// The asynchronous samplers
+// ---------------------------------------------------------------------------
+
+/**
+ * Starts and stops a sampling heap profiler that the pass reaches across awaits, as a browser page
+ * reaches the one its parent drives over the DevTools protocol.
+ */
+export interface AsyncProfiler {
+  /** Starts sampling: every allocation, or with `retained` only what is alive at the stop. */
+  readonly start: (retained: boolean) => Promise<void>;
+  /** Stops sampling and resolves to the bytes recorded under {@link repsetSampleLoop}. */
+  readonly stop: () => Promise<number>;
+}
+
+/** Takes one body sample or one empty sample of `calls` calls; resolves to its bytes. */
+export interface AsyncSampler {
+  readonly body: (calls: number) => Promise<number>;
+  readonly empty: (calls: number) => Promise<number>;
+}
+
+interface AsyncWindow {
+  readonly gc: Collector;
+  readonly profiler: AsyncProfiler;
+  /** Whether the profiler keeps only what is alive at the stop. */
+  readonly retained: boolean;
+}
+
+/**
+ * Makes `calls` calls of `call`, each handed its index. The profiler counts only what is allocated
+ * under this function, so the awaits around a sample, and what the page's own messaging allocates,
+ * add nothing to its bytes.
+ *
+ * @param call - The body bound to its state, or the empty body.
+ * @param calls - The calls to make.
+ * @returns What the last call returned.
+ * @throws The value a call threw.
+ */
+export function repsetSampleLoop(call: (index: number) => unknown, calls: number): unknown {
+  let last: unknown;
+  for (let index = 0; index < calls; index++) last = call(index);
+  return last;
+}
+
+/** The name the profiler gives {@link repsetSampleLoop}, whose bytes alone a sample counts. */
+export const SAMPLE_LOOP = repsetSampleLoop.name;
+
+/**
+ * Runs the memory pass on a case across awaits, with a profiler outside the case's realm. No
+ * collection check runs, so no pair is ever flagged.
+ *
+ * @param benchmark - The case to read.
+ * @param asked - The blocks to read.
+ * @param profiler - Starts and stops the sampling heap profiler.
+ * @returns The blocks, `null` for one that was not asked.
+ * @throws MeasureError in phase `child` when no collector is exposed, or the forced collection or
+ *   the profiler throws.
+ * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
+ *   call returns a thenable, after every state left alive is torn down; a cleanup teardown's failure
+ *   is attached as its `teardownError`.
+ */
+export async function readHeapAcross<State>(
+  benchmark: Case<State>,
+  asked: HeapAsked,
+  profiler: AsyncProfiler,
+): Promise<HeapBlocks> {
+  const allocated: AsyncWindow = {
+    gc: exposedGc(),
+    profiler,
+    retained: false,
+  };
+  const steps = heapPass(
+    benchmark,
+    (states) => ({
+      allocated: asyncSamplerOn(benchmark, states, allocated),
+      retained: asked.retained
+        ? asyncSamplerOn(benchmark, states, { ...allocated, retained: true })
+        : null,
+    }),
+    { startCalls: PASS_CALLS, budget: SAMPLE_BYTES },
+    asked,
+  );
+  let step = steps.next();
+  while (step.done !== true) {
+    const { sampler, sample, calls } = step.value;
+    let bytes: number;
+    try {
+      bytes = await sampler[sample](calls);
+    } catch (error) {
+      step = steps.throw(error);
+      continue;
+    }
+    step = steps.next({ bytes, flagged: false });
+  }
+  return step.value;
+}
+
+/**
+ * Samples a case on the states its pass holds, across awaits.
+ *
+ * @param benchmark - The case.
+ * @param states - The pass's states.
+ * @param window - The collector and the profiler.
+ * @returns The sampler.
+ */
+function asyncSamplerOn<State>(
+  benchmark: Case<State>,
+  states: PassStates<State>,
+  window: AsyncWindow,
+): AsyncSampler {
+  const bytesOf = async (call: (index: number) => unknown, calls: number): Promise<number> =>
+    (await sampledAcross(window, call, calls))[0];
+  if (states.kind === "sharedState") {
+    const { fn } = benchmark;
+    const { state } = states;
+    const call = (): unknown => fn(state);
+    return {
+      body: async (calls) => {
+        const [bytes, last] = await sampledAcross(window, call, calls);
+        consumed.value = last;
+        return bytes;
+      },
+      empty: async (calls) => bytesOf(emptyBody, calls),
+    };
+  }
+  const { run } = states;
+  const { setup, fn, teardown = keep } = benchmark;
+  const call = (index: number): unknown => fn(stateAt(run, index));
+  const onStates = async (sample: (calls: number) => Promise<number>, calls: number) => {
+    buildStates(setup, run, calls);
+    const bytes = await sample(calls);
+    tearDownStates(teardown, run);
+    return bytes;
+  };
+  return {
+    body: async (calls) =>
+      onStates(async (count) => {
+        run.phase = "fn";
+        return bytesOf(call, count);
+      }, calls),
+    empty: async (calls) => onStates(async (count) => bytesOf(emptyBody, count), calls),
+  };
+}
+
+/**
+ * Takes one sample: the forced collection, the profiler's start, the calls, then its stop.
+ *
+ * @param window - The collector and the profiler.
+ * @param call - What each call runs, handed its index.
+ * @param calls - The calls.
+ * @returns The bytes the profiler recorded under the sample loop, and what the last call returned.
+ * @throws MeasureError in phase `child` when the collection or the profiler throws.
+ * @throws The value a call threw.
+ */
+async function sampledAcross(
+  window: AsyncWindow,
+  call: (index: number) => unknown,
+  calls: number,
+): Promise<readonly [number, unknown]> {
+  collectGarbage(window.gc);
+  await inChild(async () => window.profiler.start(window.retained));
+  const last = repsetSampleLoop(call, calls);
+  return [await inChild(window.profiler.stop), last];
+}
+
+/**
+ * Runs one profiler step, reporting its failure as the child's own.
+ *
+ * @param step - The profiler call to await.
+ * @returns What `step` resolves to.
+ * @throws MeasureError in phase `child` when `step` rejects or throws, with its value as cause.
+ */
+async function inChild<T>(step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    throw new MeasureError("child", error);
+  }
 }

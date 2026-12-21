@@ -13,7 +13,7 @@
  * `docs/design/timing.md`.
  */
 
-import { isInstance, quantile, thrownMessage, timerResolutionMs } from "../utils.js";
+import { isInstance, quantile, thrownMessage } from "../utils.js";
 import { type GcDuringTiming, observeCollections, type TimingWindow } from "./collections.js";
 import { empty, type EmptyResult, type Lifecycle, sampleEmpty } from "./empty-run.js";
 import { runningRuntime } from "./runtime.js";
@@ -29,6 +29,45 @@ import {
   type SharedStateSampling,
   type TimedMinimums,
 } from "./sampler.js";
+
+const TRANSITIONS_PER_PASS = 2000;
+
+/**
+ * Reads `now` until it has seen {@link TRANSITIONS_PER_PASS} transitions, reads that differ from
+ * the previous one, and measures the smallest change between them.
+ *
+ * @param now - The clock to read, in milliseconds.
+ * @returns The smallest change across the measured transitions, in milliseconds.
+ */
+function smallestChange(now: () => number): number {
+  let smallest = Number.POSITIVE_INFINITY;
+  let previous = now();
+  let seen = 0;
+  while (seen < TRANSITIONS_PER_PASS) {
+    const current = now();
+    if (current !== previous) {
+      smallest = Math.min(smallest, current - previous);
+      previous = current;
+      seen += 1;
+    }
+  }
+  return smallest;
+}
+
+/**
+ * Probes the resolution of a clock: the smallest change between two successive distinct reads.
+ *
+ * A first pass of transitions warms the loop and is discarded, since its early transitions span
+ * more than one resolution; the resolution is the smallest change across the second pass. Blocks
+ * until the clock has advanced through both passes, so a clock that never changes never returns.
+ *
+ * @param now - The clock to probe, in milliseconds.
+ * @returns The clock's resolution in milliseconds.
+ */
+export function timerResolutionMs(now: () => number): number {
+  smallestChange(now);
+  return smallestChange(now);
+}
 
 const NS_PER_MS = 1_000_000;
 
@@ -133,7 +172,8 @@ export interface Measurement {
  * Where a case failed: `setup`, `fn` or `teardown` threw, or its first call returned a thenable or
  * a value whose `then` property throws when read; `optimized-away`, the body is too close to the
  * empty body to tell apart; `calibration`, a count passed the cap or a third timing attempt was
- * discarded; `child`, the runtime lacks what measuring needs.
+ * discarded; `child`, the runtime lacks what measuring needs, or the clock is too coarse to time
+ * the empty body at its count.
  */
 export type Phase = "setup" | "fn" | "teardown" | "optimized-away" | "calibration" | "child";
 
@@ -181,8 +221,56 @@ interface BodySampling extends Sampling, TimedMinimums {}
  *
  * @returns The current high-resolution time, in milliseconds.
  */
-function performanceNow(): number {
+export function performanceNow(): number {
   return performance.now();
+}
+
+/**
+ * Readies the runtime for a body before anything runs: reads the collector, and under Bun keeps the
+ * engine from inlining the body and the empty body.
+ *
+ * @param benchmark - The body's case.
+ * @returns The collector.
+ * @throws MeasureError in phase `child` when no garbage collector is exposed, or when Bun is
+ *   running but `bun:jsc` cannot be loaded, with the loader's value as cause.
+ */
+export async function readiedCollector<State>(benchmark: Case<State>): Promise<Collector> {
+  const gc = exposedGc();
+  const noInline = await runtimeNoInline();
+  noInline?.(benchmark.fn);
+  noInline?.(empty);
+  return gc;
+}
+
+/**
+ * Runs the body of its kind under the collection observer, which counts the collections that land
+ * inside the kept timing attempt.
+ *
+ * @param benchmark - The body's case.
+ * @param sampling - The clock, its resolution, the forced collection, the fixed count if one was
+ *   given, and the timing minimums.
+ * @param timing - Receives the bounds of the body's kept timing attempt.
+ * @returns What the body's sampler returned, and the collections seen during timing, `undefined`
+ *   where the runtime offers no observer.
+ * @throws MeasureError from the body run, as {@link measureSharedState} and {@link measurePerCall}
+ *   throw it; the observer is disconnected either way.
+ */
+export async function observedBodyRun<State>(
+  benchmark: Case<State>,
+  sampling: BodySampling,
+  timing: TimingWindow,
+): Promise<{ readonly run: SamplerResult; readonly gcDuringTiming: GcDuringTiming | undefined }> {
+  const observer = observeCollections();
+  try {
+    const run =
+      benchmark.kind === "sharedState"
+        ? measureSharedState(benchmark, sampling, timing)
+        : measurePerCall(benchmark, sampling, timing);
+    const gcDuringTiming = observer === undefined ? undefined : await observer.during(timing);
+    return { run, gcDuringTiming };
+  } finally {
+    observer?.disconnect();
+  }
 }
 
 /**
@@ -203,6 +291,9 @@ function performanceNow(): number {
  *   running but `bun:jsc` cannot be loaded, with the loader's value as cause, before anything runs;
  *   and when the forced GC throws, with the collector's value as cause, after every state left
  *   alive is torn down.
+ * @throws MeasureError in phase `child` when the empty body reads 0 ns per call while the body reads
+ *   above 0, at a fixed or a calibrated count, since the clock is too coarse to time that many calls
+ *   per sample, naming the zero reading, the body's reading and the empty body's count.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback's first call returns
  *   a thenable, or a value whose `then` read throws, with the read's error as cause, after every
  *   state left alive is torn down; a per-call case's later calls are not checked.
@@ -224,10 +315,7 @@ export async function measure<State>(
   benchmark: Case<State>,
   options: MeasureOptions = {},
 ): Promise<Measurement> {
-  const gc = exposedGc();
-  const noInline = await runtimeNoInline();
-  noInline?.(benchmark.fn);
-  noInline?.(empty);
+  const gc = await readiedCollector(benchmark);
 
   const now = options.now ?? performanceNow;
   const resolutionMs = timerResolutionMs(now);
@@ -248,20 +336,7 @@ export async function measure<State>(
     minSamples: options.minSamples ?? DEFAULT_MIN_SAMPLES,
   };
 
-  const observer = observeCollections();
-  let run: SamplerResult;
-  let gcDuringTiming: GcDuringTiming | undefined;
-  try {
-    run =
-      benchmark.kind === "sharedState"
-        ? measureSharedState(benchmark, bodySampling, timing)
-        : measurePerCall(benchmark, bodySampling, timing);
-    if (observer !== undefined) {
-      gcDuringTiming = await observer.during(timing);
-    }
-  } finally {
-    observer?.disconnect();
-  }
+  const { run, gcDuringTiming } = await observedBodyRun(benchmark, bodySampling, timing);
 
   const stats = summarize(run.spans, run.sampleCount, run.callsPerSample);
   const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
@@ -295,7 +370,9 @@ export async function measure<State>(
  * @param sampling - The clock, its resolution, the forced GC, and the fixed count if one was given.
  * @returns The body's median or mean per call divided by the empty body's.
  * @throws MeasureError in phase `calibration` when the empty run's warmup count would pass its cap.
- * @throws MeasureError in phase `child` when the forced GC throws.
+ * @throws MeasureError in phase `child` when the forced GC throws, or when the empty body reads 0 ns
+ *   while the body reads above 0, at a fixed or a calibrated count, naming the zero reading, the
+ *   body's reading and the empty body's count.
  * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, naming both
  *   medians or both means.
  */
@@ -316,6 +393,14 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
   const statistic = byMedian ? "median" : "mean";
   const bodyNs = body[statistic];
   const emptyNs = emptyStats[statistic];
+  if (emptyNs === 0 && bodyNs > 0) {
+    throw new MeasureError(
+      "child",
+      new Error(
+        `the empty body reads 0 ns per call against the body's ${formatNs(bodyNs)} ns: the clock is too coarse to time ${String(emptyRun.callsPerSample)} calls per sample`,
+      ),
+    );
+  }
   const ratio = bodyNs / emptyNs;
   if (!(ratio >= minRatio)) {
     const [bodyReading, emptyReading] = byMedian

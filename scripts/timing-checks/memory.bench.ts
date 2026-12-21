@@ -6,14 +6,14 @@
 // `setupPerCall` cases do. `bench` comes from the built entry, so the measuring child loads one
 // copy of repset, the built one, as a user's child does.
 import { bench } from "../../dist/index.js";
-import { BODIES, BODY_NAMES, buildState } from "./accuracy-bodies.js";
+import { BODIES, BODY_NAMES, buildState } from "./accuracy-bodies.ts";
 import {
   allocate,
   memoryBenchName,
   newHolder,
   scatteredValues,
   sortValues,
-} from "./memory-bodies.js";
+} from "./memory-bodies.ts";
 
 for (const name of BODY_NAMES) {
   bench(memoryBenchName(name), { setup: buildState, fn: BODIES[name] });

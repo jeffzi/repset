@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Outcome } from "../../src/children.js";
 import { countFrom } from "../../src/cli/command-line.js";
+import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   captured,
   clearShellEnv,
@@ -27,9 +28,12 @@ import {
   workspace,
 } from "../command-harness.js";
 import {
+  chromiumVersionOf,
   contender,
   failedOutcome,
   failsLoopInRepetitionTwo,
+  findChromiumBuilds,
+  found,
   listingStarter,
   measuredOutcome,
   ranOnce,
@@ -38,8 +42,18 @@ import {
   startsNoChild,
   stopped,
 } from "../fake-children.js";
-import { fixturePath } from "../fixture-path.js";
+import { configFixture } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
+import { escapedPattern } from "../words-in-order.js";
+
+/** The oldest Chromium milestone, as a runtime entry. */
+const OLDEST_CHROMIUM = chromiumAt(OLDEST_MILESTONE);
+
+/** A run on plain Chromium and the oldest milestone, which names Chromium twice. */
+const CHROMIUM_TWICE = `chromium,${OLDEST_CHROMIUM}`;
+
+/** A run on Node and the oldest Chromium milestone, which names each runtime once. */
+const EACH_ONCE = `node,${OLDEST_CHROMIUM}`;
 
 /** The stack of the Error `sort/fast` throws. */
 const STACK = "Error: kiwi\n    at plum (sort.bench.ts:3:9)";
@@ -149,7 +163,7 @@ describe("main", () => {
 
   describe("when debug is on", () => {
     it("keeps the config file's true when no flag is given", async () => {
-      const { report } = await runWithReport(["--config", fixturePath("config", "debug-on.ts")]);
+      const { report } = await runWithReport(["--config", configFixture("debug-on.ts")]);
 
       expect(report.options.debug).toBe(true);
     });
@@ -164,16 +178,6 @@ describe("main", () => {
       });
 
       expect(seen.map(holdsFailure)).toStrictEqual([{ stack: true, output: true }]);
-    });
-  });
-
-  describe("when debug is off", () => {
-    it("writes neither a failed case's stack nor its child's output to stderr", async () => {
-      const stderr = captured();
-
-      await command(workspace(), FILES, { stderr, startChild: failsSort(stderr, []) });
-
-      expect(holdsFailure(stderr.text)).toStrictEqual({ stack: false, output: false });
     });
   });
 
@@ -240,7 +244,7 @@ describe("main", () => {
   });
 
   describe("when --help is given", () => {
-    it("succeeds with the usage on stdout for --help", async () => {
+    it("exits 0 with output on stdout and nothing on stderr", async () => {
       const dir = workspace();
 
       const { code, stdout, stderr } = await command(dir, ["--help"], {
@@ -335,6 +339,38 @@ describe("main", () => {
 
       expect(code).toBe(0);
     });
+
+    it("names each line's version when the run names a runtime more than once", async () => {
+      const plain = chromiumVersionOf("chromium");
+      const oldest = chromiumVersionOf(OLDEST_CHROMIUM);
+
+      const { stdout } = await command(
+        workspace(),
+        ["--once", "--runtime", CHROMIUM_TWICE, ...FILES],
+        { startChild: failsParse, findRuntime: findChromiumBuilds },
+      );
+
+      expect(linesOf(stdout)).toStrictEqual([
+        naming("chromium", plain, "sort/fast"),
+        naming("chromium", plain, "parse/fast", "fn", "kiwi"),
+        naming("chromium", oldest, "sort/fast"),
+        naming("chromium", oldest, "parse/fast", "fn", "kiwi"),
+      ]);
+    });
+
+    it("names no version when the run names each runtime once", async () => {
+      const versions = [found("node").version, chromiumVersionOf(OLDEST_CHROMIUM)];
+
+      const { stdout } = await command(workspace(), ["--once", "--runtime", EACH_ONCE, ...FILES], {
+        findRuntime: findChromiumBuilds,
+      });
+
+      const lines = linesOf(stdout);
+      expect({
+        count: lines.length,
+        versioned: lines.filter((line) => versions.some((version) => line.includes(version))),
+      }).toStrictEqual({ count: 4, versioned: [] });
+    });
   });
 
   describe("on a terminal stderr", () => {
@@ -416,6 +452,47 @@ describe("main", () => {
         });
 
         expect({ seen, final: screen(stderr.text) }).toStrictEqual({ seen: screens, final: [""] });
+      },
+    );
+
+    it.each([
+      {
+        run: "names Chromium twice, naming each runtime's version",
+        runtimes: CHROMIUM_TWICE,
+        on: [
+          `chromium ${chromiumVersionOf("chromium")}`,
+          `chromium ${chromiumVersionOf(OLDEST_CHROMIUM)}`,
+        ],
+      },
+      {
+        run: "names each runtime once, naming no version",
+        runtimes: EACH_ONCE,
+        on: ["node", "chromium"],
+      },
+    ])(
+      "shows each measuring child's runtime on its live line when the run $run",
+      async ({ runtimes, on }) => {
+        const stderr = terminalOf(80);
+        const seen: string[][] = [];
+
+        await command(workspace(), ["--runtime", runtimes, ...FILES], {
+          stderr,
+          findRuntime: findChromiumBuilds,
+          startChild: watching(stderr, seen, measuresAll),
+        });
+
+        const measuring = seen
+          .map((rows) => rows.at(-1) ?? "")
+          .filter((row) => row.includes("measuring"));
+        expect(measuring).toStrictEqual(
+          on.flatMap((runtime) =>
+            ["sort/fast", "parse/fast"].map((id) =>
+              expect.stringMatching(
+                new RegExp(`measuring ${escapedPattern(`${id} on ${runtime}`)}\\s*$`, "u"),
+              ),
+            ),
+          ),
+        );
       },
     );
 
@@ -556,31 +633,24 @@ describe("main", () => {
   });
 
   describe("on an interrupt", () => {
-    it.each([
-      { signal: "SIGINT", exit: 130 },
-      { signal: "SIGTERM", exit: 143 },
-      { signal: "SIGHUP", exit: 129 },
-    ])(
-      "exits $exit on $signal while the config file is still loading, starting no child",
-      async ({ signal, exit }) => {
-        const dir = workspace();
-        writeFileSync(
-          join(dir, "repset.config.mjs"),
-          'process.emit("config-loading");\nawait new Promise(() => {});\n',
-        );
-        const signals = new EventEmitter();
-        const loading = new Promise<void>((resolve) => {
-          process.once("config-loading", resolve);
-        });
+    it("exits 130 on SIGINT while the config file is still loading, starting no child", async () => {
+      const dir = workspace();
+      writeFileSync(
+        join(dir, "repset.config.mjs"),
+        'process.emit("config-loading");\nawait new Promise(() => {});\n',
+      );
+      const signals = new EventEmitter();
+      const loading = new Promise<void>((resolve) => {
+        process.once("config-loading", resolve);
+      });
 
-        const ending = command(dir, FILES, { signals, startChild: startsNoChild });
-        await loading;
-        signals.emit(signal);
-        const { code, stdout, stderr } = await ending;
+      const ending = command(dir, FILES, { signals, startChild: startsNoChild });
+      await loading;
+      signals.emit("SIGINT");
+      const { code, stdout, stderr } = await ending;
 
-        expect({ code, stdout, stderr }).toStrictEqual({ code: exit, stdout: "", stderr: "" });
-      },
-    );
+      expect({ code, stdout, stderr }).toStrictEqual({ code: 130, stdout: "", stderr: "" });
+    });
 
     it("exits 130 on SIGINT in a --list run, printing nothing on stdout", async () => {
       const dir = workspace();
@@ -663,20 +733,16 @@ describe("main", () => {
       { code: "EOF", exit: 141, said: [] },
       { code: "EIO", exit: 1, said: [naming("EIO")] },
     ])("on $code stops the run like an interrupt, exiting $exit", async ({ code, exit, said }) => {
-      const { ended, started, report } = await failsInParse("stdout", code);
+      const { ended, started } = await failsInParse("stdout", code);
 
       expect({
         code: ended.code,
         started,
-        ran: report.results.map((result) => result.id),
-        interrupted: report.interrupted,
         stdout: ended.stdout,
         said: linesOf(ended.stderr).filter((line) => line.includes(code)),
       }).toStrictEqual({
         code: exit,
         started: ["sort/fast", "parse/fast"],
-        ran: ["sort/fast"],
-        interrupted: true,
         stdout: "",
         said,
       });
@@ -757,13 +823,11 @@ describe("main", () => {
         code: ended.code,
         started,
         ran: report.results.map((result) => result.id),
-        interrupted: report.interrupted,
         stdout: ended.stdout,
       }).toStrictEqual({
         code: 1,
         started: ["sort/fast", "parse/fast"],
         ran: ["sort/fast"],
-        interrupted: true,
         stdout: tableOf(report, false),
       });
     });

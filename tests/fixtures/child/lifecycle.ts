@@ -77,17 +77,6 @@ bench("second-setup-throws-per-call", {
   setupPerCall: true,
 });
 
-bench("fn-and-teardown-throw-per-call", {
-  setup: () => 0,
-  fn: () => {
-    throw new Error("lemon");
-  },
-  teardown: () => {
-    throw new Error("mango");
-  },
-  setupPerCall: true,
-});
-
 bench("async-fn-per-call", {
   setupPerCall: true,
   setup: () => 0,

@@ -7,8 +7,8 @@ consecutive windows of `--window` repetitions, in repetition order, dropping the
 over; `--window 0` reads each body whole. Per runtime, the table counts the windows in which the
 median of the log ratios ln(b / a) and the signed-rank statistic, the sum of each nonzero log
 ratio's sign times the rank of its magnitude, have opposite signs: over every window, and over the
-windows whose signed-rank test passes, its two-sided p under 0.05. A last row, `all`, sums the
-runtimes.
+windows whose signed-rank test passes, its two-sided p at or below 0.05. A last row, `all`, sums
+the runtimes.
 
 Usage: uv run --locked scripts/design/contests/estimate.py <report>... [--window 7]
     [--table disagreement]
@@ -61,7 +61,7 @@ def signed_rank_statistic(log_ratios: Sequence[float] | NDArray[np.float64]) -> 
 
 
 def _passes(log_ratios: Sequence[float]) -> bool:
-    return reports.signed_rank_p(np.array(log_ratios, dtype=np.float64)) < reports.ALPHA
+    return reports.signed_rank_p(np.array(log_ratios, dtype=np.float64)) <= reports.ALPHA
 
 
 def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Count:
@@ -73,7 +73,7 @@ def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Coun
 
     Returns:
         The windows read and those pointing against, over every window and over the windows whose
-        two-sided signed-rank p is under `reports.ALPHA`.
+        two-sided signed-rank p is at or below `reports.ALPHA`.
 
     Raises:
         ValueError: `window` is 0 and a cell holds no pairs.

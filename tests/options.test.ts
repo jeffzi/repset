@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -12,10 +13,18 @@ import {
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
-import { expectConfigError } from "./config-error.js";
-import { fixturePath, ROOT } from "./fixture-path.js";
+import { runOn } from "./child-start.js";
+import {
+  CHROMIUM_ENTRIES,
+  chromiumAt,
+  NEWEST_MILESTONE,
+  OLDEST_MILESTONE,
+} from "./chromium-versions.js";
+import { expectConfigError, namesWholeNumber } from "./config-error.js";
+import { configFixture, fixturePath, ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+import { temporaryProject } from "./temporary-dir.js";
 
 const FIXTURES = fixturePath("config");
 
@@ -36,14 +45,16 @@ function minSampleCountInNode(config: string): string {
   return run.stdout;
 }
 
-/** The absolute path of the config fixture `name`. */
-function fixture(name: string): string {
-  return fixturePath("config", name);
-}
-
 /** Resolves `options` from the fixture directory, which holds no `repset.config.*` file. */
 async function resolveHere(options: Partial<OptionsInput> = {}): ReturnType<typeof resolveOptions> {
   return resolveOptions({ cwd: FIXTURES, ...options });
+}
+
+/** A fresh working directory whose `repset.config.mjs` gives `runtimes`, removed when the test ends. */
+function configGivingRuntimes(runtimes: readonly string[]): string {
+  return temporaryProject("repset-config-", {
+    "repset.config.mjs": `export default { runtimes: ${JSON.stringify(runtimes)} };\n`,
+  });
 }
 
 /** What a resolution with nothing given yields. */
@@ -70,13 +81,13 @@ describe("resolveOptions", () => {
     });
 
     it("reads the one config file the working directory holds", async () => {
-      const resolved = await resolveOptions({ cwd: fixture("found") });
+      const resolved = await resolveOptions({ cwd: configFixture("found") });
 
       expect(resolved.minSampleCount).toBe(3);
     });
 
     it("rejects a working directory that holds several config files, naming them", async () => {
-      const result = resolveOptions({ cwd: fixture("several") });
+      const result = resolveOptions({ cwd: configFixture("several") });
 
       await expectConfigError(result, ["repset.config.ts", "repset.config.mts"]);
     });
@@ -99,6 +110,7 @@ describe("resolveOptions", () => {
       const result = resolveHere({ config: "apple\0.ts" });
 
       await expect(result).rejects.toBeInstanceOf(ConfigError);
+      await expect(result).rejects.toMatchObject({ cause: { code: "ERR_INVALID_ARG_VALUE" } });
     });
   });
 
@@ -130,7 +142,7 @@ describe("resolveOptions", () => {
     it("rejects with the signal's reason", async () => {
       const reason = new Error("banana");
 
-      const resolving = resolveOptions({ cwd: fixture("found") }, AbortSignal.abort(reason));
+      const resolving = resolveOptions({ cwd: configFixture("found") }, AbortSignal.abort(reason));
 
       await expect(resolving).rejects.toBe(reason);
     });
@@ -207,6 +219,53 @@ describe("resolveOptions", () => {
     );
   });
 
+  describe("when Chromium milestones are given", () => {
+    it("keeps each milestone and plain chromium the caller gives, in the order given", async () => {
+      const resolved = await resolveHere({ runtimes: CHROMIUM_ENTRIES });
+
+      expect(resolved.runtimes).toStrictEqual(CHROMIUM_ENTRIES);
+    });
+
+    it.each([
+      { why: "older than the oldest", milestone: OLDEST_MILESTONE - 1 },
+      { why: "newer than the newest", milestone: NEWEST_MILESTONE + 1 },
+    ])(
+      "rejects a milestone $why supported, naming it, the oldest and the newest",
+      async ({ milestone }) => {
+        const entry = chromiumAt(milestone);
+
+        const result = resolveOptions({ cwd: configGivingRuntimes([entry]) });
+
+        await expectConfigError(result, [
+          entry,
+          namesWholeNumber(OLDEST_MILESTONE),
+          namesWholeNumber(NEWEST_MILESTONE),
+        ]);
+      },
+    );
+
+    it.each([
+      {
+        why: "a version that is not a whole number",
+        entry: `chromium@${String(OLDEST_MILESTONE)}.0`,
+        form: namesWholeNumber(NEWEST_MILESTONE),
+      },
+      {
+        why: "a version with a leading zero",
+        entry: `chromium@0${String(OLDEST_MILESTONE)}`,
+        form: namesWholeNumber(NEWEST_MILESTONE),
+      },
+      { why: "a version on node", entry: "node@24", form: '"node"' },
+    ])(
+      "rejects $why, naming the option, the entry and the form to write",
+      async ({ entry, form }) => {
+        const result = resolveOptions({ cwd: configGivingRuntimes([entry]) });
+
+        await expectConfigError(result, ["runtimes", entry, form]);
+      },
+    );
+  });
+
   describe("when the caller gives a boundary value", () => {
     it("accepts a timeout of 1", async () => {
       const resolved = await resolveHere({ timeout: 1 });
@@ -216,7 +275,7 @@ describe("resolveOptions", () => {
   });
 
   describe("when an option is given in more than one place", () => {
-    it("takes every option the config file gives over the default", async () => {
+    it("takes every option the config file gives over the default, a minTime of 0 and the longest timeout among them", async () => {
       const resolved = await resolveHere({ config: "all-options.ts" });
 
       expect(resolved).toStrictEqual({
@@ -269,19 +328,19 @@ describe("resolveOptions", () => {
     it("bases include on the config file's directory", async () => {
       const resolved = await resolveHere({ config: "nested/include.ts" });
 
-      expect(resolved.includeBase).toBe(fixture("nested"));
+      expect(resolved.includeBase).toBe(configFixture("nested"));
     });
 
     it.each([
       {
         name: "nested/dot-import.ts",
         written: "./loader.mjs",
-        resolved: pathToFileURL(fixture("nested/loader.mjs")).href,
+        resolved: pathToFileURL(configFixture("nested/loader.mjs")).href,
       },
       {
         name: "nested/parent-import.ts",
         written: "../loader.mjs",
-        resolved: pathToFileURL(fixture("loader.mjs")).href,
+        resolved: pathToFileURL(configFixture("loader.mjs")).href,
       },
     ])(
       "resolves the config file's $written to the file URL beside it, keeping it as written",
@@ -299,6 +358,47 @@ describe("resolveOptions", () => {
         written: "./loader.mjs",
         resolved: "./loader.mjs",
       });
+    });
+  });
+
+  describe("when nodeImport is an absolute path", () => {
+    const written = join(FIXTURES, "hash#hooks.mjs");
+
+    it("turns the caller's path into its file URL, keeping it as written", async () => {
+      const resolved = await resolveHere({ nodeImport: written });
+
+      expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
+    });
+
+    it("turns the config file's path into its file URL, keeping it as written", async () => {
+      const cwd = temporaryProject("repset-config-", {
+        "repset.config.mjs": `export default { nodeImport: ${JSON.stringify(written)} };\n`,
+      });
+
+      const resolved = await resolveOptions({ cwd });
+
+      expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
+    });
+
+    it("turns a Windows drive path into its file URL on Windows", async () => {
+      runOn("win32", process.arch);
+
+      const resolved = await resolveHere({ nodeImport: "C:\\work\\hooks.mjs" });
+
+      expect(resolved.nodeImport).toStrictEqual({
+        written: "C:\\work\\hooks.mjs",
+        resolved: "file:///C:/work/hooks.mjs",
+      });
+    });
+  });
+
+  describe("when nodeImport is a URL", () => {
+    it("passes the caller's file URL as written", async () => {
+      const url = pathToFileURL(join(FIXTURES, "hooks.mjs")).href;
+
+      const resolved = await resolveHere({ nodeImport: url });
+
+      expect(resolved.nodeImport).toStrictEqual({ written: url, resolved: url });
     });
   });
 });

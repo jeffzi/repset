@@ -4,13 +4,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "tests" / "fixtures" / "signed-rank.json"
 
 
-def _generator():
+def _generator() -> ModuleType:
     """The fixtures generator, loaded from its path: its hyphenated name cannot be imported."""
     spec = importlib.util.spec_from_file_location(
         "signed_rank_fixtures", ROOT / "scripts" / "signed-rank-fixtures.py"

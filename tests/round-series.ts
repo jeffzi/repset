@@ -3,8 +3,9 @@ import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
+import type { RunEnd } from "../scripts/command-run.js";
 import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
-import { property } from "../src/utils.js";
+import { isRecord, property } from "../src/utils.js";
 import { fakeClock } from "./design-series.js";
 import { temporaryDir } from "./temporary-dir.js";
 
@@ -191,6 +192,28 @@ export function processesOf<Process extends { round: number }>(
   round: number,
 ): Process[] {
   return processes.filter((process) => process.round === round);
+}
+
+/** Runs `run` on a fresh reading path in a temporary directory named from `prefix`; returns how it ended and the reading it wrote, parsed. */
+export async function builtReading(
+  prefix: string,
+  run: (readingPath: string) => Promise<RunEnd>,
+): Promise<{ end: RunEnd; written: unknown }> {
+  const readingPath = join(temporaryDir(prefix), "reading.json");
+  const end = await run(readingPath);
+  const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
+  return { end, written };
+}
+
+/** Rewrites the first line kept in `file` with `change`'s keys set on it. */
+export function rewriteFirstKeptLine(
+  file: string,
+  change: Readonly<Record<string, unknown>>,
+): void {
+  const [first = "", ...rest] = readFileSync(file, "utf8").split("\n");
+  const kept: unknown = JSON.parse(first);
+  if (!isRecord(kept)) throw new Error(`${file}'s first line is not an object`);
+  writeFileSync(file, [JSON.stringify({ ...kept, ...change }), ...rest].join("\n"));
 }
 
 /** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */

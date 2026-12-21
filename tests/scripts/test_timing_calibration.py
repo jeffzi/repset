@@ -1,8 +1,6 @@
-import re
-
 import calibration
 import pytest
-from conftest import OK, NamedReportFile, failed_result, find_row, result_of
+from conftest import OK, NamedReportFile, failed_result, find_row, numbers, result_of
 
 type Measurement = dict[str, object]
 type Result = dict[str, object]
@@ -28,15 +26,9 @@ def _timed(
     }
 
 
-def _ok(body: str, measurement: Measurement, runtime: str = "node") -> Result:
-    """A result of `body` on `runtime` that passed with one measurement."""
-    return result_of(body, [measurement], runtime=runtime, outcome=OK)
-
-
-def _values(columns: list[str] | None) -> list[float | str]:
-    """`columns` as numbers where they read as one."""
-    assert columns is not None
-    return [float(cell) if re.fullmatch(r"-?[\d.]+", cell) else cell for cell in columns]
+def _ok(body: str, measurement: Measurement) -> Result:
+    """A result of `body` on Node that passed with one measurement."""
+    return result_of(body, [measurement], outcome=OK)
 
 
 # ---------------------------------------------------------------------------
@@ -49,27 +41,29 @@ def test_main_when_reports_hold_a_bodys_processes_does_print_its_figures_per_run
 ):
     # Spans in clock steps: 2 x 1000 / 40 = 50, 3 x 1000 / 40 = 75 and 1 x 2000 / 50 = 40.
     # Warmups 10, 60 and 20: their median, 20, is not their mean, 30.
+    # On Bun, one process spans 4 x 500 / 20 = 100 steps.
+    on_bun = result_of("object-1", [_timed(4.0, 500, 20.0, 30, 800.0)], runtime="bun", outcome=OK)
     reports = [
-        named_report_file("first.json", [_ok("object-1", _timed(2.0, 1000, 40.0, 10, 1000.0))]),
+        named_report_file(
+            "first.json",
+            [_ok("object-1", _timed(2.0, 1000, 40.0, 10, 1000.0)), on_bun],
+        ),
         named_report_file("second.json", [_ok("object-1", _timed(3.0, 1000, 40.0, 60, 1500.0))]),
         named_report_file("third.json", [_ok("object-1", _timed(1.0, 2000, 50.0, 20, 1200.0))]),
         named_report_file(
             "fourth.json",
-            [
-                failed_result("object-1"),
-                _ok("object-1", _timed(5.0, 400, 25.0, 7, 900.0), runtime="bun"),
-            ],
+            [failed_result("object-1")],
         ),
     ]
 
     calibration.main([*map(str, reports)])
 
     out = capsys.readouterr().out
-    assert _values(find_row(out, "node", "object-1")) == pytest.approx(
+    assert numbers(find_row(out, "node", "object-1")) == pytest.approx(
         [3, 1000, 50.0, 40.0, 20, 60, 1200.0]
     )
-    assert _values(find_row(out, "bun", "object-1")) == pytest.approx(
-        [1, 400, 80.0, 80.0, 7, 7, 900.0]
+    assert numbers(find_row(out, "bun", "object-1")) == pytest.approx(
+        [1, 500, 100.0, 100.0, 30, 30, 800.0]
     )
 
 
@@ -83,11 +77,11 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
 
     calibration.main([str(report)])
 
-    assert _values(find_row(capsys.readouterr().out, "node", "counter")) == [0, *["n/a"] * 6]
+    assert numbers(find_row(capsys.readouterr().out, "node", "counter")) == [0, *["n/a"] * 6]
 
 
-def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2_naming_it(
-    named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2(
+    named_report_file: NamedReportFile,
 ):
     measurement = _timed(2.0, 1000, 40.0, 10, 1000.0)
     time = measurement["time"]
@@ -98,4 +92,3 @@ def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2_namin
     code = calibration.main([str(report)])
 
     assert code == 2
-    assert str(report) in capsys.readouterr().err

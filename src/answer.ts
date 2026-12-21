@@ -19,6 +19,10 @@ import {
 import { type Case, measure, withCaseState } from "./measure/measure.js";
 import type { HeapAsked, HeapBlocks } from "./measure/memory-pairs.js";
 import { hasHeapReading, runningRuntime } from "./measure/runtime.js";
+import { nextTurn } from "./utils.js";
+
+/** The timer turns a child and a page both let pass between a result and its delivery. */
+const SETTLE_TURNS = 2;
 
 /** What answering a request needs from the process or the page that answers it. */
 export interface Host {
@@ -59,6 +63,18 @@ export async function answerRequest(request: ChildRequest, host: Host): Promise<
     case "once":
       return runOnce(request.file, request.id, host);
   }
+}
+
+/**
+ * Lets the timer turns pass that an error from the last call needs to reach the process or the page.
+ *
+ * An error that a timer of the last call throws, or a rejected promise nobody awaits, arrives after
+ * the result is ready. With fewer turns, the result could leave first and the case would pass in
+ * one entry and fail in the other. Both entries call this after {@link answerRequest}, so they judge
+ * the same late error the same way.
+ */
+export async function settleAfterAnswer(): Promise<void> {
+  for (let turn = 0; turn < SETTLE_TURNS; turn += 1) await nextTurn();
 }
 
 /**

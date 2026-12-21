@@ -43,10 +43,13 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isRuntime } from "../../../src/options.js";
+import {
+  isProcessRuntime,
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+} from "../../../src/measure/runtime.js";
 import { isCount, property } from "../../../src/utils.js";
-import type { RunEnd } from "../../timing-checks/accuracy.js";
+import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
@@ -104,7 +107,7 @@ const TABLES = ["rejected"] as const;
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name: the runtime in the first capture group, the body in the second. */
-const KEPT_FILE = new RegExp(`^(${RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
+const KEPT_FILE = new RegExp(`^(${PROCESS_RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
 
 /** Each field of a side, as the child writes it: the type check fails when the two differ. */
 const SIDE_FIELDS: Readonly<Record<keyof Side, true>> = {
@@ -120,7 +123,7 @@ const SIDE_FIELDS: Readonly<Record<keyof Side, true>> = {
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface RatioProcess {
   readonly round: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly body: string;
   readonly readingPath: string;
 }
@@ -141,13 +144,13 @@ interface RatioInput extends RoundsInput {
 
 interface Measurement {
   /** In the order given, each different. */
-  readonly runtimes: readonly Runtime[];
+  readonly runtimes: readonly ProcessRuntime[];
 }
 
 /** One kept line: a process of an accepted round, read or failed. */
 interface KeptLine {
   readonly round: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly body: string;
   readonly measured: Side | null;
   readonly empty: Side | null;
@@ -155,11 +158,11 @@ interface KeptLine {
   readonly error: string | null;
 }
 
-function keptFile(runtime: Runtime, body: string): string {
+function keptFile(runtime: ProcessRuntime, body: string): string {
   return `${runtime}-${body}.jsonl`;
 }
 
-function processName(round: number, runtime: Runtime, body: string): string {
+function processName(round: number, runtime: ProcessRuntime, body: string): string {
   return `round ${String(round)}, ${runtime}, ${body}`;
 }
 
@@ -171,7 +174,7 @@ function processName(round: number, runtime: Runtime, body: string): string {
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  return { runtimes: runtimesOf(valueOf("runtime") ?? RUNTIMES.join(",")) };
+  return { runtimes: runtimesOf(valueOf("runtime")) };
 }
 
 /** Whether `value` is a side: a finite number for every field. */
@@ -268,11 +271,11 @@ function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
 function keptIdentityOf(
   value: unknown,
   name: string,
-): { round: number; runtime: Runtime; body: string } | undefined {
+): { round: number; runtime: ProcessRuntime; body: string } | undefined {
   const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
   const round = property(value, "round");
   if (!isCount(round, 1)) return undefined;
-  if (!isRuntime(runtime) || property(value, "runtime") !== runtime) return undefined;
+  if (!isProcessRuntime(runtime) || property(value, "runtime") !== runtime) return undefined;
   if (property(value, "body") !== body) return undefined;
   return { round, runtime, body };
 }

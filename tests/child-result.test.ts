@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
-import { readResult } from "../src/child-result.js";
+import { checkResult, readResult } from "../src/child-result.js";
 import { errorOf } from "./error-of.js";
 import {
   failureLine,
@@ -189,8 +189,8 @@ describe("readResult", () => {
       },
       { why: "a failure with no teardownError", written: failureLine(FN_KIWI), request: ONCE },
       {
-        why: "a failure in a phase the child does not have",
-        written: failureLine({ ...FN_KIWI, phase: "banana", teardownError: null }),
+        why: "a failure in a phase named like an inherited object property",
+        written: failureLine({ ...FN_KIWI, phase: "toString", teardownError: null }),
         request: ONCE,
       },
       {
@@ -311,6 +311,19 @@ describe("readResult", () => {
       const result = readResult(written, LIST);
 
       expect(result).toStrictEqual(expect.stringMatching(/\{"status":"ok","pear":"x{177}$/u));
+    });
+  });
+});
+
+describe("checkResult", () => {
+  describe("when JSON cannot quote the value", () => {
+    it.each([
+      { label: "a bigint", value: 7n, quoted: "7n" },
+      { label: "a function", value: () => 1, quoted: "a function" },
+    ])("names $label", ({ value, quoted }) => {
+      const result = checkResult(value, ONCE);
+
+      expect(result).toStrictEqual(expect.stringMatching(new RegExp(`: ${quoted}$`, "u")));
     });
   });
 });

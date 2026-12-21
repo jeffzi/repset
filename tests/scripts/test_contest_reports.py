@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import noise
 import numpy as np
 import pytest
 import reports
@@ -137,9 +136,10 @@ def test_load_when_a_gz_file_is_not_gzip_does_raise_naming_the_path(
         pytest.param(None, id="missing"),
         pytest.param(b"banana", id="not-json"),
         pytest.param(b"\xff\xfe", id="not-utf8"),
+        pytest.param(json.dumps({"fruit": "banana"}).encode(), id="not-a-report"),
     ],
 )
-def test_read_report_when_file_cannot_be_read_or_decoded_does_raise_naming_the_path(
+def test_read_report_when_file_is_unreadable_or_not_a_report_does_raise_naming_the_path(
     tmp_path: Path, content: bytes | None
 ):
     path = tmp_path / "banana.json"
@@ -290,20 +290,33 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
 
 
 # ---------------------------------------------------------------------------
-# main
+# load_sampling
 # ---------------------------------------------------------------------------
 
 
-def test_main_when_file_is_not_a_report_does_exit_2_naming_the_path(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_load_sampling_when_timer_resolution_is_zero_does_raise_naming_the_path(
+    contender_result: ContenderResult, report_file: ReportFile
 ):
-    path = tmp_path / "banana.json"
-    path.write_text(json.dumps({"fruit": "banana"}), encoding="utf8")
+    result = {
+        **contender_result("apple", "a", []),
+        "measurements": [
+            {
+                "repetition": 1,
+                "orderInRepetition": 1,
+                "time": {
+                    "stats": {"median": 10.0},
+                    "sampling": {"timerResolutionNs": 0, "callsPerSample": 100},
+                },
+            }
+        ],
+    }
+    path = report_file([result])
+    cells = reports.load([path])
 
-    code = noise.main([str(path)])
+    with pytest.raises(reports.ReportError) as error_info:
+        reports.load_sampling([path], cells)
 
-    assert code == 2
-    assert str(path) in capsys.readouterr().err
+    assert str(path) in str(error_info.value)
 
 
 # ---------------------------------------------------------------------------
@@ -319,7 +332,7 @@ def _run_tables(argv: list[str]) -> int:
     return reports.run(arguments, lambda options: reports.build_tables(tables, options.table), argv)
 
 
-def test_build_tables_when_no_table_is_named_does_separate_every_table_with_a_blank_line(
+def test_run_when_no_table_is_named_does_separate_every_table_with_a_blank_line(
     capsys: pytest.CaptureFixture[str],
 ):
     code = _run_tables([])
@@ -364,6 +377,18 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
     assert paired == {("apple", "node"): [Pair(Process(10.0), Process(11.0))]}
+
+
+# ---------------------------------------------------------------------------
+# repeated
+# ---------------------------------------------------------------------------
+
+
+def test_repeated_when_no_body_has_two_pairs_does_raise_naming_the_runtime():
+    bodies = {"apple": [Pair(Process(1.0), Process(1.0))]}
+
+    with pytest.raises(reports.ReportError, match=r"\bbun\b"):
+        reports.repeated("bun", bodies)
 
 
 # ---------------------------------------------------------------------------

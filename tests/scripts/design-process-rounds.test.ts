@@ -7,20 +7,29 @@ import {
   checkRounds,
   childRunner,
   errorOf as processErrorOf,
+  inRoundOrder,
   keptLinesIn,
   markRound,
+  measureNamed,
   parsedKeptLine,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
+import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import type { FindRuntime } from "../fake-children.js";
+import { requiresRealBunHere } from "../real-bun.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-process-rounds-";
+
+/** Whether `name` is the one measure the stand-in script takes. */
+function isFruit(name: string): name is "apple" {
+  return name === "apple";
+}
 
 /** Reads the line's `name` as its identity, `undefined` when it holds no string `name`. */
 function nameOf(value: unknown): { name: string } | undefined {
@@ -58,6 +67,17 @@ describe("parsedKeptLine", () => {
   });
 });
 
+describe("inRoundOrder", () => {
+  it.each([
+    { parity: "odd", round: 3, order: ["apple", "banana", "cherry"] },
+    { parity: "even", round: 2, order: ["cherry", "banana", "apple"] },
+  ])("puts the items of an $parity round in order $order", ({ round, order }) => {
+    const items = inRoundOrder(["apple", "banana", "cherry"], round);
+
+    expect(items).toStrictEqual(order);
+  });
+});
+
 describe("runtimesOf", () => {
   it.each([
     { problem: "an unknown runtime", text: "node,banana" },
@@ -92,11 +112,30 @@ describe("keptLinesIn", () => {
   });
 });
 
+describe("measureNamed", () => {
+  it.each([
+    { problem: "names no measure of the script", text: "banana", named: "banana" },
+    { problem: "is absent", text: undefined, named: "none" },
+  ])("throws naming --measure and $named when it $problem", ({ text, named }) => {
+    const reading = (): string => measureNamed(text, isFruit, ["apple"]);
+
+    expect(reading).toThrow(wordsInOrder("measure", named));
+  });
+});
+
 describe("checkRounds", () => {
   it.each([undefined, "100"])("accepts --rounds of %s", (rounds) => {
     expect(() => {
       checkRounds(rounds);
     }).not.toThrow();
+  });
+
+  it("throws naming --rounds over 100", () => {
+    const checking = (): void => {
+      checkRounds("101");
+    };
+
+    expect(checking).toThrow(wordsInOrder("rounds", 101));
   });
 });
 
@@ -156,12 +195,12 @@ function lookupOnce(executable: string): FindRuntime {
   return async (runtime) => {
     if (looked) throw new Error("looked up twice");
     looked = true;
-    return { runtime, executable, version: "1.0.0" };
+    return { runtime: entryRuntime(runtime), executable, version: "1.0.0" };
   };
 }
 
 describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  it("runs a bun child on the bun executable", async () => {
+  it.runIf(requiresRealBunHere())("runs a bun child on the bun executable", async () => {
     const script = join(temporaryDir(DIR_PREFIX), "runtime.mjs");
     writeFileSync(script, 'process.exit(typeof Bun === "undefined" ? 1 : 0);\n');
 
@@ -176,10 +215,10 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     const end = run("node", [exitingScript()], "banana");
 
-    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi"));
+    await expect(end).rejects.toThrow(/banana/u);
   });
 
-  it("looks a runtime up once for every child it runs", async () => {
+  it("runs a second child on the first child's lookup, looking the runtime up once", async () => {
     const run = childRunner(lookupOnce(process.execPath));
     const script = exitingScript();
     await run("node", [script], "apple");

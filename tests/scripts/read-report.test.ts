@@ -4,10 +4,11 @@ import { gzipSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { readReport } from "../../scripts/read-report.js";
+import { parsedJson, readReport } from "../../scripts/read-report.js";
 import { errorOf } from "../error-of.js";
 import { reportOf } from "../report-results.js";
 import { temporaryProject } from "../temporary-dir.js";
+import { wordsInOrder } from "../words-in-order.js";
 
 const PROJECT_PREFIX = "read-report-";
 
@@ -29,14 +30,14 @@ describe("readReport", () => {
   });
 
   describe("when the file is gzip-compressed", () => {
-    it("reads the same report as its uncompressed file", () => {
+    it("reads the report its decompressed text holds", () => {
       const text = JSON.stringify(reportOf([]));
-      const dir = temporaryProject(PROJECT_PREFIX, { "report.json": text });
-      writeFileSync(join(dir, "report.json.gz"), gzipSync(text));
+      const path = join(temporaryProject(PROJECT_PREFIX, {}), "report.json.gz");
+      writeFileSync(path, gzipSync(text));
 
-      const report = readReport("kiwi", join(dir, "report.json.gz"));
+      const report = readReport("kiwi", path);
 
-      expect(report).toStrictEqual(readReport("kiwi", join(dir, "report.json")));
+      expect(report).toStrictEqual(JSON.parse(text));
     });
   });
 
@@ -48,6 +49,17 @@ describe("readReport", () => {
 
       expect(error.message).toContain("kiwi");
       expect(error.message).toContain(path);
+    });
+  });
+});
+
+describe("parsedJson", () => {
+  describe("when the text is not JSON", () => {
+    it("throws naming the text's source, with the parser's error as its cause", () => {
+      const error = errorOf(() => parsedJson("banana", "kiwi.json"));
+
+      expect(error.message).toMatch(wordsInOrder("kiwi.json"));
+      expect(error.cause).toBeInstanceOf(SyntaxError);
     });
   });
 });

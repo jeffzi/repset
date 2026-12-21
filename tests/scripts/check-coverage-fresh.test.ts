@@ -64,10 +64,7 @@ describe("checkCoverageFresh", () => {
   describe("when only Python bytecode under tests/ is newer than the coverage report", () => {
     it("returns without throwing", () => {
       const dir = createProject(
-        {
-          "tests/scripts/test_stats.py": OLDER,
-          "tests/scripts/__pycache__/test_stats.pyc": COVERAGE_MTIME + 100,
-        },
+        { "tests/scripts/__pycache__/test_stats.pyc": COVERAGE_MTIME + 100 },
         COVERAGE_MTIME,
       );
 
@@ -79,20 +76,22 @@ describe("checkCoverageFresh", () => {
     });
   });
 
-  it.each([
-    { input: "src", why: "src/ itself, as when a file in it was deleted" },
-    { input: "src/measure", why: "a directory below src/" },
-    { input: "vitest.config.ts", why: "the Vitest config" },
-  ])("throws naming $input when the only newer input is $why", ({ input }) => {
-    const dir = createProject({ "src/measure/clock.ts": OLDER }, COVERAGE_MTIME);
-    const later = COVERAGE_MTIME + 100;
-    utimesSync(join(dir, input), later, later);
+  describe("when the only newer input is not a source file", () => {
+    it.each([
+      { input: "src", why: "src/ itself, as when a file in it was deleted" },
+      { input: "src/measure", why: "a directory below src/" },
+      { input: "vitest.config.ts", why: "the Vitest config" },
+    ])("throws naming $input, $why", ({ input }) => {
+      const dir = createProject({ "src/measure/clock.ts": OLDER }, COVERAGE_MTIME);
+      const later = COVERAGE_MTIME + 100;
+      utimesSync(join(dir, input), later, later);
 
-    const check = (): void => {
-      checkCoverageFresh(dir);
-    };
+      const check = (): void => {
+        checkCoverageFresh(dir);
+      };
 
-    expect(check).toThrow(` ${input} `);
+      expect(check).toThrow(` ${input} `);
+    });
   });
 
   describe("when a script source is newer than the coverage report", () => {
@@ -128,13 +127,7 @@ describe("checkCoverageFresh", () => {
   describe("when a Python test source is newer than the coverage report", () => {
     it("throws naming the source", () => {
       const source = "tests/scripts/test_stats.py";
-      const dir = createProject(
-        {
-          [source]: COVERAGE_MTIME + 100,
-          "tests/scripts/__pycache__/test_stats.pyc": OLDER,
-        },
-        COVERAGE_MTIME,
-      );
+      const dir = createProject({ [source]: COVERAGE_MTIME + 100 }, COVERAGE_MTIME);
 
       const check = (): void => {
         checkCoverageFresh(dir);

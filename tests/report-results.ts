@@ -5,6 +5,7 @@ import type {
   CaseMeasurement,
   Contest,
   ContestContender,
+  ContestPair,
   FailedResult,
   HeadlineMemory,
   HeadlineTime,
@@ -303,9 +304,57 @@ export function contest(
   };
 }
 
+/** The verdict of contenders `a` and `b` of contest `name`: the faster's key, or the kind of tie. */
+export function pair(
+  name: string,
+  [a, b]: readonly [string, string],
+  [ratio, interval]: readonly [number, readonly [number, number]],
+  verdict: { readonly faster: string } | { readonly tie: "repetitions" | "timer" },
+): ContestPair {
+  return {
+    a: `${name}/${a}`,
+    b: `${name}/${b}`,
+    ratio,
+    interval,
+    p: 0.01,
+    pAdjusted: 0.01,
+    faster: "faster" in verdict ? `${name}/${verdict.faster}` : null,
+    tie: "tie" in verdict ? verdict.tie : null,
+  };
+}
+
+/** The entry of contest `name` judged over `repetitions` repetitions, `fast` proven faster than `slow` with a ratio of 2 within `interval`, each contender reading the memory `memories` gives it. */
+export function judgedContest(
+  name: string,
+  repetitions: number,
+  [fast, slow]: readonly [string, string],
+  {
+    interval = [1.9, 2.1],
+    memories = [null, null],
+  }: {
+    interval?: readonly [number, number];
+    memories?: readonly [HeadlineMemory | null, HeadlineMemory | null];
+  } = {},
+): Contest {
+  return contest(
+    name,
+    repetitions,
+    [
+      { ...contender(`${name}/${fast}`, 100, 1, 1), memory: memories[0] },
+      { ...contender(`${name}/${slow}`, 200, 2, 2), memory: memories[1] },
+    ],
+    [pair(name, [fast, slow], [2, interval], { faster: fast })],
+  );
+}
+
 /** `entry` as it would read on Bun. */
 export function onBun(entry: Contest): Contest {
   return { ...entry, runtime: runtimeOf("bun") };
+}
+
+/** `item`, a result or a contest entry, as it would read run on `runtime`. */
+export function onRuntime<T extends Result | Contest>(item: T, runtime: Result["runtime"]): T {
+  return { ...item, runtime };
 }
 
 /** The lines of the table of `results` and `contests`, for an uncolored run on Node timed on an Apple M4 unless `options` says, the last one empty after the closing newline. */

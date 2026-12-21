@@ -99,9 +99,11 @@ describe("checkMiseLock", () => {
     ])("throws given $given, even with no tool to check", ({ platforms }) => {
       const text = lockfile({});
 
-      expect(() => {
+      const check = (): void => {
         checkMiseLock(text, platforms);
-      }).toThrow(Error);
+      };
+
+      expect(check).toThrow(Error);
     });
   });
 
@@ -109,9 +111,11 @@ describe("checkMiseLock", () => {
     it("throws", () => {
       const text = stringify({ tools: 3 });
 
-      expect(() => {
+      const check = (): void => {
         checkMiseLock(text, PLATFORMS);
-      }).toThrow(Error);
+      };
+
+      expect(check).toThrow(Error);
     });
   });
 

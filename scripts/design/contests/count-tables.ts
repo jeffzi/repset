@@ -5,9 +5,11 @@
  */
 import { ALPHA, hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { pText, valueAt } from "../../../src/utils.js";
+import { valueAt } from "../../../src/utils.js";
+import { percentOf } from "../../percent.js";
+import { rightAligned } from "../layout.js";
 import { TRIES_PER_RUN } from "./accepted-runs.js";
-import { percent, percentOf, standardDeviation } from "./report.js";
+import { percent, pText, standardDeviation } from "./report.js";
 
 export const TABLES = ["counts", "ratios", "rounds", "rejected"] as const;
 
@@ -101,20 +103,6 @@ function comparisonsOf(groups: readonly (readonly Reading[])[]): Comparison[] {
       level,
     };
   });
-}
-
-/** Lines of right-aligned columns two spaces apart, under a title line and a header line. */
-export function rightAligned(
-  title: string,
-  header: readonly string[],
-  rows: readonly (readonly string[])[],
-): string[] {
-  const widths = header.map((cell, column) =>
-    Math.max(cell.length, ...rows.map((row) => valueAt(row, column).length)),
-  );
-  const line = (cells: readonly string[]): string =>
-    cells.map((cell, column) => cell.padStart(valueAt(widths, column))).join("  ");
-  return [title, line(header), ...rows.map(line)];
 }
 
 function countsTable(groups: readonly (readonly Reading[])[]): string[] {

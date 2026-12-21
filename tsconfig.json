@@ -5,6 +5,7 @@
     "module": "nodenext",
     "lib": ["ES2024"],
     "types": ["node"],
+    "allowImportingTsExtensions": true,
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
     "exactOptionalPropertyTypes": true,

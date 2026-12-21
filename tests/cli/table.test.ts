@@ -2,7 +2,8 @@ import { stripVTControlCharacters } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import { failureLines, paint, visibleWidth } from "../../src/cli/table.js";
+import { failureLines } from "../../src/cli/table.js";
+import { paint, visibleWidth } from "../../src/cli/terminal-text.js";
 import type { Contest, ContestPair, MeasuredResult, Result } from "../../src/report.js";
 import { found } from "../fake-children.js";
 import { repeated } from "../repeated.js";
@@ -15,8 +16,10 @@ import {
   failed,
   failedContender,
   flatStats,
+  judgedContest,
   measured,
-  onBun,
+  onRuntime,
+  pair,
   processesAt,
   rowIndex,
   type Runtime,
@@ -26,43 +29,6 @@ import {
 
 /** Statistics whose times and sample count print wider than those of `flatStats(812)`. */
 const WIDE_STATS: Stats = { ...flatStats(4656), p75: 2_340_000, sampleCount: 1200 };
-
-/** Matches the line that says how to get functions ranked. */
-const RANK_LINE: unknown = expect.stringMatching(/^To rank functions\b/u);
-
-/** The verdict of contenders `a` and `b` of contest `name`: the faster's key, or the kind of tie. */
-function pair(
-  name: string,
-  [a, b]: readonly [string, string],
-  [ratio, interval]: readonly [number, readonly [number, number]],
-  verdict: { readonly faster: string } | { readonly tie: "repetitions" | "timer" },
-): ContestPair {
-  return {
-    a: `${name}/${a}`,
-    b: `${name}/${b}`,
-    ratio,
-    interval,
-    p: 0.01,
-    pAdjusted: 0.01,
-    faster: "faster" in verdict ? `${name}/${verdict.faster}` : null,
-    tie: "tie" in verdict ? verdict.tie : null,
-  };
-}
-
-/** The entry of contest `name` judged over `repetitions` repetitions, `fast` proven faster than `slow` with a ratio of 2 within `interval`. */
-function judgedContest(
-  name: string,
-  repetitions: number,
-  [fast, slow]: readonly [string, string],
-  interval: readonly [number, number] = [1.9, 2.1],
-): Contest {
-  return contest(
-    name,
-    repetitions,
-    [contender(`${name}/${fast}`, 100, 1, 1), contender(`${name}/${slow}`, 200, 2, 2)],
-    [pair(name, [fast, slow], [2, interval], { faster: fast })],
-  );
-}
 
 /** The results of the two contenders of `judgedContest(name, …, [fast, slow])`. */
 function judgedResults(name: string, [fast, slow]: readonly [string, string]): MeasuredResult[] {
@@ -195,6 +161,11 @@ function contestedTableLines(results: readonly Result[], contested: readonly str
 /** The footer of `lines`: its lines after the last blank line before the closing one. */
 function footerLines(lines: readonly string[]): string[] {
   return lines.slice(lines.lastIndexOf("", -2) + 1, -1);
+}
+
+/** The line that says how to get functions ranked, as the footer of two measured plain cases holds it. */
+function rankLine(): string | undefined {
+  return footerLines(tableLines(twoPlainResults())).at(0);
 }
 
 /** The footer of the table of `results` and `contests`: its lines after the last block, joined. */
@@ -402,7 +373,8 @@ describe("formatTable", () => {
   });
 
   describe("when a contest ran between plain cases", () => {
-    it("lays the contest's sub-table out between the plain cases", () => {
+    /** The table of plain cases apple and cherry with the three-contender concat contest run between them. */
+    function contestBetweenPlainCases(): string[] {
       const results = [
         measured("apple", "node", flatStats(812)),
         contenderResult("concat", "loop", 81_200),
@@ -426,18 +398,27 @@ describe("formatTable", () => {
           ],
         ),
       ];
+      return tableLines(results, contests);
+    }
 
-      const lines = tableLines(results, contests);
+    it("lays the contest's sub-table out between the plain cases", () => {
+      const lines = contestBetweenPlainCases();
 
       expectBox(lines.slice(7, 13));
       expect([lines[5], lines[13]]).toStrictEqual(["", ""]);
-      const rows = [lines[4], ...lines.slice(10, 13), lines[17]];
-      expect(rows.map((row) => cellsOf(row ?? ""))).toStrictEqual([
+      expect([lines[4], lines[17]].map((row) => cellsOf(row ?? ""))).toStrictEqual([
         ["apple", "812 ns", "812 ns", "812 ns", "64"],
+        ["cherry", "812 ns", "812 ns", "812 ns", "64"],
+      ]);
+    });
+
+    it("lists the contenders by rank, each with its ratio to the first and its median", () => {
+      const lines = contestBetweenPlainCases();
+
+      expect(lines.slice(10, 13).map((row) => cellsOf(row))).toStrictEqual([
         ["join", "1", "1.00×", "812 ns"],
         ["array-push", "2", "1.16× ±4 %", "941 ns"],
         ["loop", "3", "100× ±2 %", "81.2 µs"],
-        ["cherry", "812 ns", "812 ns", "812 ns", "64"],
       ]);
     });
   });
@@ -447,7 +428,7 @@ describe("formatTable", () => {
       { interval: [1.99, 2.064], text: "2.00× ±4 %", why: "3.2 % above, the wider side" },
       { interval: [1.9, 2.1], text: "2.00× ±5 %", why: "exactly 5 % on both sides" },
     ])("prints its ratio of 2 within $interval as $text: $why", ({ interval, text }) => {
-      const entry = judgedContest("concat", 8, ["join", "loop"], interval);
+      const entry = judgedContest("concat", 8, ["join", "loop"], { interval });
 
       const lines = tableLines(judgedResults("concat", ["join", "loop"]), [entry]);
 
@@ -522,22 +503,42 @@ describe("formatTable", () => {
     });
   });
 
-  describe("when a contest ran on several runtimes", () => {
-    it("opens each runtime's sub-table with that runtime's repetitions", () => {
+  describe("when two runtime entries ran the same exact version", () => {
+    it("heads each entry's section with its entry, its cases and contests under no other", () => {
+      const version = "160.0.8195.19";
+      const [plain, pinned] = ["chromium", "chromium@160"] as const;
+      const runOn = (entry: typeof plain | typeof pinned): Result["runtime"] => ({
+        name: "chromium",
+        version,
+        entry,
+      });
       const results = [
+        measured("apple", "chromium", flatStats(812)),
         ...judgedResults("concat", ["join", "loop"]),
-        contenderResult("concat", "join", 100, { runtime: "bun" }),
-        contenderResult("concat", "loop", 200, { runtime: "bun" }),
-      ];
+      ].map((result) => onRuntime(result, runOn(plain)));
+      const pinnedResults = [
+        measured("banana", "chromium", flatStats(812)),
+        ...judgedResults("concat", ["join", "loop"]),
+      ].map((result) => onRuntime(result, runOn(pinned)));
       const contests = [
-        judgedContest("concat", 8, ["join", "loop"]),
-        onBun(judgedContest("concat", 9, ["join", "loop"])),
+        onRuntime(judgedContest("concat", 8, ["join", "loop"]), runOn(plain)),
+        onRuntime(judgedContest("concat", 9, ["join", "loop"]), runOn(pinned)),
       ];
 
-      const lines = tableLines(results, contests);
+      const lines = tableLines([...results, ...pinnedResults], contests, {
+        runtimes: [plain, pinned],
+      });
 
-      const nine = lines.findIndex((line) => /^concat\b.*\b9 repetitions$/u.test(line));
-      expect(nine).toBeGreaterThan(headingIndex(lines, "bun"));
+      const order = [
+        lines.indexOf(`${plain} ${version} · Apple M4`),
+        rowIndex(lines, "apple"),
+        lines.findIndex((line) => /^concat\b.*\b8 repetitions$/u.test(line)),
+        lines.indexOf(`${pinned} ${version} · Apple M4`),
+        rowIndex(lines, "banana"),
+        lines.findIndex((line) => /^concat\b.*\b9 repetitions$/u.test(line)),
+      ];
+      expect(order).not.toContain(-1);
+      expect(order).toStrictEqual(order.toSorted((a, b) => a - b));
     });
   });
 
@@ -550,7 +551,7 @@ describe("formatTable", () => {
       expect(lines[2]).toMatch(/^concat\b.*\b1 repetition$/u);
     });
 
-    it("rows a failed contender before the not judged line", () => {
+    it("gives the repetitions as the reason it was not judged when a contender failed", () => {
       const results = [
         failedContender("concat", "plus", []),
         contenderResult("concat", "join", 806),
@@ -572,7 +573,6 @@ describe("formatTable", () => {
       const lines = tableLines(results, contests);
 
       const loop = rowIndex(lines, "loop");
-      expectBox(lines.slice(loop - 4, loop + 1), ["plus"]);
       expect(lines.slice(loop + 1, loop + 3)).toStrictEqual([
         expect.stringMatching(/^plus {6}│ \S.* kiwi$/u),
         expect.stringMatching(/\b1 repetition$/u),
@@ -594,11 +594,8 @@ describe("formatTable", () => {
     });
 
     describe("when contenders had a median of 0", () => {
-      it.each<{ why: string; medians: readonly [number, ...number[]] }>([
-        { why: "in one of enough repetitions", medians: [100, 0, ...repeated(100, 7)] },
-        { why: "in too few repetitions", medians: [0] },
-      ])("names each of them, and no other, in the not judged line: $why", ({ medians }) => {
-        const { results, entry } = zeroMedianContest(medians);
+      it("names each of them, and no other, in the not judged line", () => {
+        const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
 
         const lines = tableLines(results, [entry]);
 
@@ -645,14 +642,16 @@ describe("formatTable", () => {
           const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
           const finished = notJudgedContest(3);
           const unfinished = unfinishedContest("concat", ["join", "loop"], 806);
-          const otherFooters = [finished, unfinished].map((other) =>
-            footer(other.results, [other.entry]),
-          );
+          const few = notJudgedContest(3, "parse");
+          const otherFooters = [
+            ...[finished, unfinished].map((other) => footer(other.results, [other.entry])),
+            footer([...results, ...few.results], [entry, few.entry]),
+          ];
 
-          const text = footer(results, [entry]);
+          const lines = footerLines(tableLines(results, [entry]));
 
-          expect(text).toMatch(/\S/u);
-          expect(otherFooters).not.toContain(text);
+          expect(lines).toStrictEqual([expect.stringMatching(/\S/u)]);
+          expect(otherFooters).not.toContain(lines[0]);
         });
       });
 
@@ -662,10 +661,12 @@ describe("formatTable", () => {
           const few = notJudgedContest(3, "parse");
           const loneFooters = [zero, few].map((alone) => footer(alone.results, [alone.entry]));
 
-          const text = footer([...zero.results, ...few.results], [zero.entry, few.entry]);
+          const lines = footerLines(
+            tableLines([...zero.results, ...few.results], [zero.entry, few.entry]),
+          );
 
-          expect(text).toMatch(/\S/u);
-          expect(loneFooters).not.toContain(text);
+          expect(lines).toStrictEqual([expect.stringMatching(/\S/u)]);
+          expect(loneFooters).not.toContain(lines[0]);
         });
       });
 
@@ -679,7 +680,7 @@ describe("formatTable", () => {
           );
 
           expect(contestFooter).toStrictEqual([expect.stringMatching(/\S/u)]);
-          expect(withPlain).toStrictEqual([...contestFooter, RANK_LINE]);
+          expect(withPlain).toStrictEqual([...contestFooter, rankLine()]);
         });
       });
     });
@@ -731,14 +732,10 @@ describe("formatTable", () => {
 
         const lines = tableLines(results, [threeWayContest("parse", 9, ["repetitions", "timer"])]);
 
-        const notes = notesUnder(lines, "scan");
-        expect(notes).toHaveLength(2);
-        expect(notes).toStrictEqual(
-          expect.arrayContaining([
-            expect.stringMatching(notePattern("parse", ["regex", "split"], ["scan"], 18)),
-            expect.stringMatching(notePattern("parse", ["split", "scan"], ["regex"], null)),
-          ]),
-        );
+        expect(notesUnder(lines, "scan")).toStrictEqual([
+          expect.stringMatching(notePattern("parse", ["regex", "split"], ["scan"], 18)),
+          expect.stringMatching(notePattern("parse", ["split", "scan"], ["regex"], null)),
+        ]);
       });
     });
   });
@@ -749,7 +746,7 @@ describe("formatTable", () => {
 
       const lines = tableLines(results);
 
-      expect(lines.slice(rowIndex(lines, "fig") + 1)).toStrictEqual(["", RANK_LINE, ""]);
+      expect(lines.slice(rowIndex(lines, "fig") + 1)).toStrictEqual(["", rankLine(), ""]);
     });
 
     it("ends after the last table when one case ran on two runtimes", () => {
@@ -791,19 +788,6 @@ describe("formatTable", () => {
       expect(colored.map((line) => stripVTControlCharacters(line))).toStrictEqual(plain);
       expect(selected.filter((line, index) => line === plainSelected[index])).toStrictEqual([]);
     });
-  });
-});
-
-describe("visibleWidth", () => {
-  it.each([
-    { text: "梨", label: "a Han character", width: 2 },
-    { text: "🍌", label: "a banana emoji", width: 2 },
-    { text: "rose\u0301", label: "a combining mark", width: 4 },
-    { text: paint("red", "fig", true), label: "escape codes", width: 3 },
-  ])("counts the terminal columns of text with $label", ({ text, width }) => {
-    const columns = visibleWidth(text);
-
-    expect(columns).toBe(width);
   });
 });
 

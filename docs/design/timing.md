@@ -34,6 +34,8 @@ topic:
   - [22. Top-level `await` is allowed](#22-top-level-await-is-allowed)
 - [The checks that keep the readings honest](#the-checks-that-keep-the-readings-honest)
   - [23. Three timing checks in continuous integration](#23-three-timing-checks-in-continuous-integration)
+- [The browser page](#the-browser-page)
+  - [24. A page loads each module unbundled](#24-a-page-loads-each-module-unbundled)
 - [What this means for a reading](#what-this-means-for-a-reading), when you read a result
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
@@ -66,7 +68,8 @@ plain loop on this body, but fell short of repset's other requirements (see the
 ### 2. Under Bun, `noInline` on the body
 
 Under Bun, repset passes the body and the empty body to `noInline` from `bun:jsc`, so each stays a
-call of its own.
+call of its own. In Chromium, repset wraps the body in nothing. As on Node, a short body can be
+compiled into the loop around it.
 
 **Why.** Without it, Bun compiles a short body into the loop around it, and the reading is the
 loop's and the body's together. `noInline` must reach the body, not the loop around it. A 1 µs body
@@ -77,24 +80,35 @@ plain loop.
 browsers, which have no `noInline`, call-through substitutes such as `Reflect.apply`; none kept the
 body a call of its own without adding time.
 
-**Revisit when** a Bun release changes `noInline`, or repset times bodies in a browser.
+**Revisit when** a Bun release changes `noInline`, or Chromium gains a way to keep a call of its
+own.
 
 ## The clock
 
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:233`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:321`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
 **Why.** repset never assumes a clock. No report set holds the probe's readings, so how often it
 reads the true clock step is on the list of figures [not yet measured](README.md#not-yet-measured).
 
+In Chromium, the probe reads the page's clock, which steps by 5 µs in a cross-origin isolated page.
+repset's page server sends the headers that isolate the page, and a case on a page that is not
+isolated fails in phase `child` rather than be timed on a coarser clock. Calibration needs no
+change: at 200 steps a sample, an 80 µs body takes 14 calls per sample and an 8 µs body about 141. A
+short body is another matter. Two clock reads around an empty body read 97 to 98 ns in Chromium,
+against about 21 ns on Node. Under the
+[empty-body check](#11-a-body-under-142-or-151-times-the-empty-body-fails), a `setupPerCall` body
+must therefore read above about 147 ns in Chromium, against about 32 ns on Node.
+
 **Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
 raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
 
-**Revisit when** the probe changes, or a report set records the clock step each process reads.
+**Revisit when** the probe changes, a report set records the clock step each process reads, or
+Chromium changes the clock step of an isolated page.
 
 ### 4. A sample spans at least 200 clock steps
 
@@ -495,7 +509,7 @@ report  cell                    a median    equal  distinct  resolution  floor  
 -->
 
 ```text
-# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/14
+# report 1, aa-01.json.gz: seed 2127748179, joint level 1 − 0.05/13
 # report 1: failed results 2
 # report 1: bun aa-allocating: a contender failed
 
@@ -661,10 +675,17 @@ A case that reads too close to the empty body of its lifecycle fails in phase `o
 - On Node, a shared-state case whose calls per sample were calibrated fails when its median per call
   is under 1.42 times the empty body's median.
 - Every other process fails when its mean per call is under 1.42 times the empty body's mean: a
-  shared-state case on Bun, and any case at a fixed calls-per-sample count.
+  calibrated shared-state case on Bun or in Chromium, and any case at a fixed calls-per-sample
+  count.
 
 `checks.ratioToEmptyBody` is the ratio the process was judged by: of medians for a calibrated
 per-call case and for a calibrated shared-state case on Node, of means otherwise.
+
+At a fixed or a calibrated calls-per-sample count, an empty body that reads 0 ns while the body
+reads above 0 fails the case in phase `child` instead: the clock is too coarse for the empty body's
+count, and the ratio would be infinite. The error names the zero reading, the body's reading and
+that count. An empty body and a body that both read 0 ns still fail in phase `optimized-away`, at
+either kind of count.
 
 **Why.** A body the engine optimized away reads like the loop around it. After timing the body,
 repset times an empty body in the same lifecycle, over 64 samples, and compares the two. A reading
@@ -1349,6 +1370,9 @@ never imports a benchmark file.
 shared process that measured ten benchmarks in turn, 7 of 10 moved on at least one runtime in one of
 two orders, one by +242 % on Bun. What carries over was not isolated.
 
+In Chromium, repset launches a fresh browser, with one page, for each case, runtime and repetition,
+for the same reason. A fresh page server, browser and page took 160 to 181 ms to start.
+
 **Tried instead.** Measuring several benchmarks in one shared process.
 
 **Revisit when** a runtime can reset compiled code between cases.
@@ -1373,16 +1397,22 @@ descriptor 3, with a synchronous write.
 **Why.** A synchronous write needs no callback before the child exits, so a child that ends at once
 still delivers. A benchmark file's `console.log` goes to stdout and never mixes with the result.
 
+In Chromium there is no file descriptor 3. The parent calls `page.evaluate`, which imports the page
+entry, runs the request and returns the result as JSON. The page entry catches a module that fails
+to load and returns a `load` failure at once, so nothing waits for a load timeout. What the page
+logs reaches the parent through Playwright's console events and never mixes with the result.
+
 **Tried instead.** Node's inter-process communication (IPC) channel. It lost a 1 MB result whenever
 the child exited before the send called back.
 
-**Revisit when** Node or Bun changes how a child's extra pipes behave at exit.
+**Revisit when** Node or Bun changes how a child's extra pipes behave at exit, or Playwright changes
+how `page.evaluate` returns a value.
 
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:393`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/answer.ts:125`).
+collector (`exposedGc`, `src/measure/measure.ts:478`). A child that runs a case once, without timing
+it, needs none (`runOnce`, `src/answer.ts:141`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -1410,12 +1440,15 @@ On Node, repset counts the `gc` performance entries that fall inside the timing 
 two timer turns for Node to deliver them. It counts young-generation collections, a scavenge or V8's
 minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-callback processing are
 parts of a collection, not collections of their own, so it leaves them out
-(`src/measure/collections.ts:8-21,101-104`). Under Bun, it counts none.
+(`src/measure/collections.ts:8-22,94-97`). Under Bun, it counts none.
+
+In Chromium, it counts none either, and `time.gc` is `null`.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
-so repset starts no observer there and reports no collections.
+and a page delivers no `gc` performance entries, so repset starts no observer there and reports no
+collections.
 
-**Revisit when** Bun delivers `gc` entries.
+**Revisit when** Bun or Chromium delivers `gc` entries.
 
 ### 22. Top-level `await` is allowed
 
@@ -1493,13 +1526,50 @@ check and the memory-timing check.
 - **The timing gate** asks whether a change moved repset's readings. Through gymrat, it times the
   base revision's repset and the change's on the same runner, alternating their processes. Runner
   noise hits both sides alike, so the gate needs no margin. It fails only when the same metric
-  regresses in two compares in a row. On unchanged code across 12 calibration runs, no run failed.
+  regresses in two compares in a row. It gates 12 time metrics: five on Node, four on Bun, and the
+  three calibrated ones in Chromium, on the newest milestone whose exact build both revisions list.
+  On unchanged code across 12 calibration runs, no run failed.
 - **The timing accuracy check** asks whether repset's readings are right at all. It times two 1 µs
   bodies through repset and through a baseline loop at repset's counts, and judges them strictly. A
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a
   quiet machine before a release.
 - **The memory-timing check** asks whether measuring memory moves a body's timing. It fails when the
-  timing differs significantly, in the same direction, in both rounds.
+  timing differs significantly, in the same direction, in both rounds. It runs on Node and in
+  Chromium, the runtimes that read memory.
+
+In Chromium, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
+steps by 5 µs, so at one call per sample a 1 µs body reads a median of 0 ns, and a one-call metric
+could never move. Twelve more calibration runs for Chromium drew six CPU models. A Chromium metric's
+median detectable change was 2.3 to 5.1 % per CPU, and the worst single compare could detect 7.4 %.
+One first compare read a false regression on Chromium's `inlined8`; the second compare cleared it.
+
+The gate times no `inlined8` on Bun. In 2 of those Chromium calibration runs, once on the head build
+and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read 7.2 to 7.6 ns
+per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves the gate
+with no verdict, so the required job went red on unchanged code. On Bun nothing separates so short a
+body from the empty one (record 11). The gate leaves it out there and keeps it on Node and in
+Chromium.
+
+In Chromium, the accuracy check's first run on CI, on an AMD EPYC 7763, passed `each` and failed
+`inlined`. On `each`, repset read 2.65 % above the baseline loop, with p = 0.15. On `inlined`, it
+read 11.9 % below the baseline in the first round (p = 0.0005). It read 11.0 % below in the
+confirmation round (p = 0.0015): about 1970 ns against about 2210 to 2235 ns. The memory-timing
+check passed all four bodies in Chromium on the same run.
+
+That gap came from the baseline loop, not from repset. The baseline then ran both its loops in one
+call. V8 compiled that call's timed loop through Maglev's on-stack replacement (OSR) and inlined the
+body into it. In a standalone page, disabling either Maglev inlining or Maglev OSR brought the
+baseline to repset's reading. repset times each sample through one call of its sample function,
+which runs its loop in Turbofan code. In a page, the baseline now does the same through a sample
+function of its own, called once per sample. Under Node and Bun the baseline keeps both loops
+inline.
+
+On the M2 Max, in Chromium 160 (160.0.8195.19, from playwright-core 1.66.0), six rounds rotated
+three readings of `inlined` at repset's counts, at one-minute loads of 1.6 to 1.8. repset read 1145
+to 1155 ns. The baseline with both loops in one call read 1485 to 1495 ns, and the per-sample
+baseline 1145 to 1156 ns. With the per-sample baseline, the accuracy check passed all 10 scenarios
+on the M2 Max, at one-minute loads of 2.6 to 4.9. On Chromium's `inlined`, repset read 1148.2 ns
+against the baseline's 1147.5 ns, with p = 0.46.
 
 **Tried instead.**
 
@@ -1510,8 +1580,35 @@ check and the memory-timing check.
 - A margin on the accuracy check in CI. It followed whichever runner the job drew. The gate replaced
   it.
 
-**Revisit when** Node or Bun is bumped, the gated bodies change, or a runner reports a new CPU
-model: rerun the gate's calibration workflow.
+**Revisit when** Node, Bun or playwright-core is bumped, the gated bodies change, or a runner
+reports a new CPU model: rerun the gate's calibration workflow. Run the accuracy check again when a
+Node or Bun bump changes how its engine compiles the two loop shapes: when the baseline's inline
+loops and a per-sample function read apart there, give that runtime's baseline the per-sample shape
+too.
+
+## The browser page
+
+### 24. A page loads each module unbundled
+
+In Chromium, repset's page server sends the benchmark file and each module it imports as they are,
+one file per module. It strips TypeScript types with `node:module`'s `stripTypeScriptTypes`, finds
+the imports with `es-module-lexer`, and resolves them with `import-meta-resolve` under the
+`browser`, `import` and `default` conditions (`src/chromium/page-server.ts`). A module it cannot
+serve that way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, naming the
+file.
+
+**Why.** The page then runs the code the file holds, as Node does. A bundler rewrites it: esbuild's
+`keepNames` wraps every named function, which slows bodies that create functions, as tsx's does on
+Node. repset's page server follows the one in pmndrs/labs (0.14.0, `src/browser-server.ts`). The
+labs server bundled with esbuild first, then dropped it for that reason in its pull request #49.
+Served unbundled, the page read values in line with Node's. A binary search read 10.2 to 10.4 ns per
+call against 10.8 ns on Node. A loop that concatenates strings read 2549 to 2630 ns against 2552 ns.
+
+**Tried instead.** Bundling with esbuild, ruled out without a trial of repset's own, on the
+pmndrs/labs measurement.
+
+**Revisit when** benchmark files need CommonJS packages, or Node's type stripping changes what it
+accepts.
 
 ## What this means for a reading
 

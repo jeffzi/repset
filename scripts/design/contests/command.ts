@@ -3,6 +3,11 @@
  * errors in one shape.
  */
 import { countFrom } from "../../../src/cli/command-line.js";
+import {
+  isProcessRuntime,
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+} from "../../../src/measure/runtime.js";
 import { quotedList, thrownMessage } from "../../../src/utils.js";
 
 /**
@@ -49,6 +54,21 @@ export function distinctOption<Value>(
     throw new Error(`${option} names one twice: ${text}`);
   }
   return values;
+}
+
+/**
+ * Reads a command-line option's one runtime that runs in a process.
+ *
+ * @param option - The option the value belongs to, which the error names.
+ * @param text - The value.
+ * @returns The runtime.
+ * @throws Error naming `option` and `text`, and listing the runtimes, when `text` is none of them.
+ */
+export function processRuntimeOption(option: string, text: string): ProcessRuntime {
+  if (!isProcessRuntime(text)) {
+    throw new Error(`${option} needs ${quotedList(PROCESS_RUNTIMES, "or")}, got ${text}`);
+  }
+  return text;
 }
 
 /**

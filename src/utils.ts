@@ -4,45 +4,6 @@
  * The `measure` modules import it and load in a browser page, so it reads no Node builtin.
  */
 
-const TRANSITIONS_PER_PASS = 2000;
-
-/**
- * Reads `now` until it has seen {@link TRANSITIONS_PER_PASS} transitions, reads that differ from
- * the previous one, and measures the smallest change between them.
- *
- * @param now - The clock to read, in milliseconds.
- * @returns The smallest change across the measured transitions, in milliseconds.
- */
-function smallestChange(now: () => number): number {
-  let smallest = Number.POSITIVE_INFINITY;
-  let previous = now();
-  let seen = 0;
-  while (seen < TRANSITIONS_PER_PASS) {
-    const current = now();
-    if (current !== previous) {
-      smallest = Math.min(smallest, current - previous);
-      previous = current;
-      seen += 1;
-    }
-  }
-  return smallest;
-}
-
-/**
- * Probes the resolution of a clock: the smallest change between two successive distinct reads.
- *
- * A first pass of transitions warms the loop and is discarded, since its early transitions span
- * more than one resolution; the resolution is the smallest change across the second pass. Blocks
- * until the clock has advanced through both passes, so a clock that never changes never returns.
- *
- * @param now - The clock to probe, in milliseconds.
- * @returns The clock's resolution in milliseconds.
- */
-export function timerResolutionMs(now: () => number): number {
-  smallestChange(now);
-  return smallestChange(now);
-}
-
 /** Names `value` in an error message without printing a function's source or an object's body. */
 export function describe(value: unknown): string {
   if (Array.isArray(value)) return "an array";
@@ -98,22 +59,6 @@ export function thrownMessage(value: unknown): string {
     return String(text);
   } catch {
     return "a value with no string form";
-  }
-}
-
-/**
- * Parses JSON, naming where the text came from when it does not parse.
- *
- * @param text - The text to parse.
- * @param name - What the text is, such as its file's path, which the error names first.
- * @returns The parsed value.
- * @throws Error naming `name`, with the JSON parser's error as its cause, when `text` is not JSON.
- */
-export function parsedJson(text: string, name: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new Error(`${name} is not JSON: ${thrownMessage(error)}`, { cause: error });
   }
 }
 
@@ -181,53 +126,11 @@ export function quotedList(names: readonly string[], conjunction: string): strin
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
 }
 
-/**
- * Lays out `items` after `head`, comma-separated, over as many lines as keep each within `width`,
- * every line after the first indented under `head`.
- *
- * @param head - The start of the first line, not blank.
- * @param items - The items to list, `none` printed when there are none.
- * @param width - The longest line, in characters, unless one item alone is longer.
- * @returns The lines.
- */
-export function wrapped(head: string, items: readonly string[], width: number): string[] {
-  const pieces =
-    items.length === 0
-      ? ["none"]
-      : items.map((item, index) => (index < items.length - 1 ? `${item},` : item));
-  const indent = `${" ".repeat(head.length - head.trimStart().length)}  `;
-  const lines: string[] = [];
-  let line = head;
-  for (const piece of pieces) {
-    if (line.length + 1 + piece.length > width) {
-      lines.push(line);
-      line = `${indent}${piece}`;
-    } else {
-      line = `${line} ${piece}`;
-    }
-  }
-  lines.push(line);
-  return lines;
-}
-
-/**
- * Lays out a table as lines of left-aligned columns, two spaces apart.
- *
- * @param header - The column titles.
- * @param rows - The rows, one cell per column.
- * @returns The header line, then one line per row, each column padded to its widest cell and each
- *   line's trailing spaces trimmed.
- */
-export function aligned(header: readonly string[], rows: readonly (readonly string[])[]): string[] {
-  const widths = header.map((title, column) =>
-    Math.max(title.length, ...rows.map((row) => (row[column] ?? "").length)),
-  );
-  return [header, ...rows].map((cells) =>
-    cells
-      .map((cell, column) => cell.padEnd(widths[column] ?? 0))
-      .join("  ")
-      .trimEnd(),
-  );
+/** Resolves after one `setTimeout(0)` turn of the event loop, so pending native callbacks have run. */
+export async function nextTurn(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
 }
 
 /** How many distinct pairs `size` items form. */
@@ -249,9 +152,4 @@ export function quantile(sorted: ArrayLike<number>, q: number): number {
   const lowValue = valueAt(sorted, lowerRank);
   const highValue = valueAt(sorted, Math.ceil(position));
   return lowValue + (highValue - lowValue) * (position - lowerRank);
-}
-
-/** A p to three significant digits, in exponent form under 0.001 to fit 8 characters. */
-export function pText(p: number): string {
-  return p >= 0.001 ? p.toPrecision(3) : p.toExponential(2);
 }

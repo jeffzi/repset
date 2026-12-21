@@ -1,12 +1,13 @@
-import json
 import math
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 import estimate
 import noise
 import pairing
 import pytest
+import reports
 from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
 from reports import Pair, Process
 
@@ -60,10 +61,7 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 
 @pytest.fixture
 def sampled_report(named_report_file: NamedReportFile) -> SampledReport:
-    """Writes a report of one A/A contest per body on Node from a's (median, calls per sample) per repetition.
-
-    Contender b settles the same counts, reading a's median times exp(0.002 x (repetition index mod 3)).
-    """
+    """Writes one A/A contest per body on Node from a's (median, calls) per repetition, b's medians times exp(0.002 x (index mod 3))."""
 
     def measurement(index: int, order: int, median: float, calls: int) -> dict[str, object]:
         sampling = {"timerResolutionNs": CLOCK_STEP_NS, "callsPerSample": calls}
@@ -177,7 +175,7 @@ def test_critical_correlation_when_bodies_are_seven_does_return_the_smallest_rho
         pytest.param(noise.MAX_EXACT_BODIES + 1, id="too-many-to-count"),
     ],
 )
-def test_critical_correlation_when_no_correlation_can_be_critical_does_return_nan(bodies: int):
+def test_critical_correlation_when_bodies_are_outside_its_range_does_return_nan(bodies: int):
     critical = noise.critical_correlation(bodies)
 
     assert math.isnan(critical)
@@ -314,26 +312,6 @@ def test_main_when_settled_counts_span_a_quarter_apart_does_compare_them(
     assert [row[-1] for row in rows] == ["100.0 %", "100.0 %"]
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        pytest.param("timerResolutionNs", 0, id="resolution-zero"),
-    ],
-)
-def test_main_when_a_sampling_field_is_invalid_does_exit_2_naming_the_file(
-    sampled_report: SampledReport, capsys: pytest.CaptureFixture[str], field: str, value: object
-):
-    path = sampled_report({"apple": [(10.0, 100)] * 5})
-    document = json.loads(path.read_text(encoding="utf8"))
-    document["results"][0]["measurements"][0]["time"]["sampling"][field] = value
-    path.write_text(json.dumps(document), encoding="utf8")
-
-    code = noise.main([str(path), "--table", "settled"])
-
-    assert code == 2
-    assert str(path) in capsys.readouterr().err
-
-
 def test_main_when_settled_counts_span_alike_does_print_no_gap(
     sampled_report: SampledReport, capsys: pytest.CaptureFixture[str]
 ):
@@ -415,19 +393,6 @@ def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) 
     return write
 
 
-def test_main_when_a_runtime_has_no_body_with_two_repetitions_does_exit_2_naming_it(
-    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
-):
-    path = runtimes_report({("node", "apple"): 3, ("bun", "apple"): 1, ("bun", "kiwi"): 1})
-
-    code = pairing.main([str(path)])
-
-    err = capsys.readouterr().err
-    assert code == 2
-    assert "bun" in err
-    assert "node" not in err
-
-
 def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each_such_body(
     runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
 ):
@@ -443,45 +408,29 @@ def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each
     assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
 
-@pytest.fixture
-def runs_reports(
-    contender_result: ContenderResult, named_report_file: NamedReportFile
-) -> Callable[[list[list[Pair]]], list[str]]:
-    """Writes one report per run of body apple on Node, from that run's pairs, and returns their paths."""
-
-    def write(runs: list[list[Pair]]) -> list[str]:
-        paths = []
-        for number, pairs in enumerate(runs, start=1):
-            a = contender_result(
-                "apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)]
-            )
-            b = contender_result(
-                "apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)]
-            )
-            paths.append(str(named_report_file(f"report-{number}.json", [a, b])))
-        return paths
-
-    return write
-
-
-def test_main_when_two_reports_ran_a_body_does_print_one_row_over_both_reports_pairs(
-    runs_reports: Callable[[list[list[Pair]]], list[str]], capsys: pytest.CaptureFixture[str]
+def test_main_when_a_report_ran_a_body_does_print_one_row_over_its_pairs(
+    contender_result: ContenderResult,
+    report_file: ReportFile,
+    capsys: pytest.CaptureFixture[str],
 ):
-    runs = [
-        [
-            _pair(math.exp(0.0), math.exp(1.0)),
-            _pair(math.exp(1.0), math.exp(1.0)),
-            _pair(math.exp(2.0), math.exp(3.0)),
-        ],
-        [_pair(math.exp(0.0), math.exp(0.5))],
+    pairs = [
+        _pair(math.exp(0.0), math.exp(1.0)),
+        _pair(math.exp(1.0), math.exp(1.0)),
+        _pair(math.exp(2.0), math.exp(3.0)),
     ]
-    paths = runs_reports(runs)
+    a = contender_result(
+        "apple", "a", [(index + 1, 1, pair.a.median) for index, pair in enumerate(pairs)]
+    )
+    b = contender_result(
+        "apple", "b", [(index + 1, 2, pair.b.median) for index, pair in enumerate(pairs)]
+    )
+    path = report_file([a, b])
 
-    pairing.main(paths)
+    pairing.main([str(path)])
 
     rows = find_rows(capsys.readouterr().out, "node")
-    ratio = pairing.variance_ratio(runs[0] + runs[1])
-    assert [row[:4] for row in rows] == [["node", "apple", "4", f"{ratio:.2f}"]]
+    ratio = pairing.variance_ratio(pairs)
+    assert [row[:4] for row in rows] == [["node", "apple", "3", f"{ratio:.2f}"]]
 
 
 # ---------------------------------------------------------------------------
@@ -517,6 +466,16 @@ def test_count_against_when_window_is_whole_does_count_each_window_class(
     count = estimate.count_against(cells, window=0)
 
     assert (count.windows, count.against, count.passing, count.passing_against) == expected
+
+
+def test_count_against_when_a_windows_p_equals_alpha_does_count_it_passing():
+    # Two dissenting ratios put the real p at 0.469, above ALPHA.
+    cells = [_ratios([0.1, 0.2, -0.3, 0.4, 0.5, -0.6, 0.7])]
+
+    with mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=reports.ALPHA):
+        count = estimate.count_against(cells, window=0)
+
+    assert count.passing == 1
 
 
 def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_rest():

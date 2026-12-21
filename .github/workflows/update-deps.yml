@@ -1,8 +1,10 @@
 name: Update dependencies
 
 # Every week on main: opens or updates the dependency pull request, runs the test suite on the
-# supported Node and Bun versions, writes the results on the pull request, and keeps at most one
-# issue open while something needs a change. A manual run on another branch only tests that branch.
+# supported Node and Bun versions, the browser tests on each supported Chromium milestone and the
+# memory timing check on the oldest milestone and on Playwright's build, writes the results on the
+# pull request, and keeps at most one issue open while something needs a change.
+# A manual run on another branch only tests that branch.
 on:
   schedule:
     - cron: "0 7 * * 1"
@@ -44,6 +46,12 @@ jobs:
         run: task check ONLY=mise-lock
       - name: Upgrade dependencies within declared ranges
         run: npm update --save
+      # npm update never moves an exact version. .npmrc still refuses a release younger than 3 days.
+      - name: Upgrade playwright-core to its newest release
+        run: npm install --save-exact playwright-core@latest # zizmor: ignore[adhoc-packages] -- this job's purpose is to write the update into package.json and package-lock.json
+      # Runs after playwright-core's upgrade: the newest milestone is the one it pins.
+      - name: Update the supported Chromium milestones
+        run: node --import tsx scripts/chromium-versions.ts
       - name: Auto-fix formatting and lint
         run: task fix || true
       - id: pull-request
@@ -53,9 +61,9 @@ jobs:
           branch: autoupdate-tools
           title: "chore: update dependencies and dev tools"
           body: |
-            Automated in-range update of npm dependencies and mise tools.
+            Automated in-range update of npm dependencies and mise tools, playwright-core's update to its newest release, and the supported Chromium milestones that follow from it.
 
-            The workflow that opened this pull request also tests the supported Node and Bun versions on it and comments the results.
+            The workflow that opened this pull request also tests the supported Node and Bun versions and Chromium milestones on it and comments the results.
 
             CI waits for an approval, because a workflow opened this pull request: approve its run before you merge.
           delete-branch: true
@@ -111,6 +119,9 @@ jobs:
       # The tests start children from dist/.
       - name: Build with the pinned Node
         run: task build
+      # The Chromium tests fail when the build playwright-core pins is missing.
+      - name: Install Playwright's Chromium
+        run: task browser
       - name: Let a newer major run
         if: ${{ matrix.allowNewerMajor }}
         run: echo "REPSET_ALLOW_NEWER_MAJOR=1" >>"$GITHUB_ENV"
@@ -125,9 +136,68 @@ jobs:
           mise exec "node@$NODE_VERSION" "bun@$BUN_VERSION" -- bun --version
           mise exec "node@$NODE_VERSION" "bun@$BUN_VERSION" -- npx vitest run
 
+  chromium:
+    # The summary finds each milestone's result by this name.
+    name: ${{ matrix.name }}
+    needs: [update, versions]
+    if: ${{ !cancelled() && needs.versions.result == 'success' }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.versions.outputs.plan).chromium }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.update.outputs.head || github.sha }}
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+      # The tests start children from dist/.
+      - name: Build with the pinned Node
+        run: task build
+      - name: Test on the milestone's build
+        env:
+          MILESTONE: ${{ matrix.milestone }}
+        run: |
+          task browser -- "$MILESTONE"
+          REPSET_TEST_CHROMIUM="$MILESTONE" mise exec -- npx vitest run tests/chromium/browser.test.ts
+
+  memory-timing:
+    # The summary finds each build's result by this name.
+    name: ${{ matrix.name }}
+    needs: [update, versions]
+    if: ${{ !cancelled() && needs.versions.result == 'success' }}
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.versions.outputs.plan).memoryTiming }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.update.outputs.head || github.sha }}
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+      # A null milestone, Playwright's build, reaches the shell as an empty string.
+      - name: Check memory timing on the build
+        env:
+          MILESTONE: ${{ matrix.milestone }}
+        run: |
+          if [ -n "$MILESTONE" ]; then
+            task check-memory-timing -- "$MILESTONE"
+          else
+            task check-memory-timing
+          fi
+
   report:
     name: Report the results
-    needs: [update, versions, tests]
+    needs: [update, versions, tests, chromium, memory-timing]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read

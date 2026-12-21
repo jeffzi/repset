@@ -4,7 +4,7 @@ from pathlib import Path
 
 import memory_spread
 import pytest
-from conftest import NamedReportFile, find_row
+from conftest import NamedReportFile, find_row, numbers
 
 type MemoryReport = Callable[[list[str], list[dict[str, object]]], Path]
 
@@ -24,21 +24,14 @@ def _reading(body: str, side: str, bytes_per_call: float) -> dict[str, object]:
 @pytest.fixture
 def memory_report(named_report_file: NamedReportFile) -> MemoryReport:
     """Returns a function that writes a report of a run with the given `--measure` and results, and returns its path."""
-    numbers = itertools.count(1)
+    file_numbers = itertools.count(1)
 
     def write(measure: list[str], results: list[dict[str, object]]) -> Path:
         return named_report_file(
-            f"report-{next(numbers)}.json", results, options={"measure": measure}
+            f"report-{next(file_numbers)}.json", results, options={"measure": measure}
         )
 
     return write
-
-
-def _spread_row(out: str, *keys: str) -> list[float]:
-    """The numbers of the row of `out` whose first columns are `keys`."""
-    row = find_row(out, *keys)
-    assert row is not None
-    return [float(column) for column in row]
 
 
 # ---------------------------------------------------------------------------
@@ -58,7 +51,7 @@ def test_main_when_runs_read_apart_does_print_the_spread_of_their_readings(
 
     memory_spread.main([*map(str, paths), "--table", "time-memory"])
 
-    row = _spread_row(capsys.readouterr().out, "node", "apple", "a")
+    row = numbers(find_row(capsys.readouterr().out, "node", "apple", "a"))
     assert row == pytest.approx([4, 100.0, 110.0, 150.0, 3, 1.5])
 
 
@@ -72,10 +65,10 @@ def test_main_when_reports_measured_with_and_without_time_does_keep_each_mode_in
 
     out = capsys.readouterr().out
     timed_out, _, memory_out = out.partition(memory_spread.TITLES["memory"])
-    assert _spread_row(timed_out, "node", "apple", "a") == pytest.approx(
+    assert numbers(find_row(timed_out, "node", "apple", "a")) == pytest.approx(
         [1, 100.0, 100.0, 100.0, 1, 1.0]
     )
-    assert _spread_row(memory_out, "node", "apple", "a") == pytest.approx(
+    assert numbers(find_row(memory_out, "node", "apple", "a")) == pytest.approx(
         [1, 200.0, 200.0, 200.0, 1, 1.0]
     )
 

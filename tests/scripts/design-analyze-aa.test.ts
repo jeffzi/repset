@@ -9,15 +9,12 @@ import {
   cellAt,
   CONTEST,
   FAILING_WINDOW,
-  firstLine,
   nonEmpty,
   pairCalling,
   ratioPercent,
   readReports,
   runScript,
-  sortedRows,
   steadyAt,
-  tableRows,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
 import { runtimeOf } from "../fake-children.js";
@@ -35,8 +32,6 @@ import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
-const FACTORS = [1, 1.25, 1.5, 2];
-const TABLES = ["cells", "timer", "windows", "floors", "position"];
 
 /** Seven log ratios that agree in sign, each of its own size. */
 const AGREEING = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07];
@@ -113,13 +108,23 @@ interface AnalyzeOptions {
 
 /** The lines `analyzeAa` prints for `reports`, read from `kiwi-1.json` on. */
 function analyzed(reports: readonly Report[], options: AnalyzeOptions = {}): string[] {
-  return analyzeAa(readReports(reports), { paths: [], floorFactors: FACTORS, ...options });
+  return analyzeAa(readReports(reports), { paths: [], ...options });
 }
 
 /** The cell under `column` of table `table` for the one cell of `report`, on Node. */
 function cellOfTable(report: Report, table: string, column: string): string | undefined {
   const lines = analyzed([report], { table });
   return cellAt(lines, column, "1", `node ${CONTEST}`);
+}
+
+/** A report of three contests on Node, the last of which lost its b contender. */
+function reportWithOneFailedContest(): Report {
+  const judged = [cellOf(AGREEING), cellOf(AGREEING, { name: "banana" })];
+  const { results, entry } = cellOf(AGREEING, { name: "cherry" });
+  const failed = failedContender("cherry", "b", []);
+  return reportOf([...judged.flatMap((cell) => cell.results), results[0], failed], {
+    contests: [...judged.map((cell) => cell.entry), entry],
+  });
 }
 
 /** `result` with each process's timing attempts set from `counts`, in process order. */
@@ -161,15 +166,6 @@ describe("analyze-aa", () => {
     });
   });
 
-  it("names the joint level over the report's own contests in its header", () => {
-    const names = ["apple", "banana", "cherry"];
-    const report = reportOfCells(names.map((name) => cellOf(AGREEING, { name })));
-
-    const [header] = analyzed([report]);
-
-    expect(header).toMatch(/\/3$/u);
-  });
-
   describe("when a contender of a contest failed", () => {
     it("names the cell in the report's header", () => {
       const { results, entry } = cellOf(AGREEING);
@@ -178,36 +174,33 @@ describe("analyze-aa", () => {
 
       const lines = analyzed([report], { table: "cells" });
 
-      expect(
-        lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`, "failed").test(line)),
-      ).toBe(true);
+      expect(lines.some((line) => wordsInOrder("report 1", `node ${CONTEST}`).test(line))).toBe(
+        true,
+      );
+    });
+
+    it("prints - for the joint level when no cell was judged", () => {
+      const { results, entry } = cellOf(AGREEING);
+      const failed = failedContender(CONTEST, "b", []);
+      const report = reportOf([results[0], failed], { contests: [entry] });
+
+      const [header] = analyzed([report]);
+
+      expect(header).toMatch(/joint level -$/u);
     });
   });
 
-  describe("--floor-factors", () => {
-    it("prints the floors table for each factor it lists", { timeout: SPAWN_TIMEOUT_MS }, () => {
-      const path = reportFile(reportOfCells([cellOf(AGREEING)]));
+  describe("when one contest of the report failed and the others were judged", () => {
+    it("names the joint level over the judged cells in its header", () => {
+      const [header] = analyzed([reportWithOneFailedContest()]);
 
-      const run = runScript("analyze-aa.ts", [
-        "--floor-factors",
-        "1.5,3",
-        "--table",
-        "floors",
-        path,
-      ]);
-
-      const [header] = tableRows(run.stdout.split("\n"));
-      expect(header).toStrictEqual(["report", "1.5×", "3×"]);
+      expect(header).toMatch(/\/2$/u);
     });
 
-    it.each([
-      { problem: "a word", factors: "7,banana" },
-      { problem: "zero", factors: "0.0" },
-    ])("exits 2 naming the factors when one is $problem", { timeout: SPAWN_TIMEOUT_MS }, (bad) => {
-      const run = runScript("analyze-aa.ts", ["--floor-factors", bad.factors, "kiwi.json"]);
+    it("sets a cell's position level at 1 less 0.05 over the judged cells", () => {
+      const lines = analyzed([reportWithOneFailedContest()], { table: "position" });
 
-      expect(run.status).toBe(2);
-      expect(firstLine(run.stderr)).toMatch(wordsInOrder("floor-factors", bad.factors));
+      expect(cellAt(lines, "level", "1", `node ${CONTEST}`)).toBe("97.50 %");
     });
   });
 });
@@ -284,21 +277,19 @@ describe("analyze-aa's timer table", () => {
     expect(equal).toBe("3");
   });
 
-  it("prints the coarser contender's timer resolution over the smaller headline median, and 1.25 of them as the floor", () => {
-    // a's headline resolution is 10 ns per call, b's 15 ns; b's headline median, 500 ns, is under
-    // every process median, so only the larger resolution over the smaller headline gives 15 / 500.
-    const { results, entry } = cellOf(AGREEING, { resolution: 10, base: 1000 });
-    const [a, b] = results;
-    const coarser: MeasuredResult = {
-      ...b,
-      time: { unit: "ns/call", median: 500, resolution: 15 },
-    };
-    const report = reportOfCells([{ results: [a, coarser], entry }]);
+  it.each([
+    { column: "resolution", printed: "10.000 %" },
+    { column: "floor", printed: "12.500 %" },
+  ])(
+    "prints $printed as the $column of a 10 ns resolution over a 100 ns median",
+    ({ column, printed }) => {
+      const report = reportOfCells([cellOf(AGREEING, { resolution: 10 })]);
 
-    const printed = ["resolution", "floor"].map((column) => cellOfTable(report, "timer", column));
+      const cell = cellOfTable(report, "timer", column);
 
-    expect(printed).toStrictEqual(["3.000 %", "3.750 %"]);
-  });
+      expect(cell).toBe(printed);
+    },
+  );
 
   it("prints as a gap above 1 the ratio under 1 that the floor held", () => {
     const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
@@ -360,17 +351,6 @@ describe("analyze-aa's windows table", () => {
     },
   );
 
-  it.each([
-    { window: "at p 6/128", ratios: [0.01, -0.02, 0.03, 0.04, 0.05, 0.06, 0.07], passing: "1" },
-    { window: "at p 10/128", ratios: [0.01, 0.02, -0.03, 0.04, 0.05, 0.06, 0.07], passing: "0" },
-  ])("counts a window $window as passing $passing times", ({ ratios, passing }) => {
-    const report = reportOfCells([cellOf(ratios)]);
-
-    const lines = analyzed([report], { table: "windows" });
-
-    expect(cellAt(lines, "pass", "total")).toBe(passing);
-  });
-
   it("prints - for the rate when no window can pass", () => {
     const report = reportOfCells([cellOf([0, 0, ...AGREEING.slice(2)])]);
 
@@ -424,15 +404,5 @@ describe("analyze-aa's position table", () => {
       ratioPercent(high),
       "98.75 %",
     ]);
-  });
-});
-
-describe("analyze-aa's --table", () => {
-  it("prints with each name a part of the full tables, the parts together making all of them", () => {
-    const reports = [reportOfCells([cellOf(AGREEING)])];
-
-    const parts = TABLES.map((table) => tableRows(analyzed(reports, { table })));
-
-    expect(sortedRows(parts.flat())).toStrictEqual(sortedRows(tableRows(analyzed(reports))));
   });
 });

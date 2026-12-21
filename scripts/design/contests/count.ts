@@ -52,20 +52,13 @@
  * report or header, a wait that ran out, tries spent short of the rounds asked, or at the first
  * process that fails, naming it.
  */
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { isRuntime } from "../../../src/options.js";
+import type { ProcessRuntime } from "../../../src/measure/runtime.js";
 import { quotedList } from "../../../src/utils.js";
-import {
-  repsetArgs,
-  repsetEnv,
-  repsetReading,
-  type RunEnd,
-  throwSpawnError,
-} from "../../timing-checks/accuracy.js";
-import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
+import { type RunEnd, spawnedChild } from "../../command-run.js";
+import { repsetArgs, repsetEnv, repsetReading } from "../../timing-checks/repset-run.js";
+import { CONSOLE_OUTPUT, countOption, distinctOption, processRuntimeOption } from "./command.js";
 import {
   type KeptComparison,
   type Reading,
@@ -109,7 +102,7 @@ const REPORT_FILE = /^round-(\d+)-count-(\d+)\.json(?:\.gz)?$/u;
 export interface CountProcess {
   readonly round: number;
   readonly count: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly caseName: string;
   readonly reportPath: string;
 }
@@ -131,7 +124,7 @@ interface CountInput extends RoundsInput {
 interface Measurement {
   /** Ascending. */
   readonly counts: readonly number[];
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly caseName: string;
 }
 
@@ -155,10 +148,7 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const countsText = valueOf("counts") ?? "2,4";
   const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
   if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
-  const runtime = valueOf("runtime") ?? "node";
-  if (!isRuntime(runtime)) {
-    throw new Error(`--runtime needs ${quotedList(RUNTIMES, "or")}, got ${runtime}`);
-  }
+  const runtime = processRuntimeOption("--runtime", valueOf("runtime") ?? "node");
   const caseName = valueOf("case") ?? CASES[0];
   if (!CASE_NAMES.has(caseName)) {
     throw new Error(`--case needs ${quotedList(CASES, "or")}, got ${caseName}`);
@@ -249,18 +239,18 @@ function keptComparison(dir: string, header: string): KeptComparison {
  * Runs one process of the comparison with the built repset command, on the driver's own Node.
  *
  * @param countProcess - The process to run.
- * @returns How the process ended.
+ * @returns How the process ended, once it ends; the driver's event loop runs meanwhile, so it
+ *   hears a signal.
  * @throws Error naming the round and count when the command cannot start.
  */
-function runBuiltRepset(countProcess: CountProcess): RunEnd {
+function runBuiltRepset(countProcess: CountProcess): Promise<RunEnd> {
   const { round, count, runtime, caseName, reportPath } = countProcess;
-  const run = spawnSync(
+  return spawnedChild(
     process.execPath,
     repsetArgs([BENCH_FILE, "--runtime", runtime, "--filter", `^${caseName}$`], reportPath),
-    { env: repsetEnv(count), stdio: ["ignore", "ignore", "inherit"] },
+    processName(round, count),
+    repsetEnv(count),
   );
-  throwSpawnError(processName(round, count), run.error);
-  return run;
 }
 
 /**

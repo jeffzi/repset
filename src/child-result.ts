@@ -1,6 +1,7 @@
 /**
- * Reading a child's result: the one line it writes on file descriptor {@link RESULT_FD}, checked
- * against the shape its request's mode asks for.
+ * Reading a child's result: the one line a process writes on file descriptor {@link RESULT_FD}, or
+ * the value a page answers with, checked against the shape its request's mode asks for, and the
+ * failure a child or a page leaves when it gave none.
  */
 import type {
   ChildPhase,
@@ -15,10 +16,10 @@ import type {
 import type { GcDuringTiming } from "./measure/collections.js";
 import type { SamplingReport, Statistics } from "./measure/measure.js";
 import { RESULT_FD } from "./result-fd.js";
-import { isRecord, thrownMessage } from "./utils.js";
+import { describe, isRecord, thrownMessage } from "./utils.js";
 
-/** How much of a result line that does not answer its request a failure message quotes. */
-const QUOTED_LINE_CHARS = 200;
+/** How much of a result that does not answer its request a failure message quotes. */
+const QUOTED_RESULT_CHARS = 200;
 
 export type Mode = ChildRequest["mode"];
 
@@ -27,6 +28,49 @@ export interface ResultByMode {
   readonly list: Listed;
   readonly measure: Measured;
   readonly once: Ran;
+}
+
+/** What every outcome carries beside its status. */
+export interface Captured {
+  /** The end of the child's stdout and stderr that an `OutputTail` keeps, merged in the order their chunks arrived. */
+  readonly output: string;
+}
+
+export type ChildFailed = Failed & Captured;
+
+/**
+ * How the child process ended: stopped by the caller's signal, killed at its `timeout` in
+ * milliseconds, or exited on its own, with `code` `null` when a signal ended it and `signal` `null`
+ * otherwise.
+ */
+export type Ending =
+  | { readonly kind: "stopped" }
+  | { readonly kind: "timeout"; readonly timeout: number }
+  | { readonly kind: "exit"; readonly code: number | null; readonly signal: string | null };
+
+/** An outcome that failed in phase `child`, which has no stack, with the child's output tail. */
+export function noResult(message: string, output: string): ChildFailed {
+  return {
+    status: "failed",
+    error: { phase: "child", message, stack: null, teardownError: null },
+    output,
+  };
+}
+
+/**
+ * Says how a process that did not end cleanly ended, for the start of a failure message.
+ *
+ * @param subject - What ran, as the sentence's subject, such as `the child`.
+ * @param ending - How it ended: at its timeout, or on its own.
+ * @returns `<subject> was killed after its <timeout> ms timeout`, `<subject> was killed by
+ *   <signal>`, or `<subject> exited with status <code>`, with `unknown` for a null code.
+ */
+export function howItEnded(subject: string, ending: Exclude<Ending, { kind: "stopped" }>): string {
+  if (ending.kind === "timeout") {
+    return `${subject} was killed after its ${ending.timeout} ms timeout`;
+  }
+  if (ending.signal !== null) return `${subject} was killed by ${ending.signal}`;
+  return `${subject} exited with status ${ending.code ?? "unknown"}`;
 }
 
 /** Every {@link ChildPhase}: a phase missing here fails to compile. */
@@ -39,8 +83,6 @@ const CHILD_PHASE_KEYS: Readonly<Record<ChildPhase, true>> = {
   child: true,
   load: true,
 };
-
-const CHILD_PHASES: ReadonlySet<string> = new Set(Object.keys(CHILD_PHASE_KEYS));
 
 /** Every key of {@link Statistics}: a key missing here fails to compile. */
 const STATISTIC_KEYS: Readonly<Record<keyof Statistics, true>> = {
@@ -104,6 +146,21 @@ export function readResult<R extends ChildRequest>(
   } catch (error) {
     return `its result line is not JSON: ${thrownMessage(error)}`;
   }
+  return checkResult(value, request);
+}
+
+/**
+ * Checks a result a child or a page answered with, once it is a value.
+ *
+ * @param value - The result.
+ * @param request - The request it answers: its mode sets the shape the result must have, and a
+ *   measurement must answer its `time`, `memory` and `retained`.
+ * @returns The result, or what was wrong with it.
+ */
+export function checkResult<R extends ChildRequest>(
+  value: unknown,
+  request: R,
+): ResultByMode[R["mode"]] | Failed | string {
   if (isFailed(value)) return value;
   const answers: { readonly [K in Mode]: (value: unknown) => value is ResultByMode[K] } = {
     list: isListed,
@@ -114,7 +171,26 @@ export function readResult<R extends ChildRequest>(
   const mode: R["mode"] = request.mode;
   const answer = answers[mode];
   if (answer(value)) return value;
-  return `its result line does not answer a ${mode} request: ${line.slice(0, QUOTED_LINE_CHARS)}`;
+  return `its result does not answer a ${mode} request: ${quote(value).slice(0, QUOTED_RESULT_CHARS)}`;
+}
+
+/**
+ * Quotes a result as JSON, or names it when JSON cannot hold it.
+ *
+ * A page's answer can be `undefined`, a function, a bigint or a circular object: `JSON.stringify`
+ * returns `undefined` for the first two and throws on the others.
+ */
+function quote(value: unknown): string {
+  try {
+    return toJson(value) ?? describe(value);
+  } catch {
+    return describe(value);
+  }
+}
+
+/** `JSON.stringify`, typed with the `undefined` it returns for a function or `undefined`. */
+function toJson(value: unknown): string | undefined {
+  return JSON.stringify(value);
 }
 
 /** Whether `value` is an object whose every `keys` field is a number. */
@@ -138,7 +214,7 @@ export function isFailed(value: unknown): value is Failed {
   return (
     hasMessageAndStack(error) &&
     typeof error["phase"] === "string" &&
-    CHILD_PHASES.has(error["phase"]) &&
+    Object.hasOwn(CHILD_PHASE_KEYS, error["phase"]) &&
     (error["teardownError"] === null || hasMessageAndStack(error["teardownError"]))
   );
 }

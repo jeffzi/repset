@@ -39,8 +39,9 @@ import { performance } from "node:perf_hooks";
 import { ALPHA, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { property, thrownMessage } from "../../../src/utils.js";
+import { rightAligned } from "../layout.js";
 import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
-import { rejectedTable, rightAligned, triesOf } from "./count-tables.js";
+import { rejectedTable, triesOf } from "./count-tables.js";
 import {
   type RoundScript,
   valueReportFile,

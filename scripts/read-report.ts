@@ -37,3 +37,19 @@ export function readReport(name: string, reportPath: string): Report {
   if (!isReport(parsed)) throw new Error(`${name}: ${reportPath} is not a report`);
   return parsed;
 }
+
+/**
+ * Parses JSON, naming where the text came from when it does not parse.
+ *
+ * @param text - The text to parse.
+ * @param name - What the text is, such as its file's path, which the error names first.
+ * @returns The parsed value.
+ * @throws Error naming `name`, with the JSON parser's error as its cause, when `text` is not JSON.
+ */
+export function parsedJson(text: string, name: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${name} is not JSON: ${thrownMessage(error)}`, { cause: error });
+  }
+}

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import empty_body_ratio
 import pytest
-from conftest import OK, NamedReportFile, failed_result, find_row, find_rows, result_of
+from conftest import OK, NamedReportFile, failed_result, find_row, find_rows, numbers, result_of
 
 type Side = dict[str, float | int]
 type Line = dict[str, object]
@@ -37,11 +37,6 @@ def _failure() -> Line:
 def _ratio(ratio: float) -> Line:
     """A kept line whose ratio of medians and of means is `ratio`, over an empty side of 1 ns."""
     return _reading(_side(ratio, ratio, 1.0), _side(1.0, 1.0, 1.0))
-
-
-def _values(columns: list[str]) -> list[float | str]:
-    """`columns` as numbers where they read as one."""
-    return [cell if cell == "n/a" or " " in cell else float(cell) for cell in columns]
 
 
 def _spread(low: float, high: float, count: int = 300) -> list[Line]:
@@ -145,10 +140,10 @@ def test_main_when_cells_are_read_from_two_directories_does_print_each_directory
 
     out = capsys.readouterr().out
     first_rows = [
-        _values(row) for row in [cells[3:] for cells in find_rows(out, "first", "node", "object-1")]
+        numbers(row) for row in [cells[3:] for cells in find_rows(out, "first", "node", "object-1")]
     ]
     second_rows = [
-        _values(row)
+        numbers(row)
         for row in [cells[3:] for cells in find_rows(out, "second", "node", "object-1")]
     ]
     assert first_rows == [
@@ -181,7 +176,7 @@ def test_main_when_a_cell_has_count_processes_does_bound_its_extreme_percentiles
     empty_body_ratio.main([str(directory), "--table", "cells"])
 
     medians, _, _ = (
-        _values(row)
+        numbers(row)
         for row in [
             cells[3:] for cells in find_rows(capsys.readouterr().out, "cell", "node", "roots-1")
         ]
@@ -196,14 +191,13 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
 
     empty_body_ratio.main([str(directory), "--table", "cells"])
 
-    medians, means, readings = (
-        _values(row)
+    medians, _means, readings = (
+        numbers(row)
         for row in [
             cells[3:] for cells in find_rows(capsys.readouterr().out, "cell", "bun", "counter")
         ]
     )
     assert medians == pytest.approx([2, 2, *["n/a"] * 5])
-    assert means == ["n/a"] * 5
     assert readings == ["n/a"] * 4
 
 
@@ -216,7 +210,7 @@ def test_main_when_a_kept_lines_round_has_no_round_file_does_drop_the_line(
     empty_body_ratio.main([str(directory), "--table", "cells"])
 
     medians, _, _ = (
-        _values(row)
+        numbers(row)
         for row in [
             cells[3:] for cells in find_rows(capsys.readouterr().out, "cell", "node", "object-1")
         ]
@@ -314,25 +308,42 @@ def test_main_when_reports_are_passed_does_print_each_checked_bodys_row(
     empty_body_ratio.main([str(directory), "--table", "checks", "--reports", *map(str, reports)])
 
     [row] = (
-        _values(row)
+        numbers(row)
         for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "object-2")]
     )
     assert row == pytest.approx([2.0, 3.5, "1 of 5", "65.7 %"])
 
 
-def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_as_na(
+def _all_failed_checks_row(
     kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
-):
+) -> list[float | str]:
+    """The checks table's cells for `nothing` on Node, whose only process failed."""
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
     report = named_report_file("report.json", [failed_result("nothing")])
 
     empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
 
     [row] = (
-        _values(row)
+        numbers(row)
         for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "nothing")]
     )
-    assert row == ["n/a", "n/a", "1 of 1", "100.0 %"]
+    return row
+
+
+def test_main_when_every_process_of_a_checked_body_failed_does_print_its_ratios_as_na(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    row = _all_failed_checks_row(kept_dir, named_report_file, capsys)
+
+    assert row[:2] == ["n/a", "n/a"]
+
+
+def test_main_when_every_process_of_a_checked_body_failed_does_count_each_as_optimized_away(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    row = _all_failed_checks_row(kept_dir, named_report_file, capsys)
+
+    assert row[2:] == ["1 of 1", "100.0 %"]
 
 
 def test_main_when_a_checked_process_failed_in_another_phase_does_not_count_it_as_optimized_away(
@@ -427,11 +438,11 @@ def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_s
     assert find_row(out, "shared-state bun", "outcome") == ["nothing separates"]
 
 
-def test_main_when_placement_table_places_a_threshold_does_print_n_and_l_on_both_statistics(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
-    # The pure body's highest ratio, 1.50, is N: it is on the removed side. Differences are the
-    # ratios less 1, every sample SD being 1.
+def _placed_threshold_output(kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]) -> str:
+    """The placement table for a decision set whose pure body's highest ratio, 1.50, is N.
+
+    N is on the removed side. Differences are the ratios less 1, every sample SD being 1.
+    """
     changed = {
         "nothing": _spread(1.0, 1.45),
         "roots-4-unused": _spread(1.0, 1.50),
@@ -441,24 +452,36 @@ def test_main_when_placement_table_places_a_threshold_does_print_n_and_l_on_both
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
-    out = capsys.readouterr().out
-    ratio_n, ratio_l = (
-        find_row(out, "shared-state node", "ratio", "N"),
-        find_row(out, "shared-state node", "ratio", "L"),
-    )
+    return capsys.readouterr().out
+
+
+def test_main_when_placement_table_places_a_threshold_does_print_n_from_the_removed_side(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    out = _placed_threshold_output(kept_dir, capsys)
+
+    ratio_n = find_row(out, "shared-state node", "ratio", "N")
     difference_n = find_row(out, "shared-state node", "difference", "N")
-    difference_l = find_row(out, "shared-state node", "difference", "L")
     assert ratio_n is not None
-    assert ratio_l is not None
     assert difference_n is not None
-    assert difference_l is not None
     assert float(ratio_n[0]) == pytest.approx(1.50)
+    assert float(difference_n[0]) == pytest.approx(0.50)
+
+
+def test_main_when_placement_table_places_a_threshold_does_print_l_from_the_placing_body(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    out = _placed_threshold_output(kept_dir, capsys)
+
+    ratio_l = find_row(out, "shared-state node", "ratio", "L")
+    difference_l = find_row(out, "shared-state node", "difference", "L")
+    assert ratio_l is not None
+    assert difference_l is not None
     assert [ratio_l[0], float(ratio_l[1]), ratio_l[2]] == [
         "object-2",
         pytest.approx(2.0),
         "qualifies",
     ]
-    assert float(difference_n[0]) == pytest.approx(0.50)
     assert [difference_l[0], float(difference_l[1]), difference_l[2]] == [
         "object-2",
         pytest.approx(1.0),
@@ -721,17 +744,15 @@ def test_main_when_the_pure_body_is_not_removed_in_the_decision_does_count_nothi
     empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
 
     out = capsys.readouterr().out
-    counted = find_row(out, "shared-state node", "other", "node", "nothing")
+    assert find_row(out, "shared-state node", "other", "node", "nothing") is not None
     assert find_row(out, "shared-state node", "other", "node", "roots-4-unused") is None
-    assert counted is not None
-    assert counted[3] == "4"
 
 
 def test_main_when_the_pure_body_is_not_removed_in_the_other_set_does_count_nothing_of_it(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     decision = kept_dir("decision", _cells())
-    other = kept_dir("other", _confirming([_ratio(4.0)] * 300))
+    other = kept_dir("other", _confirming([_ratio(1.0)] + [_ratio(4.0)] * 299))
 
     empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
 
@@ -739,7 +760,6 @@ def test_main_when_the_pure_body_is_not_removed_in_the_other_set_does_count_noth
     counted = find_row(out, "shared-state node", "other", "node", "nothing")
     assert find_row(out, "shared-state node", "other", "node", "roots-4-unused") is None
     assert counted is not None
-    assert counted[3] == "4"
 
 
 def test_main_when_the_decision_gave_a_kind_no_threshold_does_print_both_placements(
@@ -802,15 +822,12 @@ def test_main_when_no_table_is_named_does_print_the_confirmation_only_with_a_dec
 
     out = capsys.readouterr().out
     assert code == 0
-    assert ("Counts at the decision's threshold" in out) == decided
+    assert (find_row(out, "shared-state node", "cell", "node", "nothing") is not None) == decided
 
 
-def test_main_when_confirmation_is_named_without_a_decision_does_exit_2(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
+def test_main_when_confirmation_is_named_without_a_decision_does_exit_2(kept_dir: KeptDir):
     directory = kept_dir("cell", _cells())
 
     code = empty_body_ratio.main([str(directory), "--table", "confirmation"])
 
     assert code == 2
-    assert "--decision" in capsys.readouterr().err

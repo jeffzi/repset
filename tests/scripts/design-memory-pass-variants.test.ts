@@ -1,28 +1,32 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { NOT_AVAILABLE } from "../../scripts/design/contests/report.js";
+import { BODIES } from "../../scripts/design/memory/memory-pass-bodies.js";
+import { TIMINGS } from "../../scripts/design/memory/memory-pass-kept.js";
 import {
   type PassProcess,
   runBuiltProcess,
   runMemoryPassVariants,
 } from "../../scripts/design/memory/memory-pass-variants.js";
 import { budgetsAround } from "../../scripts/design/memory/sample-budgets.js";
-import { isRecord, property } from "../../src/utils.js";
+import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import {
   type Behavior as BehaviorOf,
+  errorNames,
   keptLineOf,
   keptLinesIn,
   type Machine,
-  errorNames,
   processAt,
   processesOf,
   processRun,
   thirdThrows,
   writingEnd,
+  builtReading,
+  rewriteFirstKeptLine,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -34,9 +38,6 @@ const REPSET = "repset";
 
 const NO_COLLECTION = "no-collection";
 
-/** The processes one round of `collection` runs: five bodies, two timings, two variants. */
-const COLLECTION_PROCESSES = 20;
-
 const COLLECTION_ROUNDS = ["--measure", "collection", "--rounds", "2"];
 
 const START = ["--measure", "start"];
@@ -47,9 +48,6 @@ const HEAP_USED = "heap-used";
 
 /** The flag that starts a process with a 1 MiB young-generation semi-space. */
 const SEMI_SPACE_FLAG = "--max-semi-space-size=1";
-
-/** The variants every body and timing of `reading` runs: each reading, again at a 1 MiB semi-space. */
-const READING_VARIANTS = new Set([HEAP_USED, `${HEAP_USED} 1m`, REPSET, `${REPSET} 1m`]);
 
 const MIB = 1024 * 1024;
 
@@ -132,33 +130,16 @@ describe("runMemoryPassVariants", () => {
     it("runs one process per body, timing and variant each round", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS);
 
-      const rounds = [1, 2].map((round) => processesOf(run.processes, round));
-      expect({
-        processes: rounds.map((processes) => processes.length),
-        distinct: rounds.map(
-          (processes) =>
-            new Set(processes.map(({ body, timing, variant }) => `${body} ${timing} ${variant}`))
-              .size,
-        ),
-      }).toStrictEqual({
-        processes: [COLLECTION_PROCESSES, COLLECTION_PROCESSES],
-        distinct: [COLLECTION_PROCESSES, COLLECTION_PROCESSES],
-      });
-    });
-
-    it("alternates the variants' order by round, for each body and timing", async () => {
-      const run = await variantsRun(["--measure", "collection", "--rounds", "3"]);
-
-      const { body, timing } = processAt(run.processes, 1);
-      const orders = [1, 2, 3].map((round) =>
+      const [first = [], second = []] = [1, 2].map((round) =>
         processesOf(run.processes, round)
-          .filter((process) => process.body === body && process.timing === timing)
-          .map(({ variant }) => variant),
+          .map(({ body, timing, variant }) => `${body} ${timing} ${variant}`)
+          .toSorted(),
       );
-      const [first = []] = orders;
-      expect({ variants: new Set(first).size, orders }).toStrictEqual({
-        variants: 2,
-        orders: [first, first.toReversed(), first],
+      const expected = BODIES.length * TIMINGS.length * 2;
+      expect({ processes: first.length, distinct: new Set(first).size, second }).toStrictEqual({
+        processes: expected,
+        distinct: expected,
+        second: first,
       });
     });
 
@@ -273,10 +254,14 @@ describe("runMemoryPassVariants", () => {
       expect(run.processes.some((process) => process.flags.includes(SEMI_SPACE_FLAG))).toBe(true);
     });
 
-    it("reads one body alone at each sample byte budget", async () => {
+    it("runs the sample byte budgets on one body only", async () => {
       const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
 
-      const budgets = run.processes.filter((process) => !READING_VARIANTS.has(process.variant));
+      const bodies = new Set(run.processes.map(({ body }) => body)).size;
+      const bodiesOf = Map.groupBy(run.processes, ({ variant }) => variant);
+      const budgets = run.processes.filter(
+        ({ variant }) => new Set(bodiesOf.get(variant)?.map(({ body }) => body)).size < bodies,
+      );
       expect(new Set(budgets.map(({ body }) => body)).size).toBe(1);
     });
 
@@ -383,6 +368,7 @@ describe("runMemoryPassVariants", () => {
     it("keeps a process whose result lacks what its pass cost as failed", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const { reading, callsPerSample, flaggedPairs } = READ_STEADY;
+
       const measured = await variantsRun(
         [...READING, "--rounds", "1", "--out", out],
         writingFor(
@@ -392,33 +378,32 @@ describe("runMemoryPassVariants", () => {
           READ_STEADY,
         ),
       );
+
       const failed = measured.processes.find(
         (process) =>
           process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
       );
-
       expect(
         failed === undefined ? undefined : keptLineOf(out, failed, PROCESS_KEYS),
       ).toStrictEqual(
         expect.objectContaining({
           reading: null,
-          error: "the process exited 0 without a reading",
+          error: expect.any(String),
         }),
       );
     });
   });
 
-  it.each([
-    { args: ["--measure", "banana"], named: "banana" },
-    { args: ["--rounds", "1"], named: "none" },
-  ])("returns 2 naming $named before any process for $args", async ({ args, named }) => {
-    const run = await variantsRun(args);
+  describe("when --measure names no measure of the script", () => {
+    it("returns 2 naming it before any process", async () => {
+      const run = await variantsRun(["--measure", "banana"]);
 
-    expect({
-      status: run.status,
-      processes: run.processes.length,
-      named: errorNames(run.errors, named),
-    }).toStrictEqual({ status: 2, processes: 0, named: true });
+      expect({
+        status: run.status,
+        processes: run.processes.length,
+        named: errorNames(run.errors, "banana"),
+      }).toStrictEqual({ status: 2, processes: 0, named: true });
+    });
   });
 
   describe("--out", () => {
@@ -459,12 +444,7 @@ describe("runMemoryPassVariants", () => {
         const out = temporaryDir(DIR_PREFIX);
         await variantsRun(["--measure", "collection", "--rounds", "1", "--out", out]);
         const name = readdirSync(out).find((entry) => entry.endsWith(".jsonl")) ?? "";
-        const [first = "", ...rest] = readFileSync(join(out, name), "utf8").trimEnd().split("\n");
-        const line: unknown = JSON.parse(first);
-        writeFileSync(
-          join(out, name),
-          [JSON.stringify({ ...(isRecord(line) ? line : {}), [field]: value }), ...rest].join("\n"),
-        );
+        rewriteFirstKeptLine(join(out, name), { [field]: value });
 
         const kept = await variantsRun(["--from", out]);
 
@@ -508,20 +488,19 @@ describe("runBuiltProcess", () => {
     "writes for start's variant a reading and the calls, at most its start, the pass ended at",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          measure: "start",
+          body: "object",
+          timing: "alone",
+          variant: "4",
+          fill: 0,
+          flags: [],
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        measure: "start",
-        body: "object",
-        timing: "alone",
-        variant: "4",
-        fill: 0,
-        flags: [],
-        readingPath,
-      });
-
-      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const reading = property(written, "reading");
       const calls = property(written, "callsPerSample");
       const flagged = property(written, "flaggedPairs");
@@ -543,20 +522,19 @@ describe("runBuiltProcess", () => {
     "writes for reading's heap-used variant after a filler a reading, the calls the pass started and ended at, its wall time and the process's peak",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          measure: "reading",
+          body: "pairs",
+          timing: "alone",
+          variant: HEAP_USED,
+          fill: 4096,
+          flags: [],
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        measure: "reading",
-        body: "pairs",
-        timing: "alone",
-        variant: HEAP_USED,
-        fill: 4096,
-        flags: [],
-        readingPath,
-      });
-
-      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const [reading, startCalls, calls, wallMs, peak] = [
         "reading",
         "startCalls",

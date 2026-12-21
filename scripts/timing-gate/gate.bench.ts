@@ -2,21 +2,23 @@
 //
 // `each` and `inlined` register once per count mode, `inlined8` on the calibrated count alone. Each
 // case id ends with its count mode, which `run.ts` filters on, so each count mode's run picks its
-// own cases and every scenario lands as its own metric.
+// own cases and every scenario lands as its own metric. `run.ts` times `inlined8` on Node and in
+// Chromium only: on Bun, repset's optimized-away check cannot tell it from the empty body.
 //
 // `run.ts` copies this file and `timing-checks/accuracy-bodies.ts` into the revision it measures,
 // so they must import nothing else: `bench` comes from `repset` by name, which resolves to that
-// revision's own build.
+// revision's own build. The calibrated cases also run in a Chromium page, which loads a module only
+// by its real name, so the bodies are imported as `.ts`, never under a `.js` name.
 import { bench } from "repset";
 
-import { BODIES, buildState, COUNT_MODES, type State } from "../timing-checks/accuracy-bodies.js";
+import { BODIES, buildState, COUNT_MODES, type State } from "../timing-checks/accuracy-bodies.ts";
 
 /** How many points `inlined8` moves per call. */
 const SHORT_SIZE = 8;
 
 /**
- * `inlined` over the first 8 points only, about 10 ns per call on Bun, short enough that the code
- * around the body call is a visible share of its reading.
+ * `inlined` over the first 8 points only, about 10 ns per call, short enough that the code around
+ * the body call is a visible share of its reading.
  *
  * @param state - The points the body moves.
  */

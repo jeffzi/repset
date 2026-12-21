@@ -7,6 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Add the `chromium` runtime, which times each case in a headless Chromium page, and
+  `chromium@<milestone>` for any Chromium milestone released in about the past year.
+- Add `runtime.entry` to each result and contest in the JSON report: the entry of `options.runtimes`
+  it ran for, as written, such as `chromium@150`.
+
 ### Changed
 
 - **Breaking:** Refuse, with exit code 2, to start on a Node or Bun older than repset supports, and

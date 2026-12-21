@@ -5,11 +5,12 @@
  */
 
 import { statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "./measure/measure.js";
-import { RUNTIMES, type Runtime } from "./measure/runtime.js";
+import { RUNTIMES, type RuntimeEntry } from "./measure/runtime.js";
 import { describe, isCount, property, quotedList, thrownMessage } from "./utils.js";
 
 /** What a run can measure of each case. */
@@ -28,7 +29,11 @@ export type ByteMeasure = (typeof BYTE_MEASURES)[number];
 export interface Config {
   /** Globs for benchmark files, relative to the config file. `node_modules` is never searched. */
   readonly include?: readonly string[] | undefined;
-  readonly runtimes?: readonly Runtime[] | undefined;
+  /**
+   * The runtimes to run on, in this order: `node`, `bun`, `chromium` for the build Playwright pins,
+   * or `chromium@<milestone>` for the build repset lists for that Chromium milestone.
+   */
+  readonly runtimes?: readonly RuntimeEntry[] | undefined;
   /** Timing lasts at least this many milliseconds. */
   readonly minTime?: number | undefined;
   /** Timing takes at least this many samples. */
@@ -94,7 +99,8 @@ export interface ResolvedOptions {
   readonly include: readonly string[];
   /** The directory `include` globs are relative to. */
   readonly includeBase: string;
-  readonly runtimes: readonly Runtime[];
+  /** As the config file or the caller wrote them. */
+  readonly runtimes: readonly RuntimeEntry[];
   readonly minTime: number;
   readonly minSampleCount: number;
   /** `undefined` leaves the count of repetitions to each contest's size. */
@@ -125,12 +131,24 @@ export const CONFIG_NAMES: readonly string[] = [
 ];
 
 /** The largest delay a Node timer keeps; a larger one fires after 1 ms. */
-const MAX_TIMEOUT = 2_147_483_647;
+export const MAX_TIMEOUT = 2_147_483_647;
 
 /** The patterns that pick the benchmark files when no option sets `include`. */
 export const DEFAULT_INCLUDE: readonly string[] = ["**/*.bench.{ts,mts,js,mjs}"];
 /** The runtimes a run uses when no option sets `runtimes`. */
-export const DEFAULT_RUNTIMES: readonly Runtime[] = ["node"];
+export const DEFAULT_RUNTIMES: readonly RuntimeEntry[] = ["node"];
+
+/** The milestones `chromium-versions.json` lists. */
+const LISTED_MILESTONES = CHROMIUM_VERSIONS.map(({ milestone }) => milestone);
+
+/** Bounds the `chromium@<milestone>` entries a run accepts: the oldest milestone in `chromium-versions.json`. */
+export const OLDEST_CHROMIUM = Math.min(...LISTED_MILESTONES);
+
+/** Bounds the `chromium@<milestone>` entries a run accepts: the newest milestone in `chromium-versions.json`. */
+export const NEWEST_CHROMIUM = Math.max(...LISTED_MILESTONES);
+
+/** A milestone as `chromium@<milestone>` writes it: a whole number, with no sign, point or leading 0. */
+const MILESTONE = /^[1-9]\d*$/u;
 /** How many milliseconds a child may run when no option sets `timeout`. */
 export const DEFAULT_TIMEOUT = 600_000;
 /** What a run measures when no option sets `measure`. */
@@ -257,29 +275,91 @@ function checkedInclude(value: unknown): readonly string[] {
   return globs.filter((glob) => typeof glob === "string");
 }
 
-/** Whether `value` names a runtime repset runs on. */
-export function isRuntime(value: unknown): value is Runtime {
-  return RUNTIMES.some((runtime) => runtime === value);
-}
-
-/** Checks an option that lists at least one of `accepted`, each a `noun`, and none twice. */
+/**
+ * Checks an option that lists at least one `noun`, none twice.
+ *
+ * @param option - The option, which the errors name.
+ * @param noun - What each entry is, which the errors name.
+ * @param value - The option's value.
+ * @param checkedEntry - Checks one entry, returning it as the list keeps it.
+ * @returns The entries, in the order given.
+ * @throws {@link ConfigError} When `value` is not an array, is empty, or names an entry twice, and
+ *   what `checkedEntry` throws.
+ */
 function checkedNames<T extends string>(
   option: string,
   noun: string,
-  accepted: readonly T[],
   value: unknown,
+  checkedEntry: (entry: unknown) => T,
 ): readonly T[] {
   if (!Array.isArray(value)) throw invalid(option, `an array of ${noun}s`, value);
   const names: readonly unknown[] = value;
   if (names.length === 0) throw new ConfigError(`${option} must name at least one ${noun}, got []`);
   const checked: T[] = [];
   for (const entry of names) {
+    const name = checkedEntry(entry);
+    if (checked.includes(name)) throw new ConfigError(`${option} names ${describe(name)} twice`);
+    checked.push(name);
+  }
+  return checked;
+}
+
+/** Checks one entry of an option that accepts only the names in `accepted`. */
+function oneOf<T extends string>(option: string, accepted: readonly T[]): (entry: unknown) => T {
+  return (entry) => {
     const name = accepted.find((known) => known === entry);
     if (name === undefined) {
       throw invalid(option, `an array of ${quotedList(accepted, "and")}`, entry);
     }
-    if (checked.includes(name)) throw new ConfigError(`${option} names ${describe(name)} twice`);
-    checked.push(name);
+    return name;
+  };
+}
+
+/**
+ * Reads one runtime entry: a runtime's name, or `chromium@<milestone>`.
+ *
+ * @param option - The option or flag the entry comes from, which the errors name.
+ * @param entry - The entry as given.
+ * @returns The entry, or `undefined` when it is not a string or names no runtime.
+ * @throws {@link ConfigError} When it gives a version to `node` or `bun`, gives `chromium` a version
+ *   that is not a whole number, or names a milestone outside the ones repset lists.
+ */
+export function runtimeEntry(option: string, entry: unknown): RuntimeEntry | undefined {
+  if (typeof entry !== "string") return undefined;
+  const runtime = RUNTIMES.find((name) => name === entry);
+  if (runtime !== undefined) return runtime;
+  const at = entry.indexOf("@");
+  if (at === -1) return undefined;
+  const named = RUNTIMES.find((name) => name === entry.slice(0, at));
+  if (named === undefined) return undefined;
+  if (named !== "chromium") {
+    throw new ConfigError(
+      `${option} gives ${named} a version in ${describe(entry)}, but only chromium takes one: write ${describe(named)}`,
+    );
+  }
+  const written = entry.slice(at + 1);
+  if (!MILESTONE.test(written)) {
+    throw new ConfigError(
+      `${option} must give chromium a milestone as a whole number, such as chromium@${NEWEST_CHROMIUM}, got ${describe(entry)}`,
+    );
+  }
+  const milestone = Number(written);
+  if (milestone < OLDEST_CHROMIUM || milestone > NEWEST_CHROMIUM) {
+    throw new ConfigError(
+      `${option} names ${describe(entry)}, but repset supports Chromium milestones ${OLDEST_CHROMIUM} to ${NEWEST_CHROMIUM}`,
+    );
+  }
+  return `chromium@${milestone}`;
+}
+
+function checkedRuntime(entry: unknown): RuntimeEntry {
+  const checked = runtimeEntry("runtimes", entry);
+  if (checked === undefined) {
+    throw invalid(
+      "runtimes",
+      `an array of ${quotedList(RUNTIMES, "and")} or "chromium@<milestone>"`,
+      entry,
+    );
   }
   return checked;
 }
@@ -340,7 +420,7 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
   return {
     include: given(values.include, checkedInclude),
     runtimes: given(values.runtimes, (value) =>
-      checkedNames("runtimes", "runtime", RUNTIMES, value),
+      checkedNames("runtimes", "runtime", value, checkedRuntime),
     ),
     minTime: given(values.minTime, checkedMinTime),
     minSampleCount: given(values.minSampleCount, (value) =>
@@ -352,7 +432,9 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
     debug: given(values.debug, (value) => checkedBoolean("debug", value)),
     timeout: given(values.timeout, checkedTimeout),
     nodeImport: given(values.nodeImport, (value) => checkedString("nodeImport", value)),
-    measure: given(values.measure, (value) => checkedNames("measure", "measure", MEASURES, value)),
+    measure: given(values.measure, (value) =>
+      checkedNames("measure", "measure", value, oneOf("measure", MEASURES)),
+    ),
   };
 }
 
@@ -360,17 +442,28 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
 // Resolution
 // ---------------------------------------------------------------------------
 
+// Node's `--import` parses its argument as a URL: a bare path breaks on `#`, `?` or `%` in a
+// directory name, and on a Windows drive letter. The platform is read on each call, not through
+// `node:path`'s default export, which is bound to the platform once at load.
+function absoluteImportUrl(value: string): string | undefined {
+  const windows = process.platform === "win32";
+  const absolute = windows ? win32.isAbsolute(value) : posix.isAbsolute(value);
+  return absolute ? pathToFileURL(value, { windows }).href : undefined;
+}
+
 function resolvedNodeImport(
   caller: string | undefined,
   fromFile: string | undefined,
   file: string | undefined,
 ): NodeImport | undefined {
-  if (caller !== undefined) return { written: caller, resolved: caller };
+  if (caller !== undefined) {
+    return { written: caller, resolved: absoluteImportUrl(caller) ?? caller };
+  }
   if (fromFile === undefined || file === undefined) return undefined;
   const relative = fromFile.startsWith("./") || fromFile.startsWith("../");
-  // Node's `--import` parses its argument as a URL: a bare path breaks on `#`, `?` or `%` in a
-  // directory name, and on a Windows drive letter.
-  const resolved = relative ? pathToFileURL(resolve(dirname(file), fromFile)).href : fromFile;
+  const resolved = relative
+    ? pathToFileURL(resolve(dirname(file), fromFile)).href
+    : (absoluteImportUrl(fromFile) ?? fromFile);
   return { written: fromFile, resolved };
 }
 
@@ -382,7 +475,8 @@ function resolvedNodeImport(
  * `.mjs`. Each value is checked whether the config file or the caller gave it, and a key holding
  * `undefined` counts as absent. `include` is relative to the config file's directory, or to
  * `options.cwd` when no config file was read. A `nodeImport` from the config file that starts
- * `./` or `../` becomes the file URL of that path beside the config file.
+ * `./` or `../` becomes the file URL of that path beside the config file. An absolute `nodeImport`
+ * path, from either place, becomes its file URL; Windows path rules judge it on Windows.
  *
  * @param options - The caller's options, the config to read and the working directory.
  * @param signal - Gives up loading the config file when it fires; none by default.

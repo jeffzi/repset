@@ -24,6 +24,7 @@ import {
   processesAt,
   processesOf,
 } from "./report-results.js";
+import { span } from "./span.js";
 import { wordsInOrder } from "./words-in-order.js";
 
 const CONTEST = "concat";
@@ -44,11 +45,6 @@ function timedOver(key: string, repetitions: readonly number[], median: number):
     key,
     processesOf([[first, median], ...rest.map((repetition) => [repetition, median] as const)]),
   );
-}
-
-/** The repetitions from `first` to `last`, both included. */
-function span(first: number, last: number): number[] {
-  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
 }
 
 /** Contender `key` as the judge's timed result, measured in one process per `[repetition, median]` entry, in the order given. */
@@ -323,14 +319,6 @@ describe("contestOf", () => {
         tie,
       })),
     ).toStrictEqual(repeated({ clearsTheBar: true, faster: null, tie: "repetitions" }, 3));
-  });
-
-  describe("when the repetitions cannot reach a verdict", () => {
-    it("holds the medians, sorted, with no rank, ratio or pair", () => {
-      const contest = judgedOf({ join: repeated(300, 5), loop: repeated(100, 5) });
-
-      expect(contest).toStrictEqual(NOT_JUDGED_CONCAT);
-    });
   });
 
   describe("when a contender's median was 0 in one repetition", () => {

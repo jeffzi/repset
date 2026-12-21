@@ -17,6 +17,8 @@ import type {
   startChild,
 } from "../src/children.js";
 import type { Statistics } from "../src/measure/measure.js";
+import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
+import type { Result } from "../src/report.js";
 
 export type StartChild = typeof startChild;
 export type FindRuntime = typeof findRuntime;
@@ -32,13 +34,27 @@ export function found(runtime: Runtime): FoundRuntime {
   };
 }
 
-/** The runtime entry a report records for `runtime`, as the fake lookup finds it. */
-export function runtimeOf(runtime: Runtime): { name: Runtime; version: string } {
-  return { name: runtime, version: found(runtime).version };
+/** The runtime a report records for the entry `runtime`, as the fake lookup finds it. */
+export function runtimeOf(runtime: Runtime): Result["runtime"] {
+  return { name: runtime, version: found(runtime).version, entry: runtime };
 }
 
-/** A runtime lookup that finds every runtime, as {@link found} describes it. */
-export const findAny: FindRuntime = async (runtime) => found(runtime);
+/** A runtime lookup that finds every runtime entry's runtime, as {@link found} describes it. */
+export const findAny: FindRuntime = async (entry) => found(entryRuntime(entry));
+
+/** The version {@link findChromiumBuilds} finds for a Chromium entry: its milestone, or 1 for plain chromium. */
+export function chromiumVersionOf(entry: RuntimeEntry): string {
+  const [, milestone = "1"] = entry.split("@");
+  return `${milestone}.0.0.0`;
+}
+
+/** A runtime lookup that finds each Chromium entry with its own executable and version, and every other runtime as {@link found} describes it. */
+export const findChromiumBuilds: FindRuntime = async (entry) => {
+  const runtime = entryRuntime(entry);
+  return runtime === "chromium"
+    ? { runtime, executable: `/bin/${entry}`, version: chromiumVersionOf(entry) }
+    : found(runtime);
+};
 
 /** A measuring child's result that timed its case and read no heap bytes. */
 export interface TimedMeasured extends Measured {
@@ -182,6 +198,16 @@ export function failedOutcome(
   teardownError: ChildError["teardownError"] = null,
 ): Outcome {
   return { status: "failed", error: { phase, message, stack: null, teardownError }, output: "" };
+}
+
+/** A child's own failure in `phase` with no stack and no teardown failure, its message matching `message`. */
+export function errorMatching(phase: ChildPhase, message: unknown): object {
+  return { phase, message, stack: null, teardownError: null };
+}
+
+/** An outcome in which the child failed in `phase`, its message matching `message` and its output `output`. */
+export function failedMatching(phase: ChildPhase, message: unknown, output: unknown = ""): object {
+  return { status: "failed", error: errorMatching(phase, message), output };
 }
 
 /** The failure of a cleanup teardown that threw an `Error`, as the child encodes it. */

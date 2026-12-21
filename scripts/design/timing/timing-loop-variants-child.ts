@@ -31,23 +31,22 @@
 import { writeFileSync } from "node:fs";
 
 import { registeredCases } from "../../../dist/bench.js";
-import { observeCollections, type TimingWindow } from "../../../dist/measure/collections.js";
+import type { TimingWindow } from "../../../dist/measure/collections.js";
 import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
-  type Collector,
   collectGarbage,
+  type Collector,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
-  exposedGc,
   failedIn,
-  measurePerCall,
-  measureSharedState,
-  runtimeNoInline,
+  observedBodyRun,
+  performanceNow,
+  readiedCollector,
   summarize,
+  timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 import { type SamplerResult, sampleSharedState } from "../../../dist/measure/sampler.js";
-import { timerResolutionMs } from "../../../dist/utils.js";
 
 /** The sampling every run of a process shares: the clock, its resolution and the timing minimums. */
 interface Sampling {
@@ -92,14 +91,9 @@ const NS_PER_MS = 1e6;
 /** The variants of `order`, each a body run after what its name says comes first. */
 const ORDERS: ReadonlySet<string> = new Set(["repset", "empty-first", "collection-first"]);
 
-/** The clock `measure` reads, called on `performance` since an unbound `now` throws on Node. */
-function now(): number {
-  return performance.now();
-}
-
 /**
  * The same clock, keeping its first {@link FIRST_SAMPLE_READS} reads. Every read past them pays one
- * comparison more than {@link now}'s, the same in every `growth` process whatever its factor.
+ * comparison more than {@link performanceNow}'s, the same in every `growth` process whatever its factor.
  *
  * @returns The clock, and the reads it kept, in the order taken.
  */
@@ -125,7 +119,8 @@ function medianOf(run: Pick<SamplerResult, "spans" | "sampleCount" | "callsPerSa
 }
 
 /**
- * Runs the body of its kind under the collection observer, as `measure` does.
+ * Runs the body of its kind under the collection observer, with `collect` before each timing
+ * attempt, as `measure` does.
  *
  * @param benchmark - The body's case.
  * @param sampling - The clock, its resolution and the timing minimums.
@@ -146,17 +141,8 @@ async function bodyRun(
       timing.startMs = performance.now();
     },
   };
-  const observer = observeCollections();
-  try {
-    const run =
-      benchmark.kind === "sharedState"
-        ? measureSharedState(benchmark, timed, timing)
-        : measurePerCall(benchmark, timed, timing);
-    if (observer !== undefined) await observer.during(timing);
-    return run;
-  } finally {
-    observer?.disconnect();
-  }
+  const { run } = await observedBodyRun(benchmark, timed, timing);
+  return run;
 }
 
 /** What every run of a process takes: the body's case, the sampling, and repset's collection. */
@@ -265,15 +251,14 @@ export async function collectionReading(
   gc: Collector,
 ): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
-  const collection = variant === "repset" ? collect : fullCollection(gc);
+  // Any other variant makes a full collection alone, without the minor one repset makes first.
+  const collection =
+    variant === "repset"
+      ? collect
+      : () => {
+          gc();
+        };
   return { reading: medianOf(await bodyRun(benchmark, sampling, collection)) };
-}
-
-/** A full collection alone, without the minor one repset makes first. */
-function fullCollection(gc: Collector): () => void {
-  return () => {
-    gc();
-  };
 }
 
 /** Whether `variant` names a factor `growth` takes: a whole number above 1. */
@@ -305,23 +290,6 @@ const MEASURES: ReadonlyMap<string, Measure> = new Map<string, Measure>([
 ]);
 
 /**
- * Readies the runtime for a body as `measure` does: reads the collector, and under Bun keeps the
- * engine from inlining the body and the empty body.
- *
- * @param benchmark - The body's case.
- * @returns The collector.
- * @throws MeasureError in phase `child` when no collector is exposed, or when Bun is running but
- *   `bun:jsc` cannot be loaded.
- */
-async function readiedCollector(benchmark: Case<unknown>): Promise<Collector> {
-  const gc = exposedGc();
-  const noInline = await runtimeNoInline();
-  noInline?.(benchmark.fn);
-  noInline?.(empty);
-  return gc;
-}
-
-/**
  * Takes one variant's reading of one body.
  *
  * @param measure - `collection`, `empty`, `order` or `growth`.
@@ -338,8 +306,8 @@ async function readingOf(
 ): Promise<Written> {
   const gc = await readiedCollector(benchmark);
   const sampling: Sampling = {
-    now,
-    resolutionMs: timerResolutionMs(now),
+    now: performanceNow,
+    resolutionMs: timerResolutionMs(performanceNow),
     callsPerSample: undefined,
     minTime: DEFAULT_MIN_TIME,
     minSamples: DEFAULT_MIN_SAMPLES,

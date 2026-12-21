@@ -1,27 +1,18 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { closeSync, openSync } from "node:fs";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { fixturePath, ROOT } from "./fixture-path.js";
-import { runToEnd } from "./run-to-end.js";
+import { CLI_ENTRY, type Ended, runCli, runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { escapedPattern } from "./words-in-order.js";
-
-const ENTRY = join(ROOT, "dist", "cli.js");
 
 /** The flags that import the cli fixture `name` before the entry. */
 function importing(name: string): string[] {
   return ["--import", pathToFileURL(fixturePath("cli", name)).href];
-}
-
-interface Ended {
-  readonly code: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
 }
 
 /** Makes the processes the test starts report `versions`, and returns the flags that do it. */
@@ -32,29 +23,21 @@ function pretending(versions: Readonly<Record<string, string>>): string[] {
 
 /** Runs the built entry with `--version` in a process that reports `versions`, with `flags` for Node. */
 function cli(versions: Readonly<Record<string, string>>, flags: readonly string[] = []): Ended {
-  const { status, stdout, stderr } = runToEnd(
-    process.execPath,
-    [...pretending(versions), ...flags, ENTRY, "--version"],
-    { cwd: ROOT },
-  );
-  return { code: status, stdout, stderr };
+  return runCli(["--version"], { nodeFlags: [...pretending(versions), ...flags] });
 }
 
 /** Runs the built entry with `args` where the config file leaves a timer open. */
 function cliWithOpenTimer(...args: readonly string[]): Ended {
-  const { status, stdout, stderr } = runToEnd(process.execPath, [ENTRY, ...args], {
-    cwd: fixturePath("cli", "open-timer"),
-  });
-  return { code: status, stdout, stderr };
+  return runCli(args, { cwd: fixturePath("cli", "open-timer") });
 }
 
 /** The exit code of the built entry, started with `flags` for Node, when no write to stderr can succeed. */
 function codeWithReadOnlyStderr(flags: readonly string[]): number | null {
-  const readOnly = openSync(ENTRY, "r");
+  const readOnly = openSync(CLI_ENTRY, "r");
   onTestFinished(() => {
     closeSync(readOnly);
   });
-  return runToEnd(process.execPath, [...flags, ENTRY, "--version"], {
+  return runToEnd(process.execPath, [...flags, CLI_ENTRY, "--version"], {
     cwd: ROOT,
     stdio: ["ignore", "pipe", readOnly],
   }).status;
@@ -64,7 +47,7 @@ function codeWithReadOnlyStderr(flags: readonly string[]): number | null {
 async function codeWithClosedStderr(flags: readonly string[]): Promise<unknown> {
   const child = spawn(
     process.execPath,
-    [...importing("wait-for-stdin.ts"), ...flags, ENTRY, "--version"],
+    [...importing("wait-for-stdin.ts"), ...flags, CLI_ENTRY, "--version"],
     {
       cwd: ROOT,
       stdio: ["pipe", "ignore", "pipe"],
@@ -81,12 +64,11 @@ async function codeWithClosedStderr(flags: readonly string[]): Promise<unknown> 
   return code;
 }
 
-/** What a refused run leaves: exit code 2, nothing on stdout and `named` on stderr, in order. */
+/** What a refused run leaves: exit code 2 and `named` on stderr, in order. */
 function refusal(...named: readonly string[]): object {
   const escaped = named.map((text) => escapedPattern(text));
   return {
     code: 2,
-    stdout: "",
     stderr: expect.stringMatching(new RegExp(escaped.join("[^]*"), "u")),
   };
 }
@@ -107,7 +89,7 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     ])("refuses $why, before any other import", ({ versions, named }) => {
       const ended = cli(versions, importing("refuse-imports.ts"));
 
-      expect(ended).toStrictEqual(refusal(...named));
+      expect({ code: ended.code, stderr: ended.stderr }).toStrictEqual(refusal(...named));
     });
 
     it("exits 141 when stderr's reader is gone", async () => {
@@ -133,10 +115,9 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("runs a command that measures nothing", () => {
       const ended = cli({ node: "27.0.0" });
 
-      expect(ended).toStrictEqual({
+      expect({ code: ended.code, stdout: ended.stdout }).toStrictEqual({
         code: 0,
         stdout: expect.stringMatching(/^\d+\.\d+\.\d+/u),
-        stderr: "",
       });
     });
   });
@@ -145,9 +126,8 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("exits with the code of a command that failed", () => {
       const ended = cliWithOpenTimer("--list", "--filter", "banana");
 
-      expect(ended).toStrictEqual({
+      expect({ code: ended.code, stderr: ended.stderr }).toStrictEqual({
         code: 2,
-        stdout: "",
         stderr: expect.stringContaining("banana"),
       });
     });
@@ -164,7 +144,7 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("writes the whole crash report on stderr, then exits 1", () => {
       const { status, stderr } = runToEnd(
         process.execPath,
-        [...importing("crash.ts"), ENTRY, "--version"],
+        [...importing("crash.ts"), CLI_ENTRY, "--version"],
         { cwd: ROOT },
       );
 

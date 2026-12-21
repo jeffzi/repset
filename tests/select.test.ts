@@ -1,9 +1,9 @@
 import { basename, join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import type { FoundRuntime, LookupOptions } from "../src/children.js";
+import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
 import { ConfigError, type ResolvedOptions } from "../src/options.js";
 import { selectCases, type SelectedCase, type Selection } from "../src/select.js";
 import { expectConfigError } from "./config-error.js";
@@ -13,28 +13,17 @@ import {
   found,
   type FindRuntime,
   listed,
-  type Runtime,
   type StartChild,
   stopped,
 } from "./fake-children.js";
-import { fixturePath } from "./fixture-path.js";
-
-/** The discovery fixtures the selection tests list. */
-const FIXTURES = fixturePath("discovery");
-
-/** The working directory the include-base tests run from, outside the discovery fixtures. */
-const TESTS = fileURLToPath(new URL(".", import.meta.url));
-
-/** The absolute path of the discovery fixture `name`. */
-function fixture(name: string): string {
-  return join(FIXTURES, name);
-}
+import { discoveryFixture } from "./fixture-path.js";
+import { DISCOVERY } from "./run-here.js";
 
 /** Resolved options for the discovery fixtures, with `overrides` applied. */
 function optionsWith(overrides: Partial<ResolvedOptions> = {}): ResolvedOptions {
   return {
     include: ["**/*.bench.{ts,mts}"],
-    includeBase: FIXTURES,
+    includeBase: DISCOVERY,
     runtimes: ["node"],
     minTime: 1000,
     minSampleCount: 64,
@@ -62,12 +51,15 @@ const FAILED = failedOutcome("load", "kiwi");
 
 /** A runtime lookup that finds node and is stopped while looking for bun. */
 function stoppedOnBun(
-  runtime: Runtime,
+  runtime: RuntimeEntry,
   options: LookupOptions & { readonly signal?: undefined },
 ): Promise<FoundRuntime>;
-function stoppedOnBun(runtime: Runtime, options: LookupOptions): Promise<FoundRuntime | undefined>;
-async function stoppedOnBun(runtime: Runtime): Promise<FoundRuntime | undefined> {
-  return runtime === "bun" ? undefined : found(runtime);
+function stoppedOnBun(
+  runtime: RuntimeEntry,
+  options: LookupOptions,
+): Promise<FoundRuntime | undefined>;
+async function stoppedOnBun(runtime: RuntimeEntry): Promise<FoundRuntime | undefined> {
+  return runtime === "bun" ? undefined : found(entryRuntime(runtime));
 }
 
 /** Selects from the discovery fixtures, passing the stop signal and the plan callback as given. */
@@ -85,7 +77,7 @@ async function select(
   return selectCases({
     options: optionsWith(input.options),
     files: input.files ?? [],
-    cwd: input.cwd ?? FIXTURES,
+    cwd: input.cwd ?? DISCOVERY,
     findRuntime: input.findRuntime ?? findAny,
     startChild: input.startChild ?? onePerFile,
     signal: input.signal,
@@ -131,16 +123,16 @@ describe("selectCases", () => {
 
   describe("when no positional file is given", () => {
     it("matches the include globs against includeBase, not cwd", async () => {
-      const selection = await select({ options: { includeBase: fixture("nested") } });
+      const selection = await select({ options: { includeBase: discoveryFixture("nested") } });
 
       expect(pathsOf(selection)).toStrictEqual([
-        fixture(join("nested", "deep", "inner.bench.ts")),
-        fixture(join("nested", "mid.bench.ts")),
+        discoveryFixture(join("nested", "deep", "inner.bench.ts")),
+        discoveryFixture(join("nested", "mid.bench.ts")),
       ]);
     });
 
     it("skips every file under a node_modules directory", async () => {
-      const selection = await select({ cwd: TESTS });
+      const selection = await select();
 
       const paths = pathsOf(selection);
       expect({
@@ -150,12 +142,12 @@ describe("selectCases", () => {
     });
 
     it("sorts the files by slash-separated path, putting nested/ before nested2", async () => {
-      const selection = await select({ cwd: TESTS });
+      const selection = await select();
 
       expect(pathsOf(selection).filter((path) => path.includes("nested"))).toStrictEqual([
-        fixture("nested/deep/inner.bench.ts"),
-        fixture("nested/mid.bench.ts"),
-        fixture("nested2.bench.ts"),
+        discoveryFixture("nested/deep/inner.bench.ts"),
+        discoveryFixture("nested/mid.bench.ts"),
+        discoveryFixture("nested2.bench.ts"),
       ]);
     });
   });
@@ -164,7 +156,7 @@ describe("selectCases", () => {
     it("takes an argument naming an existing file whose name holds glob characters as that file", async () => {
       const selection = await select({ files: ["[ab].bench.ts"] });
 
-      expect(pathsOf(selection)).toStrictEqual([fixture("[ab].bench.ts")]);
+      expect(pathsOf(selection)).toStrictEqual([discoveryFixture("[ab].bench.ts")]);
     });
 
     it.each([
@@ -182,10 +174,10 @@ describe("selectCases", () => {
       const selection = await select({ files });
 
       expect(pathsOf(selection)).toStrictEqual([
-        fixture("zeta.bench.ts"),
-        fixture("[ab].bench.ts"),
-        fixture("a.bench.ts"),
-        fixture("nested2.bench.ts"),
+        discoveryFixture("zeta.bench.ts"),
+        discoveryFixture("[ab].bench.ts"),
+        discoveryFixture("a.bench.ts"),
+        discoveryFixture("nested2.bench.ts"),
       ]);
     });
   });
@@ -292,7 +284,7 @@ describe("selectCases", () => {
       const selection = await select({
         options: { runtimes: ["node", "bun"] },
         files: ["../a.bench.ts", "deep/inner.bench.ts"],
-        cwd: fixture("nested"),
+        cwd: discoveryFixture("nested"),
         startChild,
       });
 
@@ -304,7 +296,7 @@ describe("selectCases", () => {
             id: "a.bench.ts",
             name: "a.bench.ts",
             contender: null,
-            path: fixture("a.bench.ts"),
+            path: discoveryFixture("a.bench.ts"),
             file: "../a.bench.ts",
             setupPerCall: false,
           },
@@ -312,7 +304,7 @@ describe("selectCases", () => {
             id: "inner.bench.ts",
             name: "inner.bench.ts",
             contender: null,
-            path: fixture("nested/deep/inner.bench.ts"),
+            path: discoveryFixture("nested/deep/inner.bench.ts"),
             file: "deep/inner.bench.ts",
             setupPerCall: true,
           },

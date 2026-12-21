@@ -16,6 +16,7 @@ function isReport(value: unknown): value is Report {
   return (
     value["schema"] === 1 &&
     isObject(value["options"]) &&
+    isObject(value["host"]) &&
     Array.isArray(value["results"]) &&
     Array.isArray(value["contests"]) &&
     typeof value["interrupted"] === "boolean"

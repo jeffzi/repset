@@ -30,8 +30,8 @@ mise exec -- node ../dist/cli.js
 ```
 
 The config runs every case on Node, then on the Bun that mise installs. It measures each case's time
-and the heap bytes one call allocates. repset reads memory on Node only, so the Bun tables show
-times alone. To run on Node alone, add `--runtime node`.
+and the heap bytes one call allocates. repset reads memory on Node and in Chromium, not on Bun, so
+the Bun tables show times alone. To run on Node alone, add `--runtime node`.
 
 In your own project, after `npm install --save-dev repset`, skip `task build` and write `npx repset`
 wherever this page writes `mise exec -- node ../dist/cli.js` or `node ../dist/cli.js`. The example

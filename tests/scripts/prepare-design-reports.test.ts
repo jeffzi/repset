@@ -78,31 +78,26 @@ const REJECTS_REPORT: RunOxfmt = (text, path) =>
 
 describe("prepareDesignReports", () => {
   describe("when every file of the set is free of absolute paths", () => {
-    it("replaces each plain report with its formatted text gzip-compressed, leaving other files as they were", () => {
-      const reportsDir = reportsWith({
-        [REPORT]: COMPACT,
-        "README.md": "# kiwi-set\n\nMeasured on scripts/design/timing/measure.ts.\n",
-      });
+    it("replaces each plain report with its formatted text gzip-compressed", () => {
+      const reportsDir = reportsWith({ [REPORT]: COMPACT });
 
       const { status } = prepare(reportsDir);
 
       expect({ status, files: textsIn(join(reportsDir, SET)) }).toStrictEqual({
         status: 0,
-        files: {
-          [`${REPORT}.gz`]: fakeOxfmt(COMPACT, REPORT).stdout,
-          "README.md": "# kiwi-set\n\nMeasured on scripts/design/timing/measure.ts.\n",
-        },
+        files: { [`${REPORT}.gz`]: fakeOxfmt(COMPACT, REPORT).stdout },
       });
     });
 
-    it("leaves a kept JSON file that is not a report, a round's marker, as it was", () => {
-      const reportsDir = reportsWith({ [REPORT]: COMPACT, "round-01.json": MARKER });
+    it("leaves a kept file that is not a report, a README or a round's marker, as it was", () => {
+      const readme = "# kiwi-set\n\nMeasured on scripts/design/timing/measure.ts.\n";
+      const reportsDir = reportsWith({ "README.md": readme, "round-01.json": MARKER });
 
       const { status } = prepare(reportsDir);
 
       expect({ status, files: textsIn(join(reportsDir, SET)) }).toStrictEqual({
         status: 0,
-        files: { [`${REPORT}.gz`]: fakeOxfmt(COMPACT, REPORT).stdout, "round-01.json": MARKER },
+        files: { "README.md": readme, "round-01.json": MARKER },
       });
     });
 
@@ -207,13 +202,14 @@ describe("prepareDesignReports", () => {
   describe("when a signal ends oxfmt", () => {
     it("returns 2 naming the report and the signal", () => {
       const reportsDir = reportsWith({ [REPORT]: COMPACT });
-
-      const { status, errors } = prepare(reportsDir, [SET], () => ({
+      const killedOxfmt: RunOxfmt = () => ({
         status: null,
         signal: "SIGKILL",
         stdout: "",
         stderr: "",
-      }));
+      });
+
+      const { status, errors } = prepare(reportsDir, [SET], killedOxfmt);
 
       expect({ status, errors }).toStrictEqual({
         status: 2,
@@ -224,28 +220,13 @@ describe("prepareDesignReports", () => {
 
   describe("when the arguments are not one existing set", () => {
     it.each([
-      { when: "no set", args: [] },
       { when: "two sets", args: [SET, "apple"] },
-    ])("returns 2 and changes nothing given $when", ({ args }) => {
+      { when: "a directory inside a set", args: [`${SET}/m2-light`] },
+    ])("returns 2, leaving every file as it was, given $when", ({ args }) => {
       const reportsDir = reportsWith({ [REPORT]: COMPACT });
       const before = textsIn(reportsDir);
 
       const { status } = prepare(reportsDir, args);
-
-      expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
-        status: 2,
-        unchanged: before,
-      });
-    });
-
-    it("returns 2 and changes nothing given a plain file", () => {
-      const reportsDir = temporaryProject("prepare-design-reports-", {
-        "README.md": "# reports\n",
-        [`${SET}/m2-light/report.json`]: COMPACT,
-      });
-      const before = textsIn(reportsDir);
-
-      const { status } = prepare(reportsDir, ["README.md"]);
 
       expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
         status: 2,

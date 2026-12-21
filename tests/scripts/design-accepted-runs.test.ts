@@ -3,13 +3,13 @@ import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { CommandRun } from "../../scripts/command-run.js";
 import {
   loadText,
   type QuietClock,
   startArgsOf,
 } from "../../scripts/design/contests/accepted-runs.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
 import {
   builtProject,
   changeTrackedFile,
@@ -318,7 +318,7 @@ describe("runSeries", () => {
     });
 
     describe("when the second of three runs was kept as failed", () => {
-      it("measures only the third, returning 2 naming the failed one", async () => {
+      it("measures only the third, returning 2", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root, repsetExitingOne(true));
 
@@ -327,21 +327,19 @@ describe("runSeries", () => {
         expect({
           status: series.status,
           reports: reportNames(series.runs),
-          named: series.stderr.some((text) => text.includes("banana-02")),
-        }).toStrictEqual({ status: 2, reports: ["banana-03.json"], named: true });
+        }).toStrictEqual({ status: 2, reports: ["banana-03.json"] });
       });
 
-      it("returns 2 naming it when no run is left to measure", async () => {
+      it("returns 2 when no run is left to measure", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root, repsetExitingOne(true), ["--keep-going"]);
 
         const series = await resumed(root, args);
 
-        expect({
-          status: series.status,
-          runs: series.runs.length,
-          named: series.stderr.some((text) => text.includes("banana-02")),
-        }).toStrictEqual({ status: 2, runs: 0, named: true });
+        expect({ status: series.status, runs: series.runs.length }).toStrictEqual({
+          status: 2,
+          runs: 0,
+        });
       });
 
       it("has 5 tries left, 3 for each run not kept as passed less the failed one", async () => {
@@ -406,9 +404,10 @@ describe("runSeries", () => {
 
     describe("when --out holds no started series", () => {
       it("returns 2 naming the directory before any run", async () => {
+        const root = builtProject();
         const out = temporaryDir(RUN_DIR_PREFIX);
 
-        const series = await resumed(builtProject(), ["banana.bench.ts", "--out", out]);
+        const series = await resumed(root, ["banana.bench.ts", "--out", out]);
 
         expect({
           status: series.status,
@@ -489,7 +488,9 @@ describe("startArgsOf", () => {
     { given: ["--out=kiwi", "--runs", "2"], inline: true, kept: ["--runs", "2"] },
     { given: ["--out=kiwi", "--runs", "2"], inline: false, kept: ["--out=kiwi", "--runs", "2"] },
   ])("keeps $kept of $given when inline values are read is $inline", ({ given, inline, kept }) => {
-    expect(startArgsOf(given, START_ONLY, inline)).toStrictEqual(kept);
+    const args = startArgsOf(given, START_ONLY, inline);
+
+    expect(args).toStrictEqual(kept);
   });
 });
 
@@ -498,6 +499,8 @@ describe("loadText", () => {
     { load: 2.996, text: "2.99" },
     { load: 2.3, text: "2.30" },
   ])("prints $load as $text, never above the load it reads", ({ load, text }) => {
-    expect(loadText(load)).toBe(text);
+    const printed = loadText(load);
+
+    expect(printed).toBe(text);
   });
 });

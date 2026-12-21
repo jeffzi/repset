@@ -270,30 +270,28 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
 
   describe("when a side has no reading", () => {
     it.each([
-      { side: "the variant", failed: VARIANT, measured: REPSET },
-      { side: "repset's", failed: REPSET, measured: VARIANT },
-    ])("prints n/a for what $side cannot give", ({ failed, measured }) => {
-      const readings = [
-        ...readingsOf(measured, REPSET_THREE_SLOW),
-        ...readingsOf(
-          failed,
-          REPSET_THREE_SLOW.map(() => null),
-        ),
-      ];
-
-      const printed = [
-        ...["ratio", "low", "high"].map((column) => comparisonCell(readings, "estimates", column)),
-        ...["p", "power", "rounds"].map((column) => comparisonCell(readings, "slowCounts", column)),
-      ];
-
-      expect(printed).toStrictEqual(["n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);
-    });
-  });
-
-  describe("when a cell holds no repset run", () => {
-    it("prints n/a for what repset's side cannot give", () => {
-      const readings = readingsOf(VARIANT, REPSET_THREE_SLOW);
-
+      {
+        side: "the variant",
+        readings: [
+          ...readingsOf(REPSET, REPSET_THREE_SLOW),
+          ...readingsOf(
+            VARIANT,
+            REPSET_THREE_SLOW.map(() => null),
+          ),
+        ],
+      },
+      {
+        side: "repset's",
+        readings: [
+          ...readingsOf(VARIANT, REPSET_THREE_SLOW),
+          ...readingsOf(
+            REPSET,
+            REPSET_THREE_SLOW.map(() => null),
+          ),
+        ],
+      },
+      { side: "a cell with no repset run", readings: readingsOf(VARIANT, REPSET_THREE_SLOW) },
+    ])("prints n/a for what $side cannot give", ({ readings }) => {
       const printed = [
         ...["ratio", "low", "high"].map((column) => comparisonCell(readings, "estimates", column)),
         ...["p", "power", "rounds"].map((column) => comparisonCell(readings, "slowCounts", column)),

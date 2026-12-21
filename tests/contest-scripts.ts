@@ -1,7 +1,7 @@
 import type { SpawnSyncReturns } from "node:child_process";
 
 import type { ReadReport } from "../scripts/design/contests/report.js";
-import { signedPercent } from "../scripts/design/contests/report.js";
+import { signedPercent } from "../scripts/percent.js";
 import type { ContestPair, Report } from "../src/report.js";
 import { ROOT } from "./fixture-path.js";
 import { runToEnd } from "./run-to-end.js";
@@ -13,11 +13,6 @@ export function runScript(script: string, args: readonly string[]): SpawnSyncRet
     ["--import", "tsx", `scripts/design/contests/${script}`, ...args],
     { cwd: ROOT },
   );
-}
-
-/** The first line of `text`. */
-export function firstLine(text: string): string {
-  return text.split("\n", 1)[0] ?? "";
 }
 
 /** The contest the shared fixtures name. */
@@ -71,11 +66,6 @@ export function tableRows(lines: readonly string[]): string[][] {
   return lines
     .filter((line) => line.trim() !== "" && !line.startsWith("#"))
     .map((line) => line.trim().split(/\s{2,}/u));
-}
-
-/** `rows` in one fixed order, so two lists of the same rows compare equal. */
-export function sortedRows(rows: readonly (readonly string[])[]): string[] {
-  return rows.map((row) => row.join("\t")).toSorted((left, right) => left.localeCompare(right));
 }
 
 /** The cell under `column` of the one table in `lines`, in the row whose first cells are `keys`. */

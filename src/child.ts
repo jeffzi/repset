@@ -11,7 +11,7 @@ import { writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { answerRequest, type Host } from "./answer.js";
+import { answerRequest, type Host, settleAfterAnswer } from "./answer.js";
 import type { ChildRequest } from "./child-protocol.js";
 import { type HeapSampling, profileBytes, RETAINED_SAMPLING, SAMPLING } from "./heap-profile.js";
 import {
@@ -410,6 +410,8 @@ async function main(): Promise<void> {
   const stdoutClosed = closeWatch(process.stdout);
   const stderrClosed = closeWatch(process.stderr);
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
+  // A late error ends the child here, with no result, as it fails a case in a page.
+  await settleAfterAnswer();
   writeSync(RESULT_FD, `${JSON.stringify(result)}\n`);
   await ended(process.stdout, stdoutClosed);
   await ended(process.stderr, stderrClosed);

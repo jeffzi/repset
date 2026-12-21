@@ -46,16 +46,17 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { ALPHA, hodgesLehmann, signedRankP } from "../../../src/judge.js";
-import { RUNTIMES, type Runtime } from "../../../src/measure/runtime.js";
-import { aligned, pText, valueAt } from "../../../src/utils.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
+import { valueAt } from "../../../src/utils.js";
+import { type RunEnd, spawnedChild } from "../../command-run.js";
+import { percentOf } from "../../percent.js";
 import { readReport } from "../../read-report.js";
 import {
   caseFailure,
   repsetArgs,
   repsetEnv,
-  type RunEnd,
   unfinishedRun,
-} from "../../timing-checks/accuracy.js";
+} from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import {
   halfWidthOf,
@@ -64,7 +65,7 @@ import {
   roundsForMargin,
   triesOf,
 } from "../contests/count-tables.js";
-import { NOT_AVAILABLE, percent, percentOf } from "../contests/report.js";
+import { NOT_AVAILABLE, percent, pText } from "../contests/report.js";
 import {
   keptReportPath,
   roundName,
@@ -73,13 +74,8 @@ import {
   runRounds,
   type RoundsInput,
 } from "../contests/round-series.js";
-import {
-  checkRounds,
-  DEFAULT_ROUNDS,
-  inRoundOrder,
-  runtimesOf,
-  spawnedChild,
-} from "./process-rounds.js";
+import { aligned } from "../layout.js";
+import { checkRounds, DEFAULT_ROUNDS, inRoundOrder, runtimesOf } from "./process-rounds.js";
 import {
   type Cell,
   cellsOf,
@@ -119,14 +115,14 @@ type TableName = (typeof TABLES)[number];
  * once the set is prepared for publishing.
  */
 const REPORT_FILE = new RegExp(
-  `^round-(\\d+)-(${RUNTIMES.join("|")})-(?:plain|waiting)\\.json(?:\\.gz)?$`,
+  `^round-(\\d+)-(${PROCESS_RUNTIMES.join("|")})-(?:plain|waiting)\\.json(?:\\.gz)?$`,
   "u",
 );
 
 /** One process of the comparison: its round, what it runs, and where its report goes. */
 export interface AwaitProcess {
   readonly round: number;
-  readonly runtime: Runtime;
+  readonly runtime: ProcessRuntime;
   readonly file: FileName;
   readonly reportPath: string;
 }
@@ -147,7 +143,7 @@ interface AwaitInput extends RoundsInput {
 
 interface Measurement {
   /** In the order given, each different. */
-  readonly runtimes: readonly Runtime[];
+  readonly runtimes: readonly ProcessRuntime[];
 }
 
 /** One comparison: the waiting file over the plain one in one cell, at the joint `level`. */
@@ -159,11 +155,11 @@ interface Comparison {
   readonly interval: readonly [number, number] | undefined;
 }
 
-function reportFile(round: number, runtime: Runtime, file: FileName): string {
+function reportFile(round: number, runtime: ProcessRuntime, file: FileName): string {
   return `${roundName(round)}-${runtime}-${file}.json`;
 }
 
-function processName(round: number, runtime: Runtime, file: FileName): string {
+function processName(round: number, runtime: ProcessRuntime, file: FileName): string {
   return `round ${String(round)}, ${runtime}, ${file}`;
 }
 
@@ -177,7 +173,7 @@ function processName(round: number, runtime: Runtime, file: FileName): string {
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   checkRounds(valueOf("rounds"));
-  return { runtimes: runtimesOf(valueOf("runtime") ?? RUNTIMES.join(",")) };
+  return { runtimes: runtimesOf(valueOf("runtime")) };
 }
 
 /**
@@ -244,7 +240,8 @@ async function measureRound(
 function keptReadings(dir: string): VariantReading[] {
   const keptRuntimes = new Set(readdirSync(dir).map((entry) => REPORT_FILE.exec(entry)?.[2]));
   const rounds = roundsIn(dir, REPORT_FILE);
-  const reports = RUNTIMES.filter((runtime) => keptRuntimes.has(runtime)).flatMap((runtime) =>
+  const runtimes = PROCESS_RUNTIMES.filter((runtime) => keptRuntimes.has(runtime));
+  const reports = runtimes.flatMap((runtime) =>
     FILES.flatMap((file) =>
       rounds.map((round) => {
         const reportPath = keptReportPath(dir, reportFile(round, runtime, file));

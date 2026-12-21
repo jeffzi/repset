@@ -42,8 +42,9 @@ describe("buildLine", () => {
 
   it("reads the commit and the tree as absent when git cannot be run", () => {
     vi.stubEnv("PATH", temporaryDir(DIR_PREFIX));
+    const root = temporaryProject(DIR_PREFIX, { "src/banana.ts": "" });
 
-    const line = buildLine(temporaryProject(DIR_PREFIX, { "src/banana.ts": "" }));
+    const line = buildLine(root);
 
     expect(line).toMatch(wordsInOrder("repset", "absent", "tree", "absent"));
   });

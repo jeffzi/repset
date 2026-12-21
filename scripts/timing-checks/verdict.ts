@@ -106,6 +106,26 @@ function summarizeRound(pairs: Pairs): RoundSummary {
 }
 
 /**
+ * Judges a significant first round against its confirmation round.
+ *
+ * @param judgedFirst - The significant first round with its summary.
+ * @param confirmation - The confirmation round of pairs.
+ * @returns The verdict: failed only when the confirmation round reads p < 0.05 with its paired
+ * differences summing to the same sign as the first round's.
+ * @throws RangeError when the confirmation round's arrays are empty or differ in length.
+ */
+function confirmVerdict<Round extends Pairs>(
+  judgedFirst: JudgedRound<Round>,
+  confirmation: Round,
+): ScenarioVerdict<Round> {
+  const summary = summarizeRound(confirmation);
+  const differenceConfirmed =
+    summary.pValue < SIGNIFICANCE &&
+    Math.sign(summary.meanDifference) === Math.sign(judgedFirst.summary.meanDifference);
+  return { passed: !differenceConfirmed, rounds: [judgedFirst, { round: confirmation, summary }] };
+}
+
+/**
  * Judge one scenario, confirming a significant first round with a confirmation round.
  *
  * A first round at p >= 0.05 passes outright and `confirmationRound` is never called. Otherwise
@@ -114,23 +134,18 @@ function summarizeRound(pairs: Pairs): RoundSummary {
  * tested, never the gap's: the two sides' medians can tie while most pairs differ one way.
  *
  * @param first - The scenario's first round of pairs.
- * @param confirmationRound - Produces a new round of pairs; called at most once.
+ * @param confirmationRound - Produces a new round of pairs; called and awaited at most once, only
+ * when the first round reads p < 0.05.
  * @returns The verdict, holding each round taken with its summary, the first round first.
- * @throws RangeError when a round's arrays are empty or differ in length; any error from
+ * @throws RangeError when a round's arrays are empty or differ in length; any rejection from
  * `confirmationRound` propagates.
  */
-export function judgeScenario<Round extends Pairs>(
+export async function judgeScenario<Round extends Pairs>(
   first: Round,
-  confirmationRound: () => Round,
-): ScenarioVerdict<Round> {
-  const judgedFirst = { round: first, summary: summarizeRound(first) };
-  if (judgedFirst.summary.pValue >= SIGNIFICANCE) {
-    return { passed: true, rounds: [judgedFirst] };
-  }
-  const confirmation = confirmationRound();
-  const summary = summarizeRound(confirmation);
-  const differenceConfirmed =
-    summary.pValue < SIGNIFICANCE &&
-    Math.sign(summary.meanDifference) === Math.sign(judgedFirst.summary.meanDifference);
-  return { passed: !differenceConfirmed, rounds: [judgedFirst, { round: confirmation, summary }] };
+  confirmationRound: () => Promise<Round>,
+): Promise<ScenarioVerdict<Round>> {
+  const judged = { round: first, summary: summarizeRound(first) };
+  const significant = judged.summary.pValue < SIGNIFICANCE;
+  if (!significant) return { passed: true, rounds: [judged] };
+  return confirmVerdict(judged, await confirmationRound());
 }

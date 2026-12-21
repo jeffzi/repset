@@ -1,0 +1,107 @@
+/**
+ * The page entry: what a browser page imports, in place of the child entry, to load one benchmark
+ * file and answer one request about it, as `answer` does.
+ *
+ * It runs in the page, so it imports only `answer`, `child-protocol`, `heap-profile`, the `measure`
+ * modules and the generic helpers in `utils`, and reads the page's globals through
+ * {@link property}: the project's types hold no DOM library.
+ */
+import { answerRequest, settleAfterAnswer } from "./answer.js";
+import { type ChildRequest, type ChildResult, failedResult } from "./child-protocol.js";
+import { PAGE_PROFILER, type PageProfilerAction } from "./heap-profile.js";
+import { MeasureError } from "./measure/measure.js";
+import { type AsyncProfiler, readHeapAcross } from "./measure/memory-pairs.js";
+import { property, thrownMessage } from "./utils.js";
+
+/** The page events that report a value nothing caught, and the field each carries it in. */
+const UNCAUGHT_EVENTS = [
+  ["error", "error"],
+  ["unhandledrejection", "reason"],
+] as const;
+
+/**
+ * Answers a request in the page.
+ *
+ * @param request - What to do, and on which benchmark file.
+ * @param url - The URL the page imports the benchmark file from.
+ * @returns The result of the request's mode, or a failure. A measurement fails in phase `child`,
+ *   before the case runs, on a page that is not cross-origin isolated, whose timer is too coarse. A
+ *   value nothing caught that reaches the page before the answer fails the request in phase
+ *   `child` too, unless it already failed on its own.
+ * @throws TypeError when the page's global object is not an event target.
+ */
+export async function answerPage(request: ChildRequest, url: string): Promise<ChildResult> {
+  if (request.mode === "measure" && property(globalThis, "crossOriginIsolated") !== true) {
+    return failedResult(
+      "child",
+      "the page is not cross-origin isolated, so its timer is too coarse to time a case",
+    );
+  }
+  const uncaught: unknown[] = [];
+  const stopListening = UNCAUGHT_EVENTS.map(([type, field]) =>
+    listen(type, (event) => {
+      uncaught.push(property(event, field));
+    }),
+  );
+  try {
+    const result = await answerRequest(request, {
+      importFile: async () => {
+        await import(url);
+      },
+      readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
+    });
+    await settleAfterAnswer();
+    if (result.status === "failed" || uncaught.length === 0) return result;
+    return failedResult(
+      "child",
+      `the page reported an error nothing caught: ${thrownMessage(uncaught[0])}`,
+    );
+  } finally {
+    for (const stop of stopListening) stop();
+  }
+}
+
+/**
+ * The sampling heap profiler the parent exposes to the page as {@link PAGE_PROFILER}.
+ *
+ * @returns A profiler that asks the parent to start and stop sampling.
+ * @throws MeasureError in phase `child` when the parent exposed no profiler.
+ */
+function pageProfiler(): AsyncProfiler {
+  const profiler = property(globalThis, PAGE_PROFILER);
+  if (typeof profiler !== "function") {
+    throw new MeasureError("child", new Error("the page has no heap profiler to read memory with"));
+  }
+  const ask = async (action: PageProfilerAction): Promise<unknown> =>
+    await Reflect.apply(profiler, globalThis, [action]);
+  return {
+    start: async (retained) => {
+      await ask(retained ? "retained" : "allocated");
+    },
+    stop: async () => {
+      const bytes = await ask("stop");
+      if (typeof bytes !== "number") throw new TypeError("the heap profiler answered no bytes");
+      return bytes;
+    },
+  };
+}
+
+/**
+ * Listens to an event of the page's global object.
+ *
+ * @param type - The event's type.
+ * @param listener - Called with each event.
+ * @returns What stops the listening.
+ * @throws TypeError when the global object is not an event target.
+ */
+function listen(type: string, listener: (event: unknown) => void): () => void {
+  const add = property(globalThis, "addEventListener");
+  const remove = property(globalThis, "removeEventListener");
+  if (typeof add !== "function" || typeof remove !== "function") {
+    throw new TypeError("the page's global object is not an event target");
+  }
+  Reflect.apply(add, globalThis, [type, listener]);
+  return () => {
+    Reflect.apply(remove, globalThis, [type, listener]);
+  };
+}

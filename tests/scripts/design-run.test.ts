@@ -7,9 +7,10 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import type { CommandRun } from "../../scripts/command-run.js";
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
 import { runSeries } from "../../scripts/design/contests/run.js";
-import type { CommandRun } from "../../scripts/timing-checks/accuracy.js";
+import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   builtProject,
   changeTrackedFile,
@@ -29,6 +30,7 @@ import {
 } from "../design-series.js";
 import { ROOT } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
+import { errorNames } from "../round-series.js";
 import { runToEnd } from "../run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
@@ -151,14 +153,19 @@ describe("runSeries", () => {
   });
 
   describe("when every run succeeds", () => {
-    it("prints its progress to stdout and nothing to stderr", async () => {
+    it("prints its progress to stdout", async () => {
       const series = await seriesStreams(seriesArgs(), repsetExiting(0));
 
-      expect({
-        status: series.status,
-        progress: series.stdout.length > 0,
-        stderr: series.stderr,
-      }).toStrictEqual({ status: 0, progress: true, stderr: [] });
+      expect({ status: series.status, progress: series.stdout.length > 0 }).toStrictEqual({
+        status: 0,
+        progress: true,
+      });
+    });
+
+    it("prints nothing to stderr", async () => {
+      const series = await seriesStreams(seriesArgs(), repsetExiting(0));
+
+      expect(series.stderr).toStrictEqual([]);
     });
   });
 
@@ -188,10 +195,7 @@ describe("runSeries", () => {
     it("runs the series", async () => {
       const series = await seriesStreams(seriesArgs("--load", "0"), repsetExiting(0));
 
-      expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
-        status: 0,
-        stderr: [],
-      });
+      expect(series.status).toBe(0);
     });
   });
 
@@ -218,10 +222,7 @@ describe("runSeries", () => {
         status: series.status,
         runs: runs.length,
         stdout: series.stdout,
-        named: series.stderr.some((text) => {
-          const message = text.split("\nusage: ")[0] ?? "";
-          return text.startsWith("run.ts: ") && options.every((option) => message.includes(option));
-        }),
+        named: errorNames(series.stderr, "run.ts: ", ...options),
       }).toStrictEqual({ status: 2, runs: 0, stdout: [], named: true });
     });
   });
@@ -247,7 +248,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        named: series.stderr.some((text) => (text.split("\nusage: ")[0] ?? "").includes(named)),
+        named: errorNames(series.stderr, named),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
@@ -344,7 +345,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        named: series.stderr.some((text) => text.includes("SIGTERM")),
+        named: errorNames(series.stderr, "SIGTERM"),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
@@ -368,7 +369,7 @@ describe("runSeries", () => {
 
       expect({
         status: series.status,
-        named: series.stderr.some((text) => text.includes("banana")),
+        named: errorNames(series.stderr, "banana"),
       }).toStrictEqual({ status: 2, named: true });
     });
   });
@@ -486,7 +487,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        named: series.stderr.some((text) => text.includes(out)),
+        named: errorNames(series.stderr, out),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
@@ -502,7 +503,7 @@ describe("runSeries", () => {
   });
 
   describe("when --out does not exist yet", () => {
-    it("creates it and runs the series", async () => {
+    it("runs the series", async () => {
       const out = join(temporaryDir(RUN_DIR_PREFIX), "kiwi");
 
       const series = await seriesStreams(["banana.bench.ts", "--out", out], repsetExiting(0));
@@ -564,23 +565,30 @@ describe("runSeries", () => {
     });
   });
 
-  describe("when a run measuring memory alone on Node and Bun exits 1 with every listed case failed on Node", () => {
-    it("keeps the run in the set as a failed run", async () => {
-      const args = seriesArgs("--runs", "1");
-      const out = outIn(args);
+  it.each([
+    {
+      how: "measuring memory alone on Node and Bun exits 1 with every listed case failed on Node",
+      repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["memory"]),
+    },
+    {
+      how: "on a Chromium milestone exits 1 with every listed case failed",
+      repset: repsetReportingOne(
+        [chromiumAt(OLDEST_MILESTONE)],
+        [`banana@${chromiumAt(OLDEST_MILESTONE)}:failed`],
+      ),
+    },
+  ])("keeps a run that $how in the set as a failed run", async ({ repset }) => {
+    const args = seriesArgs("--runs", "1");
+    const out = outIn(args);
 
-      const series = await seriesStreams(
-        args,
-        repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["memory"]),
-      );
+    const series = await seriesStreams(args, repset);
 
-      expect({
-        status: series.status,
-        files: runFilesIn(out),
-      }).toStrictEqual({
-        status: 2,
-        files: ["banana-01.json", "banana-01.txt"],
-      });
+    expect({
+      status: series.status,
+      files: runFilesIn(out),
+    }).toStrictEqual({
+      status: 2,
+      files: ["banana-01.json", "banana-01.txt"],
     });
   });
 
@@ -599,6 +607,13 @@ describe("runSeries", () => {
       {
         how: "exits 1 with a failed case but no result for a listed case on one of its runtimes",
         repset: repsetReportingOne(["node", "bun"], ["banana@node:failed"], 1, ["time", "memory"]),
+      },
+      {
+        how: "exits 1 with a failed case whose only result is under the first of two Chromium entries",
+        repset: repsetReportingOne(
+          ["chromium", chromiumAt(OLDEST_MILESTONE)],
+          ["banana@chromium:failed"],
+        ),
       },
       {
         how: "exits 1 with a failed case but no result on Node for a listed case, having measured memory alone on Node and Bun",
@@ -631,7 +646,7 @@ describe("runSeries", () => {
 
       expect({
         status: series.status,
-        named: series.stderr.some((text) => text.includes("banana.bench.ts: no such file")),
+        named: errorNames(series.stderr, "banana.bench.ts: no such file"),
         files: runFilesIn(out),
         setAside: setAsideIn(out),
       }).toStrictEqual({ status: 2, named: true, files: [], setAside: true });

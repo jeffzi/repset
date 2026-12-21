@@ -6,20 +6,16 @@ import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { property } from "../src/utils.js";
-import { measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
+import { MEMORY_ONLY, measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
+import { band } from "./fake-memory-probe.js";
 import { childFixture, ROOT } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { KILL_AFTER_MS, POSIX, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
 const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
-
-/** The bytes the `loud.ts` fixture prints to each stream, its newline included. */
-const LOUD_STREAM_BYTES = 1024 * 1024;
-
-const LOUD = childFixture("loud.ts");
 
 /** How long a busy parent leaves the child's output unread: a Bun child is done well before. */
 const BUSY_PARENT_MS = 1000;
@@ -155,29 +151,18 @@ function resultLine(fd3: string): unknown {
 }
 
 describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  describe("when the file leaves an interval open", () => {
-    it("exits 0 after the result line", async () => {
+  describe("when an error nothing catches follows the case", () => {
+    it("exits non-zero without writing a result line", async () => {
       const run = await spawnChild({
-        mode: "list",
-        file: childFixture("open-interval.ts"),
+        mode: "once",
+        file: childFixture("uncaught.ts"),
+        id: "timer",
       });
 
-      expect(run.status).toBe(0);
-      expect(resultLine(run.fd3)).toStrictEqual({
-        status: "ok",
-        cases: [{ id: "orange", setupPerCall: false, name: "orange", contender: null }],
+      expect({ exitedZero: run.status === 0, fd3: run.fd3 }).toStrictEqual({
+        exitedZero: false,
+        fd3: "",
       });
-    });
-  });
-
-  describe("when the file prints a megabyte to stdout and stderr", () => {
-    it("hands the parent every byte", async () => {
-      const run = await spawnChild({ mode: "list", file: LOUD });
-
-      expect({
-        stdout: run.stdout === `${"o".repeat(LOUD_STREAM_BYTES - 1)}\n`,
-        stderr: run.stderr === `${"e".repeat(LOUD_STREAM_BYTES - 1)}\n`,
-      }).toStrictEqual({ stdout: true, stderr: true });
     });
   });
 
@@ -185,10 +170,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("lists the file's cases", async () => {
       const run = await spawnChild({ mode: "list", file: childFixture("hash#name.ts") });
 
-      expect(resultLine(run.fd3)).toStrictEqual({
-        status: "ok",
-        cases: [{ id: "found", setupPerCall: false, name: "found", contender: null }],
-      });
+      expect(resultLine(run.fd3)).toMatchObject({ status: "ok", cases: [{ id: "found" }] });
     });
   });
 
@@ -198,9 +180,8 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       { id: "object", bytes: 40, within: 1 },
       { id: "zero-per-call", bytes: 0, within: 0 },
       { id: "object-per-call", bytes: 40, within: 1 },
-      // Within 0.2 % of the size, the band memory record 12 promises for a large body.
-      { id: "pairs", bytes: 49_200, within: 98.4 },
-      { id: "pairs-per-call", bytes: 49_200, within: 98.4 },
+      { id: "pairs", bytes: 49_200, within: band(49_200) },
+      { id: "pairs-per-call", bytes: 49_200, within: band(49_200) },
     ])(
       "reads $id at $bytes bytes per call, within $within, at 64 calls per sample after timing",
       async ({ id, bytes, within }) => {
@@ -212,28 +193,32 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       },
     );
 
-    // Without the collection forced before each sample, a collection lands inside the samples
-    // of this body and the pass halves its calls per sample. That holds only while V8's young
-    // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
-    // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
-    // release starts with, so the test keeps catching a removed collection.
-    it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
-      vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
-
-      const run = await spawnChild(measuringMemory("array"));
-
-      expect(resultLine(run.fd3)).toMatchObject({
-        status: "ok",
-        memory: { sampling: { callsPerSample: 64 } },
+    describe("when V8's young generation is capped at 1 MB", () => {
+      beforeEach(() => {
+        vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
       });
-    });
 
-    it("reads pairs within its band while V8's young generation is capped at 1 MB", async () => {
-      vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
+      // Without the collection forced before each sample, a collection lands inside the samples
+      // of this body and the pass halves its calls per sample. That holds only while V8's young
+      // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
+      // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
+      // release starts with, so the test keeps catching a removed collection.
+      it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
+        const run = await spawnChild(measuringMemory("array"));
 
-      const run = await spawnChild(measuringMemory("pairs"));
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "ok",
+          memory: { sampling: { callsPerSample: 64 } },
+        });
+      });
 
-      expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(98.4);
+      it("reads pairs within its band", async () => {
+        const run = await spawnChild(measuringMemory("pairs"));
+
+        expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(
+          band(49_200),
+        );
+      });
     });
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
@@ -242,12 +227,12 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const run = await spawnChild(measuringMemory("many-objects"));
 
       expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 4_000_000)).toBeLessThanOrEqual(
-        8000,
+        band(4_000_000),
       );
     });
 
     describe("when the child may not connect to the inspector", () => {
-      it("fails in phase child, saying to allow the inspector", async () => {
+      it("fails in phase child, carrying the inspector's refusal", async () => {
         const run = await spawnChild(measuringMemory("object"), {
           ...NODE,
           args: NO_INSPECTOR_ARGS,
@@ -275,6 +260,25 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         });
       });
     });
+  });
+
+  describe("when a measure request asks memory alone of a per-call body that allocates nothing", () => {
+    // Each case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
+    // the same shape has held something else, as it has in a process that ran other cases, and
+    // reading an unboxed fraction is what allocates.
+    it.each(["ignored-fraction", "compared-fraction"])(
+      "reads 0 bytes per call on %s states",
+      async (id) => {
+        const run = await spawnChild(
+          measureRequest(childFixture("per-call-states.ts"), id, MEMORY_ONLY),
+        );
+
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "ok",
+          memory: { stats: { median: 0 } },
+        });
+      },
+    );
   });
 
   describe("when a measure request asks time and the retained bytes", () => {

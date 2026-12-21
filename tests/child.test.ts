@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answerRequest } from "../src/answer.js";
 import type { ChildResult } from "../src/child-protocol.js";
-import { type MemoryProbe, parseRequest, processHost } from "../src/child.js";
+import { type MemoryProbe, parseRequest, processHost, readHeap } from "../src/child.js";
+import { type Case, collectGarbage } from "../src/measure/measure.js";
 import type { SampleReading } from "../src/measure/memory-pairs.js";
 import { property } from "../src/utils.js";
 import {
@@ -17,6 +18,7 @@ import {
 } from "./fake-children.js";
 import {
   apricot,
+  band,
   bodyCallsSinceRead,
   bytesByCalls,
   calls,
@@ -123,14 +125,12 @@ const RETAINED_READ = "retained read";
 /** The calls of each doubling sample of a pass starting at `START_CALLS`: 1, 2, 4 up to it. */
 const DOUBLING_CALLS = Array.from({ length: Math.log2(START_CALLS) + 1 }, (_, power) => 2 ** power);
 
-/**
- * A fake retained reading that records each read as `RETAINED_READ` and reads
- * `bytes(sampleCalls, empty)` for a sample of `sampleCalls` calls. An empty sample makes no body
- * call, so its calls are taken as the body sample's before it.
- */
+/** A fake retained reading that records each read as `RETAINED_READ` and reads bytes per sample. */
 function retainedByCalls(
   bytes: (sampleCalls: number, empty: boolean) => number,
 ): () => Promise<SampleReading> {
+  // Each sample reads `bytes(sampleCalls, empty)`. An empty sample makes no body call, so its
+  // calls are taken as the body sample's before it.
   let bodyCalls = 0;
   return async () => ({
     start: () => {
@@ -147,11 +147,9 @@ function retainedByCalls(
   });
 }
 
-/**
- * The bytes a sample retains, 40 more per call in a body sample than in an empty one: 100 plus 48
- * per call for a body sample, 60 plus 8 per call for an empty one.
- */
+/** The bytes a sample retains, 40 more per call in a body sample than in an empty one. */
 function fortyPerCall(sampleCalls: number, empty: boolean): number {
+  // 100 plus 48 per call for a body sample, 60 plus 8 per call for an empty one.
   return empty ? 60 + 8 * sampleCalls : 100 + 48 * sampleCalls;
 }
 
@@ -179,6 +177,8 @@ interface HookedRecord {
 }
 
 interface HookOptions {
+  /** The setup call, counted from zero, that throws `kiwi`. */
+  readonly setupThrowsAt?: number;
   /** The fn call, counted from zero, that throws `cherry`. */
   readonly fnThrowsAt?: number;
   /** The teardown call, counted from zero, that throws `peach`. */
@@ -223,6 +223,7 @@ function installHook(options: HookOptions): HookedRecord {
     if (callback === "fn" && fnCalls++ === options.fnThrowsAt) throw new Error("cherry");
     if (callback === "teardown") tearDownHooked(record, state, options);
     if (callback !== "setup") return undefined;
+    if (record.built.length === options.setupThrowsAt) throw new Error("kiwi");
     if (options.collect !== undefined && record.torn.length > checked) {
       options.collect();
       const since = record.torn.slice(checked);
@@ -322,22 +323,6 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the case builds a state per call", () => {
-      it("holds as many states at each heap reading as the sample's calls", async () => {
-        await passOn("quiet-per-call");
-
-        expect(liveAtReads(calls())).toStrictEqual([
-          ...DOUBLING_CALLS.flatMap((sampleCalls) => repeated(sampleCalls, 2)),
-          ...repeated(START_CALLS, 4 * PAIRS),
-        ]);
-      });
-
-      it("tears every state down by the end of the pass", async () => {
-        await passOn("quiet-per-call");
-
-        const log = calls();
-        expect(count(log, " setup") - count(log, " teardown")).toBe(0);
-      });
-
       it("runs each empty sample at its body sample's halved count", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(0)),
@@ -388,6 +373,17 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the detector flags a sample", () => {
+      it("starts at half the calls of the first doubling sample a collection lands inside", async () => {
+        const probe = {
+          reading: fakeReading(fakeHeap(40)),
+          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === DOUBLING_SAMPLE),
+        };
+
+        const result = await passOn("quiet", probe);
+
+        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 4 } } });
+      });
+
       it("halves the calls per sample when the empty sample of a pair is flagged", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(40)),
@@ -482,60 +478,51 @@ describe("the memory pass of a process", () => {
 
         expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 2 } } });
       });
-
-      it("starts at half the calls of the first doubling sample a collection lands inside", async () => {
-        const probe = {
-          reading: fakeReading(fakeHeap(40)),
-          detector: fakeDetector((bodyCalls, nth) => bodyCalls === 8 && nth === DOUBLING_SAMPLE),
-        };
-
-        const result = await passOn("quiet", probe);
-
-        expect(result).toMatchObject({ memory: { sampling: { callsPerSample: 4 } } });
-      });
     });
 
     describe("when the case fails during the pass", () => {
-      it.each([
-        {
-          why: "a per-call setup throws after its first call",
-          id: "second-setup-throws-per-call",
-          error: { phase: "setup", message: "plum" },
-        },
-        {
-          why: "a per-call fn and teardown throw, fn's error winning over the teardown's",
-          id: "fn-and-teardown-throw-per-call",
-          error: { phase: "fn", message: "lemon", teardownError: { message: "mango" } },
-        },
-      ])("fails in the callback's phase when $why", async ({ id, error }) => {
-        const result = await passOn(id);
+      it("fails in the setup phase when a per-call setup throws after its first call", async () => {
+        const result = await passOn("second-setup-throws-per-call");
 
-        expect(result).toMatchObject({ status: "failed", error });
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { phase: "setup", message: "plum" },
+        });
       });
 
       it.each([
         {
           why: "a teardown after a sample throws",
           options: { teardownThrowsAt: START_CALLS + 6 },
-          error: { phase: "teardown", message: "peach", teardownError: null },
         },
         {
           why: "fn throws inside a sample and a cleanup teardown throws",
           // Both inside the 8-call doubling sample, whose states are the 8th to the 15th.
           options: { fnThrowsAt: 10, teardownThrowsAt: 9 },
-          error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
         },
-      ])("tears each state down exactly once when $why", async ({ options, error }) => {
+        {
+          why: "a setup throws inside a sample after others of it were built",
+          // Inside the 8-call doubling sample, after its first two states.
+          options: { setupThrowsAt: 10 },
+        },
+      ])("tears each state down exactly once when $why", async ({ options }) => {
         const record = installHook(options);
+
+        await passOn("hooked-per-call");
+
+        expect(record.torn.toSorted((a, b) => a - b)).toStrictEqual(
+          record.built.toSorted((a, b) => a - b),
+        );
+      });
+
+      it("fails with fn's error, holding the cleanup teardown's, when both throw inside a sample", async () => {
+        installHook({ fnThrowsAt: 10, teardownThrowsAt: 9 });
 
         const result = await passOn("hooked-per-call");
 
-        expect({
-          result,
-          torn: record.torn.toSorted((a, b) => a - b),
-        }).toMatchObject({
-          result: { status: "failed", error },
-          torn: record.built.toSorted((a, b) => a - b),
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
         });
       });
 
@@ -546,7 +533,7 @@ describe("the memory pass of a process", () => {
 
         expect(result).toMatchObject({
           status: "failed",
-          error: { phase: "teardown", message: "peach" },
+          error: { phase: "teardown", message: "peach", teardownError: null },
         });
       });
 
@@ -571,18 +558,6 @@ describe("the memory pass of a process", () => {
         const result = await passOn("async-fn-per-call");
 
         expect(result).toMatchObject({ status: "failed", error: { phase: "fn" } });
-      });
-
-      it("fails in phase child when the collection detector cannot be built", async () => {
-        const result = await passOn("quiet", {
-          reading: fakeReading(fakeHeap(0)),
-          detector: async () => apricot(),
-        });
-
-        expect(result).toMatchObject({
-          status: "failed",
-          error: { phase: "child", message: "apricot" },
-        });
       });
     });
   });
@@ -631,28 +606,183 @@ describe("the memory pass of a process", () => {
       });
     });
 
-    it.each([
-      {
-        asked: "memory and retained",
-        request: MEMORY_AND_RETAINED,
-        expected: {
-          samples: DOUBLING_CALLS.length + 2 * PAIRS,
-          retainedSamples: 4 * PAIRS,
-        },
-      },
-      {
-        asked: "retained alone",
-        request: RETAINED_ONLY,
-        expected: { samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS },
-      },
-    ])("takes the doubling samples once when $asked is asked", async ({ request, expected }) => {
-      await passOn("quiet", retainedProbe(), request);
+    it("takes the doubling samples once when retained alone is asked", async () => {
+      await passOn("quiet", retainedProbe(), RETAINED_ONLY);
 
       const log = calls();
       expect({
         samples: samples(log).length,
         retainedSamples: samples(log, RETAINED_READ).length,
-      }).toStrictEqual(expected);
+      }).toStrictEqual({ samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS });
+    });
+  });
+});
+
+/**
+ * The bytes of one 1024-slot array of `null` on Node's 64-bit heap: its header and its store. The
+ * body and the filler fill their arrays with `null`: `Array.from` on an array-like stores
+ * `undefined`, which on Node 26.14 and later moves a new array to a double store, a second
+ * allocation.
+ */
+const ARRAY_BYTES = 8240;
+
+/** Where the array body and the filler keep what they built, so the engine cannot drop it. */
+const held: { value: unknown } = { value: undefined };
+
+/** A shared-state body allocating one 1024-slot array per call. */
+const ARRAY_BODY: Case<undefined> = {
+  kind: "sharedState",
+  setup: () => undefined,
+  fn: () => {
+    held.value = Array<null>(1024).fill(null);
+  },
+};
+
+/** Records one body call; the ` fn` suffix makes the fakes count it as a body call. */
+function recordCall(): void {
+  calls().push("recorded fn");
+}
+
+/** A shared-state body recording each call in the call list, so the fake heap and detector count it. */
+const RECORDED_BODY: Case<unknown> = {
+  kind: "sharedState",
+  setup: () => undefined,
+  fn: recordCall,
+};
+
+describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
+  beforeEach(() => {
+    vi.stubGlobal("gc", enabledGc());
+  });
+
+  describe("when the step before each sample leaves young allocations", () => {
+    it("reads a 1024-slot array body within its band after a 64 KiB filler", async () => {
+      const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
+        collectGarbage(gc);
+        held.value = Array<null>(64 * 128).fill(null);
+      };
+
+      const { memory } = await readHeap(
+        ARRAY_BODY,
+        MEMORY_ONLY,
+        {},
+        {
+          collect,
+          startCalls: START_CALLS,
+        },
+      );
+
+      expect(Math.abs((memory?.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
+        band(ARRAY_BYTES),
+      );
+    });
+  });
+
+  describe("when the collection detector cannot be built", () => {
+    it("rejects in phase child", async () => {
+      const pass = readHeap(RECORDED_BODY, MEMORY_ONLY, { detector: async () => apricot() });
+
+      await expect(pass).rejects.toMatchObject({ phase: "child", message: "apricot" });
+    });
+  });
+
+  describe("when a per-call body's states are undefined", () => {
+    it("tears each state down once", async () => {
+      const setup = vi.fn<() => undefined>();
+      const teardown = vi.fn<(state: unknown) => void>();
+      const benchmark: Case<unknown> = { kind: "perCall", setup, fn: () => undefined, teardown };
+
+      await readHeap(benchmark, MEMORY_ONLY, cleanProbe());
+
+      expect(setup).toHaveBeenCalled();
+      expect(teardown).toHaveBeenCalledTimes(setup.mock.calls.length);
+    });
+  });
+
+  describe("when handed a sample byte budget", () => {
+    it("takes no doubling sample under an infinite budget, starting at the most calls given", async () => {
+      const probe: MemoryProbe = {
+        ...cleanProbe(40),
+        sampleBytes: Number.POSITIVE_INFINITY,
+      };
+
+      const { memory } = await readHeap(RECORDED_BODY, MEMORY_ONLY, probe);
+
+      expect({
+        callsPerSample: memory?.sampling.callsPerSample,
+        samples: samples(calls()).length,
+      }).toStrictEqual({ callsPerSample: START_CALLS, samples: 2 * PAIRS });
+    });
+  });
+
+  describe("when a shared-state case fails", () => {
+    /**
+     * Throws `lemon` from the third body call on, the first call of the two-call doubling sample.
+     */
+    function failingInSample(): () => void {
+      let bodyCalls = 0;
+      return () => {
+        recordCall();
+        bodyCalls++;
+        if (bodyCalls >= 3) throw new Error("lemon");
+      };
+    }
+
+    it.each([
+      {
+        why: "setup throws",
+        failing: {
+          setup: () => {
+            throw new Error("plum");
+          },
+        },
+        torn: 0,
+        error: { phase: "setup", message: "plum" },
+      },
+      {
+        why: "setup returns a promise",
+        failing: { setup: () => Promise.resolve() },
+        torn: 1,
+        error: { phase: "setup" },
+      },
+      {
+        why: "fn returns a promise",
+        failing: { fn: () => Promise.resolve() },
+        torn: 1,
+        error: { phase: "fn" },
+      },
+    ])(
+      "fails in phase $error.phase, the state torn down $torn times, when $why",
+      async ({ failing, torn, error }) => {
+        const teardown = vi.fn<() => void>();
+        const benchmark: Case<unknown> = { ...RECORDED_BODY, ...failing, teardown };
+
+        const pass = readHeap(benchmark, MEMORY_ONLY, cleanProbe());
+
+        await expect(pass).rejects.toMatchObject(error);
+        expect(teardown).toHaveBeenCalledTimes(torn);
+      },
+    );
+
+    it.each([
+      {
+        why: "teardown alone throws",
+        fn: RECORDED_BODY.fn,
+        error: { phase: "teardown", message: "mango", teardownError: null },
+      },
+      {
+        why: "fn throws inside a sample and teardown throws too",
+        fn: failingInSample(),
+        error: { phase: "fn", message: "lemon", teardownError: { message: "mango" } },
+      },
+    ])("fails with the first error when $why", async ({ fn, error }) => {
+      const teardown = (): never => {
+        throw new Error("mango");
+      };
+
+      const pass = readHeap({ ...RECORDED_BODY, fn, teardown }, MEMORY_ONLY, cleanProbe());
+
+      await expect(pass).rejects.toMatchObject(error);
     });
   });
 });

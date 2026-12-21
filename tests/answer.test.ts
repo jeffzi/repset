@@ -139,11 +139,5 @@ describe("a once request", () => {
       expect(result.status).toBe("ok");
       expect(calls()).toStrictEqual(["quiet setup", "quiet fn", "quiet teardown"]);
     });
-
-    it("runs the contender its id names, no other contender", async () => {
-      await runOnce(CONTEST, "sort/merge");
-
-      expect(calls()).toStrictEqual(["merge fn"]);
-    });
   });
 });

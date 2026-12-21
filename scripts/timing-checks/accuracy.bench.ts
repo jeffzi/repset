@@ -18,7 +18,7 @@ import {
   buildState,
   positionSum,
   type State,
-} from "./accuracy-bodies.js";
+} from "./accuracy-bodies.ts";
 
 declare global {
   /** Holds the moved positions after timing, so no engine treats the body's work as dead. */
@@ -69,14 +69,84 @@ function collectGarbage(gc: NodeJS.GCFunction): void {
 }
 
 /**
+ * Times `calls` consecutive calls of `body` on `state` between one pair of clock reads.
+ *
+ * This is the baseline's own copy of the shape repset's sampler times each sample in, never an
+ * import of it: the check compares repset with this loop, so a change to repset's sample function
+ * must move repset's reading alone.
+ *
+ * @param body - The body to time.
+ * @param state - The points the body moves.
+ * @param calls - Calls in this sample.
+ * @returns The span, in milliseconds.
+ * @throws Whatever the body throws, unwrapped.
+ */
+function timeSample(body: (state: State) => void, state: State, calls: number): number {
+  const start = performance.now();
+  for (let call = 0; call < calls; call++) body(state);
+  return performance.now() - start;
+}
+
+/**
+ * Warms and times `body` in a Chromium page, each warmup batch and timed sample through one call of
+ * `timeSample`.
+ *
+ * It warms until both repset's warmup time and warmup batch floor have passed, collects once, then
+ * times the samples.
+ *
+ * @param body - The body to time.
+ * @param state - The points the body moves.
+ * @param counts - The calls per sample and the sample count.
+ * @param gc - The engine's exposed collector.
+ * @returns Each timed sample's span, in milliseconds.
+ * @throws Whatever the collector or the body throws, unwrapped.
+ */
+function pageSpans(
+  body: (state: State) => void,
+  state: State,
+  counts: { readonly calls: number; readonly samples: number },
+  gc: NodeJS.GCFunction,
+): Float64Array {
+  const warmEnd = performance.now() + WARMUP_MIN_MS;
+  let warmed = 0;
+  while (warmed < WARMUP_MIN_SAMPLES || performance.now() < warmEnd) {
+    timeSample(body, state, counts.calls);
+    warmed += 1;
+  }
+  collectGarbage(gc);
+  const spans = new Float64Array(counts.samples);
+  for (let sample = 0; sample < counts.samples; sample++) {
+    spans[sample] = timeSample(body, state, counts.calls);
+  }
+  return spans;
+}
+
+/**
+ * Keeps the moved positions from being dead, then prints `{"median": <ns per call>}` on stdout.
+ *
+ * @param spans - Each timed sample's span, in milliseconds.
+ * @param calls - Calls in each sample.
+ * @param state - The points the body moved.
+ * @throws RangeError when `spans` is empty.
+ */
+function printMedian(spans: Float64Array, calls: number, state: State): void {
+  globalThis.benchSink = positionSum(state);
+  const { median } = summarize(spans, spans.length, calls);
+  process.stdout.write(`${JSON.stringify({ median })}\n`);
+}
+
+/**
  * Times `body` in a bare loop and prints `{"median": <ns per call>}` on stdout.
  *
  * It warms the body with the timed loop's own batches until both repset's warmup time and warmup
- * batch floor have passed, collects once, then times the samples. The loops stay inline here,
- * since this function is the baseline: a helper around the inner loop changes the code the body
- * call runs inside. Under Bun it keeps the body out of line with `bun:jsc`'s `noInline`, loaded
- * here and never through repset, so a repset that stops keeping its body out of line moves
- * repset's reading alone; under Node it applies nothing.
+ * batch floor have passed, collects once, then times the samples. Under Node and Bun both loops
+ * stay inline here, since a helper around the inner loop changes the code the body call runs
+ * inside. In a Chromium page each batch and sample instead runs through `timeSample`, called once
+ * per sample, as repset's sampler runs it: in one call that held both loops, V8's Maglev OSR code
+ * inlined the body into the timed loop and read about 30 % slower than repset (timing record 23).
+ * Under Bun it keeps the body out of line with `bun:jsc`'s `noInline`, loaded here and never
+ * through repset, so a repset that stops keeping its body out of line moves repset's reading
+ * alone; under Node it applies nothing.
  *
  * @param body - The body to time.
  * @param state - The points the body moves.
@@ -86,11 +156,15 @@ function collectGarbage(gc: NodeJS.GCFunction): void {
  * @throws MeasureError when the process was started without an exposed collector.
  * @throws Whatever the collector or the body throws, unwrapped.
  */
-// fallow-ignore-next-line complexity -- the baseline's loops stay inline; see the doc comment
+// fallow-ignore-next-line complexity -- Node and Bun keep both loops inline; a Chromium page times each sample through timeSample instead, since V8's Maglev OSR inlined the body into a single-call timed loop
 function timeBare(body: (state: State) => void, state: State): void {
   const calls = countFromEnv(BASELINE_CALLS_VAR);
   const samples = countFromEnv(BASELINE_SAMPLES_VAR);
   const gc = exposedGc();
+  if ("document" in globalThis) {
+    printMedian(pageSpans(body, state, { calls, samples }, gc), calls, state);
+    return;
+  }
   if ("Bun" in globalThis) {
     // A case's `fn` returns synchronously, so `bun:jsc` loads here without `await import`.
     const jsc = process.getBuiltinModule("bun:jsc");
@@ -110,9 +184,7 @@ function timeBare(body: (state: State) => void, state: State): void {
     for (let call = 0; call < calls; call++) body(state);
     spans[sample] = performance.now() - start;
   }
-  globalThis.benchSink = positionSum(state);
-  const { median } = summarize(spans, samples, calls);
-  process.stdout.write(`${JSON.stringify({ median })}\n`);
+  printMedian(spans, calls, state);
 }
 
 for (const name of BODY_NAMES) {

@@ -17,10 +17,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { REPORTS_DIR, TABLES_DIR } from "./check-coverage-fresh.js";
-import { type CommandRun, howRunEnded } from "./timing-checks/accuracy.js";
+import { type CommandRun, runFailure, type SpawnEnd } from "./command-run.js";
 
 /** The reports a set's tables read: what `task prepare-design-reports` leaves in a set. */
 const REPORT_EXTENSION = ".json.gz";
@@ -50,7 +49,11 @@ export interface DesignTable {
 }
 
 /** Runs `command` with `args` from `cwd` and waits for it to end. */
-export type RunCommand = (command: string, args: readonly string[], cwd: string) => CommandRun;
+export type RunCommand = (
+  command: string,
+  args: readonly string[],
+  cwd: string,
+) => CommandRun & SpawnEnd;
 
 interface Generation {
   readonly root: string;
@@ -131,7 +134,7 @@ function generateTable(generation: Generation, table: DesignTable): boolean {
   const result = run(command, args, root);
   if (result.status !== 0) {
     const subject = `${table.script} on ${table.name}, table ${table.table},`;
-    printError(`${howRunEnded(subject, result)}: ${result.stderr.trim()}`);
+    printError(`${runFailure(subject, result)}: ${result.stderr.trim()}`);
     return false;
   }
   mkdirSync(dirname(outputPath), { recursive: true });
@@ -297,8 +300,16 @@ const TABLES: readonly DesignTable[] = [
   ]),
 ];
 
-/** Runs `command` to its end, its output as text; a command that cannot start reports why on stderr. */
-const runCommand: RunCommand = (command, args, cwd) => {
+/**
+ * Runs `command` to its end, its output as text. A command that cannot start, or that printed past
+ * the buffer, reports `spawnSync`'s error and an empty stderr, which `spawnSync` may leave unset.
+ *
+ * @param command - The executable to run.
+ * @param args - Its arguments.
+ * @param cwd - The directory it runs from.
+ * @returns How the command ended, the error `spawnSync` reported if any, and its output.
+ */
+export const runCommand: RunCommand = (command, args, cwd) => {
   const result = spawnSync(command, args, {
     cwd,
     encoding: "utf8",
@@ -307,14 +318,15 @@ const runCommand: RunCommand = (command, args, cwd) => {
   return {
     status: result.status,
     signal: result.signal,
+    error: result.error,
     stdout: result.stdout,
-    stderr: result.error === undefined ? result.stderr : result.error.message,
+    stderr: result.error === undefined ? result.stderr : "",
   };
 };
 
 if (import.meta.main) {
   process.exitCode = generateTables({
-    root: fileURLToPath(new URL("..", import.meta.url)),
+    root: join(import.meta.dirname, ".."),
     tables: TABLES,
     run: runCommand,
     print: console.log,

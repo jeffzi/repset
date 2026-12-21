@@ -399,7 +399,7 @@ function pageOutcome<M extends ChildRequest["mode"]>(
  *   message for a `load` failure.
  */
 function sourceError(error: ChildError, server: PageServer): ChildError {
-  const reasons = server.failures.map(({ message }) => message);
+  const reasons = server.failures;
   if (error.phase === "load" && reasons.length > 0) {
     return { ...error, message: reasons.join("\n"), stack: null };
   }

@@ -11,7 +11,7 @@ import { init, parse } from "es-module-lexer";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { type PageServer, startPageServer } from "../../src/chromium/page-server.js";
-import { fixturePath, ROOT } from "../fixture-path.js";
+import { pageFixture, ROOT } from "../fixture-path.js";
 import { leftOpenBy } from "../open-resources.js";
 import { runToEnd } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
@@ -109,9 +109,16 @@ async function loadGraph(url: string, destination: Destination = "script"): Prom
   }
 }
 
-/** The file and importer of each failure the server recorded. */
-function failedFiles(server: PageServer): { file: string; importer: string | undefined }[] {
-  return server.failures.map(({ file, importer }) => ({ file, importer }));
+/** Each failure the server recorded, cut before its cause: the part naming the file and its importer. */
+function failedLoads(server: PageServer): string[] {
+  return server.failures.map((failure) => failure.slice(0, failure.indexOf(": ")));
+}
+
+/** How a failure names `file` and, when one is given, the module that imported it. */
+function loadOf(file: string, importer?: string): string {
+  return importer === undefined
+    ? `cannot load ${file}`
+    : `cannot load ${file}, imported from ${importer}`;
 }
 
 /** The message `stripTypeScriptTypes` throws for `code`; throws when it strips the code. */
@@ -173,7 +180,7 @@ async function serveSpread(root: string): Promise<PageServer> {
 describe("startPageServer", () => {
   describe("when the page loads a TypeScript module", () => {
     it.each(["typed.ts", "typed.mts"])("sends %s with its types removed", async (name) => {
-      const dir = project({ [name]: readFileSync(fixturePath("page", "typed.ts"), "utf8") });
+      const dir = project({ [name]: readFileSync(pageFixture("typed.ts"), "utf8") });
       const file = join(dir, name);
       const server = await serve(file);
 
@@ -398,7 +405,7 @@ describe("startPageServer", () => {
 
         await loadGraph(server.urlOf(entry));
 
-        expect(failedFiles(server)).toStrictEqual([{ file: failed(dir), importer: entry }]);
+        expect(failedLoads(server)).toStrictEqual([loadOf(failed(dir), entry)]);
       },
     );
 
@@ -421,9 +428,9 @@ describe("startPageServer", () => {
 
       const response = await get(server.urlOf(entry), "script");
 
-      expect({ status: response.status, failures: failedFiles(server) }).toStrictEqual({
+      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
         status: 500,
-        failures: [{ file: join(dir, "style.css"), importer: entry }],
+        failures: [loadOf(join(dir, "style.css"), entry)],
       });
     });
 
@@ -432,7 +439,7 @@ describe("startPageServer", () => {
 
       await loadGraph(server.urlOf(entry));
 
-      expect(failedFiles(server)).toStrictEqual([{ file: entry, importer: undefined }]);
+      expect(failedLoads(server)).toStrictEqual([loadOf(entry)]);
     });
 
     it("names the file, its importer and the cause in the failure's message", async () => {
@@ -444,9 +451,9 @@ describe("startPageServer", () => {
       await loadGraph(server.urlOf(entry));
 
       const [failure] = server.failures;
-      expect(failure?.message).toContain(join(dir, "colors.ts"));
-      expect(failure?.message).toContain(entry);
-      expect(failure?.message).toContain(strippingError(ENUM_TS));
+      expect(failure).toContain(join(dir, "colors.ts"));
+      expect(failure).toContain(entry);
+      expect(failure).toContain(strippingError(ENUM_TS));
     });
 
     it("names CommonJS as the cause for a static import of a .cjs file", async () => {
@@ -457,13 +464,8 @@ describe("startPageServer", () => {
 
       await loadGraph(server.urlOf(entry));
 
-      expect(server.failures).toStrictEqual([
-        {
-          file: join(dir, "common.cjs"),
-          importer: entry,
-          message: expect.stringMatching(/CommonJS/u),
-        },
-      ]);
+      expect(server.failures).toStrictEqual([expect.stringMatching(/CommonJS/u)]);
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "common.cjs"), entry)]);
     });
 
     it("names CommonJS as the cause for a dynamic import of a .cjs file", async () => {
@@ -476,13 +478,8 @@ describe("startPageServer", () => {
 
       await get(new URL(specifier, entryUrl), "script");
 
-      expect(server.failures).toStrictEqual([
-        {
-          file: join(dir, "common.cjs"),
-          importer: entry,
-          message: expect.stringMatching(/CommonJS/u),
-        },
-      ]);
+      expect(server.failures).toStrictEqual([expect.stringMatching(/CommonJS/u)]);
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "common.cjs"), entry)]);
     });
 
     it("fails a module request for a file that is not JavaScript", async () => {
@@ -493,9 +490,9 @@ describe("startPageServer", () => {
 
       const response = await get(server.urlOf(join(dir, "style.css")), "script");
 
-      expect({ status: response.status, failures: failedFiles(server) }).toStrictEqual({
+      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
         status: 500,
-        failures: [{ file: join(dir, "style.css"), importer: undefined }],
+        failures: [loadOf(join(dir, "style.css"))],
       });
     });
   });
@@ -519,9 +516,7 @@ describe("startPageServer", () => {
 
       await get(new URL(specifier, entryUrl), "script");
 
-      expect(failedFiles(server)).toStrictEqual([
-        { file: join(dir, "nowhere.js"), importer: entry },
-      ]);
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "nowhere.js"), entry)]);
     });
   });
 
@@ -620,14 +615,11 @@ describe("startPageServer", () => {
 
         expect({ status: response.status, failures: server.failures }).toStrictEqual({
           status: 500,
-          failures: [
-            {
-              file: join(root, "lib/pear/src/index.js"),
-              importer: entry,
-              message: expect.stringMatching(/ELOOP/u),
-            },
-          ],
+          failures: [expect.stringMatching(/ELOOP/u)],
         });
+        expect(failedLoads(server)).toStrictEqual([
+          loadOf(join(root, "lib/pear/src/index.js"), entry),
+        ]);
       });
 
       it("keeps the folder above the module refused", async () => {
@@ -758,12 +750,17 @@ describe("startPageServer", () => {
       const dir = project({ "bench/entry.js": EMPTY_MODULE });
       selfLink(join(dir, "bench/package.json"));
 
+      let rejection: unknown;
       const left = await leftOpenBy(async () => {
-        await expect(
-          startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir }),
-        ).rejects.toThrow(/ELOOP/u);
+        rejection = await startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir }).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
       });
 
+      expect(rejection).toStrictEqual(
+        expect.objectContaining({ message: expect.stringMatching(/ELOOP/u) }),
+      );
       expect(left).toStrictEqual([]);
     });
   });
@@ -771,7 +768,7 @@ describe("startPageServer", () => {
   it(
     "prints every warning but the one type stripping gives",
     () => {
-      const file = fixturePath("page", "typed.ts");
+      const file = pageFixture("typed.ts");
       const script = [
         `const { startPageServer } = await import(${JSON.stringify(new URL("../../src/chromium/page-server.ts", import.meta.url).href)});`,
         `const server = await startPageServer({ file: ${JSON.stringify(file)}, cwd: ${JSON.stringify(ROOT)} });`,

@@ -87,16 +87,6 @@ const ISOLATION = {
   "cross-origin-embedder-policy": "require-corp",
 } as const;
 
-/** Why the page could not load a module. */
-export interface LoadFailure {
-  /** The absolute path of the file that failed, or the specifier as written when it names no file. */
-  readonly file: string;
-  /** The absolute path of the module that imported it, `undefined` for the benchmark file. */
-  readonly importer: string | undefined;
-  /** A sentence naming the file, its importer and the cause. */
-  readonly message: string;
-}
-
 export interface PageServerOptions {
   /** The benchmark file the page imports. */
   readonly file: string;
@@ -110,8 +100,12 @@ export interface PageServerOptions {
 export interface PageServer {
   /** The server's origin, such as `http://127.0.0.1:52100`. */
   readonly origin: string;
-  /** Each module the page asked for and the server could not send, in the order it asked. */
-  readonly failures: readonly LoadFailure[];
+  /**
+   * Why the server could not send each module the page asked for, in the order it asked: a sentence
+   * naming the file (or the specifier as written when it names no file), its importer when it has
+   * one, and the cause.
+   */
+  readonly failures: readonly string[];
   /**
    * The URL the page loads a file from.
    *
@@ -177,8 +171,8 @@ type Access =
   | { readonly kind: "missing" | "refused" };
 
 /**
- * Carries the failing file and its importer so `fail` can record a `LoadFailure`; the message is
- * the cause.
+ * Carries the failing file and its importer so `fail` can record a sentence naming both; the
+ * message is the cause.
  */
 class LoadError extends Error {
   readonly file: string;
@@ -239,7 +233,7 @@ function empty(status: number): Answer {
 
 /** The state of one server: what it sent, who imported what, and which directories the page may read. */
 class Site {
-  readonly failures: LoadFailure[] = [];
+  readonly failures: string[] = [];
   readonly host: string;
   readonly origin: string;
   private readonly tools: ModuleTools;
@@ -358,11 +352,7 @@ class Site {
 
   private fail(status: number, error: LoadError): Answer {
     const from = error.importer === undefined ? "" : `, imported from ${error.importer}`;
-    this.failures.push({
-      file: error.file,
-      importer: error.importer,
-      message: `cannot load ${error.file}${from}: ${error.message}`,
-    });
+    this.failures.push(`cannot load ${error.file}${from}: ${error.message}`);
     return empty(status);
   }
 

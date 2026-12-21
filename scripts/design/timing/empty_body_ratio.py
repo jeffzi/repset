@@ -2,9 +2,10 @@
 # ruff: noqa: INP001
 """Prints how each body reads against the empty body of its kind, per runtime.
 
-Give it the `--out` directories of `measure-empty-body-ratio.ts`: each holds, per runtime and body,
-`<runtime>-<body>.jsonl`, one line per process with its body's reading (`measured`) and the empty
-body's (`empty`), or the process's `error`. Each directory holds one CPU and load, so a body on one
+Give it the `--out` directories of `measure-empty-body-ratio.ts`: each holds, per runtime (`node`,
+`bun` or `chromium`) and body, `<runtime>-<body>.jsonl`, one line per process with its body's
+reading (`measured`) and the empty body's (`empty`), or the process's `error`; a Chromium line also
+names its exact Chromium build (`version`). Each directory holds one CPU and load, so a body on one
 runtime in one directory is a cell, never pooled with another directory's; a row names its
 directory by its last path component. A line counts only when its round keeps a `round-NN.json` in
 that directory, the mark of an accepted round. The header and the `rejected/` folder are not read.
@@ -26,12 +27,13 @@ only when `--decision` is given:
   `optimized-away` as `k of n`, with the exact one-sided 95 % upper bound on that share
   (Clopper-Pearson).
 - **placement**: the threshold the record's fixed procedure places from every cell passed, once for
-  shared-state cases on each runtime, from that runtime's cells alone, and once for per-call cases
-  (a body named `per-call-…`) from every runtime's. The removed side is
-  the kind's do-nothing body and, for shared-state cases, the pure body `roots-4-unused` in each
-  directory and runtime where 299 or more of its processes count as removed: nearer, on the log
-  scale, to the median ratio of medians of the do-nothing body in that directory and runtime than
-  to that of `roots-4` there. N is the highest upper bound of the
+  shared-state cases on each runtime (Node, Bun and Chromium), from that runtime's cells alone, and
+  once for per-call cases (a body named `per-call-…`) from every runtime's. A runtime with no cell
+  in the directories passed prints no shared-state rows. The removed side is the kind's do-nothing
+  body and, for shared-state cases, the pure body `roots-4-unused` in each directory and runtime
+  where 299 or more of its processes count as removed: nearer, on the log scale, to the median ratio
+  of medians of the do-nothing body in that directory and runtime than to that of `roots-4` there. N
+  is the highest upper bound of the
   99th percentile of the ratio of medians over the removed side's cells; L is the lowest lower bound
   of the 1st percentile of the placing body's (`object-2`, `per-call-sort`) over its cells. The
   placing body qualifies when a two-decimal t with N < t ≤ L exists. The outcome is `keeps 1.42`
@@ -49,7 +51,8 @@ only when `--decision` is given:
   whose runtime has the pure body on the removed side in every decision directory. A count
   contradicts at k or more, k the smallest count whose exact
   binomial chance P(X ≥ k) at a true share of 1 % and the cell's processes is at most 0.05 over the
-  number of counts read. A kind the decision gave no threshold gets both sets' placements instead.
+  number of counts read. A kind the decision gave no threshold gets both sets' placements instead,
+  each set's shared-state placement of a runtime only when that set holds a cell of it.
 
 Usage: uv run --locked scripts/design/timing/empty_body_ratio.py <dir>... [--table <name>]
     [--reports <report>...] [--decision <dir>...]
@@ -284,6 +287,9 @@ def _passes(cell: KeptCell, threshold: float) -> str:
 
 def _placement_rows(placement: Placement) -> list[list[str]]:
     kind = placement.kind
+    # A set that holds no cell of a runtime prints no row of that runtime's kind, not an empty one.
+    if kind.runtime is not None and not placement.cells:
+        return []
     if placement.unplaced:
         return [
             [kind.name, "no placement", *key, f"{count} processes"]

@@ -17,8 +17,8 @@ repset times synchronous JavaScript and TypeScript functions on Node, Bun and Ch
 
 ## What repset is
 
-You write a benchmark file that calls `bench()`, and repset times each case in a fresh process of
-its own on each runtime you name: Node, Bun, or a headless Chromium page. It prints a table and can
+You write a benchmark file that calls `bench()`. repset times each case in a fresh process of its
+own, on each runtime you name: Node, Bun, or a headless Chromium page. It prints a table and can
 write a JSON (JavaScript Object Notation) report.
 
 repset keeps its own code out of the timed loop, so the numbers measure your function rather than
@@ -55,8 +55,8 @@ Pass a name and the function to time. Return the result of the work: repset cons
 function returns, which keeps the engine from deleting work whose result nothing uses.
 
 The name is the case's id, which the table shows and `--filter` matches. It is one or more segments
-separated by `/`, each made of ASCII letters, digits, `_`, `-` and `.`. No two cases in a run may
-share an id.
+separated by `/`, each made of ASCII (American Standard Code for Information Interchange) letters,
+digits, `_`, `-` and `.`. No two cases in a run may share an id.
 
 <!-- docs CODE
   src="./docs/snippets/sort.bench.ts"
@@ -149,6 +149,16 @@ bench("sort/in-place", {
 
 <!-- /docs -->
 
+### Write a benchmark in TypeScript
+
+Node runs TypeScript files by stripping their types, but it does not map an import of `./foo.js` to
+`foo.ts`. Import TypeScript files with their real extension, `./foo.ts`, or compile your benchmarks
+and run repset on the output. Bun needs neither.
+
+Avoid [tsx](https://github.com/privatenumber/tsx) as the `--node-import` module. It wraps every
+named function in a helper call, so code that creates functions while it is timed reads far too
+slow. One such benchmark read 20,500 ns with tsx and 380 ns without it.
+
 ## Run the benchmarks
 
 `npx repset` runs every benchmark file under the current directory, skipping `node_modules`, on
@@ -206,18 +216,6 @@ repset's exit code tells a script how the run ended:
 | `141` | The reader of stdout or stderr closed it before the run ended                                                                                         |
 | `143` | `SIGTERM` stopped the run                                                                                                                             |
 
-Under Bun, repset keeps the engine from inlining `fn`, so every call is a real call that costs about
-1 to 2 ns. Node and Chromium have no such cost, so comparing a short body across runtimes is skewed
-against Bun by that much.
-
-Node runs TypeScript files by stripping their types, but it does not map an import of `./foo.js` to
-`foo.ts`. Import TypeScript files with their real extension, `./foo.ts`, or compile your benchmarks
-and run repset on the output. Bun needs neither.
-
-Avoid [tsx](https://github.com/privatenumber/tsx) as the `--node-import` module. It wraps every
-named function in a helper call, so code that creates functions while it is timed reads far too
-slow: one such benchmark read 20,500 ns with tsx and 380 ns without it.
-
 ## Run in Chromium
 
 `--runtime chromium` runs each case in a headless Chromium page, in a browser of its own. The table,
@@ -267,7 +265,8 @@ runtime comes first, each of the file's cases fails on Chromium in `load`.
 
 To fix it, import the ES module build of a CommonJS package, or replace a `node:` built-in with code
 that runs in a browser. You can also keep the file out of Chromium's runs with a config of its own:
-[Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart) shows the reverse case.
+[Keep files that need the DOM (Document Object Model) apart](#keep-files-that-need-the-dom-apart)
+shows the reverse case.
 
 A body can `fetch` any file under the working directory, or under the package directory of the
 benchmark file or of any module it imports. Some edge cases:
@@ -275,16 +274,17 @@ benchmark file or of any module it imports. Some edge cases:
 - An import of a path, a package or a `#` subpath counts, and so does a dynamic import written with
   a quoted string, even one that never ran.
 - A dynamic import written as a template literal or a computed value adds no directory.
-- A package directory is the nearest folder above the real file, after links, that holds a
-  `package.json`, or that file's own folder when none does. A package with two builds often has a
-  `package.json` in each build folder, so the build folder is its package directory, not its root.
-- repset refuses any other file, including one that a link under those directories leads to.
+- A package directory is the nearest folder above the file's real path, with symbolic links
+  resolved, that holds a `package.json`, or that file's own folder when none does. A package with
+  two builds often has a `package.json` in each build folder, so the build folder is its package
+  directory, not its root.
+- repset refuses any other file, including one that a symbolic link under those directories points
+  to.
 
 ### Keep files that need the DOM apart
 
-A body can use the DOM (Document Object Model) in Chromium, but the same file fails on Node and Bun.
-Give those files a config of their own that runs Chromium alone, and keep them out of the other
-config's `include`:
+A body can use the DOM in Chromium, but the same file fails on Node and Bun. Give those files a
+config of their own that runs Chromium alone, and keep them out of the other config's `include`:
 
 ```ts
 // repset.dom.config.ts
@@ -302,11 +302,11 @@ npx repset --config repset.dom.config.ts
 
 ### Short bodies in Chromium
 
-Chromium's clock steps by 5 µs, against well under a microsecond on Node.
+Chromium's timer resolution is 5 µs, against well under a microsecond on Node.
 [Calibration](#read-a-timing-or-fix-a-failed-case) covers it for most cases, but two clock reads
-around an empty body take about 97 ns in a page. A `setupPerCall` body that reads under about 145 ns
-per call therefore fails in [`optimized-away`](#when-a-case-fails) in Chromium, where on Node the
-limit is about 32 ns. Give such a body more work per call.
+around an empty function take about 97 ns in a page. A `setupPerCall` body that reads under about
+147 ns per call therefore fails in [`optimized-away`](#when-a-case-fails) in Chromium, where on Node
+the limit is about 32 ns. Give such a body more work per call.
 
 ## Read a timing, or fix a failed case
 
@@ -355,6 +355,9 @@ Some readings need care when you compare them:
   table does not show the mean; [the JSON report](#read-the-json-report) holds it at
   `measurements[].time.stats.mean`. Compare such bodies by their median, or compare means only
   between results with the same `timingAttemptCount`.
+- **Under Bun, every call of `fn` costs about 1 to 2 ns more**, because repset keeps the engine from
+  inlining it. Node and Chromium have no such cost, so comparing a short body across runtimes is
+  skewed against Bun by that much.
 - **Under Bun, a benchmark file's imports can move its readings**, even when their code never runs.
   Keep each benchmark file to the imports its cases need.
 

@@ -5,7 +5,7 @@
  */
 
 import { statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
@@ -442,17 +442,28 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
 // Resolution
 // ---------------------------------------------------------------------------
 
+// Node's `--import` parses its argument as a URL: a bare path breaks on `#`, `?` or `%` in a
+// directory name, and on a Windows drive letter. The platform is read on each call, not through
+// `node:path`'s default export, which is bound to the platform once at load.
+function absoluteImportUrl(value: string): string | undefined {
+  const windows = process.platform === "win32";
+  const absolute = windows ? win32.isAbsolute(value) : posix.isAbsolute(value);
+  return absolute ? pathToFileURL(value, { windows }).href : undefined;
+}
+
 function resolvedNodeImport(
   caller: string | undefined,
   fromFile: string | undefined,
   file: string | undefined,
 ): NodeImport | undefined {
-  if (caller !== undefined) return { written: caller, resolved: caller };
+  if (caller !== undefined) {
+    return { written: caller, resolved: absoluteImportUrl(caller) ?? caller };
+  }
   if (fromFile === undefined || file === undefined) return undefined;
   const relative = fromFile.startsWith("./") || fromFile.startsWith("../");
-  // Node's `--import` parses its argument as a URL: a bare path breaks on `#`, `?` or `%` in a
-  // directory name, and on a Windows drive letter.
-  const resolved = relative ? pathToFileURL(resolve(dirname(file), fromFile)).href : fromFile;
+  const resolved = relative
+    ? pathToFileURL(resolve(dirname(file), fromFile)).href
+    : (absoluteImportUrl(fromFile) ?? fromFile);
   return { written: fromFile, resolved };
 }
 
@@ -464,7 +475,8 @@ function resolvedNodeImport(
  * `.mjs`. Each value is checked whether the config file or the caller gave it, and a key holding
  * `undefined` counts as absent. `include` is relative to the config file's directory, or to
  * `options.cwd` when no config file was read. A `nodeImport` from the config file that starts
- * `./` or `../` becomes the file URL of that path beside the config file.
+ * `./` or `../` becomes the file URL of that path beside the config file. An absolute `nodeImport`
+ * path, from either place, becomes its file URL; Windows path rules judge it on Windows.
  *
  * @param options - The caller's options, the config to read and the working directory.
  * @param signal - Gives up loading the config file when it fires; none by default.

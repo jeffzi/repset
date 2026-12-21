@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import {
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
+import { runOn } from "./child-start.js";
 import {
   CHROMIUM_ENTRIES,
   chromiumAt,
@@ -108,6 +110,7 @@ describe("resolveOptions", () => {
       const result = resolveHere({ config: "apple\0.ts" });
 
       await expect(result).rejects.toBeInstanceOf(ConfigError);
+      await expect(result).rejects.toMatchObject({ cause: { code: "ERR_INVALID_ARG_VALUE" } });
     });
   });
 
@@ -272,7 +275,7 @@ describe("resolveOptions", () => {
   });
 
   describe("when an option is given in more than one place", () => {
-    it("takes every option the config file gives over the default", async () => {
+    it("takes every option the config file gives over the default, a minTime of 0 and the longest timeout among them", async () => {
       const resolved = await resolveHere({ config: "all-options.ts" });
 
       expect(resolved).toStrictEqual({
@@ -355,6 +358,47 @@ describe("resolveOptions", () => {
         written: "./loader.mjs",
         resolved: "./loader.mjs",
       });
+    });
+  });
+
+  describe("when nodeImport is an absolute path", () => {
+    const written = join(FIXTURES, "hash#hooks.mjs");
+
+    it("turns the caller's path into its file URL, keeping it as written", async () => {
+      const resolved = await resolveHere({ nodeImport: written });
+
+      expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
+    });
+
+    it("turns the config file's path into its file URL, keeping it as written", async () => {
+      const cwd = temporaryProject("repset-config-", {
+        "repset.config.mjs": `export default { nodeImport: ${JSON.stringify(written)} };\n`,
+      });
+
+      const resolved = await resolveOptions({ cwd });
+
+      expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
+    });
+
+    it("turns a Windows drive path into its file URL on Windows", async () => {
+      runOn("win32", process.arch);
+
+      const resolved = await resolveHere({ nodeImport: "C:\\work\\hooks.mjs" });
+
+      expect(resolved.nodeImport).toStrictEqual({
+        written: "C:\\work\\hooks.mjs",
+        resolved: "file:///C:/work/hooks.mjs",
+      });
+    });
+  });
+
+  describe("when nodeImport is a URL", () => {
+    it("passes the caller's file URL as written", async () => {
+      const url = pathToFileURL(join(FIXTURES, "hooks.mjs")).href;
+
+      const resolved = await resolveHere({ nodeImport: url });
+
+      expect(resolved.nodeImport).toStrictEqual({ written: url, resolved: url });
     });
   });
 });

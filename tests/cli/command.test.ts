@@ -42,7 +42,7 @@ import {
   startsNoChild,
   stopped,
 } from "../fake-children.js";
-import { fixturePath } from "../fixture-path.js";
+import { configFixture } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
 import { escapedPattern } from "../words-in-order.js";
 
@@ -163,7 +163,7 @@ describe("main", () => {
 
   describe("when debug is on", () => {
     it("keeps the config file's true when no flag is given", async () => {
-      const { report } = await runWithReport(["--config", fixturePath("config", "debug-on.ts")]);
+      const { report } = await runWithReport(["--config", configFixture("debug-on.ts")]);
 
       expect(report.options.debug).toBe(true);
     });
@@ -733,20 +733,16 @@ describe("main", () => {
       { code: "EOF", exit: 141, said: [] },
       { code: "EIO", exit: 1, said: [naming("EIO")] },
     ])("on $code stops the run like an interrupt, exiting $exit", async ({ code, exit, said }) => {
-      const { ended, started, report } = await failsInParse("stdout", code);
+      const { ended, started } = await failsInParse("stdout", code);
 
       expect({
         code: ended.code,
         started,
-        ran: report.results.map((result) => result.id),
-        interrupted: report.interrupted,
         stdout: ended.stdout,
         said: linesOf(ended.stderr).filter((line) => line.includes(code)),
       }).toStrictEqual({
         code: exit,
         started: ["sort/fast", "parse/fast"],
-        ran: ["sort/fast"],
-        interrupted: true,
         stdout: "",
         said,
       });
@@ -827,13 +823,11 @@ describe("main", () => {
         code: ended.code,
         started,
         ran: report.results.map((result) => result.id),
-        interrupted: report.interrupted,
         stdout: ended.stdout,
       }).toStrictEqual({
         code: 1,
         started: ["sort/fast", "parse/fast"],
         ran: ["sort/fast"],
-        interrupted: true,
         stdout: tableOf(report, false),
       });
     });

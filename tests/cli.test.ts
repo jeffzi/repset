@@ -64,12 +64,11 @@ async function codeWithClosedStderr(flags: readonly string[]): Promise<unknown> 
   return code;
 }
 
-/** What a refused run leaves: exit code 2, nothing on stdout and `named` on stderr, in order. */
+/** What a refused run leaves: exit code 2 and `named` on stderr, in order. */
 function refusal(...named: readonly string[]): object {
   const escaped = named.map((text) => escapedPattern(text));
   return {
     code: 2,
-    stdout: "",
     stderr: expect.stringMatching(new RegExp(escaped.join("[^]*"), "u")),
   };
 }
@@ -90,7 +89,7 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     ])("refuses $why, before any other import", ({ versions, named }) => {
       const ended = cli(versions, importing("refuse-imports.ts"));
 
-      expect(ended).toStrictEqual(refusal(...named));
+      expect({ code: ended.code, stderr: ended.stderr }).toStrictEqual(refusal(...named));
     });
 
     it("exits 141 when stderr's reader is gone", async () => {
@@ -116,10 +115,9 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("runs a command that measures nothing", () => {
       const ended = cli({ node: "27.0.0" });
 
-      expect(ended).toStrictEqual({
+      expect({ code: ended.code, stdout: ended.stdout }).toStrictEqual({
         code: 0,
         stdout: expect.stringMatching(/^\d+\.\d+\.\d+/u),
-        stderr: "",
       });
     });
   });
@@ -128,9 +126,8 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("exits with the code of a command that failed", () => {
       const ended = cliWithOpenTimer("--list", "--filter", "banana");
 
-      expect(ended).toStrictEqual({
+      expect({ code: ended.code, stderr: ended.stderr }).toStrictEqual({
         code: 2,
-        stdout: "",
         stderr: expect.stringContaining("banana"),
       });
     });

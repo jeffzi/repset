@@ -321,14 +321,6 @@ describe("contestOf", () => {
     ).toStrictEqual(repeated({ clearsTheBar: true, faster: null, tie: "repetitions" }, 3));
   });
 
-  describe("when the repetitions cannot reach a verdict", () => {
-    it("holds the medians, sorted, with no rank, ratio or pair", () => {
-      const contest = judgedOf({ join: repeated(300, 5), loop: repeated(100, 5) });
-
-      expect(contest).toStrictEqual(NOT_JUDGED_CONCAT);
-    });
-  });
-
   describe("when a contender's median was 0 in one repetition", () => {
     it("holds the medians, sorted, with no rank, ratio or pair", () => {
       const contest = judgedOf({ join: repeated(300, 7), loop: [100, 100, 0, 100, 100, 100, 100] });

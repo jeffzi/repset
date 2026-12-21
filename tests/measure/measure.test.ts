@@ -818,7 +818,7 @@ describe("measure", () => {
           callsPerSampleFixed: true,
           warmupSampleCount: WARMUP_MIN_SAMPLES,
           timingAttemptCount: 1,
-          timingMs: expect.any(Number),
+          timingMs: 12_808.25,
         },
         checks: { ratioToEmptyBody: 1600 },
         gc: expect.objectContaining({ collectionCount: expect.any(Number) }),

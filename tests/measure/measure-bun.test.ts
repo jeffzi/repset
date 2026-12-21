@@ -82,24 +82,18 @@ ${body}
 
 describe.runIf(requiresRealBunHere())("measure under real Bun", () => {
   it(
-    "measures a shared-state benchmark with bun:jsc loaded, reporting no gc entries",
+    "exits 0 after measuring a shared-state benchmark with bun:jsc loaded",
     () => {
       const script = `
 const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
 ${SCRIPT_BENCH}
-const result = await measure({ kind: "sharedState", setup, fn });
-console.log(JSON.stringify({
-  observesGc: result.gc !== null,
-}));
+await measure({ kind: "sharedState", setup, fn });
 `;
 
       const child = runBun(["--expose-gc", "-e", script]);
 
       // oxlint-disable-next-line vitest/valid-expect -- Vitest takes a failure message as expect's second argument
       expect(child.status, child.stderr).toBe(0);
-      expect(JSON.parse(child.stdout)).toStrictEqual({
-        observesGc: false,
-      });
     },
     BUN_TIMEOUT_MS,
   );

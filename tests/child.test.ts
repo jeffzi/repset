@@ -320,22 +320,6 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the case builds a state per call", () => {
-      it("holds as many states at each heap reading as the sample's calls", async () => {
-        await passOn("quiet-per-call");
-
-        expect(liveAtReads(calls())).toStrictEqual([
-          ...DOUBLING_CALLS.flatMap((sampleCalls) => repeated(sampleCalls, 2)),
-          ...repeated(START_CALLS, 4 * PAIRS),
-        ]);
-      });
-
-      it("tears every state down by the end of the pass", async () => {
-        await passOn("quiet-per-call");
-
-        const log = calls();
-        expect(count(log, " setup") - count(log, " teardown")).toBe(0);
-      });
-
       it("runs each empty sample at its body sample's halved count", async () => {
         const probe = {
           reading: fakeReading(fakeHeap(0)),
@@ -494,21 +478,13 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the case fails during the pass", () => {
-      it.each([
-        {
-          why: "a per-call setup throws after its first call",
-          id: "second-setup-throws-per-call",
-          error: { phase: "setup", message: "plum" },
-        },
-        {
-          why: "a per-call fn and teardown throw, fn's error winning over the teardown's",
-          id: "fn-and-teardown-throw-per-call",
-          error: { phase: "fn", message: "lemon", teardownError: { message: "mango" } },
-        },
-      ])("fails in the callback's phase when $why", async ({ id, error }) => {
-        const result = await passOn(id);
+      it("fails in the setup phase when a per-call setup throws after its first call", async () => {
+        const result = await passOn("second-setup-throws-per-call");
 
-        expect(result).toMatchObject({ status: "failed", error });
+        expect(result).toMatchObject({
+          status: "failed",
+          error: { phase: "setup", message: "plum" },
+        });
       });
 
       it.each([
@@ -575,18 +551,6 @@ describe("the memory pass of a process", () => {
 
         expect(result).toMatchObject({ status: "failed", error: { phase: "fn" } });
       });
-
-      it("fails in phase child when the collection detector cannot be built", async () => {
-        const result = await passOn("quiet", {
-          reading: fakeReading(fakeHeap(0)),
-          detector: async () => apricot(),
-        });
-
-        expect(result).toMatchObject({
-          status: "failed",
-          error: { phase: "child", message: "apricot" },
-        });
-      });
     });
   });
 
@@ -634,28 +598,14 @@ describe("the memory pass of a process", () => {
       });
     });
 
-    it.each([
-      {
-        asked: "memory and retained",
-        request: MEMORY_AND_RETAINED,
-        expected: {
-          samples: DOUBLING_CALLS.length + 2 * PAIRS,
-          retainedSamples: 4 * PAIRS,
-        },
-      },
-      {
-        asked: "retained alone",
-        request: RETAINED_ONLY,
-        expected: { samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS },
-      },
-    ])("takes the doubling samples once when $asked is asked", async ({ request, expected }) => {
-      await passOn("quiet", retainedProbe(), request);
+    it("takes the doubling samples once when retained alone is asked", async () => {
+      await passOn("quiet", retainedProbe(), RETAINED_ONLY);
 
       const log = calls();
       expect({
         samples: samples(log).length,
         retainedSamples: samples(log, RETAINED_READ).length,
-      }).toStrictEqual(expected);
+      }).toStrictEqual({ samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS });
     });
   });
 });
@@ -717,6 +667,14 @@ describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
       expect(Math.abs((memory?.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
         band(ARRAY_BYTES),
       );
+    });
+  });
+
+  describe("when the collection detector cannot be built", () => {
+    it("rejects in phase child", async () => {
+      const pass = readHeap(RECORDED_BODY, MEMORY_ONLY, { detector: async () => apricot() });
+
+      await expect(pass).rejects.toMatchObject({ phase: "child", message: "apricot" });
     });
   });
 

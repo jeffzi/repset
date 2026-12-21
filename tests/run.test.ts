@@ -33,6 +33,7 @@ import {
   stopped,
 } from "./fake-children.js";
 import { fixturePath } from "./fixture-path.js";
+import { bytesPerCall, nsPerCall } from "./report-results.js";
 import {
   cpu,
   DISCOVERY,
@@ -386,7 +387,7 @@ describe("run", () => {
       {
         kind: "time",
         measure: ["time"],
-        time: expect.objectContaining({ median: 4656, resolution: 20.85 }),
+        time: nsPerCall(4656),
         memory: null,
         retained: null,
         measurement: { time: { ...measured(4656).time, gc: null }, memory: null, retained: null },
@@ -395,7 +396,7 @@ describe("run", () => {
         kind: "memory",
         measure: ["memory"],
         time: null,
-        memory: expect.objectContaining({ median: 40 }),
+        memory: bytesPerCall(40),
         retained: null,
         measurement: { time: null, memory: memoryOf(40), retained: null },
       },
@@ -404,7 +405,7 @@ describe("run", () => {
         measure: ["retained"],
         time: null,
         memory: null,
-        retained: expect.objectContaining({ median: 16 }),
+        retained: bytesPerCall(16),
         measurement: { time: null, memory: null, retained: retainedOf(16) },
       },
     ])(
@@ -440,9 +441,7 @@ describe("run", () => {
 
         const report = await runHere({ measure: ["memory"], startChild: noCleanPair });
 
-        expect(report.results.map((result) => result.memory)).toStrictEqual([
-          expect.objectContaining({ median: null }),
-        ]);
+        expect(report.results.map((result) => result.memory)).toStrictEqual([bytesPerCall(null)]);
       });
     });
 
@@ -476,14 +475,12 @@ describe("run", () => {
         const report = await runHere({
           runtimes: ["bun"],
           measure: ["time", "memory"],
-          startChild: starter((request) =>
-            request.mode === "measure"
-              ? answered({ ...request, memory: false, retained: false })
-              : answered(request),
-          ),
+          startChild: answersAsked,
         });
 
-        expect(report.results.map((result) => result.status)).toStrictEqual(["ok"]);
+        expect(report.results.map(({ status, time }) => ({ status, time }))).toStrictEqual([
+          { status: "ok", time: nsPerCall(4656) },
+        ]);
       });
     });
 

@@ -275,7 +275,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
         expect(resultLine(run.fd3)).toMatchObject({
           status: "ok",
-          memory: { stats: { median: expect.closeTo(0, 0) } },
+          memory: { stats: { median: 0 } },
         });
       },
     );

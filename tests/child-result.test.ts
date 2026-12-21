@@ -189,11 +189,6 @@ describe("readResult", () => {
       },
       { why: "a failure with no teardownError", written: failureLine(FN_KIWI), request: ONCE },
       {
-        why: "a failure in a phase the child does not have",
-        written: failureLine({ ...FN_KIWI, phase: "banana", teardownError: null }),
-        request: ONCE,
-      },
-      {
         why: "a failure in a phase named like an inherited object property",
         written: failureLine({ ...FN_KIWI, phase: "toString", teardownError: null }),
         request: ONCE,

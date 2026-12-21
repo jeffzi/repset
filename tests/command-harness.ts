@@ -68,7 +68,10 @@ type WriteDone = (error: Error | null) => void;
 interface Captured extends EventEmitter {
   text: string;
   write: (text: string, done?: WriteDone) => boolean;
-  /** Fails every later write with `cause`, or an error carrying it as its code, and emits it now. */
+  /**
+   * Fails every later write with `cause`, or an error carrying it as its code, and emits it now; a
+   * held stand-in emits it only through `emitHeld`.
+   */
   fail: (cause: string | Error) => void;
   /** Emits the error a held stand-in's failed writes reported, as Node does once the write returned. */
   emitHeld: () => void;

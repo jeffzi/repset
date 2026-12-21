@@ -8,7 +8,7 @@ export function band(bytes: number): number {
   return Math.max(8, bytes * 0.002);
 }
 
-/** The slot where the `lifecycle.ts` and `contest.ts` child fixtures record each callback they run. */
+/** The slot where the `lifecycle.ts` child fixture records each callback it runs. */
 const CALLS = Symbol.for("repset.child-calls");
 
 /** Installs an empty call list before each test of the calling file and removes it after. */

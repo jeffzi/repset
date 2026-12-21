@@ -551,7 +551,7 @@ describe("formatTable", () => {
       expect(lines[2]).toMatch(/^concat\b.*\b1 repetition$/u);
     });
 
-    it("rows a failed contender before the not judged line", () => {
+    it("gives the repetitions as the reason it was not judged when a contender failed", () => {
       const results = [
         failedContender("concat", "plus", []),
         contenderResult("concat", "join", 806),
@@ -642,15 +642,16 @@ describe("formatTable", () => {
           const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
           const finished = notJudgedContest(3);
           const unfinished = unfinishedContest("concat", ["join", "loop"], 806);
-          const otherFooters = [finished, unfinished].map((other) =>
-            footer(other.results, [other.entry]),
-          );
+          const few = notJudgedContest(3, "parse");
+          const otherFooters = [
+            ...[finished, unfinished].map((other) => footer(other.results, [other.entry])),
+            footer([...results, ...few.results], [entry, few.entry]),
+          ];
 
-          const text = footer(results, [entry]);
+          const lines = footerLines(tableLines(results, [entry]));
 
-          expect(text).toMatch(/\S/u);
-          expect(text).not.toMatch(/\brepetition/u);
-          expect(otherFooters).not.toContain(text);
+          expect(lines).toStrictEqual([expect.stringMatching(/\S/u)]);
+          expect(otherFooters).not.toContain(lines[0]);
         });
       });
 
@@ -660,10 +661,12 @@ describe("formatTable", () => {
           const few = notJudgedContest(3, "parse");
           const loneFooters = [zero, few].map((alone) => footer(alone.results, [alone.entry]));
 
-          const text = footer([...zero.results, ...few.results], [zero.entry, few.entry]);
+          const lines = footerLines(
+            tableLines([...zero.results, ...few.results], [zero.entry, few.entry]),
+          );
 
-          expect(text).toMatch(/\brepetition/u);
-          expect(loneFooters).not.toContain(text);
+          expect(lines).toStrictEqual([expect.stringMatching(/\S/u)]);
+          expect(loneFooters).not.toContain(lines[0]);
         });
       });
 

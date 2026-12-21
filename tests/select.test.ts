@@ -1,5 +1,4 @@
 import { basename, join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -19,9 +18,6 @@ import {
 } from "./fake-children.js";
 import { discoveryFixture } from "./fixture-path.js";
 import { DISCOVERY } from "./run-here.js";
-
-/** The working directory the include-base tests run from, outside the discovery fixtures. */
-const TESTS = fileURLToPath(new URL(".", import.meta.url));
 
 /** Resolved options for the discovery fixtures, with `overrides` applied. */
 function optionsWith(overrides: Partial<ResolvedOptions> = {}): ResolvedOptions {
@@ -136,7 +132,7 @@ describe("selectCases", () => {
     });
 
     it("skips every file under a node_modules directory", async () => {
-      const selection = await select({ cwd: TESTS });
+      const selection = await select();
 
       const paths = pathsOf(selection);
       expect({
@@ -146,7 +142,7 @@ describe("selectCases", () => {
     });
 
     it("sorts the files by slash-separated path, putting nested/ before nested2", async () => {
-      const selection = await select({ cwd: TESTS });
+      const selection = await select();
 
       expect(pathsOf(selection).filter((path) => path.includes("nested"))).toStrictEqual([
         discoveryFixture("nested/deep/inner.bench.ts"),

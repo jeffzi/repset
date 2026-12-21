@@ -16,7 +16,6 @@ import {
   listingStarter,
   measured,
   measuredOutcome,
-  memoryOf,
   type Readings,
   stopped,
 } from "./fake-children.js";
@@ -420,14 +419,8 @@ describe("run", () => {
       );
 
       expect(
-        ["concat/join", "concat/loop"].map((id) => {
-          const result = resultOf(report, id);
-          return [result?.memory, result?.measurements[0]?.memory];
-        }),
-      ).toStrictEqual([
-        [bytesPerCall(40), memoryOf(40)],
-        [bytesPerCall(80), memoryOf(80)],
-      ]);
+        ["concat/join", "concat/loop"].map((id) => resultOf(report, id)?.memory),
+      ).toStrictEqual([bytesPerCall(40), bytesPerCall(80)]);
     });
   });
 

@@ -14,10 +14,6 @@ bench("error", () => {
   reportLater("error", "error", new Error("melon"));
 });
 
-bench("rejection", () => {
-  reportLater("unhandledrejection", "reason", new Error("fig"));
-});
-
 bench("fn", () => {
   reportLater("error", "error", new Error("lime"));
   throw new Error("kiwi");

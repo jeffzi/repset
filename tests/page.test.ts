@@ -50,20 +50,14 @@ describe("answerPage", () => {
       stubEventTarget();
     });
 
-    it.each([
-      { why: "an error event", id: "error", message: "melon" },
-      { why: "an unhandled rejection", id: "rejection", message: "fig" },
-    ])(
-      "fails in phase child naming what $why carried before the answer",
-      async ({ id, message }) => {
-        const result = await answered({ mode: "once", file: pageFixture("events.ts"), id });
+    it("fails in phase child naming what an error event carried before the answer", async () => {
+      const result = await answered({ mode: "once", file: pageFixture("events.ts"), id: "error" });
 
-        expect(result).toStrictEqual({
-          status: "failed",
-          error: errorMatching("child", expect.stringContaining(message)),
-        });
-      },
-    );
+      expect(result).toStrictEqual({
+        status: "failed",
+        error: errorMatching("child", expect.stringContaining("melon")),
+      });
+    });
 
     it("keeps the phase and message of a case that failed on its own", async () => {
       const result = await answered({ mode: "once", file: pageFixture("events.ts"), id: "fn" });

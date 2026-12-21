@@ -11,13 +11,12 @@ always present, with `null` where a value does not apply.
 The report below is a run of the README's
 [`concat` contest](../README.md#compare-functions-in-a-contest) that measured `time` alone, cut to
 one result holding one measurement: `results` leaves out `concat/join`, which `contests` still
-holds. Every number is the run's. The run came from an unreleased build after release 0.4.0, which
-still reports its version as `0.4.0`.
+holds. Every number is the run's.
 
 ```json
 {
   "schema": 1,
-  "repset": "0.4.0",
+  "repset": "0.5.0",
   "startedAt": "2026-12-12T09:15:53.397Z",
   "interrupted": false,
   "options": {

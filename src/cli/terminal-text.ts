@@ -22,9 +22,15 @@ export function paint(style: Style, text: string, color: boolean): string {
   return color ? styleText(style, text, { validateStream: false }) : text;
 }
 
-/** The characters a terminal draws two columns wide: East Asian wide and full-width ones, and emoji. */
+/**
+ * What makes a grapheme two columns wide on a terminal: an East Asian wide or full-width
+ * character, a character that shows as emoji by default (flags' regional indicators among them),
+ * or variation selector 16, which asks for emoji presentation (`❤️`, the key cap `1️⃣`). Any other
+ * symbol that shows as text by default, such as `™` or `©`, takes one column; a wide one, such as
+ * `〰`, still takes two.
+ */
 const WIDE =
-  /\p{Extended_Pictographic}|[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{20000}-\u{3FFFF}]/u;
+  /\p{Emoji_Presentation}|\u{FE0F}|[\u{1100}-\u{115F}\u{2E80}-\u{303E}\u{3041}-\u{33FF}\u{3400}-\u{4DBF}\u{4E00}-\u{9FFF}\u{A000}-\u{A4CF}\u{A960}-\u{A97C}\u{AC00}-\u{D7A3}\u{F900}-\u{FAFF}\u{FE30}-\u{FE4F}\u{FF00}-\u{FF60}\u{FFE0}-\u{FFE6}\u{20000}-\u{3FFFF}]/u;
 
 /** The columns `text` takes on a terminal: escape codes none, a wide character two, any other one. */
 export function visibleWidth(text: string): number {

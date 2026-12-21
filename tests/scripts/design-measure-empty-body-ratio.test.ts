@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -23,6 +23,8 @@ import {
   QUIET,
   thirdThrows,
   writingEnd,
+  builtReading,
+  keptLinesIn,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -90,10 +92,9 @@ function keptLines(
   out: string,
   { runtime, body }: Pick<RatioProcess, "runtime" | "body">,
 ): unknown[] {
-  return readFileSync(join(out, `${runtime}-${body}.jsonl`), "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line): unknown => JSON.parse(line));
+  return keptLinesIn(out).filter(
+    (line) => property(line, "runtime") === runtime && property(line, "body") === body,
+  );
 }
 
 /** A kept line of round 1 for `runtime` and `body` holding a full reading, and `error` (none by default). */
@@ -109,9 +110,6 @@ function keptLineText({
   const reading = readingOf({ round: 1, runtime: "node", body, readingPath: "" });
   return JSON.stringify({ round: 1, runtime, body, ...reading, error });
 }
-
-/** The number of bodies in `scripts/design/timing/empty-body-ratio.bench.ts`. */
-const BODY_COUNT = 12;
 
 describe("runEmptyBodyRatio", () => {
   it("runs one process per body and runtime each round", async () => {
@@ -131,8 +129,8 @@ describe("runEmptyBodyRatio", () => {
       second,
     }).toStrictEqual({
       runtimes: ["bun", "node"],
-      processes: 2 * BODY_COUNT,
-      distinct: 2 * BODY_COUNT,
+      processes: 2 * BODIES,
+      distinct: 2 * BODIES,
       second: first,
     });
   });
@@ -276,9 +274,16 @@ describe("runEmptyBodyRatio", () => {
         behavior: (process, call) => (call === 3 ? { status: 0 } : MEASURED(process, call)),
       });
 
-      expect(keptLines(out, processAt(run.processes, 3))[0]).toStrictEqual(
-        expect.objectContaining({ measured: null, empty: null, error: expect.any(String) }),
-      );
+      const { runtime, body } = processAt(run.processes, 3);
+      expect(keptLines(out, { runtime, body })[0]).toStrictEqual({
+        round: 1,
+        runtime,
+        body,
+        measured: null,
+        empty: null,
+        clockStepNs: null,
+        error: expect.any(String),
+      });
     });
   });
 
@@ -318,16 +323,15 @@ describe("runBuiltProcess", () => {
     "ends with status 0 on a body the empty-body check would reject, writing the clock step in nanoseconds",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          runtime: "node",
+          body: "nothing",
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        runtime: "node",
-        body: "nothing",
-        readingPath,
-      });
-
-      const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       expect({ end, step: isNanosecondStep(property(reading, "clockStepNs")) }).toStrictEqual({
         end: { status: 0, signal: null },
         step: true,
@@ -339,11 +343,10 @@ describe("runBuiltProcess", () => {
     "times a per-call body and its empty run one clock pair per call",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({ round: 1, runtime: "node", body: "per-call-nothing", readingPath }),
+      );
 
-      await runBuiltProcess({ round: 1, runtime: "node", body: "per-call-nothing", readingPath });
-
-      const reading: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       expect({
         measured: property(property(reading, "measured"), "median"),
         empty: property(property(reading, "empty"), "median"),

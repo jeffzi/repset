@@ -29,6 +29,7 @@ import {
   seriesStreams,
 } from "../design-series.js";
 import { ROOT } from "../fixture-path.js";
+import { reportAt } from "../report-file.js";
 import { errorNames } from "../round-series.js";
 import { runToEnd } from "../run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -250,6 +251,35 @@ describe("runSeries", () => {
         named: errorNames(series.stderr, named),
       }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
+  });
+
+  describe("when REPSET_CALLS_PER_SAMPLE is set", () => {
+    it(
+      "runs each repset child in the inherited environment without that variable",
+      { timeout: SPAWN_TIMEOUT_MS },
+      () => {
+        const out = temporaryDir(RUN_DIR_PREFIX);
+        const bench = join(temporaryDir(RUN_DIR_PREFIX), "banana.bench.ts");
+        writeFileSync(bench, BENCH_NEEDING_KIWI);
+
+        const series = runToEnd(
+          process.execPath,
+          ["--import", "tsx", RUN_SCRIPT, bench, "--out", out, "--runs", "1", ...QUICK],
+          {
+            cwd: ROOT,
+            env: { ...process.env, REPSET_CALLS_PER_SAMPLE: "1", DESIGN_RUN_FRUIT: "kiwi" },
+            timeout: SPAWN_TIMEOUT_MS,
+          },
+        );
+
+        expect(series.status).toBe(0);
+        const [result] = reportAt(join(out, "banana-01.json")).results;
+        expect({
+          status: result?.status,
+          fixed: result?.measurements[0]?.time?.sampling.callsPerSampleFixed,
+        }).toStrictEqual({ status: "ok", fixed: false });
+      },
+    );
   });
 
   describe("when the built repset's one case fails", () => {

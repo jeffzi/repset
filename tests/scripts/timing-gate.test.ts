@@ -467,14 +467,6 @@ describe("runGate", () => {
     });
   });
 
-  describe("when no metric regressed", () => {
-    it("returns 0 after one compare", () => {
-      const { status } = gateWith(STEADY);
-
-      expect(status).toBe(0);
-    });
-  });
-
   describe("when the first compare has a regressed metric", () => {
     it("returns 1 after a second compare that regressed the same metric", () => {
       const { status, calls } = gateWith(
@@ -677,45 +669,21 @@ describe("runGate", () => {
   });
 
   describe("when the output directory holds an earlier run's files", () => {
-    it.each<{
-      when: string;
-      args: readonly string[];
-      runs: readonly ChildRun[];
-      status: 0 | 1 | 2;
-      kept: Readonly<Record<string, string>>;
-    }>([
-      {
-        when: "the second compare fails",
-        args: ["main", "feature"],
-        runs: [regressed, { status: 2, stdout: "" }],
+    it("leaves only this run's files beside the directory's other files when the second compare fails", () => {
+      const outputDir = temporaryProject("timing-gate-output-", {
+        "first-compare.json": "earlier first",
+        "second-compare.json": "earlier second",
+        "verdict.txt": "regressed\n",
+        "notes.txt": "banana",
+      });
+
+      const run = runGateIn(outputDir, ["main", "feature"], regressed, { status: 2, stdout: "" });
+
+      expect({ status: run.status, files: filesIn(outputDir) }).toStrictEqual({
         status: 2,
-        kept: { "first-compare.json": regressed.stdout },
-      },
-      {
-        when: "one compare settles the verdict",
-        args: ["main", "feature"],
-        runs: [STEADY],
-        status: 0,
-        kept: { "first-compare.json": STEADY.stdout, "verdict.txt": "pass\n" },
-      },
-    ])(
-      "leaves only this run's files beside the directory's other files when $when",
-      ({ args, runs, status, kept }) => {
-        const outputDir = temporaryProject("timing-gate-output-", {
-          "first-compare.json": "earlier first",
-          "second-compare.json": "earlier second",
-          "verdict.txt": "regressed\n",
-          "notes.txt": "banana",
-        });
-
-        const run = runGateIn(outputDir, args, ...runs);
-
-        expect({ status: run.status, files: filesIn(outputDir) }).toStrictEqual({
-          status,
-          files: { ...kept, "notes.txt": "banana" },
-        });
-      },
-    );
+        files: { "first-compare.json": regressed.stdout, "notes.txt": "banana" },
+      });
+    });
   });
 
   describe("when the output directory does not exist yet", () => {

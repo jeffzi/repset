@@ -55,11 +55,17 @@ describe("runFailure", () => {
   describe("when the command printed past spawnSync's buffer and was then killed", () => {
     it("names the buffer error rather than the signal", () => {
       const error = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
+      const startFailure = runFailure("repset", {
+        status: null,
+        signal: null,
+        error: Object.assign(new Error(error.message), { code: "ENOENT" }),
+      });
 
       const reason = runFailure("repset", { status: null, signal: "SIGTERM", error });
 
       expect(reason).toMatch(wordsInOrder("repset", "spawnSync node ENOBUFS"));
       expect(reason).not.toMatch(/SIGTERM/u);
+      expect(reason).not.toBe(startFailure);
     });
   });
 

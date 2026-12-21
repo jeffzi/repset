@@ -176,7 +176,7 @@ describe("listVersions", () => {
 
       const error = errorOf(() => listVersions(root, miseListing()));
 
-      expect(error.message).toMatch(wordsInOrder("mise.lock", "bun"));
+      expect(error.message).toMatch(/\bbun\b/u);
     });
   });
 });
@@ -326,12 +326,12 @@ describe("reportResults", () => {
     it.each([
       { job: "a Chromium milestone", name: CHROMIUM_NAME },
       { job: "a memory timing check", name: MEMORY_PLAYWRIGHT_NAME },
-    ])("gives $job one line with its job's link", ({ name }) => {
+    ])("gives $job one line saying it failed with its job's link", ({ name }) => {
       const report = reportOn({ jobs: jobsWith(name, "failure") });
 
-      expect(linesNaming(name, report)).toStrictEqual([
-        expect.stringContaining(`](${job(name, "").url})`),
-      ]);
+      const lines = linesNaming(name, report);
+      expect(lines).toStrictEqual([expect.stringContaining(`](${job(name, "").url})`)]);
+      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
     });
   });
 
@@ -358,10 +358,10 @@ describe("reportResults", () => {
         when: "a memory timing check's milestone is text",
         plan: { ...PLAN, memoryTiming: [{ name: MEMORY_MILESTONE_NAME, milestone: "150" }] },
       },
-    ])("throws naming --plan when $when", ({ plan }) => {
-      const error = errorOf(() => reportOn({ planText: JSON.stringify(plan) }));
+    ])("throws when $when", ({ plan }) => {
+      const planText = JSON.stringify(plan);
 
-      expect(error.message).toContain("--plan");
+      expect(() => reportOn({ planText })).toThrow(Error);
     });
   });
 

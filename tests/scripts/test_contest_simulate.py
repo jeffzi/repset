@@ -122,7 +122,9 @@ def p_values_at(p: float) -> contextlib.ExitStack[bool | None]:
 
 
 def test_contest_claims_when_a_p_equals_alpha_does_claim_it_uncorrected():
-    readings = np.column_stack([0.01 * np.arange(1, 9), np.zeros(8)]).astype(np.float64)
+    # One dissenting ratio, the largest, puts the real p at 0.195, above ALPHA.
+    ratios = 0.01 * np.array([1, 2, 3, 4, 5, 6, 7, -8])
+    readings = np.column_stack([ratios, np.zeros(8)]).astype(np.float64)
 
     with p_values_at(reports.ALPHA):
         claims = simulate.contest_claims(readings)
@@ -362,8 +364,11 @@ def test_main_when_every_p_equals_alpha_does_print_the_rejection_rates_of_ps_jus
 
     with p_values_at(reports.ALPHA):
         at = table_rows(printed(argv), 4)
+    with p_values_at(1.0):
+        never = table_rows(printed(argv), 4)
 
     assert at == under
+    assert at != never
 
 
 # ---------------------------------------------------------------------------
@@ -722,8 +727,12 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
 def test_main_when_every_p_equals_alpha_does_find_each_slowdown_of_positive_estimate(
     contender_result: ContenderResult, report_file: ReportFile
 ):
-    # Every ratio is positive, before and after either gap, so every Hodges-Lehmann estimate is.
-    path = report_file(aa_results(contender_result, "apple", [0.5, 0.52, 0.54, 0.56]))
+    # Most ratios are positive and far larger than the one negative, so the Hodges-Lehmann estimate
+    # of every drawn contest is positive, while a contest that drew two or more of the negative has a
+    # real p above ALPHA.
+    path = report_file(
+        aa_results(contender_result, "apple", [0.5, 0.52, 0.54, 0.56, 0.58, 0.6, -0.1])
+    )
 
     with p_values_at(reports.ALPHA):
         out = printed(["--simulations", "40", "--table", "resampled", str(path)])

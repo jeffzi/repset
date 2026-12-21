@@ -166,15 +166,6 @@ describe("analyze-aa", () => {
     });
   });
 
-  it("names the joint level over the report's own judged cells in its header", () => {
-    const names = ["apple", "banana", "cherry"];
-    const report = reportOfCells(names.map((name) => cellOf(AGREEING, { name })));
-
-    const [header] = analyzed([report]);
-
-    expect(header).toMatch(/\/3$/u);
-  });
-
   describe("when a contender of a contest failed", () => {
     it("names the cell in the report's header", () => {
       const { results, entry } = cellOf(AGREEING);

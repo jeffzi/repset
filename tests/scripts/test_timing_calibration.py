@@ -41,8 +41,13 @@ def test_main_when_reports_hold_a_bodys_processes_does_print_its_figures_per_run
 ):
     # Spans in clock steps: 2 x 1000 / 40 = 50, 3 x 1000 / 40 = 75 and 1 x 2000 / 50 = 40.
     # Warmups 10, 60 and 20: their median, 20, is not their mean, 30.
+    # On Bun, one process spans 4 x 500 / 20 = 100 steps.
+    on_bun = result_of("object-1", [_timed(4.0, 500, 20.0, 30, 800.0)], runtime="bun", outcome=OK)
     reports = [
-        named_report_file("first.json", [_ok("object-1", _timed(2.0, 1000, 40.0, 10, 1000.0))]),
+        named_report_file(
+            "first.json",
+            [_ok("object-1", _timed(2.0, 1000, 40.0, 10, 1000.0)), on_bun],
+        ),
         named_report_file("second.json", [_ok("object-1", _timed(3.0, 1000, 40.0, 60, 1500.0))]),
         named_report_file("third.json", [_ok("object-1", _timed(1.0, 2000, 50.0, 20, 1200.0))]),
         named_report_file(
@@ -56,6 +61,9 @@ def test_main_when_reports_hold_a_bodys_processes_does_print_its_figures_per_run
     out = capsys.readouterr().out
     assert numbers(find_row(out, "node", "object-1")) == pytest.approx(
         [3, 1000, 50.0, 40.0, 20, 60, 1200.0]
+    )
+    assert numbers(find_row(out, "bun", "object-1")) == pytest.approx(
+        [1, 500, 100.0, 100.0, 30, 30, 800.0]
     )
 
 

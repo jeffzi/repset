@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -9,9 +9,9 @@ import {
   runTopLevelAwait,
 } from "../../scripts/design/timing/top-level-await.js";
 import type { Result } from "../../src/report.js";
-import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import { builtProject } from "../design-series.js";
+import { reportAt } from "../report-file.js";
 import { failed, flatStats, measured, reportOf, type Runtime } from "../report-results.js";
 import {
   compressMatching,
@@ -353,15 +353,10 @@ describe("runTopLevelAwait", () => {
 
 /** The sorted ids of the results in the report at `path`, and whether each has a median above 0. */
 function reportedBodies(path: string): { ids: string[]; timed: boolean } {
-  const report: unknown = JSON.parse(readFileSync(path, "utf8"));
-  const results = property(report, "results");
-  const list: unknown[] = Array.isArray(results) ? results : [];
+  const { results } = reportAt(path);
   return {
-    ids: list.map((result) => String(property(result, "id"))).toSorted(),
-    timed: list.every((result) => {
-      const median = property(property(result, "time"), "median");
-      return typeof median === "number" && median > 0;
-    }),
+    ids: results.map(({ id }) => id).toSorted(),
+    timed: results.every(({ time }) => (time?.median ?? 0) > 0),
   };
 }
 

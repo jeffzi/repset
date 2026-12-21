@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -12,7 +12,7 @@ import {
   runMemoryPassVariants,
 } from "../../scripts/design/memory/memory-pass-variants.js";
 import { budgetsAround } from "../../scripts/design/memory/sample-budgets.js";
-import { isRecord, property } from "../../src/utils.js";
+import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import {
   type Behavior as BehaviorOf,
@@ -25,6 +25,8 @@ import {
   processRun,
   thirdThrows,
   writingEnd,
+  builtReading,
+  rewriteFirstKeptLine,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -442,12 +444,7 @@ describe("runMemoryPassVariants", () => {
         const out = temporaryDir(DIR_PREFIX);
         await variantsRun(["--measure", "collection", "--rounds", "1", "--out", out]);
         const name = readdirSync(out).find((entry) => entry.endsWith(".jsonl")) ?? "";
-        const [first = "", ...rest] = readFileSync(join(out, name), "utf8").trimEnd().split("\n");
-        const line: unknown = JSON.parse(first);
-        writeFileSync(
-          join(out, name),
-          [JSON.stringify({ ...(isRecord(line) ? line : {}), [field]: value }), ...rest].join("\n"),
-        );
+        rewriteFirstKeptLine(join(out, name), { [field]: value });
 
         const kept = await variantsRun(["--from", out]);
 
@@ -491,20 +488,19 @@ describe("runBuiltProcess", () => {
     "writes for start's variant a reading and the calls, at most its start, the pass ended at",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          measure: "start",
+          body: "object",
+          timing: "alone",
+          variant: "4",
+          fill: 0,
+          flags: [],
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        measure: "start",
-        body: "object",
-        timing: "alone",
-        variant: "4",
-        fill: 0,
-        flags: [],
-        readingPath,
-      });
-
-      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const reading = property(written, "reading");
       const calls = property(written, "callsPerSample");
       const flagged = property(written, "flaggedPairs");
@@ -526,20 +522,19 @@ describe("runBuiltProcess", () => {
     "writes for reading's heap-used variant after a filler a reading, the calls the pass started and ended at, its wall time and the process's peak",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          measure: "reading",
+          body: "pairs",
+          timing: "alone",
+          variant: HEAP_USED,
+          fill: 4096,
+          flags: [],
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        measure: "reading",
-        body: "pairs",
-        timing: "alone",
-        variant: HEAP_USED,
-        fill: 4096,
-        flags: [],
-        readingPath,
-      });
-
-      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const [reading, startCalls, calls, wallMs, peak] = [
         "reading",
         "startCalls",

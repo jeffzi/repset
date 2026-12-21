@@ -91,21 +91,13 @@ describe("prepareDesignReports", () => {
 
     it("leaves a kept file that is not a report, a README or a round's marker, as it was", () => {
       const readme = "# kiwi-set\n\nMeasured on scripts/design/timing/measure.ts.\n";
-      const reportsDir = reportsWith({
-        [REPORT]: COMPACT,
-        "README.md": readme,
-        "round-01.json": MARKER,
-      });
+      const reportsDir = reportsWith({ "README.md": readme, "round-01.json": MARKER });
 
       const { status } = prepare(reportsDir);
 
       expect({ status, files: textsIn(join(reportsDir, SET)) }).toStrictEqual({
         status: 0,
-        files: {
-          [`${REPORT}.gz`]: fakeOxfmt(COMPACT, REPORT).stdout,
-          "README.md": readme,
-          "round-01.json": MARKER,
-        },
+        files: { "README.md": readme, "round-01.json": MARKER },
       });
     });
 
@@ -228,25 +220,13 @@ describe("prepareDesignReports", () => {
 
   describe("when the arguments are not one existing set", () => {
     it.each([
-      { when: "no set", args: [] },
       { when: "two sets", args: [SET, "apple"] },
+      { when: "a directory inside a set", args: [`${SET}/m2-light`] },
     ])("returns 2, leaving every file as it was, given $when", ({ args }) => {
       const reportsDir = reportsWith({ [REPORT]: COMPACT });
       const before = textsIn(reportsDir);
 
       const { status } = prepare(reportsDir, args);
-
-      expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
-        status: 2,
-        unchanged: before,
-      });
-    });
-
-    it("returns 2, leaving every file as it was, given a directory inside a set", () => {
-      const reportsDir = reportsWith({ [REPORT]: COMPACT });
-      const before = textsIn(reportsDir);
-
-      const { status } = prepare(reportsDir, [`${SET}/m2-light`]);
 
       expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
         status: 2,

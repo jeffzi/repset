@@ -469,7 +469,8 @@ def test_count_against_when_window_is_whole_does_count_each_window_class(
 
 
 def test_count_against_when_a_windows_p_equals_alpha_does_count_it_passing():
-    cells = [_ratios([0.1 * k for k in range(1, 8)])]
+    # Two dissenting ratios put the real p at 0.469, above ALPHA.
+    cells = [_ratios([0.1, 0.2, -0.3, 0.4, 0.5, -0.6, 0.7])]
 
     with mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=reports.ALPHA):
         count = estimate.count_against(cells, window=0)

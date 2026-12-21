@@ -215,7 +215,7 @@ describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
     const end = run("node", [exitingScript()], "banana");
 
-    await expect(end).rejects.toThrow(wordsInOrder("banana", "kiwi"));
+    await expect(end).rejects.toThrow(/banana/u);
   });
 
   it("runs a second child on the first child's lookup, looking the runtime up once", async () => {

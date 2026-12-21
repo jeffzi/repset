@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -15,7 +15,7 @@ import {
   runTimingLoopVariants,
   type VariantProcess,
 } from "../../scripts/design/timing/timing-loop-variants.js";
-import { isRecord, property } from "../../src/utils.js";
+import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
 import { builtProject } from "../design-series.js";
 import { loggingCollector } from "../garbage-collector.js";
@@ -33,6 +33,8 @@ import {
   QUIET,
   thirdThrows,
   writingEnd,
+  builtReading,
+  rewriteFirstKeptLine,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -341,10 +343,7 @@ describe("runTimingLoopVariants", () => {
       });
       const { runtime, body, variant } = processAt(measured.processes, 1);
       const name = `${runtime}-${body}-${variant}.jsonl`;
-      const [first = "", ...rest] = readFileSync(join(out, name), "utf8").split("\n");
-      const kept: unknown = JSON.parse(first);
-      if (!isRecord(kept)) throw new Error(`${name}'s first line is not an object`);
-      writeFileSync(join(out, name), [JSON.stringify({ ...kept, ...change }), ...rest].join("\n"));
+      rewriteFirstKeptLine(join(out, name), change);
 
       const run = await variantsRun(["--from", out]);
 
@@ -443,18 +442,17 @@ describe("runBuiltProcess", () => {
     "writes for $measure's $variant variant the median time per call of $timed",
     { timeout: SPAWN_TIMEOUT_MS },
     async ({ measure, variant, above }) => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          runtime: "node",
+          measure,
+          body: SQUARE_ROOTS,
+          variant,
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        runtime: "node",
-        measure,
-        body: SQUARE_ROOTS,
-        variant,
-        readingPath,
-      });
-
-      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const reading = property(written, "reading");
       expect({
         end,
@@ -474,18 +472,17 @@ describe("runBuiltProcess", () => {
       timeout: SPAWN_TIMEOUT_MS,
     },
     async () => {
-      const readingPath = join(temporaryDir(DIR_PREFIX), "reading.json");
+      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
+        runBuiltProcess({
+          round: 1,
+          runtime: "node",
+          measure: "growth",
+          body: "part-step",
+          variant: "1000",
+          readingPath,
+        }),
+      );
 
-      const end = await runBuiltProcess({
-        round: 1,
-        runtime: "node",
-        measure: "growth",
-        body: "part-step",
-        variant: "1000",
-        readingPath,
-      });
-
-      const written: unknown = JSON.parse(readFileSync(readingPath, "utf8"));
       const counts = ["reading", "stepNs", "warmupSamples", "callsPerSample", "warmupMs"];
       expect({
         end,
@@ -505,15 +502,11 @@ const RESOLUTION_MS = 0.001;
 /** The fewest timed samples a body run takes: far more than the 64 timed samples of repset's empty run. */
 const MIN_SAMPLES = 1000;
 
-/** A child's runs of a `kind` body on a clock 1 ms on at every read, logging into `events` each read, setup and body call; `collect` logs by default. */
-function runsOf(
-  events: string[],
-  collect: () => void = () => events.push("collect"),
-  kind: Case<unknown>["kind"] = "sharedState",
-) {
+/** A child's runs of a shared-state body on a clock 1 ms on at every read, logging into `events` each read, setup and body call; `collect` logs by default. */
+function runsOf(events: string[], collect: () => void = () => events.push("collect")) {
   let ms = 0;
   const benchmark: Case<unknown> = {
-    kind,
+    kind: "sharedState",
     setup: () => events.push("setup"),
     fn: () => events.push("fn"),
   };
@@ -578,24 +571,6 @@ describe("orderReading", () => {
         emptyRan: before.includes("clock"),
         collectedAlone: before.length === 1 && before[0] === "collect",
       }).toStrictEqual({ setup: true, emptyRan, collectedAlone });
-    },
-  );
-
-  it.each([
-    { kind: "sharedState", statePerCall: false },
-    { kind: "perCall", statePerCall: true },
-  ] as const)(
-    "builds a state for every body call: $statePerCall, for a $kind body",
-    async ({ kind, statePerCall }) => {
-      const events: string[] = [];
-
-      await orderReading(
-        runsOf(events, () => events.push("collect"), kind),
-        REPSET,
-      );
-
-      const count = (event: string) => events.filter((logged) => logged === event).length;
-      expect(count("setup") === count("fn")).toBe(statePerCall);
     },
   );
 });

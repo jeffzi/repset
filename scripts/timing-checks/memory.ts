@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { HEAP_READING_RUNTIMES, type HeapReadingRuntime } from "../../src/measure/runtime.js";
+import { BYTE_MEASURES } from "../../src/options.js";
 import type { MeasuredResult } from "../../src/report.js";
 import { PAIRS } from "./accuracy.js";
 import { MEMORY_BODY_NAMES, type MemoryBodyName, memoryBenchName } from "./memory-bodies.js";
@@ -49,7 +50,7 @@ const BENCH_FILE = join("scripts", "timing-checks", "memory.bench.ts");
 
 const MEASURE: Readonly<Record<Side, string>> = {
   alone: "time",
-  withMemory: "time,memory,retained",
+  withMemory: ["time", ...BYTE_MEASURES].join(","),
 };
 
 const SIDES: SideLabels = { baseline: MEASURE.alone, repset: MEASURE.withMemory };
@@ -115,7 +116,7 @@ function readRun(body: MemoryBodyName, runtimeEntry: string, side: Side): Repset
  * @throws Error naming `name` and each reading `result` lacks.
  */
 export function requireHeapReadings(name: string, result: MeasuredResult): void {
-  const missing = (["memory", "retained"] as const).filter((block) => result[block] === null);
+  const missing = BYTE_MEASURES.filter((block) => result[block] === null);
   if (missing.length > 0) {
     throw new Error(`${name}: repset's report holds no ${missing.join(" and no ")} reading`);
   }

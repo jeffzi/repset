@@ -52,12 +52,11 @@
  * report or header, a wait that ran out, tries spent short of the rounds asked, or at the first
  * process that fails, naming it.
  */
-import { spawn } from "node:child_process";
 import { join } from "node:path";
 
 import type { ProcessRuntime } from "../../../src/measure/runtime.js";
 import { quotedList } from "../../../src/utils.js";
-import { type RunEnd, runEndOf } from "../../command-run.js";
+import { type RunEnd, spawnedChild } from "../../command-run.js";
 import { repsetArgs, repsetEnv, repsetReading } from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT, countOption, distinctOption, processRuntimeOption } from "./command.js";
 import {
@@ -246,12 +245,12 @@ function keptComparison(dir: string, header: string): KeptComparison {
  */
 function runBuiltRepset(countProcess: CountProcess): Promise<RunEnd> {
   const { round, count, runtime, caseName, reportPath } = countProcess;
-  const child = spawn(
+  return spawnedChild(
     process.execPath,
     repsetArgs([BENCH_FILE, "--runtime", runtime, "--filter", `^${caseName}$`], reportPath),
-    { env: repsetEnv(count), stdio: ["ignore", "ignore", "inherit"] },
+    processName(round, count),
+    repsetEnv(count),
   );
-  return runEndOf(processName(round, count), child);
 }
 
 /**

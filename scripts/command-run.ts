@@ -1,8 +1,9 @@
 /**
- * How a command a script runs ended, and the errors that name a command that could not start, which
- * the scripts share for every command they run, such as git, oxfmt and repset.
+ * How a command a script runs ended, the errors that name a command that could not start, and
+ * running a child without blocking the event loop, which the scripts share for every command they
+ * run, such as git, oxfmt and repset.
  */
-import type { ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 
 import { howItEnded } from "../src/child-result.js";
 import { property } from "../src/utils.js";
@@ -97,4 +98,25 @@ export function runEndOf(subject: string, child: ChildProcess): Promise<RunEnd> 
       resolveEnd({ status, signal });
     });
   });
+}
+
+/**
+ * Runs `executable` as a child that ignores its input and output and writes its errors to this
+ * process's, without blocking the event loop, so a signal that stops the series is heard while it
+ * runs.
+ *
+ * @param executable - The program the child runs.
+ * @param args - The program's arguments.
+ * @param name - The process's name, which an error that it cannot start carries.
+ * @param env - The child's environment.
+ * @returns How the child ended, once it ends.
+ * @throws Error naming the process when it cannot start.
+ */
+export function spawnedChild(
+  executable: string,
+  args: readonly string[],
+  name: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<RunEnd> {
+  return runEndOf(name, spawn(executable, args, { env, stdio: ["ignore", "ignore", "inherit"] }));
 }

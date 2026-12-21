@@ -6,7 +6,6 @@
  * back. A line whose round keeps no marker moves to `rejected/`, and no kept line names an absolute
  * path.
  */
-import { spawn } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -22,7 +21,7 @@ import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/
 import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
-import { howRunEnded, type RunEnd, runEndOf } from "../../command-run.js";
+import { howRunEnded, type RunEnd, spawnedChild } from "../../command-run.js";
 import { TS_LOADER } from "../../timing-checks/repset-run.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
 import { countOption, distinctOption, processRuntimeOption } from "../contests/command.js";
@@ -381,25 +380,4 @@ export function childRunner(find: typeof findRuntime = findRuntime): RunChild {
     const { executable } = await lookup;
     return spawnedChild(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], name);
   };
-}
-
-/**
- * Runs `executable` as a child that ignores its input and output and writes its errors to this
- * process's, without blocking the event loop, so a signal that stops the series is heard while it
- * runs.
- *
- * @param executable - The program the child runs.
- * @param args - The program's arguments.
- * @param name - The process's name, which an error that it cannot start carries.
- * @param env - The child's environment.
- * @returns How the child ended, once it ends.
- * @throws Error naming the process when it cannot start.
- */
-export function spawnedChild(
-  executable: string,
-  args: readonly string[],
-  name: string,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<RunEnd> {
-  return runEndOf(name, spawn(executable, args, { env, stdio: ["ignore", "ignore", "inherit"] }));
 }

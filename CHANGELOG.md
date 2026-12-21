@@ -9,10 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Add the `chromium` runtime, which times each case in a headless Chromium page, and
-  `chromium@<milestone>` for any Chromium milestone released in about the past year.
+- Add the `chromium` runtime, which measures each case, `memory` and `retained` included, in a
+  headless Chromium page, and `chromium@<milestone>` for any Chromium milestone released in about
+  the past year.
 - Add `runtime.entry` to each result and contest in the JSON report: the entry of `options.runtimes`
-  it ran for, as written, such as `chromium@150`.
+  it ran for, as written.
 
 ### Changed
 
@@ -39,9 +40,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   run reads as partial.
 - End a case whose benchmark replaced `process.stdout.write`, instead of waiting for its timeout,
   and keep the last output a failed case printed on Bun.
-- Read 0 bytes of `memory`, instead of 16, for a `setupPerCall` body that allocates nothing on a
-  fractional state.
+- Read 0 bytes of `memory`, instead of 16, for a `setupPerCall` body that allocates nothing when
+  `setup` returns a fraction, or an array or a one-field object holding one.
 - Measure a body that triggers hundreds of thousands of garbage collections, instead of failing.
+- Load an absolute `nodeImport` path that is a Windows drive path or holds `#`, instead of failing.
+- Fail a case in phase `child` when an empty function reads 0 ns against a slower body, instead of
+  writing `null` or a malformed `time.checks.ratioToEmptyBody` to the report.
 
 ## [0.4.0] - 2026-12-12
 

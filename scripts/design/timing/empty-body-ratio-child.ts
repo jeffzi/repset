@@ -16,10 +16,11 @@
  * When the body cannot be read, it writes `{"error": "<phase>: <message>"}` and exits 1.
  *
  * It imports only the built `measure` modules, `bench` and `utils`, and `node:fs`, as repset's own
- * child does: under Bun, module code a child loads moves the timed calls.
+ * child does: under Bun, module code a child loads moves the timed calls. `empty-body-ratio-page.ts`
+ * takes its reading in a Chromium page from this module, so `node:fs`, which a page cannot load,
+ * loads only in the block that runs when this module is the process's entry: the page server
+ * refuses a static import of it, and leaves a dynamic one that never runs alone.
  */
-import { writeFileSync } from "node:fs";
-
 import { registeredCases } from "../../../dist/bench.js";
 import type { TimingWindow } from "../../../dist/measure/collections.js";
 import { sampleEmpty } from "../../../dist/measure/empty-run.js";
@@ -81,7 +82,7 @@ export function sideOf(spansMs: Float64Array, stored: number, callsPerSample: nu
  * @returns The reading.
  * @throws MeasureError from the runs, as `measure` throws it before its check.
  */
-async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
+export async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
   const gc = await readiedCollector(benchmark);
   const resolutionMs = timerResolutionMs(performanceNow);
   const timing: TimingWindow = { startMs: 0, endMs: 0 };
@@ -117,7 +118,7 @@ async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
  * @returns Its case.
  * @throws Error naming `body` when the bench file registers no case of that name.
  */
-function caseOf(body: string): Case<unknown> {
+export function caseOf(body: string): Case<unknown> {
   const found = registeredCases().find(({ id }) => id === body);
   if (found === undefined) throw new Error(`empty-body-ratio.bench.ts registers no body ${body}`);
   return found.case;
@@ -139,6 +140,7 @@ export function failureOf(error: unknown): string {
    cannot see it. tests/scripts/design-measure-empty-body-ratio.test.ts runs this script that way. */
 if (import.meta.main) {
   const [body = "", readingPath = ""] = process.argv.slice(2);
+  const { writeFileSync } = await import("node:fs");
   try {
     await import("./empty-body-ratio.bench.js");
     writeFileSync(readingPath, JSON.stringify(await readingOf(caseOf(body))));

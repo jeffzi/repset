@@ -3,7 +3,8 @@ name: Design evidence
 # Measures the design records' evidence on a shared runner and keeps the files as artifacts. Start
 # it from the Actions tab, or add the `design-evidence` label to a pull request. Every job reads the
 # runner's CPU first and ends red there, naming the model, on any CPU other than an AMD EPYC 9V45:
-# the records compare figures from that CPU alone.
+# the records compare figures from that CPU alone. The Chromium empty-body probe runs only when a
+# dispatch asks for it, and then alone, so one dispatch measures one set's Chromium cells.
 on:
   workflow_dispatch:
     inputs:
@@ -13,6 +14,13 @@ on:
           commit; the other jobs skip. Empty starts every job afresh.
         required: false
         default: ""
+      chromium-probe:
+        description:
+          Run the empty-body ratio probe on Chromium alone, on the oldest listed milestone and on
+          Playwright's build at once; every other job skips.
+        type: boolean
+        required: false
+        default: false
   pull_request:
     types: [labeled]
 
@@ -29,8 +37,8 @@ jobs:
   aa:
     name: A/A contests and empty-body runs
     if:
-      ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '') ||
-      github.event.label.name == 'design-evidence' }}
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '' &&
+      !inputs.chromium-probe) || github.event.label.name == 'design-evidence' }}
     permissions:
       contents: read
     # 7 contests of 2 contenders at 100 repetitions on 2 runtimes, then 59 runs of the empty-body
@@ -92,8 +100,8 @@ jobs:
   empty-body-probe:
     name: Empty-body ratio probe
     if:
-      ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '') ||
-      github.event.label.name == 'design-evidence' }}
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '' &&
+      !inputs.chromium-probe) || github.event.label.name == 'design-evidence' }}
     permissions:
       contents: read
     # 310 rounds of 12 bodies on 2 runtimes, one process each: 3.3 to 4.3 hours, under GitHub's
@@ -137,11 +145,77 @@ jobs:
           path: ${{ runner.temp }}/empty-body-probe
           if-no-files-found: error
 
+  chromium-empty-body-probe:
+    name: Empty-body ratio probe on Chromium ${{ matrix.version }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.chromium-probe }}
+    permissions:
+      contents: read
+    # 310 rounds of 12 bodies, one fresh browser each: about 2.5 hours, under GitHub's limit of 6
+    # hours.
+    timeout-minutes: 350
+    runs-on: ubuntu-latest
+    # One rule covers every supported milestone, so the probe reads both ends of the window. Each
+    # version runs on a runner of its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [oldest, playwright]
+
+    steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      # Playwright's build and the oldest listed milestone's: the probe looks a runtime up at its
+      # first browser, and a build that is not installed stops the series there.
+      - name: Chromium builds
+        id: builds
+        run: |
+          oldest=$(mise exec -- node -p "Math.min(...require('./src/chromium-versions.json').map(({ milestone }) => milestone))")
+          task browser -- "$oldest"
+          echo "oldest=$oldest" >> "$GITHUB_OUTPUT"
+
+      - name: Empty-body ratio probe
+        env:
+          OUT: ${{ runner.temp }}/chromium-empty-body-probe
+          RUNTIME:
+            ${{ matrix.version == 'oldest' && format('chromium@{0}', steps.builds.outputs.oldest) ||
+            'chromium' }}
+        run: >-
+          node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --runtime "$RUNTIME"
+          --out "$OUT"
+
+      - name: Upload the kept files
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-chromium-empty-body-probe-${{ matrix.version }}
+          path: ${{ runner.temp }}/chromium-empty-body-probe
+          if-no-files-found: error
+
   memory:
     name: Memory pass readings
     if:
-      ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'design-evidence'
-      }}
+      ${{ (github.event_name == 'workflow_dispatch' && !inputs.chromium-probe) ||
+      github.event.label.name == 'design-evidence' }}
     permissions:
       actions: read # the earlier run's artifact, when resuming
       contents: read

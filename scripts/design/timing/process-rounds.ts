@@ -1,10 +1,10 @@
 /**
  * What the probes that take one reading per fresh process share: reading `--runtime`, `--rounds`
- * and `--measure`, ordering a round's variants, starting a child on a runtime with repset's child
- * flags, reading what a child wrote to its reading file, and keeping one JSON line per process in
- * `<name>.jsonl` files, each accepted round marked by its `round-NN.json`, then reading those lines
- * back. A line whose round keeps no marker moves to `rejected/`, and no kept line names an absolute
- * path.
+ * and `--measure`, ordering a round's variants, looking each runtime up once, starting a child on a
+ * runtime with repset's child flags, reading what a child wrote to its reading file, and keeping
+ * one JSON line per process in `<name>.jsonl` files, each accepted round marked by its
+ * `round-NN.json`, then reading those lines back. A line whose round keeps no marker moves to
+ * `rejected/`, and no kept line names an absolute path.
  */
 import {
   appendFileSync,
@@ -18,7 +18,11 @@ import {
 import { join, resolve, sep } from "node:path";
 
 import { childRuntimeFlags, findRuntime, type FoundRuntime } from "../../../src/children.js";
-import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
+import {
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+  type RuntimeEntry,
+} from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../../src/options.js";
 import { property, quotedList } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, spawnedChild } from "../../command-run.js";
@@ -143,7 +147,7 @@ export function errorOf(written: unknown, end: RunEnd, places: Places): string {
 }
 
 /** The value `text` holds as JSON; `undefined` when it is not JSON. */
-function jsonIn(text: string): unknown {
+export function jsonIn(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -370,14 +374,30 @@ type RunChild = (runtime: ProcessRuntime, args: readonly string[], name: string)
  * @returns The runner.
  */
 export function childRunner(find: typeof findRuntime = findRuntime): RunChild {
-  const lookups = new Map<ProcessRuntime, Promise<FoundRuntime>>();
+  const lookUp = runtimeLookup(find);
   return async (runtime, args, name) => {
-    let lookup = lookups.get(runtime);
-    if (lookup === undefined) {
-      lookup = find(runtime, { timeout: DEFAULT_TIMEOUT });
-      lookups.set(runtime, lookup);
-    }
-    const { executable } = await lookup;
+    const { executable } = await lookUp(runtime);
     return spawnedChild(executable, [...childRuntimeFlags(runtime, TS_LOADER), ...args], name);
+  };
+}
+
+/**
+ * A series' runtime lookup: it resolves each runtime entry once, at its first call, with the probe
+ * timeout a repset run gets by default, and every later call for that entry gets the same answer.
+ *
+ * @param find - Resolves a runtime entry to the runtime its children or pages start on.
+ * @returns The lookup, which rejects with the error `find` throws, for every call of that entry.
+ */
+export function runtimeLookup(
+  find: typeof findRuntime = findRuntime,
+): (entry: RuntimeEntry) => Promise<FoundRuntime> {
+  const lookups = new Map<RuntimeEntry, Promise<FoundRuntime>>();
+  return async (entry) => {
+    let lookup = lookups.get(entry);
+    if (lookup === undefined) {
+      lookup = find(entry, { timeout: DEFAULT_TIMEOUT });
+      lookups.set(entry, lookup);
+    }
+    return lookup;
   };
 }

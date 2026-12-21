@@ -457,11 +457,25 @@ class Site {
     return { target: realpathSync(fileURLToPath(url)), suffix: `${url.search}${url.hash}` };
   }
 
-  /** The path `specifier` names from `importer`, or the specifier itself when it names a package. */
+  /**
+   * The path an import names, for a failure to name the file it could not load.
+   *
+   * @param specifier - The import's specifier, as written.
+   * @param importer - The real path of the module holding the import.
+   * @returns The path `specifier` names from `importer`, or `specifier` itself when it names a
+   *   package or a URL that is not a file.
+   * @throws LoadError naming `specifier` and `importer` when its file URL names no path, such as
+   *   one holding an encoded slash.
+   */
   private namedFile(specifier: string, importer: string): string {
     if (!NOT_BARE.test(specifier)) return specifier;
     const url = new URL(specifier, pathToFileURL(importer));
-    return url.protocol === "file:" ? fileURLToPath(url) : specifier;
+    if (url.protocol !== "file:") return specifier;
+    try {
+      return fileURLToPath(url);
+    } catch (error) {
+      throw new LoadError(specifier, importer, thrownMessage(error));
+    }
   }
 }
 

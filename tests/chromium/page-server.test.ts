@@ -520,6 +520,22 @@ describe("startPageServer", () => {
     });
   });
 
+  describe("when a literal dynamic import's URL names no file path", () => {
+    it("fails its importer, recording a failure naming the import and its importer", async () => {
+      const specifier = "./a%2Fb.js";
+      const { entry, server } = await serveEntry({
+        "entry.js": `if (globalThis.banana) await import("${specifier}");\n`,
+      });
+
+      const response = await get(server.urlOf(entry), "script");
+
+      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
+        status: 500,
+        failures: [loadOf(specifier, entry)],
+      });
+    });
+  });
+
   describe("when a page fetches a file", () => {
     it("sends the bytes of a TypeScript file unchanged", async () => {
       const code =

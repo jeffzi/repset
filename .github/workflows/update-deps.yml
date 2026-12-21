@@ -190,10 +190,8 @@ jobs:
           MILESTONE: ${{ matrix.milestone }}
         run: |
           if [ -n "$MILESTONE" ]; then
-            task browser -- "$MILESTONE"
             task check-memory-timing -- "$MILESTONE"
           else
-            task browser
             task check-memory-timing
           fi
 

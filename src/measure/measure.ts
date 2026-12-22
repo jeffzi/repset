@@ -161,8 +161,8 @@ export interface Measurement {
   readonly sampling: SamplingReport;
   /**
    * The body's median per call divided by the empty body's for a per-call run at a calibrated count,
-   * and for a shared-state run at a calibrated count on Node; the body's mean per call divided by the
-   * empty body's otherwise.
+   * and for a shared-state run at a calibrated count on Node or in Chromium; the body's mean per call
+   * divided by the empty body's otherwise.
    */
   readonly checks: { readonly ratioToEmptyBody: number };
   /** The collections seen during timing, or `null` where the runtime delivers no `gc` entries. */

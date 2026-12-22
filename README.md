@@ -333,11 +333,11 @@ A case can fail before it gives a reading. Two failures have a fix in how you wr
 To detect removed work, repset divides the body's time per call by an empty function's. The case
 fails in `optimized-away` when that ratio is under a limit:
 
-| Case                                        | Compared by | Limit |
-| ------------------------------------------- | ----------- | ----- |
-| With `setupPerCall`, calibrated             | Medians     | 1.51  |
-| Without `setupPerCall`, calibrated, on Node | Medians     | 1.42  |
-| Any other                                   | Means       | 1.42  |
+| Case                                                        | Compared by | Limit |
+| ----------------------------------------------------------- | ----------- | ----- |
+| With `setupPerCall`, calibrated                             | Medians     | 1.51  |
+| Without `setupPerCall`, calibrated, on Node or Chromium     | Medians     | 1.42  |
+| Any other: without `setupPerCall` on Bun, or not calibrated | Means       | 1.42  |
 
 ### Compare readings
 

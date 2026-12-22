@@ -1,0 +1,32 @@
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind                   dir            runtime   body              count  processes  k   counts  verdict
+shared-state chromium  143-m2-light   chromium  nothing           0      310        10  30      confirms
+shared-state chromium  143-m2-light   chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  143-m2-light   chromium  object-2          0      310        10  30      confirms
+shared-state chromium  143-m2-load16  chromium  nothing           0      310        10  30      confirms
+shared-state chromium  143-m2-load16  chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  143-m2-load16  chromium  object-2          0      310        10  30      confirms
+shared-state chromium  143-runner     chromium  nothing           0      310        10  30      confirms
+shared-state chromium  143-runner     chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  143-runner     chromium  object-2          0      310        10  30      confirms
+shared-state chromium  160-m2-light   chromium  nothing           0      310        10  30      confirms
+shared-state chromium  160-m2-light   chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  160-m2-light   chromium  object-2          0      310        10  30      confirms
+shared-state chromium  160-m2-load16  chromium  nothing           0      310        10  30      confirms
+shared-state chromium  160-m2-load16  chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  160-m2-load16  chromium  object-2          0      310        10  30      confirms
+shared-state chromium  160-runner     chromium  nothing           0      310        10  30      confirms
+shared-state chromium  160-runner     chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  160-runner     chromium  object-2          0      310        10  30      confirms
+per-call               143-m2-light   chromium  per-call-nothing  0      310        10  30      confirms
+per-call               143-m2-light   chromium  per-call-sort     0      310        10  30      confirms
+per-call               143-m2-load16  chromium  per-call-nothing  0      310        10  30      confirms
+per-call               143-m2-load16  chromium  per-call-sort     0      310        10  30      confirms
+per-call               143-runner     chromium  per-call-nothing  0      310        10  30      confirms
+per-call               143-runner     chromium  per-call-sort     0      310        10  30      confirms
+per-call               160-m2-light   chromium  per-call-nothing  0      310        10  30      confirms
+per-call               160-m2-light   chromium  per-call-sort     0      310        10  30      confirms
+per-call               160-m2-load16  chromium  per-call-nothing  0      310        10  30      confirms
+per-call               160-m2-load16  chromium  per-call-sort     0      310        10  30      confirms
+per-call               160-runner     chromium  per-call-nothing  0      310        10  30      confirms
+per-call               160-runner     chromium  per-call-sort     0      310        10  30      confirms

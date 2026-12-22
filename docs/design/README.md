@@ -93,9 +93,10 @@ committed under `scripts/design/reports/`. A set holds the runs of one command l
 machine and load, and each set's header gives every run's one-minute load. `task design-tables` runs
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
 embeds the tables it quotes, and quotes no measured figure they do not show. Those sets ran on Node
-26.13.1 and Bun 1.4.4, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2
-Max, a lightly loaded run waited for a one-minute load under 2.0 before it started; other runs ran
-beside 8 or 16 busy workers.
+26.13.1 and Bun 1.4.4, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. The two
+Chromium empty-body sets ran on Chromium 143.0.7499.192 and 160.0.8195.19, driven from Node 26.15,
+on the same two machines. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0
+before it started; other runs ran beside 8 or 16 busy workers.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each

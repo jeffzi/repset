@@ -663,6 +663,18 @@ describe("measure", () => {
         expect(error.message).toMatch(/274414\.063[^]*398437\.5|398437\.5[^]*274414\.063/);
       });
 
+      it("passes a per-call run whose ratio of means reaches 1.42 though under 1.51, returning the ratio of means", async () => {
+        const { benchmark, now } = skewed(
+          "perCall",
+          { steps: 1.45, every: 1, extra: 0 },
+          { steps: 1, every: 1, extra: 0 },
+        );
+
+        const result = await measure(benchmark, { now, callsPerSample: 200 });
+
+        expect(result.checks.ratioToEmptyBody).toBeCloseTo(1.45);
+      });
+
       it("fails a shared-state run whose ratio of means is under 1.42 while its ratio of medians reaches it, naming both means", async () => {
         const { benchmark, now } = skewed(
           "sharedState",
@@ -721,17 +733,45 @@ describe("measure", () => {
         expect(error.message).toMatch(/187500[^]*125000|125000[^]*187500/);
       });
 
-      it("passes a shared-state run on Node whose ratio of medians reaches 1.42 while its ratio of means is under it, returning the ratio of medians", async () => {
-        const { benchmark, now } = skewed(
-          "sharedState",
-          SKEWED_SHARED_STATE_BODY,
-          SKEWED_SHARED_STATE_READ,
-        );
+      // Chromium is told apart from Node by a missing `process`, as `runningRuntime` reads it.
+      const MEDIANS_RUNTIMES = [
+        { runtime: "Node", globals: {} },
+        { runtime: "Chromium", globals: { process: undefined } },
+      ] as const;
 
-        const result = await measure(benchmark, { now });
+      it.each(MEDIANS_RUNTIMES)(
+        "passes a shared-state run on $runtime whose ratio of medians reaches 1.42 while its ratio of means is under it, returning the ratio of medians",
+        async ({ globals }) => {
+          const { benchmark, now } = skewed(
+            "sharedState",
+            SKEWED_SHARED_STATE_BODY,
+            SKEWED_SHARED_STATE_READ,
+          );
+          for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
 
-        expect(result.checks.ratioToEmptyBody).toBe(1.7);
-      });
+          const result = await measure(benchmark, { now });
+
+          expect(result.checks.ratioToEmptyBody).toBe(1.7);
+        },
+      );
+
+      // The body costs 260 resolutions a call against the empty body's median read of 200.
+      it.each(MEDIANS_RUNTIMES)(
+        "fails a shared-state run on $runtime whose ratio of medians is under 1.42 in phase optimized-away, naming both medians",
+        async ({ globals }) => {
+          const { benchmark, now } = skewed(
+            "sharedState",
+            { steps: 260, every: 1, extra: 0 },
+            SKEWED_SHARED_STATE_READ,
+          );
+          for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+
+          const error = await failure(measure(benchmark, { now }));
+
+          expect(error.phase).toBe("optimized-away");
+          expect(error.message).toMatch(/32500000[^]*25000000|25000000[^]*32500000/);
+        },
+      );
 
       // The empty body warms up on reads 200 resolutions apart, so it settles on one call per sample,
       // as the body costing 300 resolutions a call does.

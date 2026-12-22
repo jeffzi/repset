@@ -672,14 +672,13 @@ A case that reads too close to the empty body of its lifecycle fails in phase `o
 
 - A per-call case whose calls per sample were calibrated fails when its median per call is under
   1.51 times the empty body's median.
-- On Node, a shared-state case whose calls per sample were calibrated fails when its median per call
-  is under 1.42 times the empty body's median.
+- On Node and in Chromium, a shared-state case whose calls per sample were calibrated fails when its
+  median per call is under 1.42 times the empty body's median.
 - Every other process fails when its mean per call is under 1.42 times the empty body's mean: a
-  calibrated shared-state case on Bun or in Chromium, and any case at a fixed calls-per-sample
-  count.
+  calibrated shared-state case on Bun, and any case at a fixed calls-per-sample count.
 
 `checks.ratioToEmptyBody` is the ratio the process was judged by: of medians for a calibrated
-per-call case and for a calibrated shared-state case on Node, of means otherwise.
+per-call case and for a calibrated shared-state case on Node or in Chromium, of means otherwise.
 
 At a fixed or a calibrated calls-per-sample count, an empty body that reads 0 ns while the body
 reads above 0 fails the case in phase `child` instead: the clock is too coarse for the empty body's
@@ -750,15 +749,45 @@ M2 Max, `empty-body-ratio-bench-m2` fails none of them. A process at a fixed cou
 of means too, on either runtime, since no set measured a fixed count. At one call per sample the
 empty body reads one clock step, so there the check only catches bodies under about 1.4 clock steps.
 
+Chromium has sets of its own, since a page runs the bodies on another V8 build, behind another
+clock.
+[`empty-body-ratio-chromium`](../../scripts/design/reports/empty-body-ratio-chromium/README.md)
+holds the same 12 bodies, 310 processes each, one fresh browser per process. It measures both ends
+of the supported window: Chromium 143 (143.0.7499.192), the oldest milestone repset supports, and
+Chromium 160 (160.0.8195.19), the build playwright-core 1.66.0 pins. Each runs in the same three
+machine states, for six cells. The procedure places Chromium's shared-state cases on their own and
+keeps 1.42, on medians, as on Node. In no cell does Chromium's removed side pass 1.086, and
+`object-2` never reads under 8.378. The difference of the medians does not qualify.
+
+Chromium's set alone would keep 1.42 for per-call cases too: its removed side reaches 1.118, and
+`per-call-sort` never reads under 20.769. The per-call threshold covers every runtime, and 1.51
+separates Chromium's per-call bodies as well. A second run of the six cells,
+`empty-body-ratio-chromium-confirmation`, confirms both thresholds: none of its 18 shared-state and
+12 per-call counts contradicts them.
+
+The ratio of means would separate in Chromium too. No removed shared-state process reads a ratio of
+means above 1.075, and the lowest real body, `counter`, never reads under 2.242. The rule takes
+medians because the procedure places on them, and because a sample the system paused moves a mean
+far more than a median. Load moves Chromium's ratios far less than Node's: under 16 busy workers on
+Chromium 143, the do-nothing body's median ratio reads 0.998 against 0.999 lightly loaded, and
+`counter`'s 2.132 against 2.126.
+
+Only the two ends of the window were measured. A milestone between them, or one released after 160,
+uses the same rule.
+
 **Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too, and
-for shared-state cases on Node.
+for shared-state cases on Node and in Chromium.
 
 **Revisit when** Node or Bun is bumped, or a runner reports a CPU model the decision set did not
-measure: rerun the empty-body probe and read the placement again.
+measure: rerun the empty-body probe and read the placement again. For Chromium, revisit when the
+weekly `Update dependencies` run marks a `Chromium <milestone>` line failed, and a case there failed
+in `optimized-away`: rerun the Chromium probe on that milestone.
 
 **Evidence.** The figures in this record come from
 `uv run scripts/design/timing/empty_body_ratio.py` on `empty-body-ratio-decision`,
-`empty-body-ratio-confirmation`, `empty-body-ratio-bench-m2` and `empty-body-ratio-bench-runner`.
+`empty-body-ratio-confirmation`, `empty-body-ratio-chromium`,
+`empty-body-ratio-chromium-confirmation`, `empty-body-ratio-bench-m2` and
+`empty-body-ratio-bench-runner`.
 
 <details>
 <summary>Tables for record 11</summary>
@@ -1102,6 +1131,355 @@ other  shared-state bun  ratio  L  object-2  0.822  does not qualify
 other  shared-state bun  difference  N  3.536
 other  shared-state bun  difference  L  object-2  -0.136  does not qualify
 other  shared-state bun  outcome  nothing separates
+```
+
+<!-- /docs -->
+
+Chromium's decision set's placement per kind, on the same statistics:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-chromium-placement.txt"
+  lang="text"
+-->
+
+```text
+Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
+shared-state chromium  pure body  143-m2-light  chromium  removed
+shared-state chromium  pure body  143-m2-load16  chromium  removed
+shared-state chromium  pure body  143-runner  chromium  removed
+shared-state chromium  pure body  160-m2-light  chromium  removed
+shared-state chromium  pure body  160-m2-load16  chromium  removed
+shared-state chromium  pure body  160-runner  chromium  removed
+shared-state chromium  ratio  N  1.086
+shared-state chromium  ratio  L  object-2  8.378  qualifies
+shared-state chromium  difference  N  6.366
+shared-state chromium  difference  L  object-2  3.006  does not qualify
+shared-state chromium  outcome  keeps 1.42
+shared-state chromium  143-m2-light  chromium  counter  passes
+shared-state chromium  143-m2-light  chromium  object-1  passes
+shared-state chromium  143-m2-light  chromium  object-4  passes
+shared-state chromium  143-m2-light  chromium  object-8  passes
+shared-state chromium  143-m2-light  chromium  roots-1  passes
+shared-state chromium  143-m2-light  chromium  roots-2  passes
+shared-state chromium  143-m2-light  chromium  roots-4  passes
+shared-state chromium  143-m2-load16  chromium  counter  passes
+shared-state chromium  143-m2-load16  chromium  object-1  passes
+shared-state chromium  143-m2-load16  chromium  object-4  passes
+shared-state chromium  143-m2-load16  chromium  object-8  passes
+shared-state chromium  143-m2-load16  chromium  roots-1  passes
+shared-state chromium  143-m2-load16  chromium  roots-2  passes
+shared-state chromium  143-m2-load16  chromium  roots-4  passes
+shared-state chromium  143-runner  chromium  counter  passes
+shared-state chromium  143-runner  chromium  object-1  passes
+shared-state chromium  143-runner  chromium  object-4  passes
+shared-state chromium  143-runner  chromium  object-8  passes
+shared-state chromium  143-runner  chromium  roots-1  passes
+shared-state chromium  143-runner  chromium  roots-2  passes
+shared-state chromium  143-runner  chromium  roots-4  passes
+shared-state chromium  160-m2-light  chromium  counter  passes
+shared-state chromium  160-m2-light  chromium  object-1  passes
+shared-state chromium  160-m2-light  chromium  object-4  passes
+shared-state chromium  160-m2-light  chromium  object-8  passes
+shared-state chromium  160-m2-light  chromium  roots-1  passes
+shared-state chromium  160-m2-light  chromium  roots-2  passes
+shared-state chromium  160-m2-light  chromium  roots-4  passes
+shared-state chromium  160-m2-load16  chromium  counter  passes
+shared-state chromium  160-m2-load16  chromium  object-1  passes
+shared-state chromium  160-m2-load16  chromium  object-4  passes
+shared-state chromium  160-m2-load16  chromium  object-8  passes
+shared-state chromium  160-m2-load16  chromium  roots-1  passes
+shared-state chromium  160-m2-load16  chromium  roots-2  passes
+shared-state chromium  160-m2-load16  chromium  roots-4  passes
+shared-state chromium  160-runner  chromium  counter  passes
+shared-state chromium  160-runner  chromium  object-1  passes
+shared-state chromium  160-runner  chromium  object-4  passes
+shared-state chromium  160-runner  chromium  object-8  passes
+shared-state chromium  160-runner  chromium  roots-1  passes
+shared-state chromium  160-runner  chromium  roots-2  passes
+shared-state chromium  160-runner  chromium  roots-4  passes
+per-call  ratio  N  1.118
+per-call  ratio  L  per-call-sort  20.769  qualifies
+per-call  outcome  keeps 1.42
+```
+
+<!-- /docs -->
+
+Each body's ratios per cell in Chromium:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-chromium-cells.txt"
+  lang="text"
+-->
+
+```text
+Ratio of medians, measured median / empty median per process; bounds at 95 %
+dir            runtime   body              n    failed  lowest  p1 bound  median  p99 bound  highest
+143-m2-light   chromium  counter           310  0       1.914   1.914     2.126   2.149      2.149
+143-m2-light   chromium  nothing           310  0       0.882   0.882     0.999   1.086      1.086
+143-m2-light   chromium  object-1          310  0       8.097   8.097     9.081   9.428      9.428
+143-m2-light   chromium  object-2          310  0       8.446   8.446     9.264   9.461      9.461
+143-m2-light   chromium  object-4          310  0       8.955   8.955     9.952   10.252     10.252
+143-m2-light   chromium  object-8          310  0       10.633  10.633    11.987  12.769     12.769
+143-m2-light   chromium  per-call-nothing  310  0       0.978   0.978     1.023   1.073      1.073
+143-m2-light   chromium  per-call-sort     310  0       28.042  28.042    29.851  33.050     33.050
+143-m2-light   chromium  roots-1           310  0       3.334   3.334     3.719   3.759      3.759
+143-m2-light   chromium  roots-2           310  0       3.314   3.314     3.717   3.750      3.750
+143-m2-light   chromium  roots-4           310  0       3.317   3.317     3.719   3.760      3.760
+143-m2-light   chromium  roots-4-unused    310  0       0.925   0.925     1.071   1.082      1.082
+143-m2-load16  chromium  counter           310  0       1.994   1.994     2.132   2.147      2.147
+143-m2-load16  chromium  nothing           310  0       0.933   0.933     0.998   1.013      1.013
+143-m2-load16  chromium  object-1          310  0       8.162   8.162     9.079   35.890     35.890
+143-m2-load16  chromium  object-2          310  0       8.378   8.378     9.229   9.751      9.751
+143-m2-load16  chromium  object-4          310  0       9.152   9.152     9.815   10.349     10.349
+143-m2-load16  chromium  object-8          310  0       10.723  10.723    11.687  12.830     12.830
+143-m2-load16  chromium  per-call-nothing  310  0       0.963   0.963     1.039   1.118      1.118
+143-m2-load16  chromium  per-call-sort     310  0       28.716  28.716    29.892  31.449     31.449
+143-m2-load16  chromium  roots-1           310  0       3.487   3.487     3.726   3.758      3.758
+143-m2-load16  chromium  roots-2           310  0       3.461   3.461     3.726   3.756      3.756
+143-m2-load16  chromium  roots-4           310  0       3.485   3.485     3.726   3.760      3.760
+143-m2-load16  chromium  roots-4-unused    310  0       0.995   0.995     1.074   1.084      1.084
+143-runner     chromium  counter           310  0       2.505   2.505     3.001   26.609     26.609
+143-runner     chromium  nothing           310  0       0.933   0.933     1.000   1.061      1.061
+143-runner     chromium  object-1          310  0       14.827  14.827    16.060  30.502     30.502
+143-runner     chromium  object-2          310  0       13.707  13.707    16.462  24.076     24.076
+143-runner     chromium  object-4          310  0       14.093  14.093    17.722  24.963     24.963
+143-runner     chromium  object-8          310  0       18.707  18.707    21.636  28.469     28.469
+143-runner     chromium  per-call-nothing  310  0       0.724   0.724     0.999   1.117      1.117
+143-runner     chromium  per-call-sort     310  0       21.562  21.562    23.828  25.742     25.742
+143-runner     chromium  roots-1           310  0       4.138   4.138     4.517   5.116      5.116
+143-runner     chromium  roots-2           310  0       3.739   3.739     4.495   4.834      4.834
+143-runner     chromium  roots-4           310  0       4.150   4.150     4.501   4.860      4.860
+143-runner     chromium  roots-4-unused    310  0       0.929   0.929     1.000   1.062      1.062
+160-m2-light   chromium  counter           310  0       1.927   1.927     2.129   2.151      2.151
+160-m2-light   chromium  nothing           310  0       0.903   0.903     0.995   1.066      1.066
+160-m2-light   chromium  object-1          310  0       8.636   8.636     9.645   9.987      9.987
+160-m2-light   chromium  object-2          310  0       8.782   8.782     9.968   10.196     10.196
+160-m2-light   chromium  object-4          310  0       9.309   9.309     10.627  10.974     10.974
+160-m2-light   chromium  object-8          310  0       10.686  10.686    11.805  12.392     12.392
+160-m2-light   chromium  per-call-nothing  310  0       0.960   0.960     1.017   1.084      1.084
+160-m2-light   chromium  per-call-sort     310  0       24.524  24.524    25.860  27.021     27.021
+160-m2-light   chromium  roots-1           310  0       3.362   3.362     3.720   3.755      3.755
+160-m2-light   chromium  roots-2           310  0       3.467   3.467     3.720   3.830      3.830
+160-m2-light   chromium  roots-4           310  0       3.338   3.338     3.720   3.926      3.926
+160-m2-light   chromium  roots-4-unused    310  0       0.894   0.894     0.997   1.072      1.072
+160-m2-load16  chromium  counter           310  0       1.986   1.986     2.134   2.147      2.147
+160-m2-load16  chromium  nothing           310  0       0.929   0.929     0.994   1.001      1.001
+160-m2-load16  chromium  object-1          310  0       8.597   8.597     9.247   9.509      9.509
+160-m2-load16  chromium  object-2          310  0       8.801   8.801     9.515   9.889      9.889
+160-m2-load16  chromium  object-4          310  0       9.268   9.268     10.057  10.386     10.386
+160-m2-load16  chromium  object-8          310  0       10.145  10.145    10.980  11.596     11.596
+160-m2-load16  chromium  per-call-nothing  310  0       0.971   0.971     1.023   1.097      1.097
+160-m2-load16  chromium  per-call-sort     310  0       24.791  24.791    25.924  27.043     27.043
+160-m2-load16  chromium  roots-1           310  0       3.479   3.479     3.728   3.753      3.753
+160-m2-load16  chromium  roots-2           310  0       3.461   3.461     3.725   3.755      3.755
+160-m2-load16  chromium  roots-4           310  0       3.474   3.474     3.724   3.756      3.756
+160-m2-load16  chromium  roots-4-unused    310  0       0.933   0.933     1.000   1.077      1.077
+160-runner     chromium  counter           310  0       2.582   2.582     3.025   4.563      4.563
+160-runner     chromium  nothing           310  0       0.794   0.794     1.000   1.043      1.043
+160-runner     chromium  object-1          310  0       13.141  13.141    16.042  24.950     24.950
+160-runner     chromium  object-2          310  0       12.980  12.980    16.949  23.874     23.874
+160-runner     chromium  object-4          310  0       15.842  15.842    17.445  41.297     41.297
+160-runner     chromium  object-8          310  0       15.309  15.309    19.472  27.163     27.163
+160-runner     chromium  per-call-nothing  310  0       0.910   0.910     1.005   1.087      1.087
+160-runner     chromium  per-call-sort     310  0       20.769  20.769    22.361  36.118     36.118
+160-runner     chromium  roots-1           310  0       3.366   3.366     4.500   4.858      4.858
+160-runner     chromium  roots-2           310  0       3.860   3.860     4.507   24.747     24.747
+160-runner     chromium  roots-4           310  0       3.745   3.745     4.498   4.883      4.883
+160-runner     chromium  roots-4-unused    310  0       0.944   0.944     1.000   1.027      1.027
+
+Ratio of means, measured mean / empty mean per process; bounds at 95 %
+dir            runtime   body              lowest  p1 bound  median  p99 bound  highest
+143-m2-light   chromium  counter           2.751   2.751     2.938   3.017      3.017
+143-m2-light   chromium  nothing           0.907   0.907     1.002   1.068      1.068
+143-m2-light   chromium  object-1          8.201   8.201     8.912   9.223      9.223
+143-m2-light   chromium  object-2          8.493   8.493     9.077   9.348      9.348
+143-m2-light   chromium  object-4          9.027   9.027     9.746   10.031     10.031
+143-m2-light   chromium  object-8          10.734  10.734    11.735  12.489     12.489
+143-m2-light   chromium  per-call-nothing  0.977   0.977     1.023   1.090      1.090
+143-m2-light   chromium  per-call-sort     27.900  27.900    29.836  32.793     32.793
+143-m2-light   chromium  roots-1           3.352   3.352     3.646   3.737      3.737
+143-m2-light   chromium  roots-2           3.317   3.317     3.642   3.756      3.756
+143-m2-light   chromium  roots-4           3.335   3.335     3.646   3.738      3.738
+143-m2-light   chromium  roots-4-unused    0.938   0.938     1.026   1.057      1.057
+143-m2-load16  chromium  counter           2.632   2.632     2.740   2.802      2.802
+143-m2-load16  chromium  nothing           0.963   0.963     0.996   1.035      1.035
+143-m2-load16  chromium  object-1          8.245   8.245     8.920   35.215     35.215
+143-m2-load16  chromium  object-2          8.536   8.536     9.065   9.584      9.584
+143-m2-load16  chromium  object-4          9.046   9.046     9.624   10.182     10.182
+143-m2-load16  chromium  object-8          10.844  10.844    11.482  12.553     12.553
+143-m2-load16  chromium  per-call-nothing  0.976   0.976     1.040   1.114      1.114
+143-m2-load16  chromium  per-call-sort     28.624  28.624    29.935  31.514     31.514
+143-m2-load16  chromium  roots-1           3.504   3.504     3.642   3.728      3.728
+143-m2-load16  chromium  roots-2           3.462   3.462     3.641   3.723      3.723
+143-m2-load16  chromium  roots-4           3.559   3.559     3.644   3.721      3.721
+143-m2-load16  chromium  roots-4-unused    0.986   0.986     1.024   1.072      1.072
+143-runner     chromium  counter           4.331   4.331     5.606   26.489     26.489
+143-runner     chromium  nothing           0.870   0.870     1.003   1.070      1.070
+143-runner     chromium  object-1          14.030  14.030    16.117  30.325     30.325
+143-runner     chromium  object-2          12.732  12.732    16.537  24.137     24.137
+143-runner     chromium  object-4          13.729  13.729    17.712  24.887     24.887
+143-runner     chromium  object-8          17.583  17.583    21.667  28.736     28.736
+143-runner     chromium  per-call-nothing  0.750   0.750     1.002   1.100      1.100
+143-runner     chromium  per-call-sort     19.882  19.882    23.920  25.986     25.986
+143-runner     chromium  roots-1           3.944   3.944     4.550   5.111      5.111
+143-runner     chromium  roots-2           3.579   3.579     4.508   4.937      4.937
+143-runner     chromium  roots-4           3.656   3.656     4.512   4.960      4.960
+143-runner     chromium  roots-4-unused    0.921   0.921     1.003   1.075      1.075
+160-m2-light   chromium  counter           2.268   2.268     2.434   2.474      2.474
+160-m2-light   chromium  nothing           0.931   0.931     0.995   1.037      1.037
+160-m2-light   chromium  object-1          8.782   8.782     9.492   9.902      9.902
+160-m2-light   chromium  object-2          8.771   8.771     9.809   10.127     10.127
+160-m2-light   chromium  object-4          9.517   9.517     10.468  10.776     10.776
+160-m2-light   chromium  object-8          10.785  10.785    11.629  12.179     12.179
+160-m2-light   chromium  per-call-nothing  0.963   0.963     1.017   1.073      1.073
+160-m2-light   chromium  per-call-sort     24.484  24.484    25.881  27.082     27.082
+160-m2-light   chromium  roots-1           3.396   3.396     3.670   3.727      3.727
+160-m2-light   chromium  roots-2           3.500   3.500     3.669   3.731      3.731
+160-m2-light   chromium  roots-4           3.375   3.375     3.670   3.810      3.810
+160-m2-light   chromium  roots-4-unused    0.926   0.926     1.001   1.060      1.060
+160-m2-load16  chromium  counter           2.242   2.242     2.368   2.397      2.397
+160-m2-load16  chromium  nothing           0.939   0.939     0.990   1.004      1.004
+160-m2-load16  chromium  object-1          8.665   8.665     9.156   9.417      9.417
+160-m2-load16  chromium  object-2          8.943   8.943     9.419   9.808      9.808
+160-m2-load16  chromium  object-4          9.435   9.435     9.953   10.298     10.298
+160-m2-load16  chromium  object-8          10.358  10.358    10.859  11.506     11.506
+160-m2-load16  chromium  per-call-nothing  0.972   0.972     1.023   1.099      1.099
+160-m2-load16  chromium  per-call-sort     24.519  24.519    25.947  27.071     27.071
+160-m2-load16  chromium  roots-1           3.491   3.491     3.671   3.713      3.713
+160-m2-load16  chromium  roots-2           3.511   3.511     3.669   3.715      3.715
+160-m2-load16  chromium  roots-4           3.491   3.491     3.670   3.713      3.713
+160-m2-load16  chromium  roots-4-unused    0.955   0.955     0.999   1.058      1.058
+160-runner     chromium  counter           2.750   2.750     3.577   4.638      4.638
+160-runner     chromium  nothing           0.763   0.763     1.003   1.060      1.060
+160-runner     chromium  object-1          12.640  12.640    16.169  22.610     22.610
+160-runner     chromium  object-2          11.759  11.759    17.098  22.490     22.490
+160-runner     chromium  object-4          14.529  14.529    17.647  41.350     41.350
+160-runner     chromium  object-8          14.719  14.719    19.799  27.102     27.102
+160-runner     chromium  per-call-nothing  0.818   0.818     1.005   1.102      1.102
+160-runner     chromium  per-call-sort     19.060  19.060    22.418  36.479     36.479
+160-runner     chromium  roots-1           3.154   3.154     4.511   4.876      4.876
+160-runner     chromium  roots-2           3.502   3.502     4.515   24.785     24.785
+160-runner     chromium  roots-4           3.581   3.581     4.513   4.906      4.906
+160-runner     chromium  roots-4-unused    0.762   0.762     1.003   1.061      1.061
+
+Medians over processes in ns, and d = (body median - empty median) / larger sample SD
+dir            runtime   body              body ns  empty ns  lowest d  highest d
+143-m2-light   chromium  counter           0.9      0.4       0.25      0.29
+143-m2-light   chromium  nothing           0.4      0.4       -1.80     1.65
+143-m2-light   chromium  object-1          3.7      0.4       24.31     58.62
+143-m2-light   chromium  object-2          3.8      0.4       30.58     64.15
+143-m2-light   chromium  object-4          4.0      0.4       30.28     75.29
+143-m2-light   chromium  object-8          4.9      0.4       26.36     71.52
+143-m2-light   chromium  per-call-nothing  93.6     91.3      -0.39     1.44
+143-m2-light   chromium  per-call-sort     2716.0   91.3      16.61     23.29
+143-m2-light   chromium  roots-1           1.5      0.4       17.66     58.02
+143-m2-light   chromium  roots-2           1.5      0.4       20.91     53.87
+143-m2-light   chromium  roots-4           1.5      0.4       19.21     58.40
+143-m2-light   chromium  roots-4-unused    0.4      0.4       -1.71     2.20
+143-m2-load16  chromium  counter           0.9      0.4       0.30      0.33
+143-m2-load16  chromium  nothing           0.4      0.4       -2.18     0.31
+143-m2-load16  chromium  object-1          3.9      0.4       20.09     116.69
+143-m2-load16  chromium  object-2          4.0      0.4       21.44     67.56
+143-m2-load16  chromium  object-4          4.2      0.4       22.94     72.53
+143-m2-load16  chromium  object-8          5.0      0.4       23.98     89.78
+143-m2-load16  chromium  per-call-nothing  101.0    97.2      -0.53     1.91
+143-m2-load16  chromium  per-call-sort     2898.6   97.0      18.31     24.20
+143-m2-load16  chromium  roots-1           1.6      0.4       67.14     147.16
+143-m2-load16  chromium  roots-2           1.6      0.4       56.39     209.56
+143-m2-load16  chromium  roots-4           1.6      0.4       60.78     129.21
+143-m2-load16  chromium  roots-4-unused    0.5      0.4       -0.15     3.27
+143-runner     chromium  counter           0.7      0.2       0.25      221.06
+143-runner     chromium  nothing           0.2      0.2       -4.29     6.37
+143-runner     chromium  object-1          3.6      0.2       3.42      72.28
+143-runner     chromium  object-2          3.7      0.2       3.01      62.52
+143-runner     chromium  object-4          4.0      0.2       4.12      81.48
+143-runner     chromium  object-8          4.9      0.2       2.70      64.79
+143-runner     chromium  per-call-nothing  99.4     99.4      -2.43     1.66
+143-runner     chromium  per-call-sort     2364.5   99.5      3.53      22.56
+143-runner     chromium  roots-1           1.0      0.2       4.84      197.57
+143-runner     chromium  roots-2           1.0      0.2       3.36      184.85
+143-runner     chromium  roots-4           1.0      0.2       2.85      185.18
+143-runner     chromium  roots-4-unused    0.2      0.2       -3.77     3.00
+160-m2-light   chromium  counter           0.9      0.4       1.51      1.79
+160-m2-light   chromium  nothing           0.4      0.4       -1.74     1.16
+160-m2-light   chromium  object-1          3.9      0.4       27.36     55.95
+160-m2-light   chromium  object-2          4.0      0.4       28.92     59.47
+160-m2-light   chromium  object-4          4.3      0.4       16.39     56.83
+160-m2-light   chromium  object-8          4.8      0.4       20.23     62.62
+160-m2-light   chromium  per-call-nothing  96.1     94.2      -0.70     1.44
+160-m2-light   chromium  per-call-sort     2438.9   94.3      15.05     23.01
+160-m2-light   chromium  roots-1           1.5      0.4       17.53     72.26
+160-m2-light   chromium  roots-2           1.5      0.4       15.51     72.37
+160-m2-light   chromium  roots-4           1.5      0.4       18.69     65.90
+160-m2-light   chromium  roots-4-unused    0.4      0.4       -2.02     2.07
+160-m2-load16  chromium  counter           0.9      0.4       1.63      1.90
+160-m2-load16  chromium  nothing           0.4      0.4       -6.99     0.04
+160-m2-load16  chromium  object-1          4.0      0.4       24.59     54.84
+160-m2-load16  chromium  object-2          4.1      0.4       11.72     53.74
+160-m2-load16  chromium  object-4          4.3      0.4       5.21      51.66
+160-m2-load16  chromium  object-8          4.7      0.4       24.06     49.10
+160-m2-load16  chromium  per-call-nothing  100.7    98.4      -0.42     1.51
+160-m2-load16  chromium  per-call-sort     2544.6   98.3      18.45     23.45
+160-m2-load16  chromium  roots-1           1.6      0.4       71.03     146.24
+160-m2-load16  chromium  roots-2           1.6      0.4       70.36     124.94
+160-m2-load16  chromium  roots-4           1.6      0.4       62.36     191.36
+160-m2-load16  chromium  roots-4-unused    0.4      0.4       -2.73     2.39
+160-runner     chromium  counter           0.7      0.2       1.85      78.96
+160-runner     chromium  nothing           0.2      0.2       -7.29     2.37
+160-runner     chromium  object-1          3.8      0.2       4.02      60.70
+160-runner     chromium  object-2          4.1      0.2       4.07      52.90
+160-runner     chromium  object-4          4.2      0.2       2.76      47.94
+160-runner     chromium  object-8          4.7      0.2       2.85      41.96
+160-runner     chromium  per-call-nothing  104.4    104.0     -1.49     1.12
+160-runner     chromium  per-call-sort     2324.6   104.2     3.62      30.21
+160-runner     chromium  roots-1           1.1      0.2       3.71      131.94
+160-runner     chromium  roots-2           1.1      0.2       4.27      124.40
+160-runner     chromium  roots-4           1.1      0.2       4.56      128.38
+160-runner     chromium  roots-4-unused    0.2      0.2       -4.13     2.83
+```
+
+<!-- /docs -->
+
+Chromium's confirmation counts at the decision's thresholds:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-chromium-confirmation-confirmation.txt"
+  lang="text"
+-->
+
+```text
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind                   dir            runtime   body              count  processes  k   counts  verdict
+shared-state chromium  143-m2-light   chromium  nothing           0      310        10  30      confirms
+shared-state chromium  143-m2-light   chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  143-m2-light   chromium  object-2          0      310        10  30      confirms
+shared-state chromium  143-m2-load16  chromium  nothing           0      310        10  30      confirms
+shared-state chromium  143-m2-load16  chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  143-m2-load16  chromium  object-2          0      310        10  30      confirms
+shared-state chromium  143-runner     chromium  nothing           0      310        10  30      confirms
+shared-state chromium  143-runner     chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  143-runner     chromium  object-2          0      310        10  30      confirms
+shared-state chromium  160-m2-light   chromium  nothing           0      310        10  30      confirms
+shared-state chromium  160-m2-light   chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  160-m2-light   chromium  object-2          0      310        10  30      confirms
+shared-state chromium  160-m2-load16  chromium  nothing           0      310        10  30      confirms
+shared-state chromium  160-m2-load16  chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  160-m2-load16  chromium  object-2          0      310        10  30      confirms
+shared-state chromium  160-runner     chromium  nothing           0      310        10  30      confirms
+shared-state chromium  160-runner     chromium  roots-4-unused    0      310        10  30      confirms
+shared-state chromium  160-runner     chromium  object-2          0      310        10  30      confirms
+per-call               143-m2-light   chromium  per-call-nothing  0      310        10  30      confirms
+per-call               143-m2-light   chromium  per-call-sort     0      310        10  30      confirms
+per-call               143-m2-load16  chromium  per-call-nothing  0      310        10  30      confirms
+per-call               143-m2-load16  chromium  per-call-sort     0      310        10  30      confirms
+per-call               143-runner     chromium  per-call-nothing  0      310        10  30      confirms
+per-call               143-runner     chromium  per-call-sort     0      310        10  30      confirms
+per-call               160-m2-light   chromium  per-call-nothing  0      310        10  30      confirms
+per-call               160-m2-light   chromium  per-call-sort     0      310        10  30      confirms
+per-call               160-m2-load16  chromium  per-call-nothing  0      310        10  30      confirms
+per-call               160-m2-load16  chromium  per-call-sort     0      310        10  30      confirms
+per-call               160-runner     chromium  per-call-nothing  0      310        10  30      confirms
+per-call               160-runner     chromium  per-call-sort     0      310        10  30      confirms
 ```
 
 <!-- /docs -->

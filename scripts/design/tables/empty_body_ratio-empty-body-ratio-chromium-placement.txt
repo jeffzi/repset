@@ -1,0 +1,57 @@
+Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
+shared-state chromium  pure body  143-m2-light  chromium  removed
+shared-state chromium  pure body  143-m2-load16  chromium  removed
+shared-state chromium  pure body  143-runner  chromium  removed
+shared-state chromium  pure body  160-m2-light  chromium  removed
+shared-state chromium  pure body  160-m2-load16  chromium  removed
+shared-state chromium  pure body  160-runner  chromium  removed
+shared-state chromium  ratio  N  1.086
+shared-state chromium  ratio  L  object-2  8.378  qualifies
+shared-state chromium  difference  N  6.366
+shared-state chromium  difference  L  object-2  3.006  does not qualify
+shared-state chromium  outcome  keeps 1.42
+shared-state chromium  143-m2-light  chromium  counter  passes
+shared-state chromium  143-m2-light  chromium  object-1  passes
+shared-state chromium  143-m2-light  chromium  object-4  passes
+shared-state chromium  143-m2-light  chromium  object-8  passes
+shared-state chromium  143-m2-light  chromium  roots-1  passes
+shared-state chromium  143-m2-light  chromium  roots-2  passes
+shared-state chromium  143-m2-light  chromium  roots-4  passes
+shared-state chromium  143-m2-load16  chromium  counter  passes
+shared-state chromium  143-m2-load16  chromium  object-1  passes
+shared-state chromium  143-m2-load16  chromium  object-4  passes
+shared-state chromium  143-m2-load16  chromium  object-8  passes
+shared-state chromium  143-m2-load16  chromium  roots-1  passes
+shared-state chromium  143-m2-load16  chromium  roots-2  passes
+shared-state chromium  143-m2-load16  chromium  roots-4  passes
+shared-state chromium  143-runner  chromium  counter  passes
+shared-state chromium  143-runner  chromium  object-1  passes
+shared-state chromium  143-runner  chromium  object-4  passes
+shared-state chromium  143-runner  chromium  object-8  passes
+shared-state chromium  143-runner  chromium  roots-1  passes
+shared-state chromium  143-runner  chromium  roots-2  passes
+shared-state chromium  143-runner  chromium  roots-4  passes
+shared-state chromium  160-m2-light  chromium  counter  passes
+shared-state chromium  160-m2-light  chromium  object-1  passes
+shared-state chromium  160-m2-light  chromium  object-4  passes
+shared-state chromium  160-m2-light  chromium  object-8  passes
+shared-state chromium  160-m2-light  chromium  roots-1  passes
+shared-state chromium  160-m2-light  chromium  roots-2  passes
+shared-state chromium  160-m2-light  chromium  roots-4  passes
+shared-state chromium  160-m2-load16  chromium  counter  passes
+shared-state chromium  160-m2-load16  chromium  object-1  passes
+shared-state chromium  160-m2-load16  chromium  object-4  passes
+shared-state chromium  160-m2-load16  chromium  object-8  passes
+shared-state chromium  160-m2-load16  chromium  roots-1  passes
+shared-state chromium  160-m2-load16  chromium  roots-2  passes
+shared-state chromium  160-m2-load16  chromium  roots-4  passes
+shared-state chromium  160-runner  chromium  counter  passes
+shared-state chromium  160-runner  chromium  object-1  passes
+shared-state chromium  160-runner  chromium  object-4  passes
+shared-state chromium  160-runner  chromium  object-8  passes
+shared-state chromium  160-runner  chromium  roots-1  passes
+shared-state chromium  160-runner  chromium  roots-2  passes
+shared-state chromium  160-runner  chromium  roots-4  passes
+per-call  ratio  N  1.118
+per-call  ratio  L  per-call-sort  20.769  qualifies
+per-call  outcome  keeps 1.42

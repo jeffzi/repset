@@ -4,10 +4,9 @@ import {
   type Case,
   measure,
   MeasureError,
+  observedBodyRun,
   summarize,
-  timerResolutionMs,
 } from "../../src/measure/measure.js";
-import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
 import { trappedProxy } from "../thrown-values.js";
@@ -194,26 +193,53 @@ async function failure(outcome: Promise<unknown>): Promise<MeasureError> {
   throw new Error("measure did not reject with a MeasureError", { cause: reason });
 }
 
+/** The part of its run a body call of {@link stagedBody} belongs to. */
+type Stage = "warmup" | "loopWarmup" | "discarded" | "kept";
+
+/** What the body of {@link stagedBody} costs a call in each stage, in clock resolutions. */
+const STAGE_STEPS: Readonly<Record<Stage, number>> = {
+  warmup: 800,
+  loopWarmup: 800,
+  discarded: 150,
+  kept: 300,
+};
+
+interface StagedOptions {
+  /** Whether the first timing attempt falls short of the 200 resolutions a kept one's median needs. */
+  readonly discardsFirst: boolean;
+  /** Called on every body call with the stage it belongs to. */
+  readonly onBody?: (stage: Stage) => void;
+}
+
 /**
- * Builds a shared-state benchmark whose first timing attempt is discarded, on a scripted clock that
- * counts measure's full collections from the body's first call.
+ * Builds a shared-state benchmark on a scripted clock that counts measure's full collections from
+ * the body's first call.
  *
- * The body costs 800 times the resolution a call in warmup, so warmup settles on one call per sample; 150 times the resolution
- * in the first timing attempt, under the 200 times the resolution a kept run's median needs; and 300 times the resolution from the second
- * run on. From the second run's collection on, a clock read that directly follows another read
- * finds the clock 200 times the resolution on, so the empty body settles on one call per sample at 200 times the resolution,
- * under the body's cost divided by 1.42. Stubs `globalThis.gc` with the counter.
+ * The body costs {@link STAGE_STEPS} resolutions a call. Warmup settles on one call per sample, and
+ * one such call spans the loop warmup's 100 ms, so the first call after the first collection is the
+ * whole loop warmup. From the first timing attempt on, a clock read that directly follows another
+ * finds the clock 200 resolutions on, so the empty body settles on one call per sample at 200
+ * resolutions, under the body's cost divided by 1.42. Stubs `globalThis.gc` with the counter.
  *
- * @param onBody - Called on every body call with the collections counted so far.
+ * @param options - Whether the first timing attempt is discarded, and what each body call runs.
  * @returns The benchmark and its scripted clock.
  */
-function fasterAfterWarmup(onBody: (collections: number) => void = () => undefined): Scripted {
-  const costSteps = [800, 150];
+function stagedBody(options: StagedOptions): Scripted {
   let calls = 0;
   let collections = 0;
-  const clock = steppedClock(() => (collections < 2 ? 1 : 200) * STEP_MS);
-  vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
-    if (calls > 0 && options?.type !== "minor") collections += 1;
+  let callsSinceCollection = 0;
+  let stage: Stage = "warmup";
+  const clock = steppedClock(() => (stage === "discarded" || stage === "kept" ? 200 : 1) * STEP_MS);
+  const stageOfCall = (): Stage => {
+    if (collections === 0) return "warmup";
+    if (collections > 1) return "kept";
+    if (callsSinceCollection === 1) return "loopWarmup";
+    return options.discardsFirst ? "discarded" : "kept";
+  };
+  vi.stubGlobal("gc", (gcOptions?: NodeJS.GCOptions) => {
+    if (calls === 0 || gcOptions?.type === "minor") return;
+    collections += 1;
+    callsSinceCollection = 0;
   });
   return {
     benchmark: {
@@ -221,8 +247,10 @@ function fasterAfterWarmup(onBody: (collections: number) => void = () => undefin
       setup: () => 0,
       fn: () => {
         calls += 1;
-        onBody(collections);
-        clock.advance((costSteps[collections] ?? 300) * STEP_MS);
+        callsSinceCollection += 1;
+        stage = stageOfCall();
+        options.onBody?.(stage);
+        clock.advance(STAGE_STEPS[stage] * STEP_MS);
       },
     },
     now: clock.now,
@@ -301,6 +329,44 @@ function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted 
     },
     now: clock.now,
   };
+}
+
+interface BodyRunOptions {
+  readonly kind: Kind;
+  readonly loopWarmupMs?: number;
+}
+
+/**
+ * Runs a body of 1 ms a call, one call per sample, under the collection observer, on a clock only
+ * the body moves.
+ *
+ * @param options - The benchmark's lifecycle, and `loopWarmupMs`, forwarded only when set.
+ * @returns How many samples ran between the one collection and the kept timing attempt.
+ */
+async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
+  const clock = steppedClock(() => 0);
+  let callsSinceCollection = 0;
+  const benchmark: Case<number> = {
+    kind: options.kind,
+    setup: () => 0,
+    fn: () => {
+      callsSinceCollection += 1;
+      clock.advance(1);
+    },
+  };
+  const sampling = {
+    now: clock.now,
+    resolutionMs: 2 ** -10,
+    collect: () => {
+      callsSinceCollection = 0;
+    },
+    minTime: 50,
+    minSamples: 10,
+    ...(options.loopWarmupMs === undefined ? {} : { loopWarmupMs: options.loopWarmupMs }),
+  };
+
+  const { run: bodyRun } = await observedBodyRun(benchmark, sampling, { startMs: 0, endMs: 0 });
+  return callsSinceCollection - bodyRun.sampleCount;
 }
 
 /**
@@ -807,6 +873,30 @@ describe("measure", () => {
         expect(error.cause).toBeInstanceOf(CalibrationError);
       },
     );
+
+    it("fails a run whose count passes the cap in the loop warmup in phase calibration, before a second collection", async () => {
+      // A clock resolution of 5e-7 ms caps the count at 1000 calls. A body that reads no clock change
+      // after the collection asks for 100 calls, then for 10000.
+      const clock = steppedClock(() => 5e-7);
+      let calls = 0;
+      let collections = 0;
+      vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
+        if (calls > 0 && options?.type !== "minor") collections += 1;
+      });
+      const benchmark: Case<number> = {
+        kind: "sharedState",
+        setup: () => 0,
+        fn: () => {
+          calls += 1;
+          clock.advance(collections === 0 ? 1 : 0);
+        },
+      };
+
+      const error = await failure(measure(benchmark, { now: clock.now, minTime: 0 }));
+
+      expect(error.phase).toBe("calibration");
+      expect(collections).toBe(1);
+    });
   });
 
   describe("when given minTime and minSamples", () => {
@@ -866,7 +956,7 @@ describe("measure", () => {
     });
 
     it("reports a count it settled itself as not fixed", async () => {
-      const fake = fasterAfterWarmup();
+      const fake = stagedBody({ discardsFirst: false });
 
       const result = await measure(fake.benchmark, { now: fake.now });
 
@@ -878,16 +968,39 @@ describe("measure", () => {
     it("counts the forced GC a body forces during the kept timing attempt, leaving out those it forces during a discarded one", async () => {
       const gc = enabledGc();
       let forcedInKept = false;
-      const fake = fasterAfterWarmup((collections) => {
-        if (collections === 1) gc();
-        if (collections === 2 && !forcedInKept) {
-          forcedInKept = true;
-          gc();
-        }
+      const fake = stagedBody({
+        discardsFirst: true,
+        onBody: (stage) => {
+          if (stage === "discarded") gc();
+          if (stage === "kept" && !forcedInKept) {
+            forcedInKept = true;
+            gc();
+          }
+        },
       });
 
       const result = await measure(fake.benchmark, { now: fake.now });
 
+      expect(result.gc?.collectionCount).toBe(1);
+    });
+
+    it("leaves out the collections a body forces during the loop warmup before a kept first attempt", async () => {
+      const gc = enabledGc();
+      let forcedInKept = false;
+      const fake = stagedBody({
+        discardsFirst: false,
+        onBody: (stage) => {
+          if (stage === "loopWarmup") gc();
+          if (stage === "kept" && !forcedInKept) {
+            forcedInKept = true;
+            gc();
+          }
+        },
+      });
+
+      const result = await measure(fake.benchmark, { now: fake.now });
+
+      expect(result.sampling.timingAttemptCount).toBe(1);
       expect(result.gc?.collectionCount).toBe(1);
     });
 
@@ -909,6 +1022,39 @@ describe("measure", () => {
   });
 });
 
+describe("observedBodyRun", () => {
+  it.each<{ why: string; options: BodyRunOptions; globals?: object; expected: number }>([
+    { why: "a shared-state case on Node", options: { kind: "sharedState" }, expected: 100 },
+    {
+      why: "a shared-state case on Node given 0",
+      options: { kind: "sharedState", loopWarmupMs: 0 },
+      expected: 0,
+    },
+    {
+      why: "a shared-state case on Bun",
+      options: { kind: "sharedState" },
+      globals: { Bun: {} },
+      expected: 0,
+    },
+    {
+      why: "a shared-state case in Chromium",
+      options: { kind: "sharedState" },
+      globals: { process: undefined },
+      expected: 0,
+    },
+    { why: "a per-call case on Node", options: { kind: "perCall" }, expected: 0 },
+  ])(
+    "warms the timing loop up for $expected ms on $why",
+    async ({ options, globals = {}, expected }) => {
+      for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+
+      const samples = await loopWarmupSamples(options);
+
+      expect(samples).toBe(expected);
+    },
+  );
+});
+
 describe("summarize", () => {
   it("reports per-call nanoseconds with percentiles interpolated between ranks when the spans are stored out of order", () => {
     const store = Float64Array.from([12, 4, 16, 8]);
@@ -924,80 +1070,6 @@ describe("summarize", () => {
       max: 4_000_000,
       mean: 2_500_000,
       sampleCount: 4,
-    });
-  });
-});
-
-describe("runningRuntime", () => {
-  it.each<{ why: string; globals: Readonly<Record<string, unknown>>; runtime: Runtime }>([
-    { why: "a Bun global beside Node's process", globals: { Bun: {} }, runtime: "bun" },
-    { why: "Node's process", globals: {}, runtime: "node" },
-    {
-      why: "a process with no Node version",
-      globals: { process: { versions: {} } },
-      runtime: "chromium",
-    },
-    { why: "no process", globals: { process: undefined }, runtime: "chromium" },
-  ])("names $runtime under $why", ({ globals, runtime }) => {
-    for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
-
-    const running = runningRuntime();
-
-    expect(running).toBe(runtime);
-  });
-});
-
-const RESOLUTION = 0.125;
-
-/**
- * The first transition that spans a single resolution; every one before it spans several.
- *
- * Tied to `TRANSITIONS_PER_PASS` (P) in `src/measure/measure.ts`, together with
- * {@link FINE_TRANSITIONS_END}: both must stay strictly between P and 2P, this one first. The
- * discarded first pass is then entirely coarse, and the measured second pass runs coarse, fine,
- * then coarse again, so a probe that keeps its largest, first or last change instead of the
- * smallest fails. Move both when P changes.
- */
-const COARSE_TRANSITIONS = 3000;
-
-/** The first transition after {@link COARSE_TRANSITIONS} that spans several resolutions again. */
-const FINE_TRANSITIONS_END = 3500;
-
-/**
- * Builds a clock that advances by `resolutionsAt(transition)` resolutions per transition, repeating each value a few times.
- */
-function scriptedClock(
-  resolutionsAt: (transition: number) => number,
-  resolution: number,
-): () => number {
-  let value = 1000;
-  let transition = 0;
-  let repeatsLeft = 1;
-  return () => {
-    if (repeatsLeft === 0) {
-      value += resolutionsAt(transition) * resolution;
-      transition += 1;
-      repeatsLeft = (transition % 3) + 1;
-    }
-    repeatsLeft -= 1;
-    return value;
-  };
-}
-
-describe("timerResolutionMs", () => {
-  describe("when a run of single-resolution transitions falls inside the measured second pass, between coarser ones", () => {
-    it("returns the single resolution", () => {
-      const now = scriptedClock(
-        (transition) =>
-          transition >= COARSE_TRANSITIONS && transition < FINE_TRANSITIONS_END
-            ? 1
-            : 2 + (transition % 2),
-        RESOLUTION,
-      );
-
-      const resolution = timerResolutionMs(now);
-
-      expect(resolution).toBe(RESOLUTION);
     });
   });
 });

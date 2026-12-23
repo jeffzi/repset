@@ -18,6 +18,9 @@
  *   allocates it after the collection, sized to the sample count.
  * - Warmup count: in calibrated scenarios, repset's grows from 1 call. The baseline warms up at the
  *   final count from the start.
+ * - Loop warmup: in calibrated scenarios on Node, repset runs its timing loop for 100 ms between the
+ *   collection and the timing attempt. The baseline goes straight from its collection to its timed
+ *   samples.
  * - Timed function: repset calls `sharedStateSample` once per sample and keeps `fn`'s return value.
  *   The baseline calls `timeBare` once. Under Node and Bun both its loops stay inline there. In a
  *   Chromium page it calls its own sample function once per sample, as repset does: with both

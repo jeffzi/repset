@@ -6,6 +6,9 @@
  * rules (tear down every state left alive, keep the first thrown value) live here, in their
  * caller, so a `try` never reaches the compile of a sampling loop.
  *
+ * What depends on the runtime is decided here too, since the samplers read none: on Node alone, the
+ * body of a shared-state case at a calibrated count gets a loop warmup.
+ *
  * The module reads no Node builtin, so it loads in a browser page; `bun:jsc` is imported only
  * under Bun.
  *
@@ -21,13 +24,13 @@ import {
   CalibrationError,
   holdInFlight,
   type InFlight,
+  type PerCallSampling,
   releaseInFlight,
   samplePerCall,
   sampleSharedState,
   type SamplerResult,
   type Sampling,
   type SharedStateSampling,
-  type TimedMinimums,
 } from "./sampler.js";
 
 const TRANSITIONS_PER_PASS = 2000;
@@ -90,6 +93,9 @@ export const DEFAULT_MIN_TIME = 1000;
 
 /** The fewest timed samples the body runs when `minSamples` is absent. */
 export const DEFAULT_MIN_SAMPLES = 64;
+
+/** The loop warmup, in milliseconds, a shared-state body gets on Node when the caller gave none. */
+const NODE_LOOP_WARMUP_MS = 100;
 
 // ---------------------------------------------------------------------------
 // Types and errors
@@ -208,8 +214,11 @@ export class MeasureError extends Error {
   }
 }
 
-/** What the body's sampler is handed: the empty run's sampling plus `minTime` and `minSamples`. */
-interface BodySampling extends Sampling, TimedMinimums {}
+/**
+ * What the body's sampler is handed: the empty run's sampling plus `minTime` and `minSamples`, and the
+ * options only one of the two samplers reads.
+ */
+interface BodySampling extends SharedStateSampling, PerCallSampling {}
 
 // ---------------------------------------------------------------------------
 // Measurement
@@ -247,9 +256,13 @@ export async function readiedCollector<State>(benchmark: Case<State>): Promise<C
  * Runs the body of its kind under the collection observer, which counts the collections that land
  * inside the kept timing attempt.
  *
+ * On Node, a shared-state body at a calibrated count gets a loop warmup of {@link NODE_LOOP_WARMUP_MS}
+ * ms unless the caller gave a `loopWarmupMs`, 0 included; on Bun and in Chromium it gets none unless
+ * the caller gave one.
+ *
  * @param benchmark - The body's case.
  * @param sampling - The clock, its resolution, the forced collection, the fixed count if one was
- *   given, and the timing minimums.
+ *   given, the timing minimums, and the lengths of the warmups, each with a default when absent.
  * @param timing - Receives the bounds of the body's kept timing attempt.
  * @returns What the body's sampler returned, and the collections seen during timing, `undefined`
  *   where the runtime offers no observer.
@@ -261,11 +274,13 @@ export async function observedBodyRun<State>(
   sampling: BodySampling,
   timing: TimingWindow,
 ): Promise<{ readonly run: SamplerResult; readonly gcDuringTiming: GcDuringTiming | undefined }> {
+  const loopWarmupMs =
+    sampling.loopWarmupMs ?? (runningRuntime() === "node" ? NODE_LOOP_WARMUP_MS : 0);
   const observer = observeCollections();
   try {
     const run =
       benchmark.kind === "sharedState"
-        ? measureSharedState(benchmark, sampling, timing)
+        ? measureSharedState(benchmark, { ...sampling, loopWarmupMs }, timing)
         : measurePerCall(benchmark, sampling, timing);
     const gcDuringTiming = observer === undefined ? undefined : await observer.during(timing);
     return { run, gcDuringTiming };
@@ -303,8 +318,9 @@ export async function observedBodyRun<State>(
  *   during that cleanup is attached to the error as its `teardownError`, and a per-call state whose
  *   teardown threw is not torn down again.
  * @throws MeasureError in phase `calibration` when warmup's or a grown count would pass the cap (the
- *   body's or the empty run's warmup count, or a count grown after a discarded body run), or when a
- *   sharedState body's third timing attempt is discarded too, naming the count a fourth would need.
+ *   body's or the empty run's warmup count, or a count grown in the body's loop warmup or after a
+ *   discarded body run), or when a sharedState body's third timing attempt is discarded too, naming
+ *   the count a fourth would need.
  * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
  *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
  *   naming both medians; on a shared-state run at a calibrated count on Node or in Chromium, when
@@ -328,7 +344,6 @@ export async function measure<State>(
     callsPerSample: options.callsPerSample,
     collect: () => {
       collectGarbage(gc);
-      timing.startMs = performance.now();
     },
   };
 
@@ -565,9 +580,10 @@ export function withCaseState<State, Result>(
  *
  * @param benchmark - The benchmark.
  * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, the
- *   `minTime` and `minSamples` the timing attempts must pass, and the growth of a calibrating count.
- * @param timing - Receives the end of each timing attempt's samples, before the sampler checks the
- *   run; the forced GC before each run records their start.
+ *   `minTime` and `minSamples` the timing attempts must pass, the growth of a calibrating count, and
+ *   the loop warmup's length.
+ * @param timing - Receives the start of each timing attempt's samples, after the forced GC and any
+ *   loop warmup, and their end, before the sampler checks the run.
  * @returns What the body's sampler returned.
  * @throws MeasureError in phase `setup` when `setup` throws, before anything else runs.
  * @throws MeasureError in phase `setup` when `setup` returns a thenable or a value whose `then` read
@@ -590,6 +606,9 @@ export function measureSharedState<State>(
       ...sampling,
       fn: benchmark.fn,
       state,
+      beforeTiming: () => {
+        timing.startMs = performance.now();
+      },
       afterTiming: () => {
         timing.endMs = performance.now();
       },
@@ -603,9 +622,9 @@ export function measureSharedState<State>(
  * first call of each is checked: the sampled calls reach the sampler unchanged.
  *
  * @param benchmark - The benchmark.
- * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, and
- *   the `minTime` and `minSamples` the timing attempts must pass.
- * @param timing - Receives the end of the timed samples; the forced GC records their start.
+ * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, the
+ *   `minTime` and `minSamples` the timing attempt must pass, and warmup's floor of wall time.
+ * @param timing - Receives the start of the timed samples, right after the forced GC, and their end.
  * @returns What the body's sampler returned.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
  *   call returns a thenable or a value whose `then` read throws, `calibration` when the sampler
@@ -616,7 +635,7 @@ export function measureSharedState<State>(
  */
 export function measurePerCall<State>(
   benchmark: Case<State>,
-  sampling: BodySampling,
+  sampling: PerCallSampling,
   timing: TimingWindow,
 ): SamplerResult {
   const { setup, fn, teardown: caseTeardown } = benchmark;
@@ -643,7 +662,17 @@ export function measurePerCall<State>(
     const returned: unknown = trackedTeardown(firstState);
     releaseInFlight(inFlight);
     requireSynchronous(returned, "teardown");
-    const run = samplePerCall({ ...sampling, setup, fn, teardown: trackedTeardown, inFlight });
+    const run = samplePerCall({
+      ...sampling,
+      collect: () => {
+        sampling.collect();
+        timing.startMs = performance.now();
+      },
+      setup,
+      fn,
+      teardown: trackedTeardown,
+      inFlight,
+    });
     timing.endMs = performance.now();
     return run;
   } catch (error) {

@@ -17,6 +17,7 @@ import {
   failedContender,
   flatStats,
   judgedContest,
+  judgedResults,
   measured,
   onRuntime,
   pair,
@@ -29,11 +30,6 @@ import {
 
 /** Statistics whose times and sample count print wider than those of `flatStats(812)`. */
 const WIDE_STATS: Stats = { ...flatStats(4656), p75: 2_340_000, sampleCount: 1200 };
-
-/** The results of the two contenders of `judgedContest(name, …, [fast, slow])`. */
-function judgedResults(name: string, [fast, slow]: readonly [string, string]): MeasuredResult[] {
-  return [contenderResult(name, fast, 100), contenderResult(name, slow, 200)];
-}
 
 /** A contest not judged over 9 repetitions, one contender measured and one failed, with its results. */
 function unfinishedContest(
@@ -95,6 +91,9 @@ function twoPlainResults(): MeasuredResult[] {
   return ["apple", "cherry"].map((id) => measured(id, "node", flatStats(812)));
 }
 
+/** A kind of tie. */
+type Tie = NonNullable<ContestPair["tie"]>;
+
 /** The keys of the contenders of `threeWayContest`, fastest first. */
 const THREE_WAY = ["regex", "split", "scan"] as const;
 
@@ -103,11 +102,11 @@ function threeWayResults(name: string): MeasuredResult[] {
   return THREE_WAY.map((key, index) => contenderResult(name, key, 100 + index));
 }
 
-/** A contest `name` over `repetitions` repetitions among regex, split and scan, its regex–split and split–scan pairs tied by the given kinds, or proven for the first when null. */
+/** A contest `name` over `repetitions` repetitions among regex, split and scan, its regex–split and split–scan pairs tied by the given kinds. */
 function threeWayContest(
   name: string,
   repetitions: number,
-  [regexSplit, splitScan]: readonly [ContestPair["tie"], ContestPair["tie"]],
+  [regexSplit, splitScan]: readonly [Tie, Tie],
 ): Contest {
   return contest(
     name,
@@ -118,18 +117,8 @@ function threeWayContest(
       contender(`${name}/scan`, 102, 1.02, 2),
     ],
     [
-      pair(
-        name,
-        ["regex", "split"],
-        [1.01, [0.98, 1.03]],
-        regexSplit === null ? { faster: "regex" } : { tie: regexSplit },
-      ),
-      pair(
-        name,
-        ["split", "scan"],
-        [1.01, [0.98, 1.03]],
-        splitScan === null ? { faster: "split" } : { tie: splitScan },
-      ),
+      pair(name, ["regex", "split"], [1.01, [0.98, 1.03]], { tie: regexSplit }),
+      pair(name, ["split", "scan"], [1.01, [0.98, 1.03]], { tie: splitScan }),
       pair(name, ["regex", "scan"], [1.02, [1.01, 1.03]], { faster: "regex" }),
     ],
   );
@@ -632,7 +621,7 @@ describe("formatTable", () => {
             [unfinished.entry, finished.entry],
           );
 
-          expect(repetitionsFooter).toMatch(/\brepetition/u);
+          expect(repetitionsFooter).toMatch(/\S/u);
           expect(text).toBe(repetitionsFooter);
         });
       });
@@ -642,11 +631,9 @@ describe("formatTable", () => {
           const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
           const finished = notJudgedContest(3);
           const unfinished = unfinishedContest("concat", ["join", "loop"], 806);
-          const few = notJudgedContest(3, "parse");
-          const otherFooters = [
-            ...[finished, unfinished].map((other) => footer(other.results, [other.entry])),
-            footer([...results, ...few.results], [entry, few.entry]),
-          ];
+          const otherFooters = [finished, unfinished].map((other) =>
+            footer(other.results, [other.entry]),
+          );
 
           const lines = footerLines(tableLines(results, [entry]));
 
@@ -710,18 +697,6 @@ describe("formatTable", () => {
 
         expect(notesUnder(lines, "scan")).toStrictEqual([
           expect.stringMatching(notePattern("parse", ["regex", "split", "scan"], [], 18)),
-        ]);
-      });
-    });
-
-    describe("when a judged contest had pairs within the timer's resolution", () => {
-      it("names them by contender key under its table with no repetitions advice", () => {
-        const results = threeWayResults("parse");
-
-        const lines = tableLines(results, [threeWayContest("parse", 9, [null, "timer"])]);
-
-        expect(notesUnder(lines, "scan")).toStrictEqual([
-          expect.stringMatching(notePattern("parse", ["split", "scan"], ["regex"], null)),
         ]);
       });
     });

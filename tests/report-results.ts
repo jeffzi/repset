@@ -347,6 +347,20 @@ export function judgedContest(
   );
 }
 
+/** The results of the two contenders of `judgedContest(name, …, [fast, slow])`, each reading the memory `memories` gives it. */
+export function judgedResults(
+  name: string,
+  [fast, slow]: readonly [string, string],
+  {
+    memories = [null, null],
+  }: { memories?: readonly [HeadlineMemory | null, HeadlineMemory | null] } = {},
+): MeasuredResult[] {
+  return [
+    contenderResult(name, fast, 100, { memory: memories[0] }),
+    contenderResult(name, slow, 200, { memory: memories[1] }),
+  ];
+}
+
 /** `entry` as it would read on Bun. */
 export function onBun(entry: Contest): Contest {
   return { ...entry, runtime: runtimeOf("bun") };

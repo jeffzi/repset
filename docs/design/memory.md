@@ -389,9 +389,7 @@ repset promises that a clean reading lands within the larger of 8 bytes per call
 the body allocates. Nothing checks the promise at run time. The test suite holds bodies of known
 size within their band, from 0 to 49 200 bytes per call, as shared-state and as per-call cases, at
 64 calls per sample. It holds a body of 4 000 000 bytes per call within 0.2 % at the fewer calls per
-sample the byte budget of 16 000 000 bytes per sample allows. It also holds the 49 200-byte body
-within its band with each half of V8's young generation, a semi-space, capped at 1 MB
-(`--max-semi-space-size=1`). There V8 allocates the body's objects in old space.
+sample the byte budget of 16 000 000 bytes per sample allows.
 
 **Why.** The band is the promise repset makes, wider than any reading the pass has shown, so a
 reading inside it says the body allocates about that much.

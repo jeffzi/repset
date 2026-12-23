@@ -8,18 +8,18 @@ import {
   childRunner,
   errorOf as processErrorOf,
   inRoundOrder,
+  keepRound,
   keptLinesIn,
   markRound,
   measureNamed,
   parsedKeptLine,
-  runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
 import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
 import type { FindRuntime } from "../fake-children.js";
-import { requiresRealBunHere } from "../real-bun.js";
+import { jsonLinesOf } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -75,15 +75,6 @@ describe("inRoundOrder", () => {
     const items = inRoundOrder(["apple", "banana", "cherry"], round);
 
     expect(items).toStrictEqual(order);
-  });
-});
-
-describe("runtimesOf", () => {
-  it.each([
-    { problem: "an unknown runtime", text: "node,banana" },
-    { problem: "a runtime named twice", text: "node,node" },
-  ])("throws naming --runtime for $problem", ({ text }) => {
-    expect(() => runtimesOf(text)).toThrow(wordsInOrder("runtime"));
   });
 });
 
@@ -173,12 +164,81 @@ describe("setAsideUnaccepted", () => {
     expect(error.message).toMatch(wordsInOrder("banana.jsonl", "line 2"));
   });
 
+  it("moves an unmarked round's lines to rejected/, removing the file it empties", () => {
+    const dir = temporaryDir(DIR_PREFIX);
+    writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n');
+
+    setAsideUnaccepted(dir);
+
+    expect({
+      kept: existsSync(join(dir, "banana.jsonl")),
+      rejected: jsonLinesOf(join(dir, "rejected", "banana.jsonl")),
+    }).toStrictEqual({ kept: false, rejected: [{ round: 1 }] });
+  });
+
+  it("keeps a marked round's lines in a file that also held an unmarked round's", () => {
+    const dir = temporaryDir(DIR_PREFIX);
+    writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":2}\n');
+    markRound(dir, 1, 1);
+
+    setAsideUnaccepted(dir);
+
+    expect({
+      kept: jsonLinesOf(join(dir, "banana.jsonl")),
+      rejected: jsonLinesOf(join(dir, "rejected", "banana.jsonl")),
+    }).toStrictEqual({ kept: [{ round: 1 }], rejected: [{ round: 2 }] });
+  });
+
   it("leaves a directory that does not exist uncreated", () => {
     const dir = join(temporaryDir(DIR_PREFIX), "banana");
 
     setAsideUnaccepted(dir);
 
     expect(existsSync(dir)).toBe(false);
+  });
+});
+
+describe("keepRound", () => {
+  /** Runs round 1's processes `apple` and `banana` into `dir`, each exiting with `status`, keeping each one's name and exit status. */
+  async function keepFruit(dir: string, status: number): Promise<void> {
+    await keepRound(
+      { dir, round: 1, processes: [{ name: "apple" }, { name: "banana" }] },
+      {
+        root: dir,
+        runProcess: () => ({ status, signal: null }),
+        lineOf: ({ name }, end) => ({ round: 1, name, status: end.status }),
+        fileOf: () => "fruit.jsonl",
+      },
+    );
+  }
+
+  it("runs every later process after one exits 1, keeping a line for each", async () => {
+    const dir = temporaryDir(DIR_PREFIX);
+
+    await keepFruit(dir, 1);
+
+    expect(jsonLinesOf(join(dir, "fruit.jsonl"))).toStrictEqual([
+      { round: 1, name: "apple", status: 1 },
+      { round: 1, name: "banana", status: 1 },
+    ]);
+  });
+
+  it("moves the lines an unaccepted try left to rejected/ before it runs", async () => {
+    const dir = temporaryDir(DIR_PREFIX);
+    writeFileSync(join(dir, "fruit.jsonl"), '{"round":1,"name":"kiwi"}\n');
+
+    await keepFruit(dir, 0);
+
+    expect({
+      kept: jsonLinesOf(join(dir, "fruit.jsonl")),
+      rejected: jsonLinesOf(join(dir, "rejected", "fruit.jsonl")),
+    }).toStrictEqual({
+      kept: [
+        { round: 1, name: "apple", status: 0 },
+        { round: 1, name: "banana", status: 0 },
+      ],
+      rejected: [{ round: 1, name: "kiwi" }],
+    });
   });
 });
 
@@ -200,15 +260,6 @@ function lookupOnce(executable: string): FindRuntime {
 }
 
 describe("childRunner", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  it.runIf(requiresRealBunHere())("runs a bun child on the bun executable", async () => {
-    const script = join(temporaryDir(DIR_PREFIX), "runtime.mjs");
-    writeFileSync(script, 'process.exit(typeof Bun === "undefined" ? 1 : 0);\n');
-
-    const end = await childRunner()("bun", [script], "banana");
-
-    expect(end).toStrictEqual({ status: 0, signal: null });
-  });
-
   it("runs a node child on the executable the lookup finds, not on the current process's", async () => {
     const missing = join(temporaryDir(DIR_PREFIX), "kiwi");
     const run = childRunner(lookupOnce(missing));

@@ -72,20 +72,24 @@ describe("repsetReading", () => {
   });
 
   describe("when the run exited 1", () => {
-    it("names the case's phase and message when the report holds a failed result", () => {
-      const path = reportFile(reportOf([failed("kiwi", "setup", "banana split")]));
+    describe("when the report holds a failed result", () => {
+      it("names the case's phase and message", () => {
+        const path = reportFile(reportOf([failed("kiwi", "setup", "banana split")]));
 
-      const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
+        const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
 
-      expect(error.message).toMatch(wordsInOrder("kiwi", "setup", "banana split"));
+        expect(error.message).toMatch(wordsInOrder("kiwi", "setup", "banana split"));
+      });
     });
 
-    it("says how the command ended when it left no report", () => {
-      const path = join(temporaryDir("repset-run-"), "missing.json");
+    describe("when the command left no report", () => {
+      it("says how the command ended", () => {
+        const path = join(temporaryDir("repset-run-"), "missing.json");
 
-      const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
+        const error = errorOf(() => repsetReading("kiwi", EXITED_1, path, acceptAll));
 
-      expect(error.message).toMatch(wordsInOrder("kiwi", 1));
+        expect(error.message).toMatch(wordsInOrder("kiwi", 1));
+      });
     });
   });
 
@@ -102,34 +106,40 @@ describe("repsetReading", () => {
   });
 
   describe("when the run exited 0", () => {
-    it.each([
+    describe.each([
       { holding: "no result", results: [] },
       {
         holding: "two results",
         results: [measured("kiwi", "node", flatStats(1)), measured("fig", "node", flatStats(1))],
       },
-    ])("throws naming the count when the report holds $holding", ({ results }) => {
-      const path = reportFile(reportOf(results));
+    ])("when the report holds $holding", ({ results }) => {
+      it("throws naming the count", () => {
+        const path = reportFile(reportOf(results));
 
-      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
+        const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
 
-      expect(error.message).toMatch(wordsInOrder("kiwi", String(results.length)));
+        expect(error.message).toMatch(wordsInOrder("kiwi", String(results.length)));
+      });
     });
 
-    it("names the case's phase and message when its one result failed", () => {
-      const path = reportFile(reportOf([failed("kiwi", "fn", "banana split")]));
+    describe("when its one result failed", () => {
+      it("names the case's phase and message", () => {
+        const path = reportFile(reportOf([failed("kiwi", "fn", "banana split")]));
 
-      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
+        const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
 
-      expect(error.message).toMatch(wordsInOrder("kiwi", "fn", "banana split"));
+        expect(error.message).toMatch(wordsInOrder("kiwi", "fn", "banana split"));
+      });
     });
 
-    it("throws naming the case when its one result holds no time", () => {
-      const path = reportFile(reportOf([measured("kiwi", "node", null)]));
+    describe("when its one result holds no time", () => {
+      it("throws naming the case", () => {
+        const path = reportFile(reportOf([measured("kiwi", "node", null)]));
 
-      const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
+        const error = errorOf(() => repsetReading("kiwi", EXITED_0, path, acceptAll));
 
-      expect(error.message).toMatch(/\bkiwi\b/u);
+        expect(error.message).toMatch(/\bkiwi\b/u);
+      });
     });
   });
 });

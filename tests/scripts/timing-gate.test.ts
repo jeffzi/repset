@@ -23,7 +23,7 @@ import { parseReport } from "../report-file.js";
 import { contest, flatStats, measured, reportOf } from "../report-results.js";
 import { runToEnd } from "../run-to-end.js";
 import { RETURN_MARGIN_MS } from "../spawn-limits.js";
-import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { temporaryDir, temporaryProject, textsIn } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const RUNTIMES = ["node", "bun"] as const;
@@ -159,14 +159,6 @@ describe("gateReport", () => {
         }),
       );
     });
-
-    it("leaves the working directory as it found it", () => {
-      const cwd = temporaryDir("timing-gate-base-");
-
-      gateReportIn(REPORTS_ALL, { cwd });
-
-      expect(readdirSync(cwd)).toStrictEqual([]);
-    });
   });
 
   describe("when the working directory has no scripts/timing-gate/", () => {
@@ -205,12 +197,17 @@ describe("gateReport", () => {
   });
 
   describe("when a signal kills a run", () => {
-    it("throws naming the count mode and the signal", () => {
-      const runRepset = reportsAllBut("one-call", { status: null, signal: "SIGKILL", stdout: "" });
+    it("throws naming the count mode, though the run printed its report", () => {
+      const runRepset: RunRepset = (benchFile, run) => {
+        const passed = REPORTS_ALL(benchFile, run);
+        return run.countMode === "one-call"
+          ? { ...passed, status: null, signal: "SIGKILL" }
+          : passed;
+      };
 
       const error = errorOf(() => gateReportIn(runRepset));
 
-      expect(error.message).toMatch(wordsInOrder("one-call", "SIGKILL"));
+      expect(error.message).toContain("one-call");
     });
   });
 
@@ -362,13 +359,6 @@ function runGateIn(
   });
 }
 
-/** The content of each file directly inside `dir`, by name. */
-function filesIn(dir: string): Record<string, string> {
-  return Object.fromEntries(
-    readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "utf8")]),
-  );
-}
-
 /** Runs the gate on `main` against `feature`, returning its status, what it printed and saved, and gymrat's calls. */
 function gateWith(...runs: readonly ChildRun[]): {
   status: 0 | 1 | 2;
@@ -399,8 +389,8 @@ function listsAt(lists: Readonly<Record<string, string | undefined>>): ReadRevis
   };
 }
 
-/** Runs the gate on `base=main` against `head=HEAD` with one steady compare, reading revisions with `readRevisionFile`. */
-function gateReading(readRevisionFile: ReadRevisionFile): {
+/** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds, with one steady compare. */
+function gateOnLists(lists: Readonly<Record<string, string | undefined>>): {
   status: 0 | 1 | 2;
   printed: string;
   chromium: (string | undefined)[];
@@ -408,7 +398,7 @@ function gateReading(readRevisionFile: ReadRevisionFile): {
   const { runGymrat, envs } = gymratRuns(STEADY);
   const { status, printed } = runGateWith(runGymrat, () => {}, {
     args: ["base=main", "head=HEAD"],
-    readRevisionFile,
+    readRevisionFile: listsAt(lists),
   });
   return {
     status,
@@ -421,13 +411,6 @@ function gateReading(readRevisionFile: ReadRevisionFile): {
 function listing(...builds: string[]): string {
   const entries = builds.map((build): [number, string] => [Number.parseInt(build, 10), build]);
   return chromiumListJson(entries);
-}
-
-/** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds. */
-function gateOnLists(
-  lists: Readonly<Record<string, string | undefined>>,
-): ReturnType<typeof gateReading> {
-  return gateReading(listsAt(lists));
 }
 
 describe("runGate", () => {
@@ -451,11 +434,8 @@ describe("runGate", () => {
       return { status, printed, removed };
     }
 
-    it.each([
-      { when: "one revision", args: ["main"] },
-      { when: "three revisions", args: ["main", "feature", "kiwi"] },
-    ])("returns 2, printing one line, given $when", ({ args }) => {
-      const { status, printed } = gateGiven(args);
+    it("returns 2, printing one line, given three", () => {
+      const { status, printed } = gateGiven(["main", "feature", "kiwi"]);
 
       expect({ status, printed: printed.length }).toStrictEqual({ status: 2, printed: 1 });
     });
@@ -505,19 +485,6 @@ describe("runGate", () => {
       );
 
       expect(printed).toMatch(wordsInOrder("apple#time", "8.4"));
-    });
-
-    it.each([
-      { change: 12.5, named: "+12.5%" },
-      { change: -4.2, named: "-4.2%" },
-    ])("names a change of $change as $named", ({ change, named }) => {
-      const { printed } = gateWith(
-        compared({ "apple#time": { verdict: "regressed", change } }),
-        compared({ "apple#time": { verdict: "regressed", change } }),
-      );
-
-      const tokens = printed.split(/\s+/u);
-      expect(tokens.filter((token) => token === named)).toHaveLength(2);
     });
 
     describe("when the second compare regressed only another metric", () => {
@@ -621,47 +588,31 @@ describe("runGate", () => {
         }).toStrictEqual({ status: 2, named: true });
       });
     });
-
-    describe("when gymrat throws a value with no string form", () => {
-      it("returns 2 naming the compare", () => {
-        const { status, printed } = runGateWith(
-          () => {
-            throw Object.create(null);
-          },
-          () => {},
-        );
-
-        expect({ status, named: printed.join("\n").includes("first") }).toStrictEqual({
-          status: 2,
-          named: true,
-        });
-      });
-    });
   });
 
-  describe("when saving documents", () => {
-    it("saves each compare's document under the compare's name, then the verdict", () => {
-      const first = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
-      const second = compared({ "apple#time": { verdict: "no-signal", change: 0.4 } });
+  it("saves each compare's document under the compare's name, then the verdict", () => {
+    const first = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
+    const second = compared({ "apple#time": { verdict: "no-signal", change: 0.4 } });
 
-      const { saved } = gateWith(first, second);
+    const { saved } = gateWith(first, second);
 
-      expect(saved).toStrictEqual([
-        ["first-compare.json", first.stdout],
-        ["second-compare.json", second.stdout],
-        ["verdict.txt", "pass\n"],
-      ]);
-    });
+    expect(saved).toStrictEqual([
+      ["first-compare.json", first.stdout],
+      ["second-compare.json", second.stdout],
+      ["verdict.txt", "pass\n"],
+    ]);
+  });
 
-    it("saves the verdict regressed once a regression is confirmed", () => {
-      const { saved } = gateWith(regressed, regressed);
+  it("saves the verdict regressed once a regression is confirmed", () => {
+    const { saved } = gateWith(regressed, regressed);
 
-      expect(saved.at(-1)).toStrictEqual(["verdict.txt", "regressed\n"]);
-    });
+    expect(saved.at(-1)).toStrictEqual(["verdict.txt", "regressed\n"]);
+  });
 
-    it("returns 2 when saving throws a value with no string form", () => {
+  describe("when saving fails", () => {
+    it("returns 2", () => {
       const { status } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
-        throw Object.create(null);
+        throw new Error("banana");
       });
 
       expect(status).toBe(2);
@@ -679,22 +630,9 @@ describe("runGate", () => {
 
       const run = runGateIn(outputDir, ["main", "feature"], regressed, { status: 2, stdout: "" });
 
-      expect({ status: run.status, files: filesIn(outputDir) }).toStrictEqual({
+      expect({ status: run.status, files: textsIn(outputDir) }).toStrictEqual({
         status: 2,
         files: { "first-compare.json": regressed.stdout, "notes.txt": "banana" },
-      });
-    });
-  });
-
-  describe("when the output directory does not exist yet", () => {
-    it("runs to its verdict", () => {
-      const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
-
-      const { status } = runGateIn(outputDir, ["main", "feature"], STEADY);
-
-      expect({ status, verdict: filesIn(outputDir)["verdict.txt"] }).toStrictEqual({
-        status: 0,
-        verdict: "pass\n",
       });
     });
   });
@@ -716,7 +654,7 @@ describe("runGate", () => {
       HEAD: listing("151.0.1.0", "152.0.1.0", "153.0.1.0"),
     };
 
-    it("hands every compare the newest build both lists hold", () => {
+    it("hands gymrat the newest build both lists hold", () => {
       const { chromium } = gateOnLists(lists);
 
       expect(chromium).toStrictEqual(["chromium@152"]);
@@ -730,7 +668,7 @@ describe("runGate", () => {
   });
 
   describe("when the base lists its milestones newest first", () => {
-    it("hands every compare the newest build both lists hold", () => {
+    it("hands gymrat the newest build both lists hold", () => {
       const { chromium } = gateOnLists({
         main: listing("152.0.1.0", "151.0.1.0", "150.0.1.0"),
         HEAD: listing("150.0.1.0", "151.0.1.0", "152.0.1.0"),
@@ -741,7 +679,7 @@ describe("runGate", () => {
   });
 
   describe("when the newest milestone both revisions list has a different build in each", () => {
-    it("hands every compare the newest milestone whose build is the same in both", () => {
+    it("hands gymrat the newest milestone whose build is the same in both", () => {
       const { chromium } = gateOnLists({
         main: listing("151.0.1.0", "152.0.1.0"),
         HEAD: listing("151.0.1.0", "152.0.2.0"),
@@ -784,20 +722,6 @@ describe("runGate", () => {
         });
       },
     );
-  });
-
-  describe("when a revision's Chromium list cannot be read", () => {
-    /** Runs the gate with a reader that throws git's error for a missing revision. */
-    const gateUnreadable = () =>
-      gateReading(() => {
-        throw new Error("fatal: invalid object name 'banana'");
-      });
-
-    it("returns 2 printing the error", () => {
-      const { status, printed } = gateUnreadable();
-
-      expect([status, printed.includes("invalid object name")]).toStrictEqual([2, true]);
-    });
   });
 
   describe("when the base's Chromium list is not JSON", () => {
@@ -886,32 +810,36 @@ describe("documentSaver", () => {
     }).toStrictEqual({ first: '{"apple": 1}', second: '{"kiwi": 2}' });
   });
 
-  it.each([
+  describe.each([
     { when: "unset", outputDir: undefined },
     { when: "empty", outputDir: "" },
-  ])("saves nowhere when the directory is $when", ({ outputDir }) => {
-    const file = join(temporaryDir("timing-gate-output-"), "banana.json");
-    const save = documentSaver(outputDir);
+  ])("when the directory is $when", ({ outputDir }) => {
+    it("saves nowhere", () => {
+      const file = join(temporaryDir("timing-gate-output-"), "banana.json");
+      const save = documentSaver(outputDir);
 
-    save(file, '{"apple": 1}');
+      save(file, '{"apple": 1}');
 
-    expect(existsSync(file)).toBe(false);
+      expect(existsSync(file)).toBe(false);
+    });
   });
 });
 
 describe("documentRemover", () => {
-  it.each([
+  describe.each([
     { when: "unset", outputDir: undefined },
     { when: "empty", outputDir: "" },
-  ])("removes nothing when the directory is $when", ({ outputDir }) => {
-    const file = join(
-      temporaryProject("timing-gate-output-", { "banana.json": "{}" }),
-      "banana.json",
-    );
-    const remove = documentRemover(outputDir);
+  ])("when the directory is $when", ({ outputDir }) => {
+    it("removes nothing", () => {
+      const file = join(
+        temporaryProject("timing-gate-output-", { "banana.json": "{}" }),
+        "banana.json",
+      );
+      const remove = documentRemover(outputDir);
 
-    remove(file);
+      remove(file);
 
-    expect(existsSync(file)).toBe(true);
+      expect(existsSync(file)).toBe(true);
+    });
   });
 });

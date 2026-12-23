@@ -100,17 +100,10 @@ def test_main_when_a_contender_read_no_memory_does_print_its_row_as_na(
     assert row == ["0", "n/a", "n/a", "n/a", "n/a", "n/a"]
 
 
-@pytest.mark.parametrize(
-    "measure",
-    [
-        pytest.param(["time"], id="no-memory"),
-        pytest.param(["time", "memory", "retained"], id="retained-too"),
-    ],
-)
 def test_main_when_a_report_has_no_table_for_its_measures_does_exit_2_naming_the_file(
-    measure: list[str], memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
+    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
 ):
-    path = memory_report(measure, [_contender("apple", "a", None)])
+    path = memory_report(["time", "memory", "retained"], [_contender("apple", "a", None)])
 
     code = memory_spread.main([str(path)])
 

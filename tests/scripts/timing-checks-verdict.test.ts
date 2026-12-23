@@ -112,4 +112,25 @@ describe("judgeScenario", () => {
       expect(verdict.passed).toBe(true);
     });
   });
+
+  describe("when the confirmation round's medians tie while most pairs differ in the first round's direction", () => {
+    it("fails", async () => {
+      // Both medians are 1500, since only the two middle pairs tie.
+      const baseline = [
+        ...Array.from({ length: 5 }, () => 1000),
+        1500,
+        1500,
+        ...Array.from({ length: 5 }, () => 2000),
+      ];
+      const tiedMedians: Pairs = {
+        baseline,
+        repset: baseline.map((median) => (median === 1500 ? median : median + 100)),
+        perCallResolutions: baseline.map(() => 4),
+      };
+
+      const verdict = await judgeScenario(REPSET_HIGHER, async () => tiedMedians);
+
+      expect(verdict.passed).toBe(false);
+    });
+  });
 });

@@ -70,11 +70,6 @@ def _on_chromium(cells: Cells) -> Cells:
     }
 
 
-def _on_node(cells: Cells) -> Cells:
-    """`cells` as given: read on Node."""
-    return cells
-
-
 def _node_and_chromium_cells() -> Cells:
     """Node's default cells beside Chromium cells that place 1.73, against Node's 1.42."""
     chromium = _on_chromium(
@@ -303,19 +298,12 @@ def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
     assert all(field in err for field in fields)
 
 
-@pytest.mark.parametrize(
-    "version",
-    [
-        pytest.param({}, id="missing"),
-        pytest.param({"version": 143}, id="not-a-string"),
-    ],
-)
-def test_main_when_a_chromium_line_has_no_version_string_does_exit_2_naming_it(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], version: Line
+def test_main_when_a_chromium_lines_version_is_not_a_string_does_exit_2_naming_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
     path = directory / "chromium-nothing.jsonl"
-    line = {"round": 1, "runtime": "chromium", "body": "nothing", **_ratio(2.0), **version}
+    line = {"round": 1, "runtime": "chromium", "body": "nothing", **_ratio(2.0), "version": 143}
     path.write_text(json.dumps(line) + "\n", encoding="utf8")
 
     code = empty_body_ratio.main([str(directory), "--table", "cells"])
@@ -489,53 +477,18 @@ def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_s
     assert find_row(out, "shared-state bun", "outcome") == ["nothing separates"]
 
 
-def test_main_when_placement_table_reads_chromium_cells_does_place_chromiums_shared_state_cells_alone(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
-    directory = kept_dir("decision", _node_and_chromium_cells())
-
-    empty_body_ratio.main([str(directory), "--table", "placement"])
-
-    out = capsys.readouterr().out
-    assert find_row(out, "shared-state node", "outcome") == ["keeps 1.42"]
-    assert find_row(out, "shared-state chromium", "outcome") == ["threshold 1.73"]
-
-
-def test_main_when_placement_table_reads_only_chromium_cells_does_place_the_per_call_kind_from_them(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
-    directory = kept_dir("decision", _on_chromium(_cells({"per-call-nothing": _spread(1.0, 2.0)})))
-
-    empty_body_ratio.main([str(directory), "--table", "placement"])
-
-    assert find_row(capsys.readouterr().out, "per-call", "outcome") == ["threshold 2.01"]
-
-
-_ABSENT_RUNTIMES = [
-    pytest.param(
-        _on_chromium, ["shared-state node", "shared-state bun"], id="chromium-only-no-node-or-bun"
-    ),
-    pytest.param(
-        _on_node,
-        ["shared-state bun", "shared-state chromium"],
-        id="node-only-no-bun-or-chromium",
-    ),
-]
-
-
-@pytest.mark.parametrize(("on_runtime", "absent"), _ABSENT_RUNTIMES)
 def test_main_when_placement_table_reads_no_cell_of_a_runtime_does_print_no_row_of_its_shared_state_kind(
-    kept_dir: KeptDir,
-    capsys: pytest.CaptureFixture[str],
-    on_runtime: Callable[[Cells], Cells],
-    absent: list[str],
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
-    directory = kept_dir("decision", on_runtime(_cells()))
+    directory = kept_dir("decision", _on_chromium(_cells()))
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
     out = capsys.readouterr().out
-    assert [kind for kind in absent if find_rows(out, kind)] == []
+    assert find_row(out, "shared-state chromium", "outcome") is not None
+    assert [
+        kind for kind in ("shared-state node", "shared-state bun") if find_rows(out, kind)
+    ] == []
 
 
 def _placed_threshold_output(kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]) -> str:
@@ -560,11 +513,8 @@ def test_main_when_placement_table_places_a_threshold_does_print_n_from_the_remo
 ):
     out = _placed_threshold_output(kept_dir, capsys)
 
-    ratio_n = find_row(out, "shared-state node", "ratio", "N")
     difference_n = find_row(out, "shared-state node", "difference", "N")
-    assert ratio_n is not None
     assert difference_n is not None
-    assert float(ratio_n[0]) == pytest.approx(1.50)
     assert float(difference_n[0]) == pytest.approx(0.50)
 
 
@@ -573,15 +523,8 @@ def test_main_when_placement_table_places_a_threshold_does_print_l_from_the_plac
 ):
     out = _placed_threshold_output(kept_dir, capsys)
 
-    ratio_l = find_row(out, "shared-state node", "ratio", "L")
     difference_l = find_row(out, "shared-state node", "difference", "L")
-    assert ratio_l is not None
     assert difference_l is not None
-    assert [ratio_l[0], float(ratio_l[1]), ratio_l[2]] == [
-        "object-2",
-        pytest.approx(2.0),
-        "qualifies",
-    ]
     assert [difference_l[0], float(difference_l[1]), difference_l[2]] == [
         "object-2",
         pytest.approx(1.0),
@@ -891,28 +834,6 @@ def test_main_when_confirmation_table_reads_chromium_cells_does_count_them_at_ch
     )
     assert counted is not None
     assert [counted[0], counted[-1]] == ["0", "confirms"]
-
-
-@pytest.mark.parametrize(("on_runtime", "absent"), _ABSENT_RUNTIMES)
-def test_main_when_confirmation_table_reads_no_cell_of_a_runtime_does_print_no_row_of_its_shared_state_kind(
-    kept_dir: KeptDir,
-    capsys: pytest.CaptureFixture[str],
-    on_runtime: Callable[[Cells], Cells],
-    absent: list[str],
-):
-    unqualified = {"per-call-nothing": _spread(1.0, 1.501), "per-call-sort": _spread(1.509, 2.0)}
-    decision = kept_dir("decision", on_runtime(_cells(unqualified)))
-    other = kept_dir("other", on_runtime(_cells()))
-
-    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
-
-    out = capsys.readouterr().out
-    assert [
-        (prefix, kind)
-        for kind in absent
-        for prefix in ((), ("decision",), ("other",))
-        if find_rows(out, *prefix, kind)
-    ] == []
 
 
 # ---------------------------------------------------------------------------

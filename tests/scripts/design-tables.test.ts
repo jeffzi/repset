@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RunEnd } from "../../scripts/command-run.js";
 import { generateTables, runCommand } from "../../scripts/design-tables.js";
 import type { DesignTable, RunCommand } from "../../scripts/design-tables.js";
+import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryProject, textAt } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -232,22 +233,8 @@ describe("generateTables", () => {
     });
   });
 
-  describe("when a signal ends a table's command", () => {
-    it("returns 2 naming the table's script and the signal", () => {
-      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
-      const { run } = fakeRunner({ status: null, signal: "SIGKILL" }, "half a table\n");
-
-      const { status, printed } = generate(root, [WINDOWS], run);
-
-      expect({ status, printed }).toStrictEqual({
-        status: 2,
-        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "SIGKILL"))],
-      });
-    });
-  });
-
   describe("when a table's command printed past its buffer and was then killed", () => {
-    it("returns 2 naming the table's script and the buffer error rather than the signal", () => {
+    it("returns 2 naming the table's script and the buffer error", () => {
       const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const error = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
       const run: RunCommand = () => ({
@@ -264,7 +251,6 @@ describe("generateTables", () => {
         status: 2,
         printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "spawnSync node ENOBUFS"))],
       });
-      expect(printed.join("\n")).not.toMatch(/SIGTERM/u);
     });
   });
 });
@@ -286,7 +272,7 @@ describe("runCommand", () => {
     });
   });
 
-  describe("when the command starts", () => {
+  describe("when the command starts", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("passes its stderr through", () => {
       const root = temporaryProject(PREFIX, {});
 

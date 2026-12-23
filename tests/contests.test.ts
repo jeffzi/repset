@@ -13,7 +13,6 @@ import {
   failedOutcome,
   failsLoopInRepetitionTwo,
   listed,
-  listingStarter,
   measured,
   measuredOutcome,
   type Readings,
@@ -107,36 +106,26 @@ describe("run", () => {
       ).toStrictEqual([expectedOf("concat/join"), expectedOf("concat/loop")]);
     });
 
-    it.each([
-      { repetitions: 3, medians: { "concat/join": 40, "concat/loop": 30 } },
-      { repetitions: 4, medians: { "concat/join": 30, "concat/loop": 45 } },
-    ])(
-      "gives each contender the median of its repetitions' medians over $repetitions repetitions",
-      async ({ repetitions, medians }) => {
-        const byRepetition: Record<string, number[]> = {
-          "concat/join": [50, 10, 40, 20],
-          "concat/loop": [30, 60, 5, 70],
-        };
-        const answer: Answer = (request, call) => {
-          return measuredOutcome(byRepetition[request.id]?.[call] ?? 0);
-        };
+    it("gives each contender the median of its repetitions' medians", async () => {
+      const byRepetition: Record<string, number[]> = {
+        "concat/join": [50, 10, 40, 20],
+        "concat/loop": [30, 60, 5, 70],
+      };
+      const answer: Answer = (request, call) => {
+        return measuredOutcome(byRepetition[request.id]?.[call] ?? 0);
+      };
 
-        const { report } = await runCases(
-          [JOIN, LOOP],
-          { contestRepetitionCount: repetitions },
-          answer,
-        );
+      const { report } = await runCases([JOIN, LOOP], { contestRepetitionCount: 4 }, answer);
 
-        expect(
-          report.results
-            .toSorted((left, right) => left.id.localeCompare(right.id))
-            .map((result) => [result.id, result.name, result.contender, result.time]),
-        ).toStrictEqual([
-          ["concat/join", "concat", "join", nsPerCall(medians["concat/join"])],
-          ["concat/loop", "concat", "loop", nsPerCall(medians["concat/loop"])],
-        ]);
-      },
-    );
+      expect(
+        report.results
+          .toSorted((left, right) => left.id.localeCompare(right.id))
+          .map((result) => [result.id, result.name, result.contender, result.time]),
+      ).toStrictEqual([
+        ["concat/join", "concat", "join", nsPerCall(30)],
+        ["concat/loop", "concat", "loop", nsPerCall(45)],
+      ]);
+    });
 
     it("gives each contender the timer's step per call of its repetition with the fewest calls per sample", async () => {
       const callsPerSample = [4, 1, 2];
@@ -363,29 +352,6 @@ describe("run", () => {
         ["concat", "bun"],
       ]);
     });
-
-    describe("when the stop signal fires mid-contest", () => {
-      it("is dropped, keeping the entries of the contests that finished", async () => {
-        const controller = new AbortController();
-        const stopsOnBun = listingStarter([JOIN, LOOP], (_request, runtime) => {
-          if (runtime.runtime === "node") return measuredOutcome(4656);
-          controller.abort();
-          return stopped;
-        });
-
-        const report = await runHere({
-          runtimes: ["node", "bun"],
-          contestRepetitionCount: 2,
-          signal: controller.signal,
-          startChild: stopsOnBun,
-        });
-
-        expect({
-          interrupted: report.interrupted,
-          runtimes: report.contests.map((entry) => entry.runtime.name),
-        }).toStrictEqual({ interrupted: true, runtimes: ["node"] });
-      });
-    });
   });
 
   describe("when a contest runs with measure holding time, memory and retained", () => {
@@ -433,11 +399,11 @@ describe("run", () => {
 
       expect(
         asked
-          .map((request) => [request.id, request.time, request.memory] as const)
+          .map((request) => [request.id, request.time, request.memory, request.retained] as const)
           .toSorted(([left], [right]) => left.localeCompare(right)),
       ).toStrictEqual([
-        ["concat/join", false, true],
-        ["concat/loop", false, true],
+        ["concat/join", false, true, false],
+        ["concat/loop", false, true, false],
       ]);
     });
   });

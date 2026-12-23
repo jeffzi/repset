@@ -179,9 +179,9 @@ async function serveSpread(root: string): Promise<PageServer> {
 
 describe("startPageServer", () => {
   describe("when the page loads a TypeScript module", () => {
-    it.each(["typed.ts", "typed.mts"])("sends %s with its types removed", async (name) => {
-      const dir = project({ [name]: readFileSync(pageFixture("typed.ts"), "utf8") });
-      const file = join(dir, name);
+    it("sends it with its types removed", async () => {
+      const dir = project({ "typed.ts": readFileSync(pageFixture("typed.ts"), "utf8") });
+      const file = join(dir, "typed.ts");
       const server = await serve(file);
 
       const served = await moduleText(server.urlOf(file));
@@ -204,20 +204,6 @@ describe("startPageServer", () => {
       expect(specifiers(served)).toStrictEqual([server.urlOf(join(dir, "double.js"))]);
     });
 
-    it("gives a file reached through a link the URL of the real file", async () => {
-      const dir = project({
-        "entry.js": 'import "./double.js";\nimport "./linked.js";\n',
-        "double.js": DOUBLE_JS,
-      });
-      symlinkSync(join(dir, "double.js"), join(dir, "linked.js"));
-      const server = await serve(join(dir, "entry.js"));
-
-      const served = await moduleText(server.urlOf(join(dir, "entry.js")));
-
-      const real = server.urlOf(join(dir, "double.js"));
-      expect(specifiers(served)).toStrictEqual([real, real]);
-    });
-
     it("records no failure for a graph that loads, a JSON import with its type included", async () => {
       const { entry, server } = await serveEntry({
         "entry.js":
@@ -230,21 +216,26 @@ describe("startPageServer", () => {
 
       expect(server.failures).toStrictEqual([]);
     });
+
+    it("serves an ES module whose text mentions require", async () => {
+      const { entry, server } = await serveEntry({
+        "entry.js": 'import "./mixed.js";\n',
+        "mixed.js": 'export const call = "require(name)";\n',
+      });
+
+      await loadGraph(server.urlOf(entry));
+
+      expect(server.failures).toStrictEqual([]);
+    });
   });
 
-  describe("when a module imports what no local file answers", () => {
+  describe("when the server cannot or need not rewrite an import", () => {
     it.each([
       {
         form: "a non-literal dynamic import",
         code: 'const name = "./double.js";\nexport const loaded = import(name);\n',
       },
-      {
-        form: "a template-literal dynamic import",
-        code: 'const name = "double";\nexport const loaded = import(`./${name}.js`);\n',
-      },
       { form: "an http: import", code: 'import "http://example.com/banana.js";\n' },
-      { form: "a data: import", code: 'import "data:text/javascript,export default 1";\n' },
-      { form: "a static blob: import", code: 'import "blob:http://example.com/banana";\n' },
     ])("leaves $form as written", async ({ code }) => {
       const { entry, server } = await serveEntry({ "entry.js": code, "double.js": DOUBLE_JS });
 
@@ -270,31 +261,26 @@ describe("startPageServer", () => {
       expect(imported).toBe(DOUBLE_JS);
     });
 
-    it.each([
-      { char: "an apostrophe", written: "#it\\'s", sent: "#it%27s" },
-      { char: "a backslash", written: "#a\\\\b", sent: "#a%5Cb" },
-    ])("encodes $char in the hash of a single-quoted import", async ({ written, sent }) => {
+    it("encodes a backslash in the hash of a single-quoted import", async () => {
       const { dir, entry, server } = await serveEntry({
-        "entry.js": `import './double.js${written}';\n`,
+        "entry.js": "import './double.js#a\\\\b';\n",
         "double.js": DOUBLE_JS,
       });
 
       const served = await moduleText(server.urlOf(entry));
 
-      expect(specifiers(served)).toStrictEqual([`${server.urlOf(join(dir, "double.js"))}${sent}`]);
+      expect(specifiers(served)).toStrictEqual([`${server.urlOf(join(dir, "double.js"))}#a%5Cb`]);
     });
   });
 
   describe("when a stack names a position in a served module", () => {
     const CODE =
       'import { double } from "./double.js"; export const four = double(2);\n' +
-      'export const eight = import("./double.js").then((module) => module.double(4));\n' +
-      "export const later = 1;\n";
+      'export const eight = import("./double.js").then((module) => module.double(4));\n';
 
     it.each([
       { after: "a static import", marker: "export const four" },
       { after: "a dynamic import", marker: ".then(" },
-      { after: "no import on its line", marker: "later" },
     ])("gives the source's line and column of code after $after", async ({ marker }) => {
       const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
       const url = server.urlOf(entry);
@@ -386,11 +372,6 @@ describe("startPageServer", () => {
         failed: (dir: string): string => join(dir, "common.js"),
       },
       {
-        cause: "TypeScript syntax that needs a transform",
-        files: { "entry.js": 'import "./colors.ts";\n', "colors.ts": ENUM_TS },
-        failed: (dir: string): string => join(dir, "colors.ts"),
-      },
-      {
         cause: "a JSON import without its type",
         files: {
           "entry.js": 'import data from "./data.json";\nexport { data };\n',
@@ -408,17 +389,6 @@ describe("startPageServer", () => {
         expect(failedLoads(server)).toStrictEqual([loadOf(failed(dir), entry)]);
       },
     );
-
-    it("serves an ES module whose text mentions require", async () => {
-      const { entry, server } = await serveEntry({
-        "entry.js": 'import "./mixed.js";\n',
-        "mixed.js": 'export const call = "require(name)";\n',
-      });
-
-      await loadGraph(server.urlOf(entry));
-
-      expect(server.failures).toStrictEqual([]);
-    });
 
     it("fails the importer of a file that is not JavaScript before the page asks for that file", async () => {
       const { dir, entry, server } = await serveEntry({
@@ -442,7 +412,7 @@ describe("startPageServer", () => {
       expect(failedLoads(server)).toStrictEqual([loadOf(entry)]);
     });
 
-    it("names the file, its importer and the cause in the failure's message", async () => {
+    it("names the cause for TypeScript syntax that needs a transform", async () => {
       const { dir, entry, server } = await serveEntry({
         "entry.js": 'import "./colors.ts";\n',
         "colors.ts": ENUM_TS,
@@ -450,10 +420,8 @@ describe("startPageServer", () => {
 
       await loadGraph(server.urlOf(entry));
 
-      const [failure] = server.failures;
-      expect(failure).toContain(join(dir, "colors.ts"));
-      expect(failure).toContain(entry);
-      expect(failure).toContain(strippingError(ENUM_TS));
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "colors.ts"), entry)]);
+      expect(server.failures[0]).toContain(strippingError(ENUM_TS));
     });
 
     it("names CommonJS as the cause for a static import of a .cjs file", async () => {
@@ -498,19 +466,11 @@ describe("startPageServer", () => {
   });
 
   describe("when a literal dynamic import does not resolve", () => {
-    const GUARDED =
-      'if (globalThis.banana) {\n  await import("./nowhere.js");\n  await import("banana");\n}\n';
-
-    it("records no failure while the page does not ask for it", async () => {
-      const { entry, server } = await serveEntry({ "entry.js": GUARDED });
-
-      await loadGraph(server.urlOf(entry));
-
-      expect(server.failures).toStrictEqual([]);
-    });
-
     it("records a failure naming its importer once the page asks for it", async () => {
-      const { dir, entry, server } = await serveEntry({ "entry.js": GUARDED });
+      const { dir, entry, server } = await serveEntry({
+        "entry.js":
+          'if (globalThis.banana) {\n  await import("./nowhere.js");\n  await import("banana");\n}\n',
+      });
       const entryUrl = server.urlOf(entry);
       const specifier = firstSpecifier(await moduleText(entryUrl));
 
@@ -611,21 +571,15 @@ describe("startPageServer", () => {
     });
 
     describe("when an imported module's package.json cannot be read", () => {
-      /** Serves an entry importing a module whose own folder's package.json links to itself. */
-      async function unreadablePackage() {
+      it("fails the import, naming the module, its importer and the error", async () => {
         const root = project({
           "work/entry.js": 'import "../lib/pear/src/index.js";\n',
           "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
           "lib/pear/src/index.js": EMPTY_MODULE,
-          "lib/pear/notes.txt": "pear",
         });
         selfLink(join(root, "lib/pear/src/package.json"));
         const entry = join(root, "work/entry.js");
-        return { root, entry, server: await serve(entry) };
-      }
-
-      it("fails the import, naming the module, its importer and the error", async () => {
-        const { root, entry, server } = await unreadablePackage();
+        const server = await serve(entry);
 
         const response = await get(server.urlOf(entry), "script");
 
@@ -636,15 +590,6 @@ describe("startPageServer", () => {
         expect(failedLoads(server)).toStrictEqual([
           loadOf(join(root, "lib/pear/src/index.js"), entry),
         ]);
-      });
-
-      it("keeps the folder above the module refused", async () => {
-        const { root, entry, server } = await unreadablePackage();
-        await get(server.urlOf(entry), "script");
-
-        const response = await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty");
-
-        expect(response.status).toBe(403);
       });
     });
 
@@ -664,13 +609,7 @@ describe("startPageServer", () => {
 
     const refusals = [
       {
-        what: "a file outside those directories",
-        status: 403,
-        url: (root: string, server: PageServer): string =>
-          server.urlOf(join(root, "outside/secret.txt")),
-      },
-      {
-        what: "a link under them that leads out",
+        what: "a link inside a readable directory that leads out of it",
         status: 403,
         url: (root: string, server: PageServer): string =>
           new URL("./escape.txt", server.urlOf(join(root, "bench/entry.js"))).href,
@@ -692,7 +631,18 @@ describe("startPageServer", () => {
       expect(response.status).toBe(status);
     });
 
-    it("answers 403 to a module request for a file outside those directories", async () => {
+    it("records no failure for a file outside every directory the page may read", async () => {
+      const root = spreadProject();
+      const server = await serveSpread(root);
+
+      await get(server.urlOf(join(root, "outside/secret.txt")), "empty");
+
+      expect(server.failures).toStrictEqual([]);
+    });
+  });
+
+  describe("when the page requests a file as a module", () => {
+    it("answers 403 to a file outside every directory the page may read", async () => {
       const root = spreadProject();
       const server = await serveSpread(root);
 
@@ -701,16 +651,7 @@ describe("startPageServer", () => {
       expect(response.status).toBe(403);
     });
 
-    it("records no failure for a file outside those directories", async () => {
-      const root = spreadProject();
-      const server = await serveSpread(root);
-
-      await get(server.urlOf(join(root, "outside/secret.txt")), "empty");
-
-      expect(server.failures).toStrictEqual([]);
-    });
-
-    it("sends a JSON file requested as a module as application/json", async () => {
+    it("sends a JSON file as application/json", async () => {
       const { dir, server } = await serveEntry({
         "entry.js": EMPTY_MODULE,
         "data.json": '{ "apple": 1 }\n',

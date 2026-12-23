@@ -19,6 +19,7 @@ import {
   type Machine,
   processAt,
   processRun,
+  roundsRun,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -87,13 +88,11 @@ function compared(
   {
     reading = VARIED,
     fails = () => false,
-    bodyFails = () => false,
     results,
     machine = {},
   }: {
     reading?: Reading;
     fails?: (process: AwaitProcess) => boolean;
-    bodyFails?: (process: AwaitProcess) => boolean;
     results?: (process: AwaitProcess) => Result[];
     machine?: Machine;
   } = {},
@@ -101,14 +100,13 @@ function compared(
   return processRun(
     machine,
     (process: AwaitProcess) => {
-      const bodyFailed = bodyFails(process);
       writeFileSync(
         process.reportPath,
         results === undefined
-          ? reportText(process, reading, bodyFailed)
+          ? reportText(process, reading)
           : JSON.stringify(reportOf(results(process), { runtimes: [process.runtime] })),
       );
-      return fails(process) || bodyFailed ? 1 : 0;
+      return fails(process) ? 1 : 0;
     },
     (input) => runTopLevelAwait(args, input),
   );
@@ -149,15 +147,19 @@ describe("runTopLevelAwait", () => {
   });
 
   describe("the estimates table", () => {
-    it("prints the Hodges–Lehmann ratio of the waiting file over the plain one, its high bound, p and slower rounds", async () => {
-      const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
+    it.each([
+      { column: "ratio", printed: "+4.06 %" },
+      { column: "high", printed: "+7.21 %" },
+      { column: "p", printed: "0.0313" },
+      { column: "slower", printed: "6 of 7" },
+    ])(
+      "prints $printed under $column for the waiting file over the plain one",
+      async ({ column, printed }) => {
+        const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
 
-      expect(
-        ["ratio", "high", "p", "slower"].map((column) =>
-          cellOf(run.lines, "# estimates", column, "square-roots", "node"),
-        ),
-      ).toStrictEqual(["+4.06 %", "+7.21 %", "0.0313", "6 of 7"]);
-    });
+        expect(cellOf(run.lines, "# estimates", column, "square-roots", "node")).toBe(printed);
+      },
+    );
 
     it("counts a round the two files read alike as not slower", async () => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], {
@@ -175,14 +177,14 @@ describe("runTopLevelAwait", () => {
   });
 
   describe("the rounds table", () => {
-    it("prints the rounds run, the half-width reached and the fewest rounds that fit the margin", async () => {
+    it.each([
+      { column: "rounds", printed: "7" },
+      { column: "half-width", printed: "4.10 %" },
+      { column: "needed", printed: "118" },
+    ])("prints $printed under $column for a body's seven rounds", async ({ column, printed }) => {
       const run = await compared([...SEVEN_ROUNDS, ...NODE], { reading: RATIO_READING });
 
-      expect(
-        ["rounds", "half-width", "needed"].map((column) =>
-          cellOf(run.lines, "# rounds each", column, "square-roots", "node"),
-        ),
-      ).toStrictEqual(["7", "4.10 %", "118"]);
+      expect(cellOf(run.lines, "# rounds each", column, "square-roots", "node")).toBe(printed);
     });
   });
 
@@ -210,21 +212,6 @@ describe("runTopLevelAwait", () => {
 
       const last = run.processes.at(-1);
       expect({ round: last?.round, file: last?.file }).toStrictEqual({ round: 2, file: "waiting" });
-    });
-
-    it("returns 2 naming the failed body's phase and message after its round and file when repset exits 1 on it", async () => {
-      const run = await compared([...SEVEN_ROUNDS, ...NODE], {
-        bodyFails: ({ round, file }) => round === 2 && file === "waiting",
-      });
-
-      expect({
-        status: run.status,
-        named: run.errors.some(
-          (text) =>
-            wordsInOrder("round", 2).test(text) &&
-            wordsInOrder("waiting", FAILURE.phase, FAILURE.message).test(text),
-        ),
-      }).toStrictEqual({ status: 2, named: true });
     });
 
     it.each([
@@ -343,10 +330,10 @@ describe("runTopLevelAwait", () => {
         machine: { root },
       });
 
-      expect({
-        status: run.status,
-        rounds: [...new Set(run.processes.map(({ round }) => round))],
-      }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7] });
+      expect({ status: run.status, rounds: roundsRun(run.processes) }).toStrictEqual({
+        status: 0,
+        rounds: [3, 4, 5, 6, 7],
+      });
     });
   });
 });

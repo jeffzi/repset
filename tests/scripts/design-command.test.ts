@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { countOption, runCommand } from "../../scripts/design/contests/command.js";
+import {
+  checkQuietOptions,
+  countOption,
+  distinctOption,
+  processRuntimeOption,
+  runCommand,
+  tableOption,
+} from "../../scripts/design/contests/command.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Runs a `banana` command doing `work` on `args`, which it rejects unless empty, recording its output. */
@@ -62,5 +69,39 @@ describe("countOption", () => {
     const reading = (): number => countOption("--kiwi", "2", 3);
 
     expect(reading).toThrow(wordsInOrder("kiwi", 3, 2));
+  });
+});
+
+describe("distinctOption", () => {
+  it("throws naming the option and the list when two entries read the same value", () => {
+    const reading = (): number[] => distinctOption("--kiwi", "2,3,02", Number);
+
+    expect(reading).toThrow(wordsInOrder("kiwi", "2,3,02"));
+  });
+});
+
+describe("processRuntimeOption", () => {
+  it("throws naming the option and the value when the value is no process runtime", () => {
+    const reading = (): string => processRuntimeOption("--kiwi", "banana");
+
+    expect(reading).toThrow(wordsInOrder("kiwi", "banana"));
+  });
+});
+
+describe("tableOption", () => {
+  it("throws listing the tables, then the value, when the value is none of them", () => {
+    const reading = (): string => tableOption("banana", ["kiwi", "fig"]);
+
+    expect(reading).toThrow(wordsInOrder("kiwi", "fig", "banana"));
+  });
+});
+
+describe("checkQuietOptions", () => {
+  it("throws naming both options when --wait-quiet comes with a --load above 0", () => {
+    const checking = (): void => {
+      checkQuietOptions(true, 1);
+    };
+
+    expect(checking).toThrow(wordsInOrder("load", "wait-quiet"));
   });
 });

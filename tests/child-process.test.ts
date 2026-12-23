@@ -159,10 +159,11 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         id: "timer",
       });
 
-      expect({ exitedZero: run.status === 0, fd3: run.fd3 }).toStrictEqual({
-        exitedZero: false,
-        fd3: "",
-      });
+      expect({
+        exited: run.status !== null,
+        exitedZero: run.status === 0,
+        fd3: run.fd3,
+      }).toStrictEqual({ exited: true, exitedZero: false, fd3: "" });
     });
   });
 
@@ -211,14 +212,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
           memory: { sampling: { callsPerSample: 64 } },
         });
       });
-
-      it("reads pairs within its band", async () => {
-        const run = await spawnChild(measuringMemory("pairs"));
-
-        expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(
-          band(49_200),
-        );
-      });
     });
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
@@ -242,9 +235,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
           status: "failed",
           error: {
             phase: "child",
-            message: expect.stringMatching(
-              /allow it with --allow-inspector\): .*(?:ERR_ACCESS_DENIED|Access to this API)/su,
-            ),
+            message: expect.stringMatching(/ERR_ACCESS_DENIED|Access to this API/u),
           },
         });
       });

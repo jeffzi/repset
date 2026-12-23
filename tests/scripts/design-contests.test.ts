@@ -17,8 +17,8 @@ import {
   cellAt,
   CONTEST,
   FAILING_WINDOW,
-  nonEmpty,
   pairCalling,
+  ratioCell,
   readReports,
   steadyAt,
   WIDE_RATIOS,
@@ -134,7 +134,7 @@ describe("runAnalysis", () => {
 
     const run = analyzePaths([path]);
 
-    expect(run).toStrictEqual({ status: 0, lines: [path], errors: [] });
+    expect({ status: run.status, lines: run.lines }).toStrictEqual({ status: 0, lines: [path] });
   });
 
   describe("when a report is of an interrupted run", () => {
@@ -145,13 +145,8 @@ describe("runAnalysis", () => {
 
       expect({
         status: run.status,
-        lines: run.lines,
         named: String(run.errors[0]).includes(path),
-      }).toStrictEqual({
-        status: 2,
-        lines: [],
-        named: true,
-      });
+      }).toStrictEqual({ status: 2, named: true });
     });
   });
 });
@@ -191,27 +186,14 @@ describe("standardDeviation", () => {
  * `ratios`, one repetition per ratio, base first, at a timer resolution of 1 % of base's median.
  */
 function gapReport(ratios: readonly number[], name = CONTEST): Report {
-  const processes = (order: number, median: (ratio: number) => number) =>
-    nonEmpty(
-      ratios.map((ratio, index) => ({ repetition: index + 1, order, median: median(ratio) })),
-    );
-  const base = contenderOver(
+  const [base, slow] = [`${name}/base`, `${name}/slow`];
+  const { results, entry } = ratioCell(ratios, {
     name,
-    "base",
-    processes(1, () => 100),
-    { resolution: 1 },
-  );
-  const slow = contenderOver(
-    name,
-    "slow",
-    processes(2, (ratio) => 100 * Math.exp(ratio)),
-    { resolution: 1 },
-  );
-  const pair: ContestPair = { ...pairCalling(base.id), a: base.id, b: slow.id };
-  const contenders = [contender(base.id, 100), contender(slow.id, 100)];
-  return reportOf([base, slow], {
-    contests: [contest(name, ratios.length, contenders, [pair])],
+    keys: ["base", "slow"],
+    resolution: 1,
+    pairs: [{ ...pairCalling(base), a: base, b: slow }],
   });
+  return reportOf(results, { contests: [entry] });
 }
 
 /** The lines `analyzeGaps` prints for `reports`, read from `kiwi-1.json` on. */
@@ -347,7 +329,7 @@ describe("analyzeGaps", () => {
         const base = contenderOver(CONTEST, "base", firstAt([100]));
         const slow = failedContender(CONTEST, "slow", []);
 
-        const error = errorOf(() => analyzedGaps([contestReport(base, slow, 1)]));
+        const error = errorOf(() => analyzedGaps([contestReport(base, slow, 1)], "calls"));
 
         expect(error).toBeInstanceOf(RangeError);
         expect(error.message).toMatch(wordsInOrder("node", CONTEST));

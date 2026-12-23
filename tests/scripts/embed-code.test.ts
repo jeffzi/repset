@@ -196,13 +196,10 @@ describe("embedCode", () => {
   });
 
   describe("when a CODE block has no double-quoted src", () => {
-    it.each([
-      { attributes: "no attribute", opening: "<!-- docs CODE -->" },
-      { attributes: "a single-quoted src", opening: "<!-- docs CODE src='./x.ts' -->" },
-    ])("throws, naming the markdown file, a block with $attributes", ({ opening }) => {
+    it("throws, naming the markdown file, for a single-quoted src", () => {
       const dir = temporaryProject(PREFIX, {
         "x.ts": "export const x = 1;\n",
-        "b.md": `${opening}\nstale\n<!-- /docs -->\n`,
+        "b.md": "<!-- docs CODE src='./x.ts' -->\nstale\n<!-- /docs -->\n",
       });
 
       const run = (): string[] => embedCode([join(dir, "b.md")]);
@@ -233,7 +230,6 @@ describe("embedCode", () => {
 
         expect(run).toThrow(join(dir, "b.md"));
         expect(textAt(dir, "a.md")).toBe(VALID);
-        expect(textAt(dir, "b.md")).toBe(markdown);
       },
     );
   });

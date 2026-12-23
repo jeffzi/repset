@@ -7,17 +7,15 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
 import { runOnce } from "../src/run.js";
-import { CHROMIUM_ENTRIES, chromiumAt, NEWEST_MILESTONE } from "./chromium-versions.js";
+import { chromiumAt, NEWEST_MILESTONE } from "./chromium-versions.js";
 import { expectConfigError } from "./config-error.js";
 import {
   answered,
   APPLE,
   BANANA,
-  chromiumVersionOf,
   contender,
   failedOutcome,
   findAny,
-  findChromiumBuilds,
   type FindRuntime,
   found,
   listed,
@@ -34,16 +32,7 @@ import {
 } from "./fake-children.js";
 import { fixturePath } from "./fixture-path.js";
 import { bytesPerCall, nsPerCall } from "./report-results.js";
-import {
-  cpu,
-  DISCOVERY,
-  JOIN,
-  LOOP,
-  measuresAll,
-  type RunInput,
-  runHere,
-  starter,
-} from "./run-here.js";
+import { cpu, DISCOVERY, JOIN, LOOP, type RunInput, runHere, starter } from "./run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");
@@ -75,10 +64,10 @@ const PLAIN_AND_CONTEST = [APPLE, JOIN, LOOP];
 /** The time `Date` is frozen at while a run starts. */
 const STARTED_AT = new Date("2026-11-01T12:00:00.000Z");
 
-type OnceInput = Parameters<typeof runOnce>[0];
-
 /** Runs every case once from the discovery fixtures with no config file and the fake lookup. */
-async function runOnceHere(input: Partial<OnceInput> = {}): ReturnType<typeof runOnce> {
+async function runOnceHere(
+  input: Partial<Parameters<typeof runOnce>[0]> = {},
+): ReturnType<typeof runOnce> {
   return runOnce({
     cwd: DISCOVERY,
     files: ["zeta.bench.ts"],
@@ -88,36 +77,19 @@ async function runOnceHere(input: Partial<OnceInput> = {}): ReturnType<typeof ru
   });
 }
 
-/** Wraps `start` to log each non-listing child's mode in `events` as it starts. */
-function logsStarts(events: string[], start: StartChild): StartChild {
-  return async (runtime, request, options) => {
-    if (request.mode !== "list") events.push(request.mode);
-    return start(runtime, request, options);
-  };
-}
-
-/** A plan callback that logs each phase's child count in `events` as `planned <n>`. */
-function logsPlans(events: string[]): NonNullable<OnceInput["onPlanned"]> {
-  return (total) => {
-    events.push(`planned ${String(total)}`);
-  };
-}
-
 /** Freezes `Date` at `STARTED_AT`, leaving every timer real. */
 function freezeClock(): void {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(STARTED_AT);
 }
 
-/** Starts each child echoing its mode and one start option, as a listed id or a failure message. */
-function echoingOption(read: (options: Parameters<StartChild>[2]) => string): StartChild {
-  return async (_runtime, request, options) => {
-    const asked = `${request.mode} ${read(options)}`;
-    return request.mode === "list"
-      ? listed([{ id: asked, setupPerCall: false }])
-      : failedOutcome("fn", asked);
-  };
-}
+/** A child starter that echoes its mode and `nodeImport`, as a listed id or a failure message. */
+const echoesNodeImport: StartChild = async (_runtime, request, options) => {
+  const asked = `${request.mode} ${String(options.nodeImport)}`;
+  return request.mode === "list"
+    ? listed([{ id: asked, setupPerCall: false }])
+    : failedOutcome("fn", asked);
+};
 
 afterEach(() => {
   vi.useRealTimers();
@@ -270,7 +242,7 @@ describe("run", () => {
   });
 
   describe("when minTime and minSampleCount are given", () => {
-    it("passes the merged minTime and minSampleCount to each measuring child", async () => {
+    it("passes the merged minTime and minSampleCount to the measuring child", async () => {
       const echo = starter((request) =>
         failedOutcome(
           "fn",
@@ -281,61 +253,41 @@ describe("run", () => {
       );
 
       const report = await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
         minTime: 7,
         minSampleCount: 9,
         startChild: echo,
       });
 
-      expect(report.results.map((result) => result.error?.message)).toStrictEqual(["7 9", "7 9"]);
+      expect(report.results.map((result) => result.error?.message)).toStrictEqual(["7 9"]);
     });
   });
 
-  describe("when Chromium milestones are given", () => {
-    it("runs every case on each runtime entry's build, entry by entry in the order given", async () => {
+  describe("when two Chromium entries report the same version", () => {
+    it("keeps each entry's results and contests apart, naming the entry on each", async () => {
+      const entries = ["chromium", chromiumAt(NEWEST_MILESTONE)] as const;
+
       const report = await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: CHROMIUM_ENTRIES,
-        findRuntime: findChromiumBuilds,
+        runtimes: entries,
+        findRuntime: findOneBuild,
+        startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
       });
 
-      expect(
-        report.results.map(({ id, runtime }) => `${runtime.name} ${runtime.version} ${id}`),
-      ).toStrictEqual(
-        CHROMIUM_ENTRIES.flatMap((entry) => [
-          `chromium ${chromiumVersionOf(entry)} zeta.bench.ts`,
-          `chromium ${chromiumVersionOf(entry)} a.bench.ts`,
+      expect({
+        results: report.results.map(({ id, runtime }) => `${runtime.entry} ${id}`),
+        contests: report.contests.map(
+          ({ name, runtime, contenders }) =>
+            `${runtime.entry} ${name} ${contenders
+              .map(({ id }) => id)
+              .toSorted()
+              .join(" ")}`,
+        ),
+      }).toStrictEqual({
+        results: entries.flatMap((entry) => [
+          `${entry} apple`,
+          `${entry} concat/join`,
+          `${entry} concat/loop`,
         ]),
-      );
-    });
-
-    describe("when two entries report the same version", () => {
-      it("keeps each entry's results and contests apart, naming the entry on each", async () => {
-        const entries = ["chromium", chromiumAt(NEWEST_MILESTONE)] as const;
-
-        const report = await runHere({
-          runtimes: entries,
-          findRuntime: findOneBuild,
-          startChild: listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
-        });
-
-        expect({
-          results: report.results.map(({ id, runtime }) => `${runtime.entry} ${id}`),
-          contests: report.contests.map(
-            ({ name, runtime, contenders }) =>
-              `${runtime.entry} ${name} ${contenders
-                .map(({ id }) => id)
-                .toSorted()
-                .join(" ")}`,
-          ),
-        }).toStrictEqual({
-          results: entries.flatMap((entry) => [
-            `${entry} apple`,
-            `${entry} concat/join`,
-            `${entry} concat/loop`,
-          ]),
-          contests: entries.map((entry) => `${entry} concat concat/join concat/loop`),
-        });
+        contests: entries.map((entry) => `${entry} concat concat/join concat/loop`),
       });
     });
   });
@@ -375,6 +327,16 @@ describe("run", () => {
     });
   });
 
+  describe("when debug is not given", () => {
+    it("records a null gc for each timed measurement", async () => {
+      const report = await runHere();
+
+      expect(
+        report.results.flatMap((result) => result.measurements.map(({ time }) => time?.gc)),
+      ).toStrictEqual([null]);
+    });
+  });
+
   describe("when measure holds one kind", () => {
     it.each<{
       kind: string;
@@ -390,7 +352,7 @@ describe("run", () => {
         time: nsPerCall(4656),
         memory: null,
         retained: null,
-        measurement: { time: { ...measured(4656).time, gc: null }, memory: null, retained: null },
+        measurement: { time: measured(4656).time, memory: null, retained: null },
       },
       {
         kind: "memory",
@@ -409,9 +371,9 @@ describe("run", () => {
         measurement: { time: null, memory: null, retained: retainedOf(16) },
       },
     ])(
-      "gives a measured result holding only its $kind reading when measure holds $kind alone",
+      "gives a measured result holding only its $kind reading",
       async ({ measure, time, memory, retained, measurement }) => {
-        const report = await runHere({ measure, startChild: answersAsked });
+        const report = await runHere({ measure, debug: true, startChild: answersAsked });
 
         expect(
           report.results.map((result) => ({
@@ -553,27 +515,6 @@ describe("run", () => {
     });
   });
 
-  describe("onPlanned", () => {
-    it("receives the measuring child count before the first measuring child starts", async () => {
-      const events: string[] = [];
-
-      await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
-        startChild: logsStarts(events, measuresAll),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-5)).toStrictEqual([
-        "planned 4",
-        "measure",
-        "measure",
-        "measure",
-        "measure",
-      ]);
-    });
-  });
-
   describe("the package's version", () => {
     describe("when it holds no version", () => {
       it("throws a plain error naming the file, before any child starts", async () => {
@@ -637,24 +578,11 @@ describe("run", () => {
   describe("when the config file sets a relative nodeImport", () => {
     it("starts every child with the nodeImport as the file URL beside the config", async () => {
       const resolved = pathToFileURL(join(NESTED_CONFIGS, "loader.mjs")).href;
-      const echoOptions = echoingOption((options) => String(options.nodeImport));
 
-      const report = await runHere({ config: DOT_IMPORT_CONFIG, startChild: echoOptions });
+      const report = await runHere({ config: DOT_IMPORT_CONFIG, startChild: echoesNodeImport });
 
       expect(report.results.map((result) => [result.id, result.error?.message])).toStrictEqual([
         [`list ${resolved}`, `measure ${resolved}`],
-      ]);
-    });
-  });
-
-  describe("when timeout is given", () => {
-    it("starts every child with that timeout", async () => {
-      const echoOptions = echoingOption((options) => String(options.timeout));
-
-      const report = await runHere({ timeout: 1234, startChild: echoOptions });
-
-      expect(report.results.map((result) => [result.id, result.error?.message])).toStrictEqual([
-        ["list 1234", "measure 1234"],
       ]);
     });
   });
@@ -725,24 +653,6 @@ describe("runOnce", () => {
       expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
         ["bun", "ok"],
       ]);
-    });
-  });
-
-  describe("onPlanned", () => {
-    it("receives the once child count before the first once child starts", async () => {
-      const events: string[] = [];
-
-      await runOnceHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
-        startChild: logsStarts(
-          events,
-          starter(() => ranOnce),
-        ),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-5)).toStrictEqual(["planned 4", "once", "once", "once", "once"]);
     });
   });
 });

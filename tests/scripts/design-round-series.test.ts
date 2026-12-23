@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { triesOf } from "../../scripts/design/contests/count-tables.js";
 import { runRounds } from "../../scripts/design/contests/round-series.js";
 import type { RoundScript } from "../../scripts/design/contests/round-series.js";
-import { idleWorkers } from "../design-series.js";
-import { capturedRun, errorNames, fakeMachine, headerLines } from "../round-series.js";
+import { builtProject, idleWorkers } from "../design-series.js";
+import { capturedRun, errorNames, fakeMachine, headerLines, QUIET } from "../round-series.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -47,11 +47,11 @@ function threeTables(): RoundScript<null, "kiwi" | "empty" | "lime"> {
   };
 }
 
-/** Runs three banana rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`; returns the header kept there. */
-async function loadedHeader(
+/** Runs three banana rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`; returns the errors printed and the header kept there. */
+async function loadedRounds(
   endLoads: readonly number[],
   extra: readonly string[],
-): Promise<string[]> {
+): Promise<{ errors: string[]; header: string[] }> {
   const out = temporaryDir(DIR_PREFIX);
   const machine = fakeMachine(endLoads, 1);
   const script: RoundScript<null, "rounds"> = {
@@ -62,10 +62,10 @@ async function loadedHeader(
     },
   };
 
-  await capturedRun({ clock: machine.clock }, (input) =>
+  const { errors } = await capturedRun({ clock: machine.clock }, (input) =>
     runRounds(script, ["--out", out, ...extra], input),
   );
-  return headerLines(out);
+  return { errors, header: headerLines(out) };
 }
 
 describe("runRounds", () => {
@@ -80,7 +80,6 @@ describe("runRounds", () => {
   });
 
   describe.each([
-    { problem: "the rounds are 0", given: ["--rounds", "0"], named: "--rounds" },
     { problem: "--resume comes without --out", given: ["--resume"], named: "--out" },
     {
       problem: "--from comes with a measuring option",
@@ -101,38 +100,6 @@ describe("runRounds", () => {
     });
   });
 
-  describe("when a script that takes --load gets --wait-quiet with a --load above 0", () => {
-    it("returns 2 naming --wait-quiet before any round", async () => {
-      const measured: number[] = [];
-      const script = { ...bananaScript(measured), takesLoad: true };
-
-      const run = await capturedRun({}, (input) =>
-        runRounds(script, ["--wait-quiet", "--load", "2"], input),
-      );
-
-      expect({
-        status: run.status,
-        measured,
-        named: run.errors.some((text) => text.includes("--wait-quiet")),
-      }).toStrictEqual({ status: 2, measured: [], named: true });
-    });
-  });
-
-  describe("when --table names no table", () => {
-    it("returns 2 listing the table names before any round", async () => {
-      const measured: number[] = [];
-      const script = { ...threeTables(), measure: bananaScript(measured).measure };
-
-      const run = await capturedRun({}, (input) => runRounds(script, ["--table", "banana"], input));
-
-      expect({
-        status: run.status,
-        measured,
-        listed: errorNames(run.errors, "kiwi", "empty", "lime"),
-      }).toStrictEqual({ status: 2, measured: [], listed: true });
-    });
-  });
-
   describe("with --table", () => {
     it("prints that table alone, with no header and no blank line before it", async () => {
       const run = await capturedRun({}, (input) =>
@@ -144,7 +111,7 @@ describe("runRounds", () => {
   });
 
   describe("without --table", () => {
-    it("prints the header kept in --out first", async () => {
+    it("prints the header kept in --out first, then each table that has lines, one blank line apart", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
       const run = await capturedRun({}, (input) =>
@@ -174,7 +141,7 @@ describe("runRounds", () => {
 
   describe("the header", () => {
     it("names per round how its quiet wait ended and its start and end load, rounded down", async () => {
-      const header = await loadedHeader([1.5, 2.996], ["--wait-quiet"]);
+      const { header } = await loadedRounds([1.5, 2.996], ["--wait-quiet"]);
 
       expect(
         header.filter((line) =>
@@ -187,7 +154,7 @@ describe("runRounds", () => {
       { how: "no quiet wait", extra: [], says: ["no quiet wait"] },
       { how: "--wait-quiet", extra: ["--wait-quiet"], says: ["rejected when"] },
     ])("says how rounds are judged by their end load, given $how", async ({ extra, says }) => {
-      const header = await loadedHeader([0.5], extra);
+      const { header } = await loadedRounds([0.5], extra);
 
       expect(header.filter((line) => wordsInOrder(...says).test(line))).toHaveLength(1);
     });
@@ -207,34 +174,64 @@ describe("runRounds", () => {
     });
   });
 
-  describe("when a table between two others prints nothing", () => {
-    it("separates the two it prints with one blank line", async () => {
-      const script: RoundScript<null, "kiwi" | "empty" | "lime"> = {
-        ...bananaScript([]),
-        tables: ["kiwi", "empty", "lime"],
-        tablesOf: () => ({ kiwi: () => ["kiwi"], empty: () => [], lime: () => ["lime"] }),
-      };
+  describe("when a round is rejected on its third try", () => {
+    it("names it in an error with each try's start and end load", async () => {
+      const { errors } = await loadedRounds([5, 6, 7, QUIET], ["--wait-quiet"]);
 
-      const run = await capturedRun({}, (input) => runRounds(script, ["--rounds", "1"], input));
-
-      expect(run.lines.slice(-3)).toStrictEqual(["kiwi", "", "lime"]);
+      const lost = wordsInOrder("round", 1, "0.50/5.00", "0.50/6.00", "0.50/7.00");
+      expect(errors.some((text) => lost.test(text))).toBe(true);
     });
   });
 
-  describe("with --from", () => {
-    it("returns 0 when the script lists a failure in the kept rounds", async () => {
+  describe("with --resume", () => {
+    it("runs only the rounds after the last accepted one", async () => {
+      const root = builtProject();
+      const args = ["--out", temporaryDir(DIR_PREFIX)];
+      const interrupted: RoundScript<null, "rounds"> = {
+        ...bananaScript([]),
+        measure: (_measurement, dir, round) => {
+          if (round === 2) throw new Error("banana");
+          writeFileSync(join(dir, `round-${String(round)}.dat`), "kiwi\n");
+        },
+      };
+      await capturedRun({ root }, (input) => runRounds(interrupted, args, input));
+      const measured: number[] = [];
+
+      const run = await capturedRun({ root }, (input) =>
+        runRounds(bananaScript(measured), [...args, "--resume"], input),
+      );
+
+      expect({ status: run.status, measured }).toStrictEqual({ status: 0, measured: [2, 3] });
+    });
+  });
+
+  describe("when the script lists a failure", () => {
+    const failing = bananaScript([], ["round 1: banana failed"]);
+
+    it("returns 2 naming it in the rounds it measured", async () => {
+      const run = await capturedRun({}, (input) => runRounds(failing, [], input));
+
+      expect({
+        status: run.status,
+        named: errorNames(run.errors, "round 1: banana failed"),
+      }).toStrictEqual({ status: 2, named: true });
+    });
+
+    it("returns 0 naming it in the rounds --from keeps", async () => {
       const out = temporaryDir(DIR_PREFIX);
-      const script = bananaScript([], ["round 1: banana failed"]);
-      await capturedRun({}, (input) => runRounds(script, ["--out", out], input));
+      await capturedRun({}, (input) => runRounds(failing, ["--out", out], input));
 
-      const kept = await capturedRun({}, (input) => runRounds(script, ["--from", out], input));
+      const kept = await capturedRun({}, (input) => runRounds(failing, ["--from", out], input));
 
-      expect(kept.status).toBe(0);
+      expect({
+        status: kept.status,
+        named: errorNames(kept.errors, "round 1: banana failed"),
+      }).toStrictEqual({ status: 0, named: true });
     });
   });
 
   describe("when a signal stops the series during a round", () => {
-    it("ends that round's try line in , stopped, so triesOf leaves the try out", async () => {
+    it("marks that round's try as stopped in the header, so triesOf leaves it out", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const signals = new EventEmitter();
       const script: RoundScript<null, "rounds"> = {

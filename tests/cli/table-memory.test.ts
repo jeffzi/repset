@@ -10,6 +10,7 @@ import {
   failed,
   flatStats,
   judgedContest,
+  judgedResults,
   measured,
   onBun,
   rowIndex,
@@ -78,14 +79,10 @@ describe("formatTable", () => {
       expect(row.at(-1)).toBe(text);
     });
 
-    it("ends each contender's row in the memory column after its median", () => {
-      const results = [
-        contenderResult("concat", "join", 100, { memory: bytesPerCall(40) }),
-        contenderResult("concat", "loop", 200, { memory: bytesPerCall(1200) }),
-      ];
-      const entry = judgedContest("concat", 8, ["join", "loop"], {
-        memories: [bytesPerCall(40), bytesPerCall(1200)],
-      });
+    it("ends a contender's row in the memory column after its median", () => {
+      const memories = [bytesPerCall(40), bytesPerCall(1200)] as const;
+      const results = judgedResults("concat", ["join", "loop"], { memories });
+      const entry = judgedContest("concat", 8, ["join", "loop"], { memories });
 
       const lines = tableLines(results, [entry], { measure: BOTH });
 
@@ -156,7 +153,7 @@ describe("formatTable", () => {
 
       expect(lines.slice(rowIndex(lines, "fig") + 1)).toStrictEqual([
         "",
-        expect.stringMatching(/^bun skipped: memory is\b/u),
+        expect.stringMatching(/^bun\b.*\bmemory is\b/u),
         "",
       ]);
     });
@@ -176,7 +173,7 @@ describe("formatTable", () => {
       expect(header).toHaveLength(2);
     });
 
-    it("lists each contender's memory reading only", () => {
+    it("lists a contender's memory reading only", () => {
       const lines = memoryAloneContestLines();
 
       expect(cellsOf(lines[rowIndex(lines, "join")])).toStrictEqual(["join", "40.0 B"]);
@@ -197,6 +194,7 @@ describe("formatTable", () => {
 
       expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64", "40.0 B", "1.20 kB"]);
       expect(header).toHaveLength(row.length);
+      expect(header.slice(-2)).toStrictEqual(["memory", "retained"]);
     });
   });
 });

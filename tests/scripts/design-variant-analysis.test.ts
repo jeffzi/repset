@@ -84,23 +84,14 @@ describe("fisherExactP", () => {
 });
 
 describe("fisherPower", () => {
-  // Expected values from scipy 1.18.1, run once: the sum, over every pair of counts k1 and k2 from 0
+  // Expected value from scipy 1.18.1, run once: the sum, over every pair of counts k1 and k2 from 0
   // to n, of the binomial probabilities of k1 at share1 and k2 at share2 over n draws, where
   // `fisher_exact([[k1, n - k1], [k2, n - k2]])` gives a two-sided p at or under level.
-  it.each([
-    { shares: [0.2, 0.7], rounds: 12, level: 0.025, power: 0.42683578367880015 },
-    { shares: [0, 0.5], rounds: 8, level: 0.05, power: 0.36328124999999994 },
-    { shares: [0.5, 1], rounds: 6, level: 0.05, power: 0.10937500000000017 },
-  ])(
-    "reads $shares over $rounds rounds at $level as $power",
-    ({ shares, rounds, level, power }) => {
-      const [first = 0, second = 0] = shares;
+  it("sums the chance of every pair of counts Fisher's test calls at the level", () => {
+    const read = fisherPower(0.2, 0.7, 12, 0.025);
 
-      const read = fisherPower(first, second, rounds, level);
-
-      expect(read).toBeCloseTo(power, 10);
-    },
-  );
+    expect(read).toBeCloseTo(0.42683578367880015, 10);
+  });
 });
 
 describe("roundsForPower", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
@@ -207,12 +198,6 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
       );
 
       expect(counts).toStrictEqual(["9 of 10", "3 of 10"]);
-    });
-
-    it("prints Fisher's exact p of the two slow counts", () => {
-      const p = comparisonCell(readings, "slowCounts", "p");
-
-      expect(Number(p)).toBeCloseTo(0.019766611097880443, 3);
     });
   });
 

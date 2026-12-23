@@ -2,7 +2,7 @@
  * Fakes and fixtures for tests that run a contest series through `runSeries`, and the
  * committed-project and clock fixtures the round-script tests share.
  */
-import { readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { CommandRun } from "../scripts/command-run.js";
@@ -23,7 +23,7 @@ export const DISCARD_OUTPUT: Pick<SeriesInput, "print" | "printError"> = {
 };
 
 /** The report path after `-o` in a repset run's `args`; throws when `-o` is absent or last. */
-function reportPathIn(args: readonly string[]): string {
+export function reportPathIn(args: readonly string[]): string {
   const flag = args.indexOf("-o");
   const report = flag === -1 ? undefined : args[flag + 1];
   if (report === undefined) throw new Error(`no report path after -o in ${args.join(" ")}`);
@@ -123,6 +123,12 @@ export function runFilesIn(dir: string): string[] {
   return readdirSync(dir)
     .filter((name) => RUN_FILE_PATTERN.test(name))
     .toSorted();
+}
+
+/** The files the series in `out` set aside under `rejected/`, sorted; none when it has no such directory. */
+export function rejectedFilesIn(out: string): string[] {
+  const rejected = join(out, "rejected");
+  return existsSync(rejected) ? readdirSync(rejected).toSorted() : [];
 }
 
 /** A clock reading `loads` in turn, the last one forever, each sleep moving it on by its length. */

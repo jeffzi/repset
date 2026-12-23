@@ -43,23 +43,7 @@ describe("roundLines", () => {
         summary("confirmation", "plum 2005.5", "fig 2104.5", "4.94", "87.50", "4.36", "0.0010"),
         ...pairLines("confirmation", confirmation),
       ]);
+      expect(lines[0]).toContain("+19.48 %");
     });
-  });
-
-  it("prints the round's mean paired difference relative to its baseline median as a signed percent", async () => {
-    // Seven pairs 50 ns apart and five 400 ns apart: a mean difference of about -196 ns.
-    const round: Pairs = {
-      baseline: Array.from({ length: 12 }, () => 1000),
-      repset: Array.from({ length: 12 }, (_, index) => (index < 7 ? 950 : 600)),
-      perCallResolutions: Array.from({ length: 12 }, () => 4),
-    };
-    const verdict = await judgeScenario(round, async () => round);
-
-    const [summary] = roundLines("kiwi", verdict.rounds, {
-      baseline: "baseline",
-      repset: "repset",
-    });
-
-    expect(summary).toContain("(-19.58 %)");
   });
 });

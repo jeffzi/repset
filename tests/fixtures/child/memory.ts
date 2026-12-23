@@ -1,16 +1,5 @@
 import { bench } from "../../../src/bench.js";
-
-/**
- * Numbers each body sums, so every body costs well above an empty body while allocating nothing.
- *
- * A per-call body is timed between its own pair of clock reads, which cost about 300 ns on a
- * Windows runner: summing a few hundred numbers there reads too close to the empty body and fails as
- * optimized away. Several thousand keep each call microseconds long on every platform.
- */
-const VALUES: readonly number[] = Array.from({ length: 4096 }, (_, index) => index);
-
-/** Keeps a counter a small integer, which V8 stores in place without a heap number. */
-const SMALL_INT_MASK = 0x3fffffff;
+import { emptyRing, RING_MASK, RING_SLOTS, SMALL_INT_MASK, sum, VALUES } from "../memory-bodies.ts";
 
 /** Where a `setupPerCall` body keeps its sum, a small integer, since repset discards its return. */
 let numberSink = 0;
@@ -49,13 +38,6 @@ function nextPair(): Pair {
  */
 function pairs(): readonly Pair[] {
   return Array.from(PAIRS_LENGTH, nextPair);
-}
-
-/** The sum of `values`, read with an indexed loop that allocates no iterator. */
-function sum(values: readonly number[]): number {
-  let total = 0;
-  for (let index = 0; index < values.length; index++) total += values[index] ?? 0;
-  return total;
 }
 
 bench("zero", () => sum(VALUES));
@@ -109,17 +91,6 @@ bench("object-per-call", {
 
 /** The objects one `many-objects` call allocates. */
 const MANY_OBJECTS = 100_000;
-
-/** The slots of each ring below; a power of two, which `RING_MASK` relies on. */
-const RING_SLOTS = 1024;
-
-/** Wraps an index into a ring's slots; exact only because RING_SLOTS is a power of two. */
-const RING_MASK = RING_SLOTS - 1;
-
-/** A ring of RING_SLOTS empty placeholder objects, which the bodies overwrite. */
-function emptyRing(): object[] {
-  return Array.from({ length: RING_SLOTS }, () => ({}));
-}
 
 /** Where a `many-objects` call stores each object, by index, so no store can be dropped. */
 const manyObjectsRing: object[] = emptyRing();

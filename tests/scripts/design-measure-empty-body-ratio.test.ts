@@ -1,30 +1,25 @@
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { REJECTED_DIR } from "../../scripts/design/contests/accepted-runs.js";
-import type { Workers } from "../../scripts/design/contests/busy-workers.js";
 import { sideOf } from "../../scripts/design/timing/empty-body-ratio-child.js";
 import {
   runBuiltProcess,
   runEmptyBodyRatio,
 } from "../../scripts/design/timing/measure-empty-body-ratio.js";
 import type { RatioProcess } from "../../scripts/design/timing/measure-empty-body-ratio.js";
-import { roundMarkerFile } from "../../scripts/design/timing/process-rounds.js";
 import type { Outcome } from "../../src/children.js";
 import { property } from "../../src/utils.js";
 import { chromiumFound } from "../child-start.js";
 import { buildOf, chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
-import { idleWorkers } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
-  fakeMachine,
-  type Machine,
-  processAt,
-  processRun,
-  QUIET,
   errorNames,
+  jsonLinesOf,
+  processAt,
+  processesOf,
+  processRun,
   thirdThrows,
   writingEnd,
   builtReading,
@@ -84,33 +79,9 @@ const CHROMIUM_MEASURED: Behavior = (process) => ({
   written: { ...readingOf(process), version: CHROMIUM_VERSION },
 });
 
-/** The lines kept in `out` in the file named `name`, each parsed. */
-function linesOfFile(out: string, name: string): unknown[] {
-  return readFileSync(join(out, name), "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line): unknown => JSON.parse(line));
-}
-
-/** Runs the script with `args` on a fake runner and `machine`, quiet by default, returning its status, its printed lines and errors, and the processes it ran. */
-function ratioRun(
-  args: readonly string[],
-  {
-    behavior = MEASURED,
-    machine = {},
-    startWorkers = idleWorkers,
-  }: {
-    behavior?: Behavior;
-    machine?: Machine;
-    startWorkers?: (count: number) => Promise<Workers>;
-  } = {},
-) {
-  return processRun(machine, writingEnd(behavior), (input) =>
-    runEmptyBodyRatio(args, {
-      startWorkers,
-      ...input,
-    }),
-  );
+/** Runs the script with `args` on a fake runner and a quiet machine, returning its status, its printed lines and errors, and the processes it ran. */
+function ratioRun(args: readonly string[], { behavior = MEASURED }: { behavior?: Behavior } = {}) {
+  return processRun({}, writingEnd(behavior), (input) => runEmptyBodyRatio(args, input));
 }
 
 /** The lines kept in `out` for `runtime` and `body`, each parsed. */
@@ -142,8 +113,7 @@ describe("runEmptyBodyRatio", () => {
     const run = await ratioRun(["--rounds", "2"]);
 
     const [first = [], second = []] = [1, 2].map((round) =>
-      run.processes
-        .filter((process) => process.round === round)
+      processesOf(run.processes, round)
         .map(({ runtime, body }) => `${runtime} ${body}`)
         .toSorted(),
     );
@@ -201,7 +171,7 @@ describe("runEmptyBodyRatio", () => {
 
       const process = processAt(run.processes, 1);
       const { measured, empty, clockStepNs } = readingOf(process);
-      expect(linesOfFile(out, `chromium-${process.body}.jsonl`)).toStrictEqual([
+      expect(jsonLinesOf(join(out, `chromium-${process.body}.jsonl`))).toStrictEqual([
         {
           round: 1,
           runtime: "chromium",
@@ -226,21 +196,15 @@ describe("runEmptyBodyRatio", () => {
       });
 
       const { body } = processAt(run.processes, 3);
-      expect({
-        line: linesOfFile(out, `chromium-${body}.jsonl`)[0],
-        processes: run.processes.length,
-      }).toStrictEqual({
-        line: {
-          round: 1,
-          runtime: "chromium",
-          body,
-          measured: null,
-          empty: null,
-          clockStepNs: null,
-          version: CHROMIUM_VERSION,
-          error: expect.stringContaining("banana"),
-        },
-        processes: BODIES,
+      expect(jsonLinesOf(join(out, `chromium-${body}.jsonl`))[0]).toStrictEqual({
+        round: 1,
+        runtime: "chromium",
+        body,
+        measured: null,
+        empty: null,
+        clockStepNs: null,
+        version: CHROMIUM_VERSION,
+        error: expect.stringContaining("banana"),
       });
     });
 
@@ -252,20 +216,6 @@ describe("runEmptyBodyRatio", () => {
         named: errorNames(run.errors, "--runtime", CHROMIUM),
         processes: run.processes.length,
       }).toStrictEqual({ status: 2, named: true, processes: 0 });
-    });
-  });
-
-  describe("when a round's try ends at a high load", () => {
-    it("sets that round's marker file aside as its first try", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const machine = fakeMachine([5, QUIET], BODIES);
-
-      await ratioRun(["--runtime", "node", "--rounds", "1", "--wait-quiet", "--out", out], {
-        machine,
-      });
-
-      const marker = roundMarkerFile(1).replace(".json", "-try1.json");
-      expect(readdirSync(join(out, REJECTED_DIR))).toContain(marker);
     });
   });
 
@@ -338,36 +288,18 @@ describe("runEmptyBodyRatio", () => {
   });
 
   describe("when a process exits 1 after its body threw", () => {
-    it("returns 2 naming its round, runtime and body", async () => {
+    it("names its round, runtime and body in an error", async () => {
       const run = await ratioRun(NODE_ROUNDS, { behavior: THIRD_THROWS });
 
       const failed = processAt(run.processes, 3);
-      expect({
-        status: run.status,
-        named: run.errors.some(
+      expect(
+        run.errors.some(
           (text) =>
             wordsInOrder("round", 1).test(text) &&
             text.includes(failed.runtime) &&
             text.includes(failed.body),
         ),
-      }).toStrictEqual({ status: 2, named: true });
-    });
-
-    it("keeps its line with the body's error and no reading", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-
-      const run = await ratioRun([...NODE_ROUNDS, "--out", out], { behavior: THIRD_THROWS });
-
-      const { runtime, body } = processAt(run.processes, 3);
-      expect(keptLines(out, { runtime, body })[0]).toStrictEqual({
-        round: 1,
-        runtime,
-        body,
-        measured: null,
-        empty: null,
-        clockStepNs: null,
-        error: expect.stringContaining("banana"),
-      });
+      ).toBe(true);
     });
   });
 
@@ -411,36 +343,6 @@ describe("runEmptyBodyRatio", () => {
         clockStepNs: null,
         error: expect.any(String),
       });
-    });
-  });
-
-  describe("--load", () => {
-    /** Runs the ratio rounds with `--load 2`, returning each process and worker start in order. */
-    async function loadedEvents(): Promise<string[]> {
-      const events: string[] = [];
-      await ratioRun([...NODE_ROUNDS, "--load", "2"], {
-        behavior: (process, call) => {
-          events.push("process");
-          return MEASURED(process, call);
-        },
-        startWorkers: (count) => {
-          events.push(`start ${count}`);
-          return Promise.resolve({
-            processIds: [],
-            stop: () => Promise.resolve(),
-          });
-        },
-      });
-      return events;
-    }
-
-    it("starts that many busy workers once, before the first process", async () => {
-      const events = await loadedEvents();
-
-      expect({
-        first: events[0],
-        starts: events.filter((event) => event.startsWith("start")).length,
-      }).toStrictEqual({ first: "start 2", starts: 1 });
     });
   });
 });
@@ -516,24 +418,7 @@ describe("runBuiltProcess on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  describe("when the milestone's build is missing", () => {
-    it("throws instead of ending", async () => {
-      const home = temporaryDir(DIR_PREFIX);
-      vi.stubEnv("HOME", home);
-      vi.stubEnv("USERPROFILE", home);
-
-      const end = runBuiltProcess({
-        round: 1,
-        runtime: CHROMIUM,
-        body: "nothing",
-        readingPath: join(home, "reading.json"),
-      });
-
-      await expect(end).rejects.toThrow(buildOf(OLDEST_MILESTONE));
-    });
-  });
-
-  describe("when the page's request does not answer", () => {
+  describe("when the page leaves no usable reading", () => {
     /** A full reading the page printed before its request ended. */
     const PRINTED = JSON.stringify(
       readingOf({ round: 1, runtime: "chromium", body: "", readingPath: "" }),

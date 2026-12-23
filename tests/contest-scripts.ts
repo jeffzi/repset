@@ -2,8 +2,10 @@ import type { SpawnSyncReturns } from "node:child_process";
 
 import type { ReadReport } from "../scripts/design/contests/report.js";
 import { signedPercent } from "../scripts/percent.js";
-import type { ContestPair, Report } from "../src/report.js";
+import type { Contest, ContestPair, MeasuredResult, Report } from "../src/report.js";
+import { runtimeOf } from "./fake-children.js";
 import { ROOT } from "./fixture-path.js";
+import { contender, contenderOver, contest, type Runtime } from "./report-results.js";
 import { runToEnd } from "./run-to-end.js";
 
 /** Runs the contest script `script` with `args` from the repository root. */
@@ -43,6 +45,60 @@ export function pairCalling(faster: string | null): ContestPair {
     faster,
     tie: faster === null ? "repetitions" : null,
   };
+}
+
+/** A contest's entry and its two contenders' results. */
+export interface Cell {
+  readonly results: readonly [MeasuredResult, MeasuredResult];
+  readonly entry: Contest;
+}
+
+/** How a cell is built: its contest, its contenders' keys, runtime, order, timer resolution and the command's pairs. */
+interface CellOptions {
+  readonly name?: string;
+  readonly keys?: readonly [string, string];
+  readonly runtime?: Runtime;
+  readonly secondRanFirst?: (repetition: number) => boolean;
+  readonly resolution?: number;
+  readonly pairs?: readonly ContestPair[];
+}
+
+/** The median of a cell's first contender, in nanoseconds per call. */
+const FIRST_MEDIAN = 100;
+
+/** A cell whose second contender reads the first's 100 ns times e to each of `ratios`, one repetition per ratio, the first contender running first unless told. */
+export function ratioCell(ratios: readonly number[], options: CellOptions = {}): Cell {
+  const {
+    name = CONTEST,
+    keys = ["a", "b"],
+    runtime = "node",
+    secondRanFirst = () => false,
+    resolution,
+    pairs = [],
+  } = options;
+  const [firstKey, secondKey] = keys;
+  const side = (
+    key: string,
+    median: (ratio: number) => number,
+    ranFirst: (repetition: number) => boolean,
+  ) => {
+    const processes = ratios.map((ratio, index) => ({
+      repetition: index + 1,
+      order: ranFirst(index + 1) ? 1 : 2,
+      median: median(ratio),
+    }));
+    const result = contenderOver(name, key, nonEmpty(processes), { resolution });
+    return { ...result, runtime: runtimeOf(runtime) };
+  };
+  const first = side(
+    firstKey,
+    () => FIRST_MEDIAN,
+    (repetition) => !secondRanFirst(repetition),
+  );
+  const second = side(secondKey, (ratio) => FIRST_MEDIAN * Math.exp(ratio), secondRanFirst);
+  const contenders = [contender(first.id, FIRST_MEDIAN), contender(second.id, FIRST_MEDIAN)];
+  const entry = { ...contest(name, ratios.length, contenders, pairs), runtime: runtimeOf(runtime) };
+  return { results: [first, second], entry };
 }
 
 /** `reports` as if read from `kiwi-1.json` on. */

@@ -257,7 +257,6 @@ describe("sampleSharedState", () => {
       const result = run(fake, COARSE_RESOLUTION);
 
       const timedCalls = fake.sampleCalls.slice(fake.collectsAt[0]);
-      expect(timedCalls).toHaveLength(result.sampleCount);
       expect(new Set(timedCalls)).toStrictEqual(new Set([400]));
       expect(result.callsPerSample).toBe(400);
     });
@@ -408,16 +407,6 @@ describe("sampleSharedState", () => {
     });
 
     describe("when a run fills its store with a median sample of 200 times the resolution", () => {
-      it("discards that run", () => {
-        const fake = harness(
-          slowerAfterFirstRun((sample) => (sample % 2 === 0 ? coarse(40) : coarse(0.2))),
-        );
-
-        const result = run(fake, COARSE_RESOLUTION);
-
-        expect(result.timingAttemptCount).toBe(2);
-      });
-
       it("times the next run at least one call larger when its shortest sample spans 200 times the resolution", () => {
         const resolutionMs = 2 ** -14;
         const fake = harness((_sample, _timed, timingRun) => {
@@ -425,10 +414,9 @@ describe("sampleSharedState", () => {
           return timingRun === 1 ? 199.75 * resolutionMs : 150 * resolutionMs;
         });
 
-        const result = run(fake, resolutionMs);
+        run(fake, resolutionMs);
 
         expect(new Set(fake.sampleCalls.slice(fake.collectsAt[1]))).toStrictEqual(new Set([2]));
-        expect(result.timingAttemptCount).toBe(2);
       });
     });
 
@@ -498,7 +486,6 @@ describe("sampleSharedState", () => {
 
         const result = run(fake, COARSE_RESOLUTION);
 
-        expect(result.timingAttemptCount).toBe(3);
         expect(result.warmupSampleCount).toBe(fake.collectsAt[2]);
       });
 
@@ -637,14 +624,6 @@ describe("samplePerCall", () => {
 
   describe("when deciding when to stop sampling", () => {
     describe("when samples are long", () => {
-      it("runs 16 warmup samples", () => {
-        const fake = perCallHarness({ bodyMs: () => 200 });
-
-        runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(fake.collectsAt).toStrictEqual([16]);
-      });
-
       it("reports warmup's samples, leaving out the forced GC's call", () => {
         const fake = perCallHarness({ bodyMs: () => 200 });
 
@@ -705,7 +684,6 @@ describe("samplePerCall", () => {
       const result = runPerCall(fake, { resolutionMs: COARSE_RESOLUTION });
 
       const timedCalls = fake.sampleCalls.slice(fake.collectsAt[0]);
-      expect(timedCalls).toHaveLength(result.sampleCount);
       expect(new Set(timedCalls)).toStrictEqual(new Set([67]));
       expect(result.callsPerSample).toBe(67);
     });

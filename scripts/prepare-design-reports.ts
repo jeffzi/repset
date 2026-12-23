@@ -62,7 +62,7 @@ interface PrepareInput {
  * @throws Error naming `path` and the reason when oxfmt cannot start or prints more than
  *   {@link OXFMT_MAX_BUFFER} bytes.
  */
-export const realOxfmt: RunOxfmt = (text, path) => {
+const realOxfmt: RunOxfmt = (text, path) => {
   const run = spawnSync(
     process.execPath,
     [join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"), `--stdin-filepath=${path}`],

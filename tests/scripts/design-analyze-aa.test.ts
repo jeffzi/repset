@@ -2,22 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import { analyzeAa } from "../../scripts/design/contests/analyze-aa.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
-import type { Contest, ContestPair, MeasuredResult, Report } from "../../src/report.js";
+import type { ContestPair, MeasuredResult, Report } from "../../src/report.js";
 import {
   A,
   B,
+  type Cell,
   cellAt,
   CONTEST,
   FAILING_WINDOW,
   nonEmpty,
   pairCalling,
+  ratioCell,
   ratioPercent,
   readReports,
   runScript,
   steadyAt,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
-import { runtimeOf } from "../fake-children.js";
 import { reportFile } from "../report-file.js";
 import {
   contender,
@@ -26,68 +27,15 @@ import {
   failedContender,
   processesAt,
   reportOf,
-  type Runtime,
 } from "../report-results.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
-
-const BASE_MEDIAN = 100;
 
 /** Seven log ratios that agree in sign, each of its own size. */
 const AGREEING = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07];
 
 /** Log ratios with three zeros, so a 95 % interval over them starts or ends at exactly 0. */
 const THREE_ZEROS = [0, 0, 0, 0.01, 0.02, 0.03, 0.04];
-
-/** One A/A cell: a contest's entry and its two contenders' results. */
-interface Cell {
-  readonly results: readonly [MeasuredResult, MeasuredResult];
-  readonly entry: Contest;
-}
-
-/** How a cell is built: its contest, runtime, order, timer resolution, the command's pairs and a's median. */
-interface CellOptions {
-  readonly name?: string;
-  readonly runtime?: Runtime;
-  readonly bFirst?: (repetition: number) => boolean;
-  readonly resolution?: number;
-  readonly pairs?: readonly ContestPair[];
-  readonly base?: number;
-}
-
-/** A cell whose b reads a's median (100 ns unless told) times e to each of `ratios`, one repetition per ratio, a first unless told. */
-function cellOf(ratios: readonly number[], options: CellOptions = {}): Cell {
-  const {
-    name = CONTEST,
-    runtime = "node",
-    bFirst = () => false,
-    resolution,
-    pairs = [],
-    base = BASE_MEDIAN,
-  } = options;
-  const side = (
-    key: string,
-    median: (ratio: number) => number,
-    ranFirst: (rep: number) => boolean,
-  ) => {
-    const processes = ratios.map((ratio, index) => ({
-      repetition: index + 1,
-      order: ranFirst(index + 1) ? 1 : 2,
-      median: median(ratio),
-    }));
-    const result = contenderOver(name, key, nonEmpty(processes), { resolution });
-    return { ...result, runtime: runtimeOf(runtime) };
-  };
-  const a = side(
-    "a",
-    () => base,
-    (repetition) => !bFirst(repetition),
-  );
-  const b = side("b", (ratio) => base * Math.exp(ratio), bFirst);
-  const contenders = [contender(a.id, base), contender(b.id, base)];
-  const entry = { ...contest(name, ratios.length, contenders, pairs), runtime: runtimeOf(runtime) };
-  return { results: [a, b], entry };
-}
 
 /** A report of `cells`, run on the runtimes they name with `seed`. */
 function reportOfCells(cells: readonly Cell[], seed: number | null = null): Report {
@@ -119,8 +67,8 @@ function cellOfTable(report: Report, table: string, column: string): string | un
 
 /** A report of three contests on Node, the last of which lost its b contender. */
 function reportWithOneFailedContest(): Report {
-  const judged = [cellOf(AGREEING), cellOf(AGREEING, { name: "banana" })];
-  const { results, entry } = cellOf(AGREEING, { name: "cherry" });
+  const judged = [ratioCell(AGREEING), ratioCell(AGREEING, { name: "banana" })];
+  const { results, entry } = ratioCell(AGREEING, { name: "cherry" });
   const failed = failedContender("cherry", "b", []);
   return reportOf([...judged.flatMap((cell) => cell.results), results[0], failed], {
     contests: [...judged.map((cell) => cell.entry), entry],
@@ -139,7 +87,7 @@ function withAttempts(result: MeasuredResult, counts: readonly number[]): Measur
 
 describe("analyze-aa", () => {
   it("names each report's path and seed in its header", () => {
-    const report = reportOfCells([cellOf(AGREEING)], 1234);
+    const report = reportOfCells([ratioCell(AGREEING)], 1234);
 
     const [header] = analyzed([report]);
 
@@ -147,7 +95,7 @@ describe("analyze-aa", () => {
   });
 
   it("prints the contest of a good report", { timeout: SPAWN_TIMEOUT_MS }, () => {
-    const path = reportFile(reportOfCells([cellOf(AGREEING, { pairs: [pairCalling(A)] })]));
+    const path = reportFile(reportOfCells([ratioCell(AGREEING, { pairs: [pairCalling(A)] })]));
 
     const run = runScript("analyze-aa.ts", [path]);
 
@@ -168,7 +116,7 @@ describe("analyze-aa", () => {
 
   describe("when a contender of a contest failed", () => {
     it("names the cell in the report's header", () => {
-      const { results, entry } = cellOf(AGREEING);
+      const { results, entry } = ratioCell(AGREEING);
       const failed = failedContender(CONTEST, "b", []);
       const report = reportOf([results[0], failed], { contests: [entry] });
 
@@ -180,7 +128,7 @@ describe("analyze-aa", () => {
     });
 
     it("prints - for the joint level when no cell was judged", () => {
-      const { results, entry } = cellOf(AGREEING);
+      const { results, entry } = ratioCell(AGREEING);
       const failed = failedContender(CONTEST, "b", []);
       const report = reportOf([results[0], failed], { contests: [entry] });
 
@@ -230,7 +178,7 @@ describe("analyze-aa's cells table", () => {
     { verdict: "b faster", pair: pairCalling(B) },
     { verdict: "tie repetitions", pair: pairCalling(null) },
   ])("prints the command's verdict as $verdict", ({ verdict, pair }) => {
-    const report = reportOfCells([cellOf(AGREEING, { pairs: [pair] })]);
+    const report = reportOfCells([ratioCell(AGREEING, { pairs: [pair] })]);
 
     const printed = cellOfTable(report, "cells", "verdict");
 
@@ -239,9 +187,9 @@ describe("analyze-aa's cells table", () => {
 
   it("sets a cell's interval at 1 less 0.05 over the number of cells", () => {
     const report = reportOfCells([
-      cellOf(AGREEING),
-      cellOf(AGREEING, { name: "banana" }),
-      cellOf(AGREEING, { runtime: "bun" }),
+      ratioCell(AGREEING),
+      ratioCell(AGREEING, { name: "banana" }),
+      ratioCell(AGREEING, { runtime: "bun" }),
     ]);
     const [low, high] = signedRankInterval(AGREEING, 1 - 0.05 / 3);
 
@@ -260,7 +208,7 @@ describe("analyze-aa's cells table", () => {
     { interval: "one above 1×", ratios: AGREEING, includes: "out" },
     { interval: "one below 1×", ratios: AGREEING.map((ratio) => -ratio), includes: "out" },
   ])("prints $includes for $interval", ({ ratios, includes }) => {
-    const report = reportOfCells([cellOf(ratios)]);
+    const report = reportOfCells([ratioCell(ratios)]);
 
     const printed = cellOfTable(report, "cells", "1×");
 
@@ -270,30 +218,24 @@ describe("analyze-aa's cells table", () => {
 
 describe("analyze-aa's timer table", () => {
   it("counts the repetitions whose two medians are equal", () => {
-    const report = reportOfCells([cellOf(THREE_ZEROS)]);
+    const report = reportOfCells([ratioCell(THREE_ZEROS)]);
 
     const equal = cellOfTable(report, "timer", "equal");
 
     expect(equal).toBe("3");
   });
 
-  it.each([
-    { column: "resolution", printed: "10.000 %" },
-    { column: "floor", printed: "12.500 %" },
-  ])(
-    "prints $printed as the $column of a 10 ns resolution over a 100 ns median",
-    ({ column, printed }) => {
-      const report = reportOfCells([cellOf(AGREEING, { resolution: 10 })]);
+  it("prints 1.25 times a 10 ns resolution over a 100 ns median as the floor", () => {
+    const report = reportOfCells([ratioCell(AGREEING, { resolution: 10 })]);
 
-      const cell = cellOfTable(report, "timer", column);
+    const floor = cellOfTable(report, "timer", "floor");
 
-      expect(cell).toBe(printed);
-    },
-  );
+    expect(floor).toBe("12.500 %");
+  });
 
   it("prints as a gap above 1 the ratio under 1 that the floor held", () => {
     const tied: ContestPair = { ...pairCalling(null), ratio: 1 / 1.02, tie: "timer" };
-    const report = reportOfCells([cellOf(AGREEING, { pairs: [tied] })]);
+    const report = reportOfCells([ratioCell(AGREEING, { pairs: [tied] })]);
 
     const gap = cellOfTable(report, "timer", "gap");
 
@@ -301,7 +243,7 @@ describe("analyze-aa's timer table", () => {
   });
 
   it("counts the processes that discarded their first timing attempt", () => {
-    const { results, entry } = cellOf(AGREEING);
+    const { results, entry } = ratioCell(AGREEING);
     const a = withAttempts(results[0], [2, 1, 1, 1, 1, 1, 1]);
     const b = withAttempts(results[1], [1, 1, 3, 1, 1, 1, 1]);
     const report = reportOfCells([{ results: [a, b], entry }]);
@@ -317,7 +259,7 @@ describe("analyze-aa's windows table", () => {
   // with two zeros (unable to pass), one alternating in sign (able to pass, failing). Report 2: one
   // window agreeing in sign.
   const first = reportOfCells([
-    cellOf([
+    ratioCell([
       ...AGREEING,
       0,
       ...AGREEING.slice(1),
@@ -333,26 +275,25 @@ describe("analyze-aa's windows table", () => {
       0.07,
     ]),
   ]);
-  const second = reportOfCells([cellOf(AGREEING)]);
+  const second = reportOfCells([ratioCell(AGREEING)]);
 
   it.each([
-    { report: "1", counts: ["4", "3", "2", "66.67 %"] },
-    { report: "total", counts: ["5", "4", "3", "75.00 %"] },
-  ])(
-    "prints for $report the windows, those able to pass, those passing and the rate among the able",
-    ({ report, counts }) => {
-      const lines = analyzed([first, second], { table: "windows" });
+    { report: "1", column: "windows", printed: "4" },
+    { report: "1", column: "passable", printed: "3" },
+    { report: "1", column: "pass", printed: "2" },
+    { report: "1", column: "rate", printed: "66.67 %" },
+    { report: "total", column: "windows", printed: "5" },
+    { report: "total", column: "passable", printed: "4" },
+    { report: "total", column: "pass", printed: "3" },
+    { report: "total", column: "rate", printed: "75.00 %" },
+  ])("prints $printed under $column in the $report row", ({ report, column, printed }) => {
+    const lines = analyzed([first, second], { table: "windows" });
 
-      const printed = ["windows", "passable", "pass", "rate"].map((column) =>
-        cellAt(lines, column, report),
-      );
-
-      expect(printed).toStrictEqual(counts);
-    },
-  );
+    expect(cellAt(lines, column, report)).toBe(printed);
+  });
 
   it("prints - for the rate when no window can pass", () => {
-    const report = reportOfCells([cellOf([0, 0, ...AGREEING.slice(2)])]);
+    const report = reportOfCells([ratioCell([0, 0, ...AGREEING.slice(2)])]);
 
     const lines = analyzed([report], { table: "windows" });
 
@@ -369,7 +310,7 @@ describe("analyze-aa's floors table", () => {
       ...steadyAt(1.022),
       ...FAILING_WINDOW,
     ];
-    const report = reportOfCells([cellOf(ratios, { resolution: 1 })]);
+    const report = reportOfCells([ratioCell(ratios, { resolution: 1 })]);
 
     const lines = analyzed([report], { table: "floors" });
 
@@ -385,11 +326,11 @@ describe("analyze-aa's position table", () => {
     const reversed = [0.02, 0.04, 0.03, 0.05, 0.01, 0.06, 0.08];
     const long = [...AGREEING, ...AGREEING.map((ratio) => ratio + 0.1)];
     const first = reportOfCells([
-      cellOf(AGREEING),
-      cellOf(reversed, { name: "banana", bFirst: () => true }),
-      cellOf(long, { runtime: "bun" }),
+      ratioCell(AGREEING),
+      ratioCell(reversed, { name: "banana", secondRanFirst: () => true }),
+      ratioCell(long, { runtime: "bun" }),
     ]);
-    const second = reportOfCells([cellOf(long), cellOf(long, { runtime: "bun" })]);
+    const second = reportOfCells([ratioCell(long), ratioCell(long, { runtime: "bun" })]);
     const pooled = [...AGREEING, ...reversed.map((ratio) => -ratio)];
     const [low, high] = signedRankInterval(pooled, 1 - 0.05 / 4);
 

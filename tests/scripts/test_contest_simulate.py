@@ -6,19 +6,20 @@ import math
 import re
 import statistics
 from typing import TYPE_CHECKING
-from unittest import mock
 
 import numpy as np
 import pytest
 import reports
 import scipy.stats
 import simulate
+from conftest import aa_results
 from simulate import Claim, Floats, Noise
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
-    from conftest import ContenderResult, ReportFile
+    from conftest import ReportFile
 
 # ---------------------------------------------------------------------------
 # noise model
@@ -113,25 +114,6 @@ def test_floor_calls_when_a_ratio_is_past_the_floor_by_less_than_its_log_gap_doe
 # ---------------------------------------------------------------------------
 
 
-def p_values_at(p: float) -> contextlib.ExitStack[bool | None]:
-    """Patch the signed-rank and sign tests to read `p` for any log ratios."""
-    stack = contextlib.ExitStack()
-    stack.enter_context(mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=p))
-    stack.enter_context(mock.patch.object(simulate, "sign_p", autospec=True, return_value=p))
-    return stack
-
-
-def test_contest_claims_when_a_p_equals_alpha_does_claim_it_uncorrected():
-    # One dissenting ratio, the largest, puts the real p at 0.195, above ALPHA.
-    ratios = 0.01 * np.array([1, 2, 3, 4, 5, 6, 7, -8])
-    readings = np.column_stack([ratios, np.zeros(8)]).astype(np.float64)
-
-    with p_values_at(reports.ALPHA):
-        claims = simulate.contest_claims(readings)
-
-    assert claims[simulate.NO_CORRECTION] == {(1, 0)}
-
-
 def test_holm_rejects_when_a_p_sits_at_its_threshold_does_reject_it():
     # 0.025 is exactly 0.05 / 2 and 0.05 exactly 0.05 / 1, in floating point too.
     p_values = [0.025, 0.05]
@@ -215,6 +197,17 @@ def test_contest_claims_when_index_order_differs_from_speed_does_claim_by_direct
     claims = simulate.contest_claims(neighbors_dissent_once)
 
     assert claims["none"] == {(1, 0), (2, 0), (1, 2)}
+
+
+def test_contest_claims_when_a_p_equals_alpha_does_claim_it_uncorrected(
+    monkeypatch: pytest.MonkeyPatch, neighbors_dissent_once: Floats
+):
+    # Pairs (0, 2) and (1, 2) read p = 10 / 256, and pair (0, 1) 2 / 256.
+    monkeypatch.setattr(reports, "ALPHA", 10 / 256)
+
+    claims = simulate.contest_claims(neighbors_dissent_once)
+
+    assert claims[simulate.NO_CORRECTION] == {(1, 0), (2, 0), (1, 2)}
 
 
 def test_contest_claims_when_pairs_pass_only_uncorrected_does_claim_only_the_unanimous_pair_under_holm_every_pair(
@@ -357,18 +350,26 @@ def test_main_when_a_table_prints_a_model_does_print_its_total_spread_beside_it(
     }
 
 
-def test_main_when_every_p_equals_alpha_does_print_the_rejection_rates_of_ps_just_under_it():
+@pytest.mark.parametrize(
+    ("column", "p_value"),
+    [
+        pytest.param("signed rank", reports.signed_rank_p, id="signed-rank"),
+        pytest.param("sign", simulate.sign_p, id="sign"),
+    ],
+)
+def test_main_when_some_ps_equal_alpha_does_count_them_as_rejections(
+    monkeypatch: pytest.MonkeyPatch, column: str, p_value: Callable[[Floats], float]
+):
+    # A level contests of 7 repetitions reach: the p of one dissenting ratio, the second smallest.
+    alpha = p_value(np.array([0.1, -0.2, 0.3, 0.4, 0.5, 0.6, 0.7]))
     argv = ["--simulations", "40", "--table", "4"]
-    with p_values_at(math.nextafter(reports.ALPHA, 0)):
-        under = table_rows(printed(argv), 4)
+    monkeypatch.setattr(reports, "ALPHA", math.nextafter(alpha, 0))
+    below = [row[column] for row in table_rows(printed(argv), 4)]
+    monkeypatch.setattr(reports, "ALPHA", alpha)
 
-    with p_values_at(reports.ALPHA):
-        at = table_rows(printed(argv), 4)
-    with p_values_at(1.0):
-        never = table_rows(printed(argv), 4)
+    at = [row[column] for row in table_rows(printed(argv), 4)]
 
-    assert at == under
-    assert at != never
+    assert at != below
 
 
 # ---------------------------------------------------------------------------
@@ -489,9 +490,9 @@ def test_main_when_a_table_is_selected_does_print_it_as_among_all_tables(default
 
 
 def test_main_when_a_table_is_selected_does_print_no_other_table(
-    contender_result: ContenderResult, report_file: ReportFile, capsys: pytest.CaptureFixture[str]
+    report_file: ReportFile, capsys: pytest.CaptureFixture[str]
 ):
-    path = str(report_file(aa_results(contender_result, "apple", SPLIT)))
+    path = str(report_file(aa_results("apple", SPLIT)))
 
     simulate.main(["--simulations", "40", "--table", "8", path])
 
@@ -513,24 +514,6 @@ CONTESTS = simulate.SIMULATIONS
 # Two slower and two faster repetitions, every faster one closer to 1 than any slower one, even
 # after a 5 % gap: a contest is found at 7 when at most one ratio dissents, at 6 when none does.
 SPLIT = [0.5, 0.52, -0.4, -0.42]
-
-
-def aa_results(
-    contender_result: ContenderResult, body: str, log_ratios: list[float]
-) -> list[dict[str, object]]:
-    """Return the results of an A/A body whose repetitions read `log_ratios` as ln(b / a)."""
-    repetitions = range(1, len(log_ratios) + 1)
-    return [
-        contender_result(body, "a", [(repetition, 1, 1.0) for repetition in repetitions]),
-        contender_result(
-            body,
-            "b",
-            [
-                (repetition, 2, math.exp(ratio))
-                for repetition, ratio in zip(repetitions, log_ratios, strict=False)
-            ],
-        ),
-    ]
 
 
 def resampled_lines(out: str) -> list[str]:
@@ -577,27 +560,27 @@ def resample(paths: list[Path]) -> str:
 
 
 @pytest.fixture
-def three_cells(contender_result: ContenderResult, report_file: ReportFile) -> Path:
+def three_cells(report_file: ReportFile) -> Path:
     """A report of three bodies that find fewer slowdowns at 6 than at 7 by about 0, 5 and 27 %."""
     return report_file(
         [
-            *aa_results(contender_result, "apple", [0.0, 0.0, 0.0, 0.0]),
-            *aa_results(contender_result, "cherry", SPLIT),
-            *aa_results(contender_result, "lemon", [0.5, 0.52, 0.54, -0.4]),
+            *aa_results("apple", [0.0, 0.0, 0.0, 0.0]),
+            *aa_results("cherry", SPLIT),
+            *aa_results("lemon", [0.5, 0.52, 0.54, -0.4]),
         ]
     )
 
 
 def test_main_when_reports_are_passed_does_print_a_resampled_row_per_gap_of_each_cell(
-    contender_result: ContenderResult, report_file: ReportFile, tmp_path: Path
+    report_file: ReportFile, tmp_path: Path
 ):
     first = report_file(
         [
-            *aa_results(contender_result, "apple", SPLIT),
-            *aa_results(contender_result, "cherry", SPLIT),
+            *aa_results("apple", SPLIT),
+            *aa_results("cherry", SPLIT),
         ]
     ).rename(tmp_path / "first.json")
-    second = report_file(aa_results(contender_result, "apple", SPLIT))
+    second = report_file(aa_results("apple", SPLIT))
 
     out = printed(["--simulations", "40", "--table", "resampled", str(first), str(second)])
 
@@ -610,11 +593,11 @@ def test_main_when_reports_are_passed_does_print_a_resampled_row_per_gap_of_each
 
 
 def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_scale(
-    contender_result: ContenderResult, report_file: ReportFile
+    report_file: ReportFile,
 ):
     # ln(1.01) is 0.00995: added to each ratio of -0.009975 it leaves them negative, where 0.01 would
     # not.
-    path = report_file(aa_results(contender_result, "apple", [-0.009975] * 4))
+    path = report_file(aa_results("apple", [-0.009975] * 4))
 
     out = printed(["--simulations", "40", "--table", "resampled", str(path)])
 
@@ -638,9 +621,9 @@ def test_main_when_ratios_sit_just_under_the_gap_does_add_the_gap_on_the_log_sca
     ],
 )
 def test_main_when_ratios_split_evenly_does_find_slowdowns_at_the_rate_the_tests_allow(
-    contender_result: ContenderResult, report_file: ReportFile, column: str, expected: float
+    report_file: ReportFile, column: str, expected: float
 ):
-    path = report_file(aa_results(contender_result, "apple", SPLIT))
+    path = report_file(aa_results("apple", SPLIT))
 
     out = resample([path])
 
@@ -651,9 +634,9 @@ def test_main_when_ratios_split_evenly_does_find_slowdowns_at_the_rate_the_tests
 
 
 def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carlo_standard_error(
-    contender_result: ContenderResult, report_file: ReportFile
+    report_file: ReportFile,
 ):
-    path = report_file(aa_results(contender_result, "apple", SPLIT))
+    path = report_file(aa_results("apple", SPLIT))
 
     out = resample([path])
 
@@ -724,21 +707,27 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
     ]
 
 
-def test_main_when_every_p_equals_alpha_does_find_each_slowdown_of_positive_estimate(
-    contender_result: ContenderResult, report_file: ReportFile
+@pytest.mark.parametrize(
+    ("column", "p_value"),
+    [
+        pytest.param("rank 7", reports.signed_rank_p, id="signed-rank"),
+        pytest.param("sign 7", simulate.sign_p, id="sign"),
+    ],
+)
+def test_main_when_every_p_equals_alpha_does_find_each_resampled_slowdown(
+    monkeypatch: pytest.MonkeyPatch,
+    report_file: ReportFile,
+    column: str,
+    p_value: Callable[[Floats], float],
 ):
-    # Most ratios are positive and far larger than the one negative, so the Hodges-Lehmann estimate
-    # of every drawn contest is positive, while a contest that drew two or more of the negative has a
-    # real p above ALPHA.
-    path = report_file(
-        aa_results(contender_result, "apple", [0.5, 0.52, 0.54, 0.56, 0.58, 0.6, -0.1])
-    )
+    # Every contest drawn from positive ratios agrees in all 7 repetitions, so reads the same p.
+    ratios = [0.5, 0.52, 0.54, 0.56, 0.58, 0.6, 0.62]
+    monkeypatch.setattr(reports, "ALPHA", p_value(np.array(ratios)))
+    path = report_file(aa_results("apple", ratios))
 
-    with p_values_at(reports.ALPHA):
-        out = printed(["--simulations", "40", "--table", "resampled", str(path)])
+    out = printed(["--simulations", "40", "--table", "resampled", str(path)])
 
-    found = {estimate(row[column])[0] for row in resampled_rows(out) for column in FOUND}
-    assert found == {100.0}
+    assert [estimate(row[column])[0] for row in resampled_rows(out)] == [100.0, 100.0]
 
 
 def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_one(
@@ -750,9 +739,9 @@ def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_
 
 
 def test_main_when_the_resampled_table_is_selected_does_print_it_as_among_all_tables(
-    contender_result: ContenderResult, report_file: ReportFile, capsys: pytest.CaptureFixture[str]
+    report_file: ReportFile, capsys: pytest.CaptureFixture[str]
 ):
-    path = str(report_file(aa_results(contender_result, "apple", SPLIT)))
+    path = str(report_file(aa_results("apple", SPLIT)))
     simulate.main(["--simulations", "40", path])
     among_all = resampled_lines(capsys.readouterr().out)
 

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,8 +13,10 @@ import {
   type TimedResult,
 } from "../src/judge.js";
 import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
+import { isRecord } from "../src/utils.js";
 import { errorOf } from "./error-of.js";
 import { memoryOf } from "./fake-children.js";
+import { fixturePath } from "./fixture-path.js";
 import { repeated } from "./repeated.js";
 import {
   bytesPerCall,
@@ -140,6 +144,83 @@ const THREE_PROVEN_DIFFERENCES = THREE_PROVEN_PAIRS.map(([a, b]) =>
   logRatios(THREE_PROVEN[a], THREE_PROVEN[b]),
 );
 
+interface FixtureInterval {
+  readonly level: number;
+  readonly low: number;
+  readonly high: number;
+}
+
+/** One fixture case: its differences beside the exact p and the Walsh-average estimate and intervals. */
+interface FixtureCase {
+  readonly name: string;
+  readonly differences: readonly number[];
+  readonly p: number;
+  readonly estimate: number;
+  readonly intervals: readonly FixtureInterval[];
+}
+
+/** Whether `value` is a number. */
+function isNumber(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+/** Whether `value` is an array of numbers. */
+function isNumbers(value: unknown): value is readonly number[] {
+  return Array.isArray(value) && value.every(isNumber);
+}
+
+/** Whether `value` is an object whose every listed field passes its check. */
+function hasFields(value: unknown, checks: Record<string, (field: unknown) => boolean>): boolean {
+  return isRecord(value) && Object.entries(checks).every(([key, check]) => check(value[key]));
+}
+
+/** Whether `value` is a fixture interval: its level and both ends. */
+function isInterval(value: unknown): value is FixtureInterval {
+  return hasFields(value, { level: isNumber, low: isNumber, high: isNumber });
+}
+
+/** Whether `value` is a fixture case, its every field of the right type. */
+function isCase(value: unknown): value is FixtureCase {
+  return hasFields(value, {
+    name: (field) => typeof field === "string",
+    differences: isNumbers,
+    p: isNumber,
+    estimate: isNumber,
+    intervals: (field) => Array.isArray(field) && field.every(isInterval),
+  });
+}
+
+/** The cases of `tests/fixtures/signed-rank.json`. */
+function fixtureCases(): readonly FixtureCase[] {
+  const parsed: unknown = JSON.parse(readFileSync(fixturePath("signed-rank.json"), "utf8"));
+  const cases = isRecord(parsed) ? parsed["cases"] : undefined;
+  if (!Array.isArray(cases) || !cases.every(isCase)) {
+    throw new Error("tests/fixtures/signed-rank.json holds no signed-rank cases");
+  }
+  return cases;
+}
+
+const CASES = fixtureCases();
+
+/** The case of `tests/fixtures/signed-rank.json` named `name`. */
+function fixtureCase(name: string): FixtureCase {
+  const found = CASES.find((fixture) => fixture.name === name);
+  if (found === undefined) throw new Error(`no signed-rank case is named ${name}`);
+  return found;
+}
+
+/** Decimal digits to which the scipy fixture values must match. */
+const FIXTURE_DIGITS = 12;
+
+/** Decimal digits to which Holm-adjusted p-values must match. */
+const HOLM_DIGITS = 15;
+
+/** Every interval of two fixture cases, one without zeros and one with, beside its case's name and differences. */
+const INTERVALS = ["untied, n = 6", "zeros, n = 12"].flatMap((name) => {
+  const { differences, intervals } = fixtureCase(name);
+  return intervals.map(({ level, low, high }) => ({ name, differences, level, low, high }));
+});
+
 describe("contestOf", () => {
   /** The contest `concat` over 5 repetitions, `loop` at 100 ns before `join` at 300 ns, not judged. */
   const NOT_JUDGED_CONCAT = contestEntry(
@@ -257,53 +338,56 @@ describe("contestOf", () => {
 
   it.each([
     {
+      verdict: "ties on repetitions",
       why: "whose repetitions do not reach the significance bar",
       loop: [500, 2000, 500, 2000, 500, 2000, 500],
       faster: null,
       tie: "repetitions",
     },
     {
+      verdict: "ties on the timer",
       why: "proven within 1.25 resolutions per call of 1, as a share of the smaller median",
       loop: repeated(1026, 7),
       faster: null,
       tie: "timer",
     },
     {
+      verdict: "proves concat/join faster",
       why: "proven beyond it",
       loop: repeated(1030, 7),
       faster: "concat/join",
       tie: null,
     },
     {
+      verdict: "proves concat/loop faster",
       why: "proven beyond it the other way",
       loop: repeated(970, 7),
       faster: "concat/loop",
       tie: null,
     },
     {
-      why: "proven within the larger of both contenders' resolutions per call, here the second's",
+      verdict: "ties on the timer",
+      why: "proven within the second's resolution per call, the larger of the two",
       loop: repeated(1030, 7),
       resolutions: { loop: 41.7 },
       faster: null,
       tie: "timer",
     },
     {
-      why: "proven within the larger of both contenders' resolutions per call, here the first's",
+      verdict: "ties on the timer",
+      why: "proven within the first's resolution per call, the larger of the two",
       loop: repeated(1030, 7),
       resolutions: { join: 41.7 },
       faster: null,
       tie: "timer",
     },
-  ])(
-    "names $faster faster and $tie as the tie for a ratio $why",
-    ({ loop, resolutions, faster, tie }) => {
-      const contest = judgedOf({ join: repeated(1000, 7), loop }, resolutions);
+  ])("$verdict for a ratio $why", ({ loop, resolutions, faster, tie }) => {
+    const contest = judgedOf({ join: repeated(1000, 7), loop }, resolutions);
 
-      expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
-        { faster, tie },
-      ]);
-    },
-  );
+    expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
+      { faster, tie },
+    ]);
+  });
 
   it("ties pairs whose p clears the bar only before the Holm adjustment", () => {
     const contest = judgedOf({
@@ -347,7 +431,6 @@ describe("contestOf", () => {
   describe("when timed contenders ran different repetitions", () => {
     it.each([
       { why: "the first ran one the second did not", join: span(1, 8), loop: span(1, 7) },
-      { why: "the second ran one the first did not", join: span(1, 7), loop: span(1, 8) },
       { why: "each ran one the other did not", join: span(1, 8), loop: span(2, 9) },
     ])("throws a RangeError naming both when $why", ({ join, loop }) => {
       const error = errorOf(() =>
@@ -450,5 +533,90 @@ describe("logRatios", () => {
     const ratios = judgedLogRatios(a, b);
 
     expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
+  });
+});
+
+describe("signedRankP", () => {
+  describe("when no difference is nonzero", () => {
+    it("gives 1", () => {
+      const p = signedRankP([0, 0]);
+
+      expect(p).toBe(1);
+    });
+  });
+
+  describe("when both tails of a central rank sum exceed half", () => {
+    it("caps p at 1", () => {
+      const p = signedRankP([1, 2, -3]);
+
+      expect(p).toBe(1);
+    });
+  });
+
+  it("gives a pair of equal magnitudes their average rank", () => {
+    // Ranks 1, 2, 3.5, 3.5, 5, 6 and 7, the negative ones summing to 7: 19 of the 128 sign
+    // assignments sum to 7 or less.
+    const p = signedRankP([1, 2, -3, -3, 4, 5, 6]);
+
+    expect(p).toBe(38 / 128);
+  });
+
+  it("agrees with scipy on 54 untied differences", () => {
+    const { differences, p: expected } = fixtureCase("untied, n = 54");
+
+    const p = signedRankP(differences);
+
+    expect(p).toBeCloseTo(expected, FIXTURE_DIGITS);
+  });
+});
+
+describe("hodgesLehmann", () => {
+  it("agrees with the fixture on 12 differences with zeros", () => {
+    const { differences, estimate: expected } = fixtureCase("zeros, n = 12");
+
+    const estimate = hodgesLehmann(differences);
+
+    expect(estimate).toBeCloseTo(expected, FIXTURE_DIGITS);
+  });
+});
+
+describe("signedRankInterval", () => {
+  describe("when too few differences reach the level", () => {
+    it("throws a RangeError naming the level and the count", () => {
+      const error = errorOf(() => signedRankInterval([0.1, 0.2], 0.95));
+
+      expect(error).toBeInstanceOf(RangeError);
+      expect(error.message).toMatch(wordsInOrder(0.95, 2));
+    });
+  });
+
+  it.each(INTERVALS)(
+    "agrees with the fixture on $name at level $level",
+    ({ differences, level, low, high }) => {
+      const interval = signedRankInterval(differences, level);
+
+      expect(interval).toStrictEqual([
+        expect.closeTo(low, FIXTURE_DIGITS),
+        expect.closeTo(high, FIXTURE_DIGITS),
+      ]);
+    },
+  );
+});
+
+describe("holm", () => {
+  it("returns the Holm-adjusted p values in input order", () => {
+    const adjusted = holm([0.04, 0.01, 0.03]);
+
+    expect(adjusted).toStrictEqual([
+      expect.closeTo(0.06, HOLM_DIGITS),
+      expect.closeTo(0.03, HOLM_DIGITS),
+      expect.closeTo(0.06, HOLM_DIGITS),
+    ]);
+  });
+
+  it("caps adjusted values at 1", () => {
+    const adjusted = holm([0.7, 0.6]);
+
+    expect(adjusted).toStrictEqual([1, 1]);
   });
 });

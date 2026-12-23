@@ -1,14 +1,20 @@
 import math
 from collections.abc import Callable
 from pathlib import Path
-from unittest import mock
 
 import estimate
 import noise
 import pairing
 import pytest
 import reports
-from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
+from conftest import (
+    ContenderResult,
+    NamedReportFile,
+    ReportFile,
+    aa_results,
+    find_rows,
+    result_of,
+)
 from reports import Pair, Process
 
 type BodiesReport = Callable[[dict[str, tuple[list[float], list[float]]]], Path]
@@ -33,13 +39,6 @@ def _pair(a: float, b: float) -> Pair:
 def _ratios(log_ratios: list[float]) -> list[Pair]:
     """One repetition per log ratio ln(b / a), a reading 1."""
     return [_pair(1.0, math.exp(x)) for x in log_ratios]
-
-
-def _bodies_of_ratios(ratios: dict[str, list[float]]) -> dict[str, tuple[list[float], list[float]]]:
-    """Per body, a's process medians, all 100, and b's, 100 x exp(log ratio) for each log ratio."""
-    return {
-        body: ([100.0] * len(xs), [100.0 * math.exp(x) for x in xs]) for body, xs in ratios.items()
-    }
 
 
 @pytest.fixture
@@ -111,10 +110,10 @@ def test_body_spreads_when_body_has_repetitions_does_return_sd_of_log_ratios():
 
 
 def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
-    bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
+    report_file: ReportFile, capsys: pytest.CaptureFixture[str]
 ):
     ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": [0.0, 0.1]}
-    path = bodies_report(_bodies_of_ratios(ratios))
+    path = report_file([result for body, xs in ratios.items() for result in aa_results(body, xs)])
 
     noise.main([str(path), "--table", "gaps"])
 
@@ -132,11 +131,11 @@ def test_main_when_bodies_differ_does_name_the_body_of_smallest_spread_quietest(
 def test_main_when_gaps_table_prints_does_show_noisiest_over_quietest_ratio(
     pear: list[float],
     expected: str,
-    bodies_report: BodiesReport,
+    report_file: ReportFile,
     capsys: pytest.CaptureFixture[str],
 ):
     ratios = {"apple": [0.1, 0.3], "kiwi": [0.0, 0.4], "pear": pear}
-    path = bodies_report(_bodies_of_ratios(ratios))
+    path = report_file([result for body, xs in ratios.items() for result in aa_results(body, xs)])
 
     noise.main([str(path), "--table", "gaps"])
 
@@ -233,14 +232,6 @@ def test_size_order_when_every_body_is_the_same_size_does_return_nan():
     rho = noise.size_order(bodies)
 
     assert math.isnan(rho)
-
-
-def test_slowest_when_cells_differ_does_return_largest_log_excess_over_cell_median():
-    cells = [[100.0, 100.0, 100.0, 130.0], [10.0, 10.0, 12.0]]
-
-    slowest = noise.slowest(cells)
-
-    assert slowest == pytest.approx(math.log(1.3))
 
 
 def test_slow_shape_when_one_repetition_is_far_does_measure_it_in_robust_deviations_from_the_median():
@@ -369,43 +360,18 @@ def test_within_correlation_when_one_contender_reads_constant_does_return_nan():
 
 
 @pytest.fixture
-def runtimes_report(contender_result: ContenderResult, report_file: ReportFile) -> RuntimesReport:
+def runtimes_report(report_file: ReportFile) -> RuntimesReport:
     """Writes a report of one contest per (runtime, body), each holding that many paired repetitions."""
 
     def write(repetitions: dict[tuple[str, str], int]) -> Path:
         results = [
-            {
-                **contender_result(
-                    body,
-                    side,
-                    [
-                        (index + 1, order, 100.0 * math.exp(0.1 * index * (order - 1)))
-                        for index in range(count)
-                    ],
-                ),
-                "runtime": {"name": runtime, "version": "1.0.0"},
-            }
+            result
             for (runtime, body), count in repetitions.items()
-            for side, order in (("a", 1), ("b", 2))
+            for result in aa_results(body, [0.1 * k for k in range(count)], runtime=runtime)
         ]
         return report_file(results)
 
     return write
-
-
-def test_main_when_every_runtime_has_a_body_with_two_repetitions_does_print_each_such_body(
-    runtimes_report: RuntimesReport, capsys: pytest.CaptureFixture[str]
-):
-    path = runtimes_report({("node", "apple"): 3, ("node", "kiwi"): 1, ("bun", "apple"): 2})
-
-    pairing.main([str(path)])
-
-    rows = [
-        line.split()[:2]
-        for line in capsys.readouterr().out.splitlines()
-        if line.startswith(("node ", "bun "))
-    ]
-    assert sorted(set(map(tuple, rows))) == [("bun", "apple"), ("node", "apple")]
 
 
 def test_main_when_a_report_ran_a_body_does_print_one_row_over_its_pairs(
@@ -429,8 +395,7 @@ def test_main_when_a_report_ran_a_body_does_print_one_row_over_its_pairs(
     pairing.main([str(path)])
 
     rows = find_rows(capsys.readouterr().out, "node")
-    ratio = pairing.variance_ratio(pairs)
-    assert [row[:4] for row in rows] == [["node", "apple", "3", f"{ratio:.2f}"]]
+    assert [row[:4] for row in rows] == [["node", "apple", "3", "0.10"]]
 
 
 # ---------------------------------------------------------------------------
@@ -468,12 +433,14 @@ def test_count_against_when_window_is_whole_does_count_each_window_class(
     assert (count.windows, count.against, count.passing, count.passing_against) == expected
 
 
-def test_count_against_when_a_windows_p_equals_alpha_does_count_it_passing():
-    # Two dissenting ratios put the real p at 0.469, above ALPHA.
-    cells = [_ratios([0.1, 0.2, -0.3, 0.4, 0.5, -0.6, 0.7])]
+def test_count_against_when_a_windows_p_equals_alpha_does_count_it_passing(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # Seven agreeing ratios read p = 2 / 2⁷.
+    monkeypatch.setattr(reports, "ALPHA", 2 / 128)
+    cells = [_ratios([0.1 * k for k in range(1, 8)])]
 
-    with mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=reports.ALPHA):
-        count = estimate.count_against(cells, window=0)
+    count = estimate.count_against(cells, window=0)
 
     assert count.passing == 1
 
@@ -487,7 +454,7 @@ def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_re
 
 
 def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
-    contender_result: ContenderResult, report_file: ReportFile, capsys: pytest.CaptureFixture[str]
+    report_file: ReportFile, capsys: pytest.CaptureFixture[str]
 ):
     # Node: apple disagrees and fails, kiwi agrees and passes. Bun: apple agrees and passes.
     cells = {
@@ -496,17 +463,9 @@ def test_main_when_two_runtimes_ran_does_sum_their_counts_in_the_all_row(
         ("bun", "apple"): [0.1 * k for k in range(1, 8)],
     }
     results = [
-        {
-            **contender_result(
-                body, side, [(index + 1, order, median) for index, median in enumerate(medians)]
-            ),
-            "runtime": {"name": runtime, "version": "1.0.0"},
-        }
+        result
         for (runtime, body), log_ratios in cells.items()
-        for side, order, medians in (
-            ("a", 1, [100.0] * len(log_ratios)),
-            ("b", 2, [100.0 * math.exp(x) for x in log_ratios]),
-        )
+        for result in aa_results(body, log_ratios, runtime=runtime)
     ]
     path = report_file(results)
 

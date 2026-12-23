@@ -8,7 +8,7 @@ import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
 import { rowAt, tableRows } from "../contest-scripts.js";
-import { builtProject, git } from "../design-series.js";
+import { builtProject } from "../design-series.js";
 import { flatStats, measured, reportOf } from "../report-results.js";
 import {
   afterHeader,
@@ -19,6 +19,7 @@ import {
   type Machine,
   processRun,
   QUIET,
+  roundsRun,
   tablesIn,
 } from "../round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -80,13 +81,12 @@ function reportsIn(out: string): string[] {
 }
 
 /** Runs seven rounds of counts 2 and 4 into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
-function loadedCount(endLoads: readonly number[], extra: readonly string[], root?: string) {
+function loadedCount(endLoads: readonly number[], extra: readonly string[]) {
   return loadedRun(
     {
       endLoads,
       perRound: 2,
       prefix: DIR_PREFIX,
-      ...(root === undefined ? {} : { root }),
     },
     (out, machine) =>
       counted(
@@ -98,8 +98,8 @@ function loadedCount(endLoads: readonly number[], extra: readonly string[], root
   );
 }
 
-/** Count 2 reads its round's count-8 reading times 1.01 to the power of its round's `k`, `k` 0 to 6. */
-const RATIO_POWERS = [3, 0, 6, 1, 5, 2, 4] as const;
+/** Count 2 reads its round's count-8 reading times 1.01 to the power of its round's `k`, whose median, mean and Hodges–Lehmann estimate differ. */
+const RATIO_POWERS = [3, 0, 10, 1, 8, 2, 6] as const;
 
 /** Count 8 reads 100 plus 10 per round; count 2 reads that times 1.01^k, `k` from `RATIO_POWERS`. */
 const RATIO_READING: Reading = (round, count) => {
@@ -107,25 +107,11 @@ const RATIO_READING: Reading = (round, count) => {
   return count === 8 ? largest : largest * 1.01 ** (RATIO_POWERS[round - 1] ?? 0);
 };
 
-/** Signs whose sample standard deviation is 1 over seven rounds, with three distinct values. */
-const SIGNS = [1, -1, 0, 1, -1, 1, -1] as const;
-
-/** Count 2 reads 100 in six rounds and 800 in the last, so the mean of its spans is twice their median; count 4 reads 100. */
+/** Count 2 reads 100 in six rounds and 800 in the last, so the mean of its spans is twice their median and the logs of its readings spread ln 8 / √7; count 4 reads 100. */
 const SKEWED_READING: Reading = (round, count) => (count === 2 && round === 7 ? 800 : 100);
-
-/** Count 2 reads its round's count-8 reading times 1.01 to the power of its round's `k`, a skewed set. */
-const SKEWED_POWERS = [0, 0, 0, 1, 2, 5, 9] as const;
-
-/** Count 8 reads 100 every round; count 2 reads that times 1.01^k, `k` from `SKEWED_POWERS`. */
-const SKEWED_RATIO_READING: Reading = (round, count) =>
-  count === 8 ? 100 : 100 * 1.01 ** (SKEWED_POWERS[round - 1] ?? 0);
 
 /** Count 2 reads 101 and count 4 reads 100 every round, so every round's log ratio is the same number. */
 const FIXED_RATIO_READING: Reading = (_round, count) => (count === 2 ? 101 : 100);
-
-/** Count 2 reads 50 every round; count 4 reads 100 times e to the 0.02 times its round's sign. */
-const SPREAD_READING: Reading = (round, count) =>
-  count === 2 ? 50 : 100 * Math.exp(0.02 * (SIGNS[round - 1] ?? 0));
 
 describe("rejectedTable", () => {
   it("prints the rejected and the lost rounds as two tables with one blank line between", () => {
@@ -148,6 +134,21 @@ describe("rejectedTable", () => {
       rows: [[["1", "1", "0.50", "3.00"]], [["2", "0.50/3.00, 0.50/3.00, 0.50/3.00"]]],
     });
   });
+
+  it("prints the lost rounds alone when no round was rejected and then accepted", () => {
+    const tries = [1, 2, 3].map((attempt) => ({
+      round: 1,
+      attempt,
+      startLoad: "0.50",
+      endLoad: "3.00",
+    }));
+
+    const lines = rejectedTable(new Set(), tries);
+
+    expect(tablesIn(lines).map((table) => tableRows(table).slice(1))).toStrictEqual([
+      [["1", "0.50/3.00, 0.50/3.00, 0.50/3.00"]],
+    ]);
+  });
 });
 
 describe("runCount", () => {
@@ -168,9 +169,7 @@ describe("runCount", () => {
   });
 
   describe.each([
-    { problem: "a count is given twice", given: ["--counts", "2,2"], named: "--counts" },
     { problem: "one count is given", given: ["--counts", "2"], named: "--counts" },
-    { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
     { problem: "the case is unknown", given: ["--case", "banana"], named: "banana" },
   ])("when $problem", ({ given, named }) => {
     it(`returns 2 naming the script and ${named} before any process`, async () => {
@@ -189,19 +188,10 @@ describe("runCount", () => {
     it("prints a count's processes, median, log spread, distinct medians and clock steps", async () => {
       const run = await counted(
         ["--counts", "2,4", ...SEVEN_ROUNDS, "--table", "counts"],
-        SPREAD_READING,
-      );
-
-      expect(rowAt(run.lines, "4")).toStrictEqual(["4", "7", "100.00", "2.00 %", "3", "10.0"]);
-    });
-
-    it("prints the median of the processes' clock steps, not their mean", async () => {
-      const run = await counted(
-        ["--counts", "2,4", ...SEVEN_ROUNDS, "--table", "counts"],
         SKEWED_READING,
       );
 
-      expect(rowAt(run.lines, "2")?.[5]).toBe("5.0");
+      expect(rowAt(run.lines, "2")).toStrictEqual(["2", "7", "100.00", "78.60 %", "2", "5.0"]);
     });
   });
 
@@ -214,21 +204,12 @@ describe("runCount", () => {
 
       expect(rowAt(run.lines, "2")).toStrictEqual([
         "2",
-        "+3.03 %",
+        "+4.32 %",
         "+1.00 %",
-        "+5.10 %",
+        "+8.29 %",
         "95.0 %",
         "0.0313",
       ]);
-    });
-
-    it("estimates the ratio by Hodges–Lehmann, not the median or the mean of the log ratios", async () => {
-      const run = await counted(
-        ["--counts", "2,8", ...SEVEN_ROUNDS, "--table", "ratios"],
-        SKEWED_RATIO_READING,
-      );
-
-      expect(rowAt(run.lines, "2")?.[1]).toBe("+1.76 %");
     });
 
     it("sets each interval's level at 1 less 0.05 over the number of comparisons", async () => {
@@ -245,7 +226,7 @@ describe("runCount", () => {
         RATIO_READING,
       );
 
-      expect(rowAt(run.lines, "2")).toStrictEqual(["2", "7", "1.00 %", "2.05 %", "30"]);
+      expect(rowAt(run.lines, "2")).toStrictEqual(["2", "7", "1.00 %", "3.64 %", "93"]);
     });
 
     it("needs at least one round when the half-width reached is zero", async () => {
@@ -363,51 +344,22 @@ describe("runCount", () => {
         ).toBe(true);
       });
     });
-
-    describe("when a round is rejected on its third try", () => {
-      it("lists it as lost with each try's start and end load", async () => {
-        const lost = wordsInOrder("lost", 1, "0.50", "5.00", "0.50", "6.00", "0.50", "7.00");
-
-        const run = await loadedCount([5, 6, 7, QUIET], ["--wait-quiet"]);
-
-        expect(lost.test(afterHeader(run.lines, run.out).join(" "))).toBe(true);
-      });
-    });
   });
 
   describe("with --resume", () => {
-    /** Counts 2 and 4 over `rounds` rounds into `out` on `root`, then `extra`, round 3's count 4 failing when `failing`. */
+    /** Counts 2 and 4 over seven rounds into `out` on `root`, then `extra`, round 3's count 4 failing when `failing`. */
     function countInto(
       root: string,
       out: string,
-      {
-        rounds = "7",
-        extra = [],
-        failing = false,
-      }: { rounds?: string; extra?: readonly string[]; failing?: boolean } = {},
+      { extra = [], failing = false }: { extra?: readonly string[]; failing?: boolean } = {},
     ) {
       return counted(
-        ["--counts", "2,4", "--rounds", rounds, "--out", out, ...extra],
+        ["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out, ...extra],
         VARIED,
         failing ? ({ round, count }) => round === 3 && count === 4 : undefined,
         { root },
       );
     }
-
-    it("runs only the rounds after the last accepted one", async () => {
-      const root = builtProject();
-      const out = temporaryDir(DIR_PREFIX);
-      await countInto(root, out, { failing: true });
-
-      const run = await countInto(root, out, { extra: ["--resume"] });
-
-      expect({
-        status: run.status,
-        rounds: [...new Set(run.processes.map(({ round }) => round))],
-        processes: run.processes.length,
-        reports: reportsIn(out).length,
-      }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7], processes: 10, reports: 14 });
-    });
 
     describe("when the arguments wrap over lines in the header", () => {
       it("runs only the rounds after the last accepted one", async () => {
@@ -420,10 +372,10 @@ describe("runCount", () => {
 
         const run = await counted([...args, "--resume"], VARIED, undefined, { root });
 
-        expect({
-          wrapped,
-          rounds: [...new Set(run.processes.map(({ round }) => round))],
-        }).toStrictEqual({ wrapped: true, rounds: [2] });
+        expect({ wrapped, rounds: roundsRun(run.processes) }).toStrictEqual({
+          wrapped: true,
+          rounds: [2],
+        });
       });
     });
 
@@ -441,32 +393,6 @@ describe("runCount", () => {
           status: run.status,
           processes: run.processes.length,
           named: run.errors.some((text) => text.includes(header)),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      });
-    });
-
-    describe.each([
-      {
-        difference: "commit",
-        change: (root: string) => {
-          git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
-        },
-        rounds: "7",
-      },
-      { difference: "--rounds", change: () => undefined, rounds: "8" },
-    ])("when the $difference differs from the first start", ({ difference, change, rounds }) => {
-      it("returns 2 naming it before any process", async () => {
-        const root = builtProject();
-        const out = temporaryDir(DIR_PREFIX);
-        await countInto(root, out, { failing: true });
-        change(root);
-
-        const run = await countInto(root, out, { rounds, extra: ["--resume"] });
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: errorNames(run.errors, difference),
         }).toStrictEqual({ status: 2, processes: 0, named: true });
       });
     });

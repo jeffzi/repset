@@ -3,12 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   describe as describeValue,
   errorStack,
+  isCount,
+  isInstance,
   isRecord,
   property,
   quotedList,
   thrownMessage,
   valueAt,
 } from "../src/utils.js";
+import { trappedProxy } from "./thrown-values.js";
 
 /** An `Error` whose `stack` getter throws. */
 function unreadableStackError(): Error {
@@ -66,6 +69,26 @@ describe("isRecord", () => {
   });
 });
 
+describe("isCount", () => {
+  describe("when the value is an integer too large to be safe", () => {
+    it("answers false", () => {
+      const answer = isCount(Number.MAX_SAFE_INTEGER + 1, 1);
+
+      expect(answer).toBe(false);
+    });
+  });
+});
+
+describe("isInstance", () => {
+  describe("when the instanceof check throws", () => {
+    it("answers false", () => {
+      const answer = isInstance(trappedProxy(), Error);
+
+      expect(answer).toBe(false);
+    });
+  });
+});
+
 describe("thrownMessage", () => {
   describe("when reading or converting the value throws", () => {
     it.each<{ thrown: string; value: unknown }>([
@@ -78,8 +101,11 @@ describe("thrownMessage", () => {
           },
         }),
       },
-    ])("returns a string instead of throwing for $thrown", ({ value }) => {
-      expect(() => thrownMessage(value)).not.toThrow();
+    ])("returns a non-empty string instead of throwing for $thrown", ({ value }) => {
+      const read = thrownMessage(value);
+
+      expect(read).toBeTypeOf("string");
+      expect(read).not.toBe("");
     });
   });
 

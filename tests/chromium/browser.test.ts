@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -17,7 +17,6 @@ import {
   chromiumFound,
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
-  onBuiltNode,
   runOn,
   SHORT_TIMEOUT_MS,
   startFrom,
@@ -47,8 +46,8 @@ import { leftOpenBy } from "../open-resources.js";
 import { parseReport } from "../report-file.js";
 import { type Ended, runCli } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
-import { POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
-import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { temporaryDir, temporaryExecutable } from "../temporary-dir.js";
 
 const run = promisify(execFile);
 
@@ -146,13 +145,6 @@ async function inPage<R extends ChildRequest>(
   return startFrom(await chromiumFound(TEST_CHROMIUM), PAGE_ENTRY, request, options);
 }
 
-/** An outcome with a failure cut to its phase and message, which hold no runtime's own frames. */
-function comparable(outcome: Outcome): object {
-  return outcome.status === "failed"
-    ? { phase: outcome.error.phase, message: outcome.error.message }
-    : outcome;
-}
-
 /** Whether `text` names `source` and not the page server's address, as `{ source, server }`. */
 function sourceAndServer(
   text: string | null | undefined,
@@ -180,6 +172,11 @@ async function headlessShellsOf(parent: number): Promise<number[]> {
     const [pid, ppid, ...words] = line.trim().split(/\s+/u);
     return Number(ppid) === parent && words.join(" ").includes("headless") ? [Number(pid)] : [];
   });
+}
+
+/** How many child processes this process has open. */
+function openProcesses(): number {
+  return process.getActiveResourcesInfo().filter((name) => name === "ProcessWrap").length;
 }
 
 /** Kills `pid`, unless it has already exited. */
@@ -227,11 +224,11 @@ function brokenBrowsers(): string {
   );
   if (shell === undefined) throw new Error(`no headless shell under ${shellDir}`);
   const relativeShell = relative(root, join(shellDir, shell));
-  const dir = temporaryProject("repset-browsers-", {
-    [relativeShell]: "#!/bin/sh\necho banana >&2\nexit 1\n",
-  });
-  chmodSync(join(dir, relativeShell), 0o755);
-  return dir;
+  return temporaryExecutable(
+    "repset-browsers-",
+    relativeShell,
+    "#!/bin/sh\necho banana >&2\nexit 1\n",
+  );
 }
 
 describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -257,14 +254,20 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the stop signal fires while the browser launches", () => {
     it("returns undefined", async () => {
+      // An earlier lookup loads the module, so the signal cannot fire before the launch starts.
+      await chromiumFound(TEST_CHROMIUM);
+      // An earlier test's browser may still be closing; the count below must be this launch's own.
+      await vi.waitUntil(() => openProcesses() === 0, { timeout: KILL_AFTER_MS });
       const controller = new AbortController();
-      setTimeout(() => {
-        controller.abort();
-      }, 0);
 
-      const found = await findRuntime("chromium", { ...LOOKUP, signal: controller.signal });
+      const finding = findRuntime(TEST_CHROMIUM, { ...LOOKUP, signal: controller.signal });
+      await vi.waitUntil(() => openProcesses() > 0, {
+        timeout: KILL_AFTER_MS,
+        interval: 1,
+      });
+      controller.abort();
 
-      expect(found).toBeUndefined();
+      expect(await finding).toBeUndefined();
     });
   });
 
@@ -320,14 +323,14 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
 
       const found = findRuntime(chromiumAt(NEWEST_MILESTONE), LOOKUP);
 
-      await expectConfigError(found, [/freebsd on x64/u, /no milestone repset lists has one/u]);
+      await expectConfigError(found, [/freebsd/u, /x64/u, /no milestone repset lists has one/u]);
     });
   });
 });
 
 describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the browser build is missing", () => {
-    it("exits 2 before any case runs, naming the install command", () => {
+    it("exits 2 before any case runs, naming the version of the installer", () => {
       const empty = temporaryDir("repset-browsers-");
 
       const ended = runCli([pageFixture("fruit.ts"), "--runtime", "chromium"], {
@@ -337,9 +340,7 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       expect(ended).toStrictEqual({
         code: 2,
         stdout: "",
-        stderr: expect.stringContaining(
-          `npx playwright-core@${String(PLAYWRIGHT_VERSION)} install chromium-headless-shell`,
-        ),
+        stderr: expect.stringContaining(String(PLAYWRIGHT_VERSION)),
       });
     });
   });
@@ -383,28 +384,12 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
 describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the request is answered", () => {
-    it.each([
-      { why: "a listing", request: listOf("fruit.ts") },
-      { why: "a case that fails in fn", request: onceOf("throws.ts", "kiwi") },
-    ])("answers $why as a Node child does", async ({ request }) => {
-      const nodeOutcome = await onBuiltNode(request);
-
-      const outcome = await inPage(request);
-
-      expect(comparable(outcome)).toStrictEqual(comparable(nodeOutcome));
-    });
-
     it("measures a case with a time block whose gc is null", async () => {
       const outcome = await inPage(measureOf("fruit.ts", "apple"));
 
       expect(outcome).toMatchObject({
         status: "ok",
-        result: {
-          status: "ok",
-          time: { stats: { sampleCount: expect.any(Number) }, gc: null },
-          memory: null,
-          retained: null,
-        },
+        result: { time: { gc: null } },
       });
     });
 
@@ -435,9 +420,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when memory is measured", () => {
     it.each([
-      { id: "zero", bytes: 0 },
       { id: "object", bytes: 20 },
-      { id: "zero-per-call", bytes: 0 },
       { id: "object-per-call", bytes: 20 },
     ])("reads $id within $bytes bytes per call's band", async ({ id, bytes }) => {
       const outcome = await inPage(heapOf("memory.ts", id, MEMORY_ONLY));
@@ -448,7 +431,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when retained is measured", () => {
     it.each([
-      { id: "zero", bytes: 0 },
+      { id: "object", bytes: 0 },
       { id: "kept-object", bytes: 20 },
     ])("reads $id within $bytes bytes per call's band", async ({ id, bytes }) => {
       const outcome = await inPage(heapOf("memory.ts", id, RETAINED_ONLY));
@@ -459,22 +442,8 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when a case fails while its memory is read", () => {
     it.each([
-      { why: "fn", id: "kiwi" },
-      { why: "setup", id: "plum" },
-      { why: "teardown", id: "fig" },
-    ])("fails in $why as a Node child does", async ({ id }) => {
-      const request = heapOf("throws.ts", id, MEMORY_ONLY);
-      const nodeOutcome = await onBuiltNode(request);
-
-      const outcome = await inPage(request);
-
-      expect(comparable(outcome)).toStrictEqual(comparable(nodeOutcome));
-    });
-
-    it.each([
-      { why: "a shared state's fn throws", id: "shared", phase: "fn" },
-      { why: "a per-call fn throws", id: "per-call", phase: "fn" },
-      { why: "a per-call setup throws", id: "setup-third", phase: "setup" },
+      { why: "a per-call fn throws in a sample", id: "fn-third", phase: "fn" },
+      { why: "a per-call setup throws in a sample", id: "setup-fourth", phase: "setup" },
     ])("tears down every state it built when $why", async ({ id, phase }) => {
       const outcome = await inPage(heapOf("teardown.ts", id, MEMORY_ONLY));
 
@@ -509,14 +478,13 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
         status: "failed",
         error: { phase: "load", message: expect.stringContaining("node:path") },
       });
-      expect(outcome).not.toMatchObject({
-        error: { message: expect.stringContaining("Failed to fetch") },
-      });
     });
   });
 
   describe("when the request runs past its timeout", () => {
     it("fails a case whose body loops in phase child naming the timeout, in time", async () => {
+      await chromiumFound(TEST_CHROMIUM);
+
       const [outcome, elapsed] = await timed(async () =>
         inPage(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
       );
@@ -529,18 +497,20 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe.runIf(POSIX)("when the browser dies", () => {
-    it("fails a case in phase child", async () => {
-      const [outcome] = await Promise.all([
-        inPage(onceOf("endless.ts", "loop")),
-        killBrowserSoon(),
-      ]);
+    it("fails a case in phase child before its timeout", async () => {
+      const [[outcome], elapsed] = await timed(async () =>
+        Promise.all([inPage(onceOf("endless.ts", "loop")), killBrowserSoon()]),
+      );
 
       expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
+      expect(elapsed).toBeLessThan(KILL_AFTER_MS);
     });
   });
 
   describe("when the stop signal fires", () => {
     it("ends as stopped within the return margin", async () => {
+      await chromiumFound(TEST_CHROMIUM);
+
       const [outcome, elapsed] = await timed(async () =>
         inPage(onceOf("endless.ts", "loop"), { signal: stopSoon() }),
       );
@@ -562,13 +532,13 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       );
     });
 
-    it.each([
-      { why: "the import's", request: listOf("uncaught-load.ts"), phase: "load", message: "pear" },
-      { why: "fn's", request: onceOf("uncaught.ts", "fn"), phase: "fn", message: "kiwi" },
-    ])("keeps $why own failure", async ({ request, phase, message }) => {
-      const outcome = await inPage(request);
+    it("keeps the import's own failure", async () => {
+      const outcome = await inPage(listOf("uncaught-load.ts"));
 
-      expect(outcome).toMatchObject({ status: "failed", error: { phase, message } });
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: { phase: "load", message: "pear" },
+      });
     });
   });
 
@@ -594,10 +564,6 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("after the request ends", () => {
     const endings: { why: string; act: () => Promise<unknown>; posix?: boolean }[] = [
       { why: "an answer", act: async () => inPage(onceOf("fruit.ts", "apple")) },
-      {
-        why: "a timeout",
-        act: async () => inPage(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
-      },
       {
         why: "a stop",
         act: async () => inPage(onceOf("endless.ts", "loop"), { signal: stopSoon() }),

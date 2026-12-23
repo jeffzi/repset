@@ -1,9 +1,15 @@
 import { bench } from "repset";
 
-/** The `setup` call of `setup-third` that throws. */
-const FAILING_SETUP = 3;
+/** The `fn` call of `fn-third` that throws: the first of the two-call sample, after the check and the one-call sample. */
+const FAILING_CALL = 3;
 
-/** How many times `setup-third` has called its setup. */
+/** How many times `fn-third` has called its fn. */
+let calls = 0;
+
+/** The `setup` call of `setup-fourth` that throws: the second of the two-call sample, while its first state is live. */
+const FAILING_SETUP = 4;
+
+/** How many times `setup-fourth` has called its setup. */
 let setups = 0;
 
 /** A state that logs `setup` once built. */
@@ -19,25 +25,17 @@ function loggedTeardown(): void {
   console.log("teardown");
 }
 
-/** Throws `kiwi`, so the case fails in fn. */
-function throwKiwi(): never {
-  throw new Error("kiwi");
-}
-
-bench("shared", {
+bench("fn-third", {
   setup: loggedSetup,
-  fn: throwKiwi,
-  teardown: loggedTeardown,
-});
-
-bench("per-call", {
-  setup: loggedSetup,
-  fn: throwKiwi,
+  fn: () => {
+    calls++;
+    if (calls === FAILING_CALL) throw new Error("kiwi");
+  },
   teardown: loggedTeardown,
   setupPerCall: true,
 });
 
-bench("setup-third", {
+bench("setup-fourth", {
   setup: () => {
     setups++;
     if (setups === FAILING_SETUP) throw new Error("plum");

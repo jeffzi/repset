@@ -1,6 +1,6 @@
 # A script directory on the import path, not a package: it holds no __init__.py.
 # ruff: noqa: INP001
-"""Writes tests/fixtures/signed-rank.json, the expected values tests/signed-rank.test.ts checks.
+"""Writes tests/fixtures/signed-rank.json, the expected values tests/judge.test.ts checks.
 
 Each case holds its differences beside `p`, the two-sided exact signed-rank p value with zeros
 dropped (the untied null rounded once and checked against scipy's exact `wilcoxon`, or an exact

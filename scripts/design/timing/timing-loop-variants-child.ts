@@ -8,7 +8,8 @@
  *
  * It runs the body as `measure` does, through the built package: the body run of the body's kind,
  * with the collector, the inlining guard, the clock and the collection observer `measure` sets up,
- * at the default `minTime` and `minSamples`. The variants:
+ * at the default `minTime` and `minSamples`. On Node every shared-state run through the timing loop
+ * gets repset's loop warmup, unless its variant says otherwise. The variants:
  *
  * - `collection`, `repset`: the body run, with repset's collection before each timing attempt, a
  *   minor one then a full one. `full-only`: the same run with a full collection alone.
@@ -19,11 +20,17 @@
  *   `empty-first`: repset's own empty run of the body's kind, then the same body run.
  *   `collection-first`: repset's collection before the body's `setup`, then the same body run.
  * - `growth`, a whole number above 1: the body run with the sampler's `zeroStepGrowth` set to it.
+ * - `loop-warmup`, `repset`: the body run, whose first collection comes before the loop warmup.
+ *   `cold-loop`: the same run with no loop warmup. `collect-after`: the same run with the first
+ *   collection between the loop warmup and the first timing attempt.
+ * - `per-call-warmup`, `repset`: the body run of a per-call body. `samples-only`: the same run with no
+ *   floor of wall time under its warmup, which its samples alone then stop.
  *
- * It writes the run's median time per call in nanoseconds, the body's for `collection`, `order` and
- * `growth` and the empty function's for `empty`: `{"reading": <number>}`. A `growth` process also
- * writes what its warmup did (see {@link GrowthWarmup}). When the run fails, or the measure, body or
- * variant is not known, it writes `{"error": "<phase>: <message>"}` and exits 1.
+ * It writes the run's median time per call in nanoseconds, the empty function's for `empty` and the
+ * body's for every other measure: `{"reading": <number>}`. A `growth` process also writes what its
+ * warmup did (see {@link GrowthWarmup}), and a `loop-warmup` one its mean and its timing attempts (see
+ * {@link AttemptedRun}). When the run fails, or the measure, body or variant is not known, it writes
+ * `{"error": "<phase>: <message>"}` and exits 1.
  *
  * It imports only the built `measure` modules, `bench` and `utils`, and `node:fs`, as repset's own
  * child does: under Bun, module code a child loads moves the timed calls.
@@ -46,9 +53,12 @@ import {
   summarize,
   timerResolutionMs,
 } from "../../../dist/measure/measure.js";
-import { type SamplerResult, sampleSharedState } from "../../../dist/measure/sampler.js";
+import type { SamplerResult } from "../../../dist/measure/sampler.js";
 
-/** The sampling every run of a process shares: the clock, its resolution and the timing minimums. */
+/**
+ * The sampling every run of a process shares: the clock, its resolution and the timing minimums, then
+ * what a variant sets, each repset's own when absent.
+ */
 interface Sampling {
   readonly now: () => number;
   readonly resolutionMs: number;
@@ -56,6 +66,8 @@ interface Sampling {
   readonly minTime: number;
   readonly minSamples: number;
   readonly zeroStepGrowth?: number;
+  readonly loopWarmupMs?: number;
+  readonly warmupFloorMs?: number;
 }
 
 /**
@@ -72,16 +84,33 @@ interface GrowthWarmup {
   /** The clock step, in nanoseconds. */
   readonly stepNs: number;
   readonly applied: boolean;
-  /** The samples run before the kept timing attempt, warmup's and every discarded attempt's. */
+  /**
+   * The samples run before the kept timing attempt: warmup's, the loop warmup's on Node, and every
+   * discarded attempt's.
+   */
   readonly warmupSamples: number;
   /** The calls each sample of the kept timing attempt ran. */
   readonly callsPerSample: number;
-  /** From the warmup's first clock read to the collection before the kept timing attempt. */
+  /**
+   * From the warmup's first clock read to the collection before the kept timing attempt, which on Node
+   * comes before the loop warmup when the first attempt is kept.
+   */
   readonly warmupMs: number;
 }
 
-/** What a process writes: its reading, in nanoseconds per call, and a `growth` process's warmup. */
-type Written = { readonly reading: number } | ({ readonly reading: number } & GrowthWarmup);
+/** What a `loop-warmup` process writes beside its reading. */
+interface AttemptedRun {
+  /** The body's mean time per call, in nanoseconds. */
+  readonly mean: number;
+  /** The timing attempts taken, the kept one included: above 1 when any was discarded. */
+  readonly timingAttemptCount: number;
+}
+
+/** What a process writes: its reading, in nanoseconds per call, and what its measure adds to it. */
+type Written =
+  | { readonly reading: number }
+  | ({ readonly reading: number } & GrowthWarmup)
+  | ({ readonly reading: number } & AttemptedRun);
 
 /** The clock reads up to the end of the shared-state warmup's first sample (see {@link GrowthWarmup}). */
 const FIRST_SAMPLE_READS = 3;
@@ -90,6 +119,9 @@ const NS_PER_MS = 1e6;
 
 /** The variants of `order`, each a body run after what its name says comes first. */
 const ORDERS: ReadonlySet<string> = new Set(["repset", "empty-first", "collection-first"]);
+
+/** The variants of `loop-warmup`, each a body run whose loop warmup and first collection differ. */
+const LOOP_WARMUPS: ReadonlySet<string> = new Set(["repset", "cold-loop", "collect-after"]);
 
 /**
  * The same clock, keeping its first {@link FIRST_SAMPLE_READS} reads. Every read past them pays one
@@ -123,8 +155,9 @@ function medianOf(run: Pick<SamplerResult, "spans" | "sampleCount" | "callsPerSa
  * attempt, as `measure` does.
  *
  * @param benchmark - The body's case.
- * @param sampling - The clock, its resolution and the timing minimums.
+ * @param sampling - The clock, its resolution, the timing minimums and what the variant sets.
  * @param collect - The collection before each timing attempt.
+ * @param timing - Receives the bounds of the kept timing attempt.
  * @returns What the body's sampler returned.
  * @throws MeasureError from the body run, as `measure` throws it.
  */
@@ -132,16 +165,9 @@ async function bodyRun(
   benchmark: Case<unknown>,
   sampling: Sampling,
   collect: () => void,
+  timing: TimingWindow = { startMs: 0, endMs: 0 },
 ): Promise<SamplerResult> {
-  const timing: TimingWindow = { startMs: 0, endMs: 0 };
-  const timed = {
-    ...sampling,
-    collect: () => {
-      collect();
-      timing.startMs = performance.now();
-    },
-  };
-  const { run } = await observedBodyRun(benchmark, timed, timing);
+  const { run } = await observedBodyRun(benchmark, { ...sampling, collect }, timing);
   return run;
 }
 
@@ -159,17 +185,17 @@ interface Runs {
  * @param variant - `repset`, repset's own empty run, or `after-body`, the empty function through the
  *   shared-state sampler's loop.
  * @returns The empty run's reading.
- * @throws MeasureError from the runs, as `measure` throws it, and CalibrationError from the empty
- *   run when its count would pass the sampler's cap, or, for `after-body`, when its third timing
- *   attempt is discarded too.
+ * @throws MeasureError from the runs, as `measure` throws it, `after-body`'s empty function included,
+ *   and CalibrationError from repset's own empty run when its count would pass the sampler's cap.
  */
 export async function emptyReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
   await bodyRun(benchmark, sampling, collect);
+  const emptyCase: Case<unknown> = { kind: "sharedState", setup: () => undefined, fn: empty };
   const emptyRun =
     variant === "repset"
       ? sampleEmpty({ kind: benchmark.kind, ...sampling, collect })
-      : sampleSharedState({ ...sampling, fn: empty, state: undefined, collect });
+      : await bodyRun(emptyCase, sampling, collect);
   return { reading: medianOf(emptyRun) };
 }
 
@@ -261,6 +287,93 @@ export async function collectionReading(
   return { reading: medianOf(await bodyRun(benchmark, sampling, collection)) };
 }
 
+/**
+ * Moves a body run's first collection from before its loop warmup to right before its first timing
+ * attempt, leaving the collection before each later attempt where it is.
+ *
+ * The run calls `collect`, warms its loop, then writes the attempt's start to its timing window right
+ * before the first timed sample. So the first `collect` does nothing, and the window's first write
+ * collects, then takes the start again, for the window to open after the collection.
+ *
+ * @param collect - The collection to move.
+ * @returns The `collect` and the timing window to hand the body run.
+ */
+function collectingAfterWarmup(collect: () => void): {
+  readonly collect: () => void;
+  readonly timing: TimingWindow;
+} {
+  let collected = false;
+  let attemptStartMs = 0;
+  return {
+    collect: () => {
+      if (collected) collect();
+    },
+    timing: {
+      get startMs() {
+        return attemptStartMs;
+      },
+      set startMs(startMs) {
+        attemptStartMs = startMs;
+        if (collected) return;
+        collected = true;
+        collect();
+        attemptStartMs = performance.now();
+      },
+      endMs: 0,
+    },
+  };
+}
+
+/**
+ * Runs the body with the variant's loop warmup and first collection.
+ *
+ * @param runs - The body, the sampling and repset's collection.
+ * @param variant - `repset`, `cold-loop`, no loop warmup, or `collect-after`, the first collection
+ *   after the loop warmup.
+ * @returns What the body's sampler returned.
+ * @throws MeasureError from the body run, as `measure` throws it.
+ */
+function loopWarmupRun(runs: Runs, variant: string): Promise<SamplerResult> {
+  const { benchmark, sampling, collect } = runs;
+  if (variant === "cold-loop") {
+    return bodyRun(benchmark, { ...sampling, loopWarmupMs: 0 }, collect);
+  }
+  if (variant === "collect-after") {
+    const moved = collectingAfterWarmup(collect);
+    return bodyRun(benchmark, sampling, moved.collect, moved.timing);
+  }
+  return bodyRun(benchmark, sampling, collect);
+}
+
+/**
+ * Takes a `loop-warmup` reading: the body run with the variant's loop warmup and first collection.
+ *
+ * @param runs - The body, the sampling and repset's collection.
+ * @param variant - `repset`, `cold-loop`, no loop warmup, or `collect-after`, the first collection
+ *   after the loop warmup.
+ * @returns The body run's reading, its mean and its timing attempts.
+ * @throws MeasureError from the body run, as `measure` throws it.
+ */
+export async function loopWarmupReading(runs: Runs, variant: string): Promise<Written> {
+  const run = await loopWarmupRun(runs, variant);
+  const { median, mean } = summarize(run.spans, run.sampleCount, run.callsPerSample);
+  return { reading: median, mean, timingAttemptCount: run.timingAttemptCount };
+}
+
+/**
+ * Takes a `per-call-warmup` reading: the body run with the variant's floor under its warmup.
+ *
+ * @param runs - The per-call body, the sampling and repset's collection.
+ * @param variant - `repset`, repset's floor of wall time, or `samples-only`, no floor.
+ * @returns The body run's reading.
+ * @throws MeasureError from the body run, as `measure` throws it.
+ */
+export async function perCallWarmupReading(runs: Runs, variant: string): Promise<Written> {
+  const { benchmark, sampling, collect } = runs;
+  const warmed = variant === "samples-only" ? { ...sampling, warmupFloorMs: 0 } : sampling;
+  return { reading: medianOf(await bodyRun(benchmark, warmed, collect)) };
+}
+
 /** Whether `variant` names a factor `growth` takes: a whole number above 1. */
 function isFactor(variant: string): boolean {
   const factor = Number(variant);
@@ -287,15 +400,23 @@ const MEASURES: ReadonlyMap<string, Measure> = new Map<string, Measure>([
   ],
   ["order", { accepts: (variant) => ORDERS.has(variant), read: orderReading }],
   ["growth", { accepts: isFactor, read: (runs, variant) => growthReading(runs, Number(variant)) }],
+  ["loop-warmup", { accepts: (variant) => LOOP_WARMUPS.has(variant), read: loopWarmupReading }],
+  [
+    "per-call-warmup",
+    {
+      accepts: (variant) => variant === "repset" || variant === "samples-only",
+      read: perCallWarmupReading,
+    },
+  ],
 ]);
 
 /**
  * Takes one variant's reading of one body.
  *
- * @param measure - `collection`, `empty`, `order` or `growth`.
+ * @param measure - The measure, a key of {@link MEASURES}.
  * @param variant - The variant of the measure.
  * @param benchmark - The body's case.
- * @returns The reading, in nanoseconds per call, and for `growth` what the warmup did.
+ * @returns The reading, in nanoseconds per call, and what the measure adds to it.
  * @throws Error naming the measure and variant when either is not known.
  * @throws MeasureError from the runs, as `measure` throws it.
  */

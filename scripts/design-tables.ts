@@ -193,7 +193,9 @@ function countSets(kind: string, cases: readonly string[]): string[] {
 
 const COUNT_PAIR_SETS = countSets("count-pair", ["setup-per-call", "shared-state-1us"]);
 const COUNT_SWEEP_SETS = countSets("count-sweep", ["shared-state-50ns", "shared-state-1us"]);
-const VARIANT_SETS = ["collection", "order", "empty"].map((name) => `timing-loop-variants-${name}`);
+const VARIANT_SETS = ["collection", "order", "empty", "loop-warmup", "per-call-warmup"].map(
+  (name) => `timing-loop-variants-${name}`,
+);
 
 /** The analysis tables of one A/A set. */
 function aaTables(set: string): DesignTable[] {
@@ -262,6 +264,11 @@ const TABLES: readonly DesignTable[] = [
   ),
   ...VARIANT_SETS.flatMap((set) =>
     keptTables(`${TIMING}/timing-loop-variants.ts`, ["processes", "estimates", "slow-counts"], set),
+  ),
+  ...keptTables(
+    `${TIMING}/timing-loop-variants.ts`,
+    ["discards"],
+    "timing-loop-variants-loop-warmup",
   ),
   ...keptTables(`${TIMING}/top-level-await.ts`, ["processes", "estimates"], "top-level-await"),
   ...keptTables(`${CONTESTS}/judge-cost.ts`, ["timings"], "judge-cost-m2"),

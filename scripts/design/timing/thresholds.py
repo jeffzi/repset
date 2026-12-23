@@ -101,7 +101,7 @@ class Kind:
 
 # repset judges shared-state cases by a different statistic on each runtime, so each runtime's cells
 # place its own threshold.
-SHARED_STATE_NODE, SHARED_STATE_BUN = (
+SHARED_STATE_NODE, SHARED_STATE_BUN, SHARED_STATE_CHROMIUM = (
     Kind(
         f"shared-state {runtime}",
         "nothing",
@@ -111,10 +111,10 @@ SHARED_STATE_NODE, SHARED_STATE_BUN = (
         twin="roots-4",
         runtime=runtime,
     )
-    for runtime in ("node", "bun")
+    for runtime in ("node", "bun", "chromium")
 )
 PER_CALL = Kind("per-call", "per-call-nothing", "per-call-sort", shared_state=False)
-KINDS = (SHARED_STATE_NODE, SHARED_STATE_BUN, PER_CALL)
+KINDS = (SHARED_STATE_NODE, SHARED_STATE_BUN, SHARED_STATE_CHROMIUM, PER_CALL)
 PER_CALL_PREFIX = "per-call-"
 # Today's empty-body threshold, in hundredths.
 TODAY_CENTS = 142

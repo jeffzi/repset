@@ -10,9 +10,10 @@
 // `per-call-sort` places the per-call threshold, against `per-call-nothing` on the same `setup`.
 //
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
-// one, as a user's child does.
+// one, as a user's child does. A Chromium page loads this file too, from a server that maps no
+// `.js` name to a `.ts` file, so a repository TypeScript module is imported by its `.ts` name.
 import { bench } from "../../../dist/index.js";
-import { scatteredValues, sortValues } from "../../timing-checks/memory-bodies.js";
+import { scatteredValues, sortValues } from "../../timing-checks/memory-bodies.ts";
 
 /** The state an object body keeps its newest object on. */
 interface Kept {

@@ -1,31 +1,41 @@
 /**
  * Measures how each body of `empty-body-ratio.bench.ts` reads against the empty body of its kind,
  * without the empty-body check, for the record on the ratio to the empty body: one reading per
- * fresh process, each process started by `empty-body-ratio-child.ts` with the runtime flags
- * repset's children get, and keeps every process's reading.
+ * fresh process, and keeps every process's reading. On Node and Bun, each process is started by
+ * `empty-body-ratio-child.ts` with the runtime flags repset's children get. On Chromium, each
+ * process is a fresh browser of that entry's build, whose page loads `empty-body-ratio-page.ts`
+ * through repset's page entry, `dist/page.js`, as a `once` request, and prints the reading.
  *
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts [--runtime <a>,<b>]
  *     [--rounds <n>] [--load <n> | --wait-quiet] [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --from <dir> [--table <name>]
  *
- * `--runtime` lists the runtimes (default node,bun); `--rounds` sets how many accepted rounds the
- * series holds (default 310); each round runs one process per runtime and body, the runtimes in the
- * order given and the bodies in the bench file's order. `--load` keeps that many busy workers
- * running beside every round, as `run.ts` does. Rounds follow the rules of `count.ts`'s rounds:
- * `--wait-quiet` and `--resume` act on each round as they do there, a round rejected for its end
- * load runs again, and one rejected on its third try is lost and a further round takes its place.
+ * `--runtime` lists the runtime entries repset accepts (default node,bun): `node`, `bun`,
+ * `chromium` for the build Playwright launches, and `chromium@<milestone>` for a milestone repset
+ * lists, at most one Chromium entry, whose lines share the kept files; `--rounds` sets how many
+ * accepted rounds the series holds (default 310); each round runs one process per runtime and
+ * body, the runtimes in the order given and the bodies in the bench file's order. `--load` keeps
+ * that many busy workers running beside every round, as `run.ts` does. Rounds follow the rules of
+ * `count.ts`'s rounds: `--wait-quiet` and `--resume` act on each round as they do there, a round
+ * rejected for its end load runs again, and one rejected on its third try is lost and a further
+ * round takes its place.
  *
- * A body that throws, or a process that exits non-zero or leaves no reading, is kept as failed with
- * its error and does not stop the series; a process that cannot start does. `--out` keeps, for each
- * runtime and body, `<runtime>-<body>.jsonl`, one line per process of an accepted round:
+ * A body that throws, a process that exits non-zero or leaves no reading, a page that fails or a
+ * browser that dies is kept as failed with its error and does not stop the series; a process that
+ * cannot start, or a Chromium build that cannot be found or started, does. `--out` keeps, for each
+ * runtime and body, `<runtime>-<body>.jsonl`, one line per process of an accepted round, where the
+ * runtime is plain `chromium` for every Chromium entry:
  *
  *   {"round": <n>, "runtime": <name>, "body": <name>, "measured": <side> | null,
  *    "empty": <side> | null, "clockStepNs": <number> | null, "error": <text> | null}
  *
  * where a side is `{"min", "p25", "median", "p75", "mean", "sd", "callsPerSample"}`, the per-call
  * readings in nanoseconds and the sample standard deviation, and `error` is `null` exactly when
- * both sides are given. Each accepted round also keeps `round-NN.json`, and the rounds set aside
- * keep theirs under `rejected/`; a line whose round keeps no `round-NN.json` moves to the end of
+ * both sides are given. A Chromium line also holds `"version"`, the exact version its build
+ * reports, such as `"143.0.7499.192"`; a Node or Bun line holds no version.
+ *
+ * Each accepted round also keeps `round-NN.json`, and the rounds set aside keep theirs under
+ * `rejected/`; a line whose round keeps no `round-NN.json` moves to the end of
  * `rejected/<runtime>-<body>.jsonl`, which `--from` and `--resume` never read. No kept file names an
  * absolute path: an error's paths under the repository or `--out` are cut to relative ones.
  *
@@ -40,17 +50,29 @@
  * short of the rounds asked, a process that cannot start, or, once printed, when a process it just
  * measured failed, naming each; `--from` names a kept failed process and still exits 0.
  */
-import { resolve } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { OnceRequest } from "../../../src/child-protocol.js";
 import {
+  type FoundRuntime,
+  type Outcome,
+  startChild,
+  type StartOptions,
+} from "../../../src/children.js";
+import {
+  entryRuntime,
   isProcessRuntime,
   PROCESS_RUNTIMES,
-  type ProcessRuntime,
+  type Runtime,
+  RUNTIMES,
+  type RuntimeEntry,
 } from "../../../src/measure/runtime.js";
-import { isCount, property } from "../../../src/utils.js";
+import { DEFAULT_TIMEOUT, runtimeEntry } from "../../../src/options.js";
+import { isCount, isRecord, property, quotedList } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
-import { CONSOLE_OUTPUT } from "../contests/command.js";
+import { CONSOLE_OUTPUT, distinctOption } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import type { Side } from "./empty-body-ratio-child.js";
@@ -60,19 +82,23 @@ import {
   errorOf,
   failureIn,
   failuresIn,
+  jsonIn,
   keepRound,
   keptLinesIn,
   parsedKeptLine,
   type Places,
   ROUND_FILE,
   roundMarkerFile,
-  runtimesOf,
+  runtimeLookup,
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
 
 /** Starts the series' children, each runtime on the executable looked up at its first child. */
 const runChild = childRunner();
+
+/** Finds each Chromium entry's build once, at its first process. */
+const findChromium = runtimeLookup();
 
 const PROGRAM = "measure-empty-body-ratio.ts";
 
@@ -85,6 +111,23 @@ const USAGE = [
 const BENCH_FILE = "scripts/design/timing/empty-body-ratio.bench.ts";
 
 const CHILD_ENTRY = fileURLToPath(new URL("empty-body-ratio-child.ts", import.meta.url));
+
+const PAGE_ENTRY = fileURLToPath(new URL("../../../dist/page.js", import.meta.url));
+
+const PAGE_MODULE = new URL("empty-body-ratio-page.ts", import.meta.url).href;
+
+/** Starts a page on a Chromium build with a `once` request, and reads its outcome. */
+type StartPage = (
+  chromium: FoundRuntime,
+  request: OnceRequest,
+  options: StartOptions,
+) => Promise<Outcome<"once">>;
+
+/** The module a page loads as its `once` request's file, written beside the reading file. */
+const PAGE_MODULE_FILE = "reading.js";
+
+/** The case a page's `once` request runs, which the page module registers once it has read. */
+const PAGE_CASE = "empty-body-ratio-reading";
 
 /** The bodies of `empty-body-ratio.bench.ts`, in its order. */
 const BODIES = [
@@ -107,7 +150,7 @@ const TABLES = ["rejected"] as const;
 type TableName = (typeof TABLES)[number];
 
 /** A kept file's name: the runtime in the first capture group, the body in the second. */
-const KEPT_FILE = new RegExp(`^(${PROCESS_RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
+const KEPT_FILE = new RegExp(`^(${RUNTIMES.join("|")})-(.+)\\.jsonl$`, "u");
 
 /** Each field of a side, as the child writes it: the type check fails when the two differ. */
 const SIDE_FIELDS: Readonly<Record<keyof Side, true>> = {
@@ -123,13 +166,14 @@ const SIDE_FIELDS: Readonly<Record<keyof Side, true>> = {
 /** One process of the series: its round, what it runs, and where it writes its reading. */
 export interface RatioProcess {
   readonly round: number;
-  readonly runtime: ProcessRuntime;
+  readonly runtime: RuntimeEntry;
   readonly body: string;
   readonly readingPath: string;
 }
 
 /**
- * Runs one process of the series, which writes its reading to the process's `readingPath`.
+ * Runs one process of the series, which writes its reading to the process's `readingPath`; a
+ * Chromium process also writes there the `version` its build reports, beside its reading or error.
  *
  * @param ratioProcess - The process to run.
  * @returns How the process ended, at once or once it ends.
@@ -143,27 +187,51 @@ interface RatioInput extends RoundsInput {
 }
 
 interface Measurement {
-  /** In the order given, each different. */
-  readonly runtimes: readonly ProcessRuntime[];
+  /** In the order given, each different, at most one of them Chromium. */
+  readonly runtimes: readonly RuntimeEntry[];
+}
+
+/** What a kept line names: its process's round, runtime and body, and on Chromium the version. */
+interface KeptIdentity {
+  readonly round: number;
+  readonly runtime: Runtime;
+  readonly body: string;
+  /** The exact version the Chromium build reports; absent on Node and Bun. */
+  readonly version?: string;
 }
 
 /** One kept line: a process of an accepted round, read or failed. */
-interface KeptLine {
-  readonly round: number;
-  readonly runtime: ProcessRuntime;
-  readonly body: string;
+interface KeptLine extends KeptIdentity {
   readonly measured: Side | null;
   readonly empty: Side | null;
   readonly clockStepNs: number | null;
   readonly error: string | null;
 }
 
-function keptFile(runtime: ProcessRuntime, body: string): string {
-  return `${runtime}-${body}.jsonl`;
+function keptFile(runtime: RuntimeEntry, body: string): string {
+  return `${entryRuntime(runtime)}-${body}.jsonl`;
 }
 
-function processName(round: number, runtime: ProcessRuntime, body: string): string {
+function processName(round: number, runtime: RuntimeEntry, body: string): string {
   return `round ${String(round)}, ${runtime}, ${body}`;
+}
+
+/**
+ * Reads one runtime entry `--runtime` lists.
+ *
+ * @param text - The entry.
+ * @returns The entry.
+ * @throws Error naming `--runtime` and `text` when it names no runtime, and the ConfigError
+ *   `runtimeEntry` throws when it names a milestone repset does not list.
+ */
+function runtimeEntryOption(text: string): RuntimeEntry {
+  const entry = runtimeEntry("--runtime", text);
+  if (entry === undefined) {
+    throw new Error(
+      `--runtime needs ${quotedList([...RUNTIMES, "chromium@<milestone>"], "or")}, got ${text}`,
+    );
+  }
+  return entry;
 }
 
 /**
@@ -171,10 +239,19 @@ function processName(round: number, runtime: ProcessRuntime, body: string): stri
  *
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
- * @throws Error naming `--runtime` when it names a runtime twice or one not known.
+ * @throws Error naming `--runtime` when it names an entry twice, one not known, or two Chromium
+ *   entries, whose lines would share the kept files; the error {@link runtimeEntryOption} throws.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  return { runtimes: runtimesOf(valueOf("runtime")) };
+  const text = valueOf("runtime") ?? PROCESS_RUNTIMES.join(",");
+  const runtimes = distinctOption("--runtime", text, runtimeEntryOption);
+  const chromium = runtimes.filter((entry) => entryRuntime(entry) === "chromium");
+  if (chromium.length > 1) {
+    throw new Error(
+      `--runtime names ${quotedList(chromium, "and")}, but takes one Chromium entry: their lines would share the kept files`,
+    );
+  }
+  return { runtimes };
 }
 
 /** Whether `value` is a side: a finite number for every field. */
@@ -196,17 +273,37 @@ function readingIn(written: unknown): KeptOutcome | undefined {
 }
 
 /**
+ * Reads the version a Chromium process wrote beside its reading or error.
+ *
+ * @param ratioProcess - The process.
+ * @param written - What it wrote, parsed.
+ * @returns The version on Chromium, as the line's `version`; nothing on Node and Bun.
+ * @throws Error naming the process when it ran on Chromium and wrote no version.
+ */
+function versionOf(ratioProcess: RatioProcess, written: unknown): Pick<KeptIdentity, "version"> {
+  const { round, runtime, body } = ratioProcess;
+  if (entryRuntime(runtime) !== "chromium") return {};
+  const version = property(written, "version");
+  if (typeof version !== "string") {
+    throw new TypeError(`${processName(round, runtime, body)} wrote no Chromium version`);
+  }
+  return { version };
+}
+
+/**
  * Turns what one process left into its kept line.
  *
  * @param ratioProcess - The process.
  * @param end - How it ended.
  * @param places - The repository and the directory, each absolute, cut out of an error.
  * @returns The line: the reading when the process exited 0 and wrote one, otherwise the error it
- *   wrote, or how it ended.
+ *   wrote, or how it ended; on Chromium, with the version it wrote.
+ * @throws The error {@link versionOf} throws.
  */
 function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): KeptLine {
   const { round, runtime, body, readingPath } = ratioProcess;
   const written = writtenAt(readingPath);
+  const version = versionOf(ratioProcess, written);
   const read = end.status === 0 ? readingIn(written) : undefined;
   const outcome = read ?? {
     measured: null,
@@ -214,7 +311,7 @@ function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): Ke
     clockStepNs: null,
     error: errorOf(written, end, places),
   };
-  return { round, runtime, body, ...outcome };
+  return { round, runtime: entryRuntime(runtime), body, ...version, ...outcome };
 }
 
 /**
@@ -261,23 +358,23 @@ function keptOutcomeOf(value: unknown): KeptOutcome | undefined {
 }
 
 /**
- * Reads what a kept line names: its round, runtime and body.
+ * Reads what a kept line names: its round, runtime and body, and on Chromium its version.
  *
  * @param value - The parsed line.
  * @param name - The name of the file it is in.
- * @returns The three, or `undefined` when the round is not a whole number of 1 or more, or the
- *   runtime and body do not name the file.
+ * @returns The line's identity, or `undefined` when the round is not a whole number of 1 or more,
+ *   the runtime and body do not name the file, or a Chromium line holds no version.
  */
-function keptIdentityOf(
-  value: unknown,
-  name: string,
-): { round: number; runtime: ProcessRuntime; body: string } | undefined {
-  const [, runtime = "", body = ""] = KEPT_FILE.exec(name) ?? [];
+function keptIdentityOf(value: unknown, name: string): KeptIdentity | undefined {
+  const [, named = "", body = ""] = KEPT_FILE.exec(name) ?? [];
+  const runtime = RUNTIMES.find((known) => known === named);
   const round = property(value, "round");
   if (!isCount(round, 1)) return undefined;
-  if (!isProcessRuntime(runtime) || property(value, "runtime") !== runtime) return undefined;
+  if (runtime === undefined || property(value, "runtime") !== runtime) return undefined;
   if (property(value, "body") !== body) return undefined;
-  return { round, runtime, body };
+  if (runtime !== "chromium") return { round, runtime, body };
+  const version = property(value, "version");
+  return typeof version === "string" ? { round, runtime, body, version } : undefined;
 }
 
 /**
@@ -332,17 +429,102 @@ function failuresOf(dir: string): string[] {
   );
 }
 
+/** The module a page loads as its `once` request's file: it reads `body` and prints the reading. */
+function pageModule(body: string): string {
+  return [
+    `import { readInPage } from ${JSON.stringify(PAGE_MODULE)};`,
+    `await readInPage(${JSON.stringify(body)}, ${JSON.stringify(PAGE_CASE)});`,
+    "",
+  ].join("\n");
+}
+
 /**
- * Runs one process of the series with `empty-body-ratio-child.ts`, on the runtime's executable, with
- * the flags repset's children start with, and `tsx` as the module a Node child imports first.
+ * Reads what a page left: the last line it printed that holds a reading or an error, and how its
+ * request ended.
+ *
+ * @param outcome - How the page's `once` request ended, with what it printed.
+ * @returns The reading when the request answered and the page printed one, otherwise the error the
+ *   page printed, else why the request did not answer, as `<phase>: <message>`.
+ */
+function pageReading(outcome: Outcome<"once">): object {
+  const printed = outcome.output
+    .split("\n")
+    .map((line) => jsonIn(line))
+    .findLast(
+      (value): value is Record<string, unknown> =>
+        isRecord(value) && ("measured" in value || "error" in value),
+    );
+  const error = printed?.["error"];
+  if (typeof error === "string") return { error };
+  if (outcome.status === "ok" && printed !== undefined) return printed;
+  if (outcome.status === "failed")
+    return { error: `${outcome.error.phase}: ${outcome.error.message}` };
+  if (outcome.status === "stopped") return { error: "child: the page was stopped" };
+  return { error: "child: the page printed no reading" };
+}
+
+/**
+ * Runs one process of the series in a fresh browser of `chromium`'s build: a `once` request from
+ * repset's page entry on a module, written beside `readingPath` and removed once the page ends,
+ * that reads the body with `empty-body-ratio-page.ts`, within the default timeout a repset run
+ * gets. It writes what the page printed, or why it printed nothing, with the build's version, to
+ * the process's `readingPath`.
+ *
+ * @param chromium - The Chromium build.
+ * @param ratioProcess - The process to run.
+ * @param start - Starts the page and reads its outcome.
+ * @returns Status 0 once a reading is written; status 1 once an error is written.
+ * @throws The filesystem error from writing or removing the module, or writing the reading.
+ * @throws Whatever `start` throws, such as the page server failing to start.
+ */
+async function runInPage(
+  chromium: FoundRuntime,
+  ratioProcess: RatioProcess,
+  start: StartPage,
+): Promise<RunEnd> {
+  // Beside the reading file, under `--out`, so an error that names the module loses its path.
+  const file = join(dirname(ratioProcess.readingPath), PAGE_MODULE_FILE);
+  try {
+    writeFileSync(file, pageModule(ratioProcess.body));
+    const outcome = await start(
+      chromium,
+      { mode: "once", file, id: PAGE_CASE },
+      { timeout: DEFAULT_TIMEOUT, nodeImport: undefined, entry: PAGE_ENTRY },
+    );
+    const reading = pageReading(outcome);
+    writeFileSync(
+      ratioProcess.readingPath,
+      JSON.stringify({ ...reading, version: chromium.version }),
+    );
+    return { status: "error" in reading ? 1 : 0, signal: null };
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+/**
+ * Runs one process of the series. On Node and Bun, it starts `empty-body-ratio-child.ts` on the
+ * runtime's executable, with the flags repset's children start with, and `tsx` as the module a Node
+ * child imports first. On Chromium, it reads the body in a fresh browser of the entry's build (see
+ * {@link runInPage}).
  *
  * @param ratioProcess - The process to run.
+ * @param start - Starts a Chromium process's page and reads its outcome.
  * @returns How the process ended, once it ends; the event loop runs meanwhile, so a signal is heard.
  * @throws Error naming the process when it cannot start.
+ * @throws The error the runtime lookup throws when the runtime or the Chromium build cannot be found
+ *   or started, for every process of that entry.
+ * @throws The error {@link runInPage} throws.
  */
-export function runBuiltProcess(ratioProcess: RatioProcess): Promise<RunEnd> {
+export async function runBuiltProcess(
+  ratioProcess: RatioProcess,
+  start: StartPage = startChild,
+): Promise<RunEnd> {
   const { round, runtime, body, readingPath } = ratioProcess;
-  return runChild(runtime, [CHILD_ENTRY, body, readingPath], processName(round, runtime, body));
+  if (isProcessRuntime(runtime)) {
+    return runChild(runtime, [CHILD_ENTRY, body, readingPath], processName(round, runtime, body));
+  }
+  return runInPage(await findChromium(runtime), ratioProcess, start);
 }
 
 /**

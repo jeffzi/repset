@@ -178,6 +178,10 @@ const MEMORY = "scripts/design/memory";
 
 const AA_SETS = ["aa-m2-light-1", "aa-m2-light-2", "aa-m2-load8", "aa-m2-load16", "aa-runner"];
 const EMPTY_BODY_CELLS = ["m2-light", "m2-load16", "runner"];
+/** Chromium's probe sets hold the three cells once per milestone they measured, 143 and 160. */
+const CHROMIUM_EMPTY_BODY_CELLS = ["143", "160"].flatMap((version) =>
+  EMPTY_BODY_CELLS.map((cell) => `${version}-${cell}`),
+);
 const BENCH_SETS = ["empty-body-ratio-bench-m2", "empty-body-ratio-bench-runner"];
 
 const COUNT_TABLES = ["counts", "ratios"];
@@ -232,9 +236,15 @@ function benchTables(set: string): DesignTable[] {
   ];
 }
 
-/** The cells of the probe set `set`, as arguments. */
-function cellsOf(set: string): Argument[] {
-  return EMPTY_BODY_CELLS.map((path) => ({ set, path }));
+/**
+ * Pairs each cell with the probe set `set`, as arguments for a table's script.
+ *
+ * @param set - The probe set's name.
+ * @param cells - The cells to read from the set: the three of {@link EMPTY_BODY_CELLS} by default.
+ * @returns One argument per cell, naming `set` and the cell's path.
+ */
+function cellsOf(set: string, cells: readonly string[] = EMPTY_BODY_CELLS): Argument[] {
+  return cells.map((path) => ({ set, path }));
 }
 
 /**
@@ -276,6 +286,22 @@ const TABLES: readonly DesignTable[] = [
       ...cellsOf("empty-body-ratio-confirmation"),
       "--decision",
       ...cellsOf("empty-body-ratio-decision"),
+    ],
+  ),
+  ...tablesOf(
+    `${TIMING}/empty_body_ratio.py`,
+    ["cells", "placement"],
+    "empty-body-ratio-chromium",
+    cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS),
+  ),
+  ...tablesOf(
+    `${TIMING}/empty_body_ratio.py`,
+    ["cells", "placement", "confirmation"],
+    "empty-body-ratio-chromium-confirmation",
+    [
+      ...cellsOf("empty-body-ratio-chromium-confirmation", CHROMIUM_EMPTY_BODY_CELLS),
+      "--decision",
+      ...cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS),
     ],
   ),
   ...keptTables(

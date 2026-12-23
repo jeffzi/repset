@@ -8,18 +8,28 @@ import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { describe, expect, it, vi } from "vitest";
 
+import { startReturnedValue as startBuiltReturnedValue } from "../../dist/children.js";
 import { parsedJson } from "../../scripts/read-report.js";
 import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
-import { findRuntime, type Outcome, type StartOptions } from "../../src/children.js";
+import {
+  findRuntime,
+  type Outcome,
+  type ReturnedValueOutcome,
+  type StartOptions,
+} from "../../src/children.js";
 import { MAX_TIMEOUT } from "../../src/options.js";
 import { property } from "../../src/utils.js";
 import {
   chromiumFound,
+  isLargeReturned,
+  listReturned,
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
   onBuiltNode,
+  returnedInstead,
   runOn,
   SHORT_TIMEOUT_MS,
+  startCheck,
   startFrom,
   STOP_AFTER_MS,
   stopSoon,
@@ -47,13 +57,16 @@ import { leftOpenBy } from "../open-resources.js";
 import { parseReport } from "../report-file.js";
 import { type Ended, runCli } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
-import { POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 
 const run = promisify(execFile);
 
 /** The built page entry: a page cannot load `src/`, whose imports name `.js` files. */
 const PAGE_ENTRY = join(ROOT, "dist", "page.js");
+
+/** The built page entry of the check of returned values. */
+const CHECK_ENTRY = join(ROOT, "dist", "returned-value-page.js");
 
 const PLAYWRIGHT_DIR = join(ROOT, "node_modules", "playwright-core");
 
@@ -622,5 +635,114 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
         });
       },
     );
+  });
+});
+
+/** Asks a page for what the case `id` of the page fixture `name` returns, from the built page entry. */
+async function returnedInPage(
+  name: string,
+  id: string,
+  options: Partial<StartOptions> = {},
+): Promise<ReturnedValueOutcome> {
+  return startCheck(
+    await chromiumFound(TEST_CHROMIUM),
+    { file: pageFixture(name), id },
+    { entry: CHECK_ENTRY, ...options },
+  );
+}
+
+describe("startReturnedValue on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  describe("when the case runs", () => {
+    it("returns the encoding of what it returned, from the entry beside dist/children.js", async () => {
+      const outcome = await startBuiltReturnedValue(
+        await chromiumFound(TEST_CHROMIUM),
+        { file: pageFixture("returned.ts"), id: "list" },
+        { timeout: KILL_AFTER_MS, nodeImport: undefined },
+      );
+
+      expect(outcome).toStrictEqual(listReturned());
+    });
+
+    it.each([
+      { why: "null for undefined", id: "nothing", returned: null },
+      { why: "the reason for a value with no encoding", id: "function", returned: "function" },
+    ])("returns $why", async ({ id, returned }) => {
+      const outcome = await returnedInPage("returned.ts", id);
+
+      expect(outcome).toStrictEqual(returnedInstead(returned));
+    });
+
+    it("returns the whole encoding of a value of 12 MB", async () => {
+      const outcome = await returnedInPage("returned.ts", "large");
+
+      expect(isLargeReturned(outcome)).toBe(true);
+    });
+
+    it("keeps what the page printed out of the result", async () => {
+      const outcome = await returnedInPage("loud.ts", "pear");
+
+      expect(outcome).toStrictEqual({
+        status: "ok",
+        result: { status: "ok", returned: null },
+        output: "plum\npear\n",
+      });
+    });
+  });
+
+  describe("when the case gives no value", () => {
+    it.each([
+      { why: "a body that throws", name: "throws.ts", id: "kiwi", phase: "fn", message: "kiwi" },
+      {
+        why: "a file that does not load",
+        name: "node-import.ts",
+        id: "apple",
+        phase: "load",
+        message: "node:path",
+      },
+      {
+        why: "a timer's throw",
+        name: "uncaught.ts",
+        id: "timer",
+        phase: "child",
+        message: "melon",
+      },
+      {
+        why: "a rejected promise nobody awaits",
+        name: "uncaught.ts",
+        id: "rejection",
+        phase: "child",
+        message: "fig",
+      },
+    ])("fails in phase $phase for $why", async ({ name, id, phase, message }) => {
+      const outcome = await returnedInPage(name, id);
+
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: { phase, message: expect.stringContaining(message) },
+      });
+    });
+
+    it("fails in phase child naming the timeout it ran past", async () => {
+      const outcome = await returnedInPage("endless.ts", "loop", { timeout: SHORT_TIMEOUT_MS });
+
+      expect(outcome).toStrictEqual(
+        failedMatching("child", expect.stringMatching(NAMES_SHORT_TIMEOUT), expect.any(String)),
+      );
+    });
+
+    it.runIf(POSIX)("fails in phase child when the browser dies", async () => {
+      const [outcome] = await Promise.all([
+        returnedInPage("endless.ts", "loop"),
+        killBrowserSoon(),
+      ]);
+
+      expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
+    });
+
+    it("ends as stopped when the stop signal fires", async () => {
+      const outcome = await returnedInPage("endless.ts", "loop", { signal: stopSoon() });
+
+      expect(outcome).toStrictEqual({ status: "stopped", output: "" });
+    });
   });
 });

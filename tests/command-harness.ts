@@ -14,6 +14,7 @@ import {
   findAny,
   measuredOutcome,
   ranOnce,
+  returnsNothing,
   starter as fakeStarter,
   type StartChild,
 } from "./fake-children.js";
@@ -173,7 +174,7 @@ export interface CommandIo extends StrictOmit<Partial<Io>, "stdout" | "stderr"> 
   readonly stderr?: Captured;
 }
 
-/** Runs the command in `cwd` with the fake lookup, a measuring starter and a silent signal source. */
+/** Runs the command in `cwd` with the fake lookup, a measuring starter, contenders that return nothing and a silent signal source. */
 export async function command(
   cwd: string,
   args: readonly string[],
@@ -186,6 +187,7 @@ export async function command(
     cwd,
     findRuntime: findAny,
     startChild: measuresAll,
+    startReturnedValue: returnsNothing,
     signals: new EventEmitter(),
     ...io,
     stdout,

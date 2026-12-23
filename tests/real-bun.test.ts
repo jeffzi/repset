@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { bunExecutableFound, requiresRealBun } from "./real-bun.js";
+import { findRuntime, type ReturnedValueOutcome } from "../src/children.js";
+import {
+  isLargeReturned,
+  listReturned,
+  LOOKUP,
+  MEGABYTE_END,
+  MEGABYTE_ENDINGS,
+  startCheck,
+  STREAM_ENDINGS,
+  timed,
+} from "./child-start.js";
+import { failedMatching } from "./fake-children.js";
+import { childFixture } from "./fixture-path.js";
+import { bunExecutableFound, requiresRealBun, requiresRealBunHere } from "./real-bun.js";
+import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 
 /** Unset and `"FALSE"` mean not CI (`"FALSE"` shows the comparison ignores case); `"true"` means CI. */
 const CI_VALUES = [
@@ -61,3 +75,56 @@ describe("bunExecutableFound", () => {
     });
   });
 });
+
+/** Asks a Bun child for what the case `id` of the child fixture `name` returns. */
+async function onBun(id: string, name = "returned.ts"): Promise<ReturnedValueOutcome> {
+  return startCheck(await findRuntime("bun", LOOKUP), { file: childFixture(name), id });
+}
+
+describe.runIf(requiresRealBunHere())(
+  "startReturnedValue on Bun",
+  { timeout: SPAWN_TIMEOUT_MS },
+  () => {
+    it("returns the encoding of what the case returned", async () => {
+      const outcome = await onBun("list");
+
+      expect(outcome).toStrictEqual(listReturned());
+    });
+
+    it("returns the whole encoding of a value of 12 MB", async () => {
+      const outcome = await onBun("large");
+
+      expect(isLargeReturned(outcome)).toBe(true);
+    });
+
+    it("fails in phase child for a process that exits before its result", async () => {
+      const outcome = await onBun("exit");
+
+      expect(outcome).toStrictEqual(failedMatching("child", expect.stringMatching(/\b3\b/u)));
+    });
+
+    it("fails in phase child for an error a timer throws after the body returned", async () => {
+      const outcome = await onBun("timer", "uncaught.ts");
+
+      expect(outcome).toStrictEqual(
+        failedMatching("child", expect.any(String), expect.stringContaining("melon")),
+      );
+    });
+
+    it.each(STREAM_ENDINGS)("exits after its result when the case $act", async ({ id }) => {
+      const [outcome, elapsed] = await timed(async () => onBun(id, "streams.ts"));
+
+      expect(outcome).toMatchObject({ status: "ok" });
+      expect(elapsed).toBeLessThan(KILL_AFTER_MS);
+    });
+
+    it.each(MEGABYTE_ENDINGS)("keeps the end of the output when the case $act", async ({ id }) => {
+      const outcome = await onBun(id, "streams.ts");
+
+      expect(outcome).toMatchObject({
+        status: "ok",
+        output: expect.stringContaining(MEGABYTE_END),
+      });
+    });
+  },
+);

@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Add `contests[].resultCheck` and `contests[].contenders[].notCompared` to the JSON report: whether
+  the contenders returned the same result, and why a result could not be compared.
+
+### Changed
+
+- Leave a contest not judged when its contenders return different results, which repset checks by
+  running each contender once, without timing it, before it times anything.
+- Name the contests whose contenders return different results in `--once`.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

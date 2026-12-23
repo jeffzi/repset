@@ -11,6 +11,7 @@ import {
   findAny,
   measuredOutcome,
   measuringStarter,
+  returnsNothing,
   starter as fakeStarter,
   type StartChild,
 } from "./fake-children.js";
@@ -43,8 +44,13 @@ export function cpu(model: string): { model: string } {
   return { model };
 }
 
-/** Where every run in these tests starts: the discovery fixtures, one file and the fake lookup. */
-export const HERE = { cwd: DISCOVERY, files: ["zeta.bench.ts"], findRuntime: findAny };
+/** Where every run in these tests starts: the discovery fixtures, one file, the fake lookup and contenders that return nothing. */
+export const HERE = {
+  cwd: DISCOVERY,
+  files: ["zeta.bench.ts"],
+  findRuntime: findAny,
+  startReturnedValue: returnsNothing,
+};
 
 /** Runs from the discovery fixtures with no config file, the fake lookup and the 1.2.3 version. */
 export async function runHere(input: Partial<RunInput> = {}): ReturnType<typeof run> {

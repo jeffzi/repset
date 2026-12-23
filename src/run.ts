@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import type { ChildError, MeasureRequest } from "./child-protocol.js";
 import type { FoundRuntime } from "./children.js";
-import { contestOf } from "./judge.js";
+import { comparisonOf, contestOf } from "./judge.js";
 import {
   entryRuntime,
   HEAP_READING_RUNTIMES,
@@ -21,6 +21,7 @@ import { type ByteMeasure, ConfigError, type Measure, type ResolvedOptions } fro
 import type {
   CaseMeasurement,
   Contest,
+  ContestContender,
   FailedResult,
   HeadlineMemory,
   HeadlineTime,
@@ -33,9 +34,10 @@ import type {
   ResultError,
   ResultRuntime,
 } from "./report.js";
+import type { ReturnedValueResult } from "./returned-value.js";
 import { isContest, type OnceInput, type StartHandlers, startEach } from "./schedule.js";
 import type { SelectedCase } from "./select.js";
-import { property, quantile, quotedList } from "./utils.js";
+import { property, quantile, quotedList, valueAt } from "./utils.js";
 
 /**
  * The package's own `package.json`: one directory above this module, which holds from `src/` and
@@ -87,9 +89,18 @@ type OnceResult =
       readonly error: Pick<ChildError, "phase" | "message" | "teardownError">;
     });
 
+/** The comparison of what a contest's contenders returned in a once run on one runtime entry. */
+export interface OnceContest extends Omit<OnceRan, "id">, Pick<Contest, "name" | "resultCheck"> {
+  /** The contenders that ran, in selection order. */
+  readonly contenders: readonly (Pick<SelectedCase, "id" | "contender"> &
+    Pick<ContestContender, "notCompared">)[];
+}
+
 interface OnceRun {
   readonly interrupted: boolean;
   readonly results: readonly OnceResult[];
+  /** One per contest and runtime entry on which every contender ran or failed. */
+  readonly contests: readonly OnceContest[];
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +311,7 @@ function resultHandlers(
       }
       emit(result);
     },
-    ended: (runtime, entry, group) => {
+    ended: (runtime, entry, group, returned) => {
       const ranOn = resultRuntime(runtime, entry);
       const finished = group.flatMap((selected) => {
         const [first, ...rest] = ran.get(selected) ?? [];
@@ -309,7 +320,7 @@ function resultHandlers(
       });
       const [first, ...rest] = [...takeFailures(failed, group), ...finished];
       for (const result of finished.slice(0, -1)) emit(result);
-      if (isContest(group) && first !== undefined) record(contestOf([first, ...rest]));
+      if (isContest(group) && first !== undefined) record(contestOf([first, ...rest], returned));
       const last = finished.at(-1);
       if (last !== undefined) emit(last);
     },
@@ -439,14 +450,17 @@ function requireReading(options: ResolvedOptions): void {
 /**
  * Runs a benchmark run: resolves the options, selects the cases, then measures each selected case
  * on each runtime in its own child, one at a time, and each contest in repetitions of one child per
- * contender. A runtime that can read nothing of what `measure` holds starts no measuring child and
- * gets no result. It never prints.
+ * contender. When `measure` holds `time`, each contender first runs once in a process of its own
+ * that sends back what it returned, all of them before the first measuring child starts, and a
+ * contest whose contenders returned different results is not judged. A runtime that can read nothing
+ * of what `measure` holds starts no child and gets no result. It never prints.
  *
  * A failed case is a result with an `error`, never a throw, and does not stop the run. A plain
  * case's result is emitted when its child ends, a failed contender's when its failing child ends,
  * and the other contenders' when their contest's last repetition ends. When the stop signal fires,
  * the running child is killed, its case and the unfinished contenders of its contest get no
- * result, and no further child starts.
+ * result, and no further child starts. A contender whose check process failed is still measured, and
+ * only its measuring child can fail it.
  *
  * @param input - The caller's options, the positional files, the stop signal, the result,
  *   selection, plan and dropped-children callbacks, the calls per sample to fix, the functions that
@@ -513,13 +527,39 @@ export async function run(input: RunInput): Promise<Report> {
 }
 
 /**
+ * Compares what a contest's contenders returned in their once runs on one runtime.
+ *
+ * @param contest - The contest's selected contenders.
+ * @param ranOn - The runtime and the entry they ran for.
+ * @param returned - What each contender that ran returned there, by case id.
+ * @returns The contest's comparison, among the contenders that ran.
+ */
+function onceContest(
+  contest: readonly SelectedCase[],
+  ranOn: Pick<OnceContest, "runtime" | "entry">,
+  returned: ReadonlyMap<string, ReturnedValueResult>,
+): OnceContest {
+  const { resultCheck, notCompared } = comparisonOf(contest, returned);
+  return {
+    name: valueAt(contest, 0).name,
+    ...ranOn,
+    resultCheck,
+    contenders: contest.flatMap(({ id, contender }) => {
+      const reason = notCompared.get(id);
+      return reason === undefined ? [] : [{ id, contender, notCompared: reason }];
+    }),
+  };
+}
+
+/**
  * Runs every selected case once per runtime, each in its own child, with no timing, one at a time
- * in selection order; a contest's contenders run once each, forming no repetitions. A failed case
- * does not stop it.
+ * in selection order; a contest's contenders run once each, forming no repetitions, in a process
+ * that also sends back what they returned. A failed case does not stop it.
  *
  * @param input - The caller's options, the positional files, the stop signal, the plan callback,
  *   and the functions that look a runtime up and start a child.
- * @returns Per case and runtime entry, that it ran or how it failed, with `interrupted` set when the stop
+ * @returns Per case and runtime entry, that it ran or how it failed, and per contest and runtime
+ *   entry, how the results of the contenders that ran compare, with `interrupted` set when the stop
  *   signal ended it.
  * @throws `ConfigError` When the options are invalid or the selection fails, before any once
  *   child starts.
@@ -529,21 +569,37 @@ export async function run(input: RunInput): Promise<Report> {
  */
 export async function runOnce(input: OnceInput): Promise<OnceRun> {
   const results: OnceResult[] = [];
+  const contests: OnceContest[] = [];
+  let formed: readonly (readonly SelectedCase[])[] = [];
+  // One runtime's children all end before the next one's start, so an id names one run at a time.
+  const returned = new Map<string, ReturnedValueResult>();
   const { interrupted } = await startEach(
     input,
     (_options, selected) => ({ mode: "once", file: selected.path, id: selected.id }),
     {
-      passed: (_options, total) => input.onPlanned?.(total),
+      passed: (_options, total, contested) => {
+        formed = contested;
+        input.onPlanned?.(total);
+      },
+      startContender: async (runtime, { path, id }, options) => {
+        const outcome = await input.startReturnedValue(runtime, { file: path, id }, options);
+        if (outcome.status === "ok") returned.set(id, outcome.result);
+        else returned.delete(id);
+        return outcome;
+      },
       finished: ({ runtime, entry, selected, outcome }) => {
-        const ran: OnceRan = { id: selected.id, runtime: runtime.runtime, entry };
+        const ranOn = { runtime: runtime.runtime, entry };
+        const ran: OnceRan = { id: selected.id, ...ranOn };
         if (outcome.status === "ok") {
           results.push({ ...ran, status: "ok" });
         } else {
           const { phase, message, teardownError } = outcome.error;
           results.push({ ...ran, status: "failed", error: { phase, message, teardownError } });
         }
+        const ended = formed.find((contest) => contest.at(-1) === selected);
+        if (ended !== undefined) contests.push(onceContest(ended, ranOn, returned));
       },
     },
   );
-  return { interrupted, results };
+  return { interrupted, results, contests };
 }

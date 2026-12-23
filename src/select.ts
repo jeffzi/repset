@@ -6,7 +6,13 @@ import { globSync } from "node:fs";
 import { basename, relative, resolve, sep } from "node:path";
 
 import type { ChildError, ListedCase } from "./child-protocol.js";
-import type { findRuntime, FoundRuntime, startChild, StartOptions } from "./children.js";
+import type {
+  findRuntime,
+  FoundRuntime,
+  startChild,
+  StartOptions,
+  startReturnedValue,
+} from "./children.js";
 import { ConfigError, isFile, type ResolvedOptions } from "./options.js";
 
 export interface SelectedCase extends ListedCase {
@@ -29,9 +35,11 @@ export type Selection =
 export interface ChildFunctions {
   readonly findRuntime: typeof findRuntime;
   readonly startChild: typeof startChild;
+  /** Starts the process that runs a contender once and sends back what it returned. */
+  readonly startReturnedValue: typeof startReturnedValue;
 }
 
-interface SelectInput extends ChildFunctions {
+interface SelectInput extends Pick<ChildFunctions, "findRuntime" | "startChild"> {
   readonly options: ResolvedOptions;
   /** The positional files, relative to `cwd`; when there are some, they replace `include`. */
   readonly files: readonly string[];

@@ -1,14 +1,18 @@
-import { basename } from "node:path";
+import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import type { ChildError } from "../src/child-protocol.js";
 import type { Outcome } from "../src/children.js";
+import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js";
 import type { Report, Result } from "../src/report.js";
 import {
   answered,
   APPLE,
   BANANA,
   type CaseToList,
+  checkStarter,
   contender,
   failedOutcome,
   failsLoopInRepetitionTwo,
@@ -17,11 +21,18 @@ import {
   measured,
   measuredOutcome,
   type Readings,
+  returnedOutcome,
+  returnsPerContender,
   stopped,
 } from "./fake-children.js";
+import { discoveryFixture, ROOT } from "./fixture-path.js";
 import { repeated } from "./repeated.js";
+import { reportAt } from "./report-file.js";
 import { bytesPerCall, nsPerCall } from "./report-results.js";
 import { type Answer, JOIN, LOOP, PLUS, type RunInput, runCases, runHere } from "./run-here.js";
+import { runCli } from "./run-to-end.js";
+import { SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+import { temporaryProject } from "./temporary-dir.js";
 
 /** Each measurement of `result` as its repetition, its order in the repetition and its median. */
 function measurementsOf(result: Result): (number | null)[][] {
@@ -158,6 +169,41 @@ describe("run", () => {
         const { report } = await runCases([JOIN, LOOP], { drawSeed: () => 1234 });
 
         expect(report.options.seed).toBe(1234);
+      });
+
+      it("starts the measuring children in the seed's own order, asking each for its case alone, once the results were checked", async () => {
+        const { asked } = await runCases([APPLE, JOIN, LOOP, PLUS], {
+          contestRepetitionCount: 4,
+          runtimes: ["node", "bun"],
+          startReturnedValue: returnsPerContender({ join: 1, loop: 2, plus: () => 1 }),
+        });
+
+        // What the seed gives when nothing else draws from it.
+        const orders = [
+          ["apple"],
+          ["concat/plus", "concat/join", "concat/loop"],
+          ["concat/plus", "concat/loop", "concat/join"],
+          ["concat/plus", "concat/loop", "concat/join"],
+          ["concat/join", "concat/loop", "concat/plus"],
+          ["apple"],
+          ["concat/loop", "concat/join", "concat/plus"],
+          ["concat/loop", "concat/join", "concat/plus"],
+          ["concat/plus", "concat/join", "concat/loop"],
+          ["concat/join", "concat/loop", "concat/plus"],
+        ];
+        expect(asked).toStrictEqual(
+          orders.flat().map((id) => ({
+            mode: "measure",
+            file: discoveryFixture("zeta.bench.ts"),
+            id,
+            minTime: DEFAULT_MIN_TIME,
+            minSamples: DEFAULT_MIN_SAMPLES,
+            time: true,
+            memory: false,
+            retained: false,
+            callsPerSample: undefined,
+          })),
+        );
       });
     });
 
@@ -388,6 +434,84 @@ describe("run", () => {
     });
   });
 
+  describe("when the results of a contest are checked", () => {
+    /** A starter of check processes in which `concat/loop` fails and every other contender returns 1. */
+    const failsLoop = checkStarter((request) =>
+      request.id === "concat/loop" ? failedOutcome("fn", "plum") : returnedOutcome(1),
+    );
+
+    it("compares what the contenders returned on each runtime apart", async () => {
+      const { report } = await runCases([JOIN, LOOP], {
+        runtimes: ["node", "bun"],
+        startReturnedValue: checkStarter((request, { runtime }) =>
+          returnedOutcome(runtime === "bun" ? request.id : 1),
+        ),
+      });
+
+      expect(
+        report.contests.map(({ runtime, resultCheck, pairs }) => [
+          runtime.name,
+          resultCheck,
+          pairs.length,
+        ]),
+      ).toStrictEqual([
+        ["node", "same", 1],
+        ["bun", "different", 0],
+      ]);
+    });
+
+    it("judges a contender whose check process failed but which then finished", async () => {
+      const { report } = await runCases([JOIN, LOOP], { startReturnedValue: failsLoop });
+
+      expect({
+        statuses: report.results.map(({ status }) => status),
+        contests: report.contests.map(({ resultCheck, contenders, pairs }) => ({
+          resultCheck,
+          notCompared: Object.fromEntries(contenders.map((entry) => [entry.id, entry.notCompared])),
+          pairs: pairs.length,
+        })),
+      }).toStrictEqual({
+        statuses: ["ok", "ok"],
+        contests: [
+          {
+            resultCheck: "skipped",
+            notCompared: { "concat/join": null, "concat/loop": "process" },
+            pairs: 1,
+          },
+        ],
+      });
+    });
+
+    it("reports a contender that fails in its check and again when measured once, from its measuring child", async () => {
+      const debugged: ChildError[] = [];
+
+      const { report } = await runCases(
+        [JOIN, LOOP],
+        {
+          debug: true,
+          onDebugFailure: ({ error }) => debugged.push(error),
+          startReturnedValue: failsLoop,
+        },
+        (request) =>
+          request.id === "concat/loop" ? failedOutcome("fn", "kiwi") : answered(request),
+      );
+
+      expect({
+        debugged: debugged.map(({ message }) => message),
+        failed: report.results.flatMap(({ id, error }) =>
+          error === null ? [] : [[id, error.message]],
+        ),
+        notCompared: report.contests.flatMap(({ contenders }) =>
+          contenders.map((entry) => entry.notCompared),
+        ),
+      }).toStrictEqual({
+        debugged: ["kiwi"],
+        failed: [["concat/loop", "kiwi"]],
+        notCompared: [null, null],
+      });
+    });
+  });
+
   describe("when a contest runs with measure holding time, memory and retained", () => {
     const ALL: Partial<RunInput> = {
       measure: ["time", "memory", "retained"],
@@ -439,6 +563,57 @@ describe("run", () => {
         ["concat/join", false, true],
         ["concat/loop", false, true],
       ]);
+    });
+  });
+});
+
+describe("the repset command on a contest", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  /** A project whose contests `apart` and `alike` return different results and the same one. */
+  function contestProject(): string {
+    const entry = pathToFileURL(join(ROOT, "dist", "index.js")).href;
+    return temporaryProject("repset-contests-", {
+      "fruit.bench.mjs": [
+        `import { bench } from ${JSON.stringify(entry)};`,
+        "const sum = (count) => {",
+        "  let total = 0;",
+        "  for (let index = 0; index < count; index += 1) total += Math.sqrt(index);",
+        "  return total;",
+        "};",
+        'bench("apart", { fn: { kiwi: () => sum(1000), melon: () => sum(1001) } });',
+        'bench("alike", { fn: { kiwi: () => [sum(1000)], melon: () => [sum(1000)] } });',
+      ].join("\n"),
+    });
+  }
+
+  it("compares what real processes returned", () => {
+    const cwd = contestProject();
+
+    const { code } = runCli(
+      ["fruit.bench.mjs", "--min-time", "1", "--contest-repetition-count", "1", "-o", "out.json"],
+      { cwd },
+    );
+
+    const { contests } = reportAt(join(cwd, "out.json"));
+    expect({
+      code,
+      checks: contests.map(({ name, resultCheck }) => [name, resultCheck]),
+    }).toStrictEqual({
+      code: 0,
+      checks: [
+        ["apart", "different"],
+        ["alike", "same"],
+      ],
+    });
+  });
+
+  it("names under --once only the contest whose contenders returned different results", () => {
+    const { code, stdout } = runCli(["fruit.bench.mjs", "--once"], { cwd: contestProject() });
+
+    const lines = stdout.trimEnd().split("\n");
+    expect({ code, cases: lines.length - 1, last: lines.at(-1) }).toStrictEqual({
+      code: 0,
+      cases: 4,
+      last: expect.stringMatching(/^apart on node\b.*\bkiwi\b.*\bmelon\b/u),
     });
   });
 });

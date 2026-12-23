@@ -1,3 +1,5 @@
+import { setImmediate } from "node:timers/promises";
+
 import { describe, expect, it } from "vitest";
 
 import type { MeasureRequest } from "../src/child-protocol.js";
@@ -7,10 +9,13 @@ import {
   APPLE,
   BANANA,
   type CaseToList,
+  checkStarter,
   contender,
   failsLoopInRepetitionTwo,
   measuredOutcome,
   measuringStarter,
+  returnedOutcome,
+  startsNoCheck,
   TIME_ONLY,
 } from "./fake-children.js";
 import { HERE, JOIN, LOOP, PLUS, SEED } from "./run-here.js";
@@ -25,7 +30,7 @@ interface Started {
 
 /** What `startEach` reported while starting the children of `cases`. */
 interface Schedule {
-  /** The children it planned once the selection passed, repetitions included. */
+  /** The children it planned once the selection passed, checks and repetitions included. */
   readonly total: number;
   /** The number of contests that formed. */
   readonly contests: number;
@@ -109,12 +114,12 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 
 describe("startEach", () => {
   describe("when a contest forms", () => {
-    it("plans every repetition of each contest among the children of every runtime", async () => {
+    it("plans every repetition of each contest and one check per contender among the children of every runtime", async () => {
       const { total } = await schedule([APPLE, JOIN, LOOP], {
         input: { runtimes: ["node", "bun"] },
       });
 
-      expect(total).toBe(30);
+      expect(total).toBe(34);
     });
 
     it("runs all of a contest's repetitions at its first contender's place, one child per contender back to back, on each runtime", async () => {
@@ -179,6 +184,68 @@ describe("startEach", () => {
     });
   });
 
+  describe("when the results of contests are checked", () => {
+    it("ends one check process per contender on each runtime before the first child starts", async () => {
+      const events: string[] = [];
+      const logsChecks = checkStarter(async ({ id }, { runtime }) => {
+        events.push(`check ${id} on ${runtime}`);
+        await setImmediate();
+        events.push("ended");
+        return returnedOutcome(1);
+      });
+
+      await schedule([APPLE, JOIN, LOOP], {
+        input: {
+          runtimes: ["node", "bun"],
+          contestRepetitionCount: 1,
+          startReturnedValue: logsChecks,
+        },
+        answer: () => {
+          events.push("child");
+          return measuredOutcome(4656);
+        },
+      });
+
+      expect(events).toStrictEqual([
+        "check concat/join on node",
+        "ended",
+        "check concat/loop on node",
+        "ended",
+        "check concat/join on bun",
+        "ended",
+        "check concat/loop on bun",
+        "ended",
+        ...Array<string>(6).fill("child"),
+      ]);
+    });
+
+    it.each<{ why: string; cases: CaseToList[]; plan: Plan }>([
+      { why: "a plain case", cases: [APPLE, BANANA], plan: {} },
+      {
+        why: "a contender selected alone",
+        cases: [JOIN, LOOP],
+        plan: { input: { filter: "join" } },
+      },
+      {
+        why: "a run that measures no time",
+        cases: [JOIN, LOOP],
+        plan: { input: { measure: ["memory", "retained"] } },
+      },
+      {
+        why: "a runtime that starts no children",
+        cases: [JOIN, LOOP],
+        plan: { startsOn: () => false },
+      },
+    ])("starts no check process for $why", async ({ cases, plan }) => {
+      const { total, started } = await schedule(cases, {
+        ...plan,
+        input: { ...plan.input, startReturnedValue: startsNoCheck },
+      });
+
+      expect(total).toBe(started.length);
+    });
+  });
+
   describe("when the repetition orders are drawn", () => {
     it("repeats the orders for the same seed", async () => {
       const first = await schedule([JOIN, LOOP, PLUS]);
@@ -225,11 +292,12 @@ describe("startEach", () => {
       }).toStrictEqual({ join: 4, loop: 2, plus: 4 });
     });
 
-    it("reports its repetitions still to come as dropped, once, so planned minus dropped is the children started", async () => {
+    it("reports its repetitions still to come as dropped, once, so planned minus dropped is the checks and children started", async () => {
       const { total, dropped, started } = await loopFailingInRepetitionTwo();
 
+      const checks = 3;
       const left = total - dropped.reduce((sum, count) => sum + count, 0);
-      expect({ dropped, left }).toStrictEqual({ dropped: [2], left: started.length });
+      expect({ dropped, left }).toStrictEqual({ dropped: [2], left: checks + started.length });
     });
 
     it("hands its failure to no onDebugFailure while debug is off", async () => {

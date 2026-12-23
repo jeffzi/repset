@@ -284,10 +284,11 @@ export function contender(
     retained: null,
     ratio,
     rank,
+    notCompared: null,
   };
 }
 
-/** The entry of contest `name` on Node over `repetitionCount` repetitions. */
+/** The entry of contest `name` on Node over `repetitionCount` repetitions, its results not checked. */
 export function contest(
   name: string,
   repetitionCount: number,
@@ -299,6 +300,7 @@ export function contest(
     params: {},
     runtime: runtimeOf("node"),
     repetitionCount,
+    resultCheck: null,
     contenders,
     pairs,
   };

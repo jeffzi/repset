@@ -16,9 +16,22 @@ import { stripVTControlCharacters } from "node:util";
 import type { BrowserPlatform } from "@puppeteer/browsers";
 import type { Browser, BrowserType, CDPSession, LaunchOptions, Page } from "playwright-core";
 
-import type { ChildError, ChildRequest } from "../child-protocol.js";
-import { checkResult, howItEnded, isFailed, noResult } from "../child-result.js";
-import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "../children.js";
+import type { ChildError, ChildRequest, Failed } from "../child-protocol.js";
+import {
+  checkResult,
+  checkReturnedValue,
+  howItEnded,
+  isFailed,
+  noResult,
+} from "../child-result.js";
+import type {
+  FoundRuntime,
+  LookupOptions,
+  Outcome,
+  OutcomeOf,
+  ReturnedValueOutcome,
+  StartOptions,
+} from "../children.js";
 import CHROMIUM_VERSIONS from "../chromium-versions.json" with { type: "json" };
 import {
   functionBytes,
@@ -30,12 +43,20 @@ import {
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
 import { ConfigError, MAX_TIMEOUT } from "../options.js";
 import { OutputTail } from "../output-tail.js";
+import type { ReturnedValueRequest } from "../returned-value.js";
 import { packageVersion } from "../run.js";
 import { describe, thrownMessage } from "../utils.js";
 import { type PageServer, startPageServer } from "./page-server.js";
 
 /** The page entry, one directory up, with its extension: `page.js` built, `page.ts` from source. */
 const PAGE_ENTRY = join(import.meta.dirname, "..", `page${extname(import.meta.filename)}`);
+
+/** The entry of a page asked for a returned value, beside {@link PAGE_ENTRY}. */
+const RETURNED_VALUE_ENTRY = join(
+  import.meta.dirname,
+  "..",
+  `returned-value-page${extname(import.meta.filename)}`,
+);
 
 /** The browser build Playwright launches headless, as its install command names it. */
 const BUILD = "chromium-headless-shell";
@@ -182,16 +203,68 @@ export async function startPage<R extends ChildRequest>(
   request: R,
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
+  const profiled = request.mode === "measure" && (request.memory || request.retained);
+  const { entry = PAGE_ENTRY } = options;
+  return runPage({ executable, entry, request, profiled }, options, (value) =>
+    checkResult(value, request),
+  );
+}
+
+/**
+ * Runs one case once in a fresh browser and page and reads back what its body returned, as
+ * {@link startPage} runs a request.
+ *
+ * @param executable - The build to launch, as {@link findChromium} found it.
+ * @param request - The benchmark file and the case.
+ * @param options - The request's timeout, the caller's stop signal, and the file the page imports
+ *   in place of the page entry for returned values.
+ * @returns The encoding of what the body returned or the reason there is none, or a failure or a
+ *   stop as {@link startPage} gives them.
+ * @throws Error When the page server cannot start.
+ */
+export async function startReturnedValuePage(
+  executable: string,
+  request: ReturnedValueRequest,
+  options: StartOptions,
+): Promise<ReturnedValueOutcome> {
+  const { entry = RETURNED_VALUE_ENTRY } = options;
+  return runPage({ executable, entry, request, profiled: false }, options, checkReturnedValue);
+}
+
+interface PageRequest {
+  /** The file the page imports to answer the request. */
+  readonly entry: string;
+  readonly request: ChildRequest | ReturnedValueRequest;
+  /** Whether the page reads its heap, and so needs the profiler exposed to it. */
+  readonly profiled: boolean;
+}
+
+/**
+ * Launches a browser and a page server, runs one request in a page, and closes both.
+ *
+ * @param run - The build to launch, the request, and the entry that answers it.
+ * @param options - The request's timeout and the caller's stop signal.
+ * @param check - Checks what the page answered, returning it or what was wrong with it.
+ * @returns How the request ended.
+ * @throws Error When the page server cannot start.
+ */
+async function runPage<T>(
+  { executable, entry, request, profiled }: PageRequest & { readonly executable: string },
+  options: StartOptions,
+  check: (value: unknown) => T | Failed | string,
+): Promise<OutcomeOf<T>> {
   const tail = new OutputTail();
   if (options.signal?.aborted === true) return { status: "stopped", output: tail.text() };
-  const entry = options.entry ?? PAGE_ENTRY;
   const server = await startPageServer({ file: request.file, cwd: process.cwd(), entry });
   const launching = launch(executable, options.timeout);
   try {
-    const ended = await bounded(answered({ launching, server, entry, request, tail }), options);
+    const ended = await bounded(
+      answered({ launching, server, entry, request, profiled, tail }),
+      options,
+    );
     // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
     await closeLate(launching);
-    return pageOutcome(ended, request, server, tail.text());
+    return pageOutcome(ended, check, server, tail.text());
   } finally {
     await closeLate(launching);
     await server.close();
@@ -247,12 +320,10 @@ async function closeLate(launching: Promise<Browser>): Promise<void> {
   await disconnections.get(browser);
 }
 
-interface PageRun {
+interface PageRun extends PageRequest {
   readonly launching: Promise<Browser>;
-  /** Feeds the page the benchmark file and the page entry. */
+  /** Feeds the page the benchmark file and the entry that answers the request. */
   readonly server: PageServer;
-  readonly entry: string;
-  readonly request: ChildRequest;
   /** Keeps what the page logs and the errors nothing caught in it. */
   readonly tail: OutputTail;
 }
@@ -260,11 +331,13 @@ interface PageRun {
 /**
  * Runs the request in a page of the launched browser.
  *
- * @param run - The launch, the page server, the page entry, the request and the output tail.
+ * @param run - The launch, the page server, the entry that answers the request, the request, whether
+ *   it reads the heap, and the output tail.
  * @returns What the page answered, unchecked.
  * @throws Error When the browser could not start or died, or the page could not be opened.
  */
-async function answered({ launching, server, entry, request, tail }: PageRun): Promise<unknown> {
+async function answered(run: PageRun): Promise<unknown> {
+  const { launching, server, entry, request, profiled, tail } = run;
   const page = await (await launching).newPage();
   page.on("console", (message) => {
     tail.add(`${message.text()}\n`);
@@ -272,9 +345,7 @@ async function answered({ launching, server, entry, request, tail }: PageRun): P
   page.on("pageerror", (error) => {
     tail.add(`${sourceStack(error.stack ?? error.message, server)}\n`);
   });
-  if (request.mode === "measure" && (request.memory || request.retained)) {
-    await exposeProfiler(page);
-  }
+  if (profiled) await exposeProfiler(page);
   await page.goto(server.origin);
   // An expression, not a function: Playwright sends a function's source to the page, and a
   // coverage tool's counters inside it name variables the page does not have.
@@ -361,18 +432,18 @@ async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bou
  * Builds the outcome of a request the page ran.
  *
  * @param ended - How the request ended.
- * @param request - The request.
+ * @param check - Checks what the page answered, returning it or what was wrong with it.
  * @param server - The page server, whose failures and source positions the outcome reads.
  * @param output - The tail of what the page logged.
  * @returns A stop; the page's result; its own failure, with source stacks and, in `load`, the
  *   server's reasons; or a failure in phase `child` saying how the request ended.
  */
-function pageOutcome<M extends ChildRequest["mode"]>(
+function pageOutcome<T>(
   ended: Bounded<unknown>,
-  request: ChildRequest & { readonly mode: M },
+  check: (value: unknown) => T | Failed | string,
   server: PageServer,
   output: string,
-): Outcome<M> {
+): OutcomeOf<T> {
   if (ended.kind === "stopped") return { status: "stopped", output };
   if (ended.kind === "timeout") {
     return noResult(howItEnded("the page", ended), output);
@@ -383,7 +454,7 @@ function pageOutcome<M extends ChildRequest["mode"]>(
       output,
     );
   }
-  const read = checkResult(ended.value, request);
+  const read = check(ended.value);
   if (typeof read === "string") return noResult(`the page gave no usable answer: ${read}`, output);
   if (!isFailed(read)) return { status: "ok", result: read, output };
   return { status: "failed", error: sourceError(read.error, server), output };

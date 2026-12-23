@@ -13,14 +13,18 @@ import type {
   findRuntime,
   FoundRuntime,
   Outcome,
+  ReturnedValueOutcome,
   StartOptions,
   startChild,
+  startReturnedValue,
 } from "../src/children.js";
 import type { Statistics } from "../src/measure/measure.js";
 import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
 import type { Result } from "../src/report.js";
+import { type ReturnedValueRequest, runForReturnedValue } from "../src/returned-value.js";
 
 export type StartChild = typeof startChild;
+export type StartReturnedValue = typeof startReturnedValue;
 export type FindRuntime = typeof findRuntime;
 export type Runtime = FoundRuntime["runtime"];
 export type Asked = MeasureRequest | OnceRequest;
@@ -189,14 +193,14 @@ export const startsNoChild: StartChild = async () => {
 };
 
 /** An outcome in which the stop signal killed the child. */
-export const stopped: Outcome = { status: "stopped", output: "" };
+export const stopped: Extract<Outcome, { status: "stopped" }> = { status: "stopped", output: "" };
 
 /** An outcome in which the child failed in `phase` with `message`, its cleanup teardown `teardownError`. */
 export function failedOutcome(
   phase: ChildPhase,
   message: string,
   teardownError: ChildError["teardownError"] = null,
-): Outcome {
+): Extract<Outcome, { status: "failed" }> {
   return { status: "failed", error: { phase, message, stack: null, teardownError }, output: "" };
 }
 
@@ -294,3 +298,36 @@ export function measuringStarter(
     return answer(request);
   });
 }
+
+/** An outcome in which the process that checks a contender's result got `value` from its body. */
+export function returnedOutcome(value: unknown): ReturnedValueOutcome {
+  const result = runForReturnedValue({
+    kind: "sharedState",
+    setup: () => undefined,
+    fn: () => value,
+  });
+  return { status: "ok", result, output: "" };
+}
+
+/** A starter of check processes that answers each with `answer`. */
+export function checkStarter(
+  answer: (
+    request: ReturnedValueRequest,
+    runtime: FoundRuntime,
+  ) => ReturnedValueOutcome | Promise<ReturnedValueOutcome>,
+): StartReturnedValue {
+  return async (runtime, request) => answer(request, runtime);
+}
+
+/** A starter of check processes in which every contender returns `undefined`, so that no check applies. */
+export const returnsNothing = checkStarter(() => returnedOutcome(undefined));
+
+/** A starter of check processes in which each contender of `concat` returns the value `values` holds under its key. */
+export function returnsPerContender(values: Readonly<Record<string, unknown>>): StartReturnedValue {
+  return checkStarter((request) => returnedOutcome(values[request.id.slice("concat/".length)]));
+}
+
+/** A starter of check processes that fails its caller with a plain error if any starts. */
+export const startsNoCheck = checkStarter(() => {
+  throw new Error("a check process started");
+});

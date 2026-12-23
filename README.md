@@ -470,9 +470,11 @@ join      │    2 │ 3.31× ±1 % │ 8.46 µs
 - **Repetitions** default to the fewest at which one repetition may disagree and repset can still
   judge the pair: 7 for two contenders, 8 for three, 12 for eight. `--contest-repetition-count` sets
   another count. A run that does not measure `time` runs each contest once and ignores that count.
-- **`not judged`** replaces the verdict when a contest has too few repetitions: under 6 for two
-  contenders, 7 for three or 11 for eight. It also does when fewer than two contenders finished, or
-  when a contender that finished has a process whose median is 0, which leaves no ratio to compare.
+- **`not judged`** replaces the verdict when:
+  - the contest has too few repetitions: under 6 for two contenders, 7 for three or 11 for eight;
+  - fewer than two contenders finished;
+  - the contenders' [results differ](#contenders-must-return-the-same-result);
+  - a contender that finished has a process whose median is 0, which leaves no ratio to compare.
 
 Each repetition starts one process per contender, and each process takes as long as one plain case.
 Judging's cost grows with the cube of the repetitions: about 0.1 seconds per pair at 200
@@ -480,6 +482,45 @@ repetitions, and about 7 seconds at 800.
 
 Each process runs `setup` on its own, so `setup` must build the same state every time: random data
 needs a fixed seed.
+
+### Contenders must return the same result
+
+A contender that skips part of the work looks faster than it is. So before repset times anything, it
+runs each contender once, without timing it, in a process of its own, and compares what the
+contenders return. When the results differ, the table shows the medians and `not judged`. The exit
+status stays 0, as no case failed. `--once` compares the results too, and prints a line when they
+differ. A run that does not measure `time` skips the check.
+
+**For the check to work, `fn` has to return its result.** When every contender returns `undefined`,
+repset compares nothing and judges the contest. When only some do, the results differ, and repset
+does not judge it. With `setupPerCall`, a contender that returns `undefined` is left out of the
+comparison instead, since its work can be a change to the state.
+
+repset compares results by their content:
+
+- **Numbers** are the same when they differ by at most 1e-9 times the larger one, or by at most 1e-9
+  when both are under 1 in size. A number inside a `Map` key, or inside an array or object that is a
+  member of a `Set`, must be exactly the same.
+- **Objects** are the same when their own enumerable fields are, whatever their class and the order
+  of the fields. The order of a `Map`'s entries and of a `Set`'s members does not count either.
+- **A typed array** is the same as an array of the same numbers. `Date`, `RegExp`, `ArrayBuffer` and
+  `DataView` values compare by content.
+- **Some results cannot be compared:** one that holds a function, a symbol, a reference to itself, a
+  getter that throws, or an instance with no enumerable field of its own, such as a plain `Error` or
+  a `WeakMap`. The same goes for a result that nests too deep or takes more than 10,000,000
+  characters to encode, and for a contender whose check process failed. repset then judges the
+  contest as usual, and a line under its table names the contender and the reason. When the results
+  are still known to differ, there is no verdict.
+
+Only the first call is compared, so repset misses contenders that differ on a later one.
+
+When your contenders return different results by design, choose one of these:
+
+- Return an equal value that depends on the work, such as `total > 0`, from every contender.
+- Return `undefined` from every contender. Without `setupPerCall`, the engine can then remove the
+  work, and the case fails in [`optimized-away`](#when-a-case-fails).
+
+### Contests or plain cases
 
 repset judges only contests. Two plain cases under one prefix, such as `sort/copy` and
 `sort/in-place`, each run once with no verdict between them. When a run times two or more plain
@@ -533,9 +574,9 @@ A run that does not measure `time` measures nothing on Bun, so `results` and `co
 entry. Bun must still be installed when `runtimes` lists it.
 
 Every key is always present, with `null` where a value does not apply, so a script checks `schema`
-rather than each key. The keys changed after 0.3.0, and `runtime.entry` appeared after 0.4.0, while
-`schema` stayed `1`, so also check `repset`, the version that wrote the report, when you read older
-reports.
+rather than each key. The keys changed after 0.3.0, `runtime.entry` appeared after 0.4.0, and
+`resultCheck` and `notCompared` after 0.5.0, while `schema` stayed `1`, so also check `repset`, the
+version that wrote the report, when you read older reports.
 
 The [JSON report reference](https://github.com/jeffzi/repset/blob/main/docs/json-report.md)
 describes every key.

@@ -15,6 +15,7 @@ import type {
 } from "./child-protocol.js";
 import type { Runtime, RuntimeEntry } from "./measure/runtime.js";
 import type { Measure } from "./options.js";
+import type { NotComparedReason, ResultCheck } from "./returned-value-comparison.js";
 import { isRecord } from "./utils.js";
 
 /** Every option that shaped the run, after the caller's options and the config were merged. */
@@ -171,6 +172,8 @@ export interface ContestContender {
   readonly ratio: number | null;
   /** 1 plus the number of contenders proven faster. */
   readonly rank: number | null;
+  /** Why its result could not be compared with the others', or `null` for any other contender. */
+  readonly notCompared: NotComparedReason | null;
 }
 
 /** The verdict on two contenders of a contest, `a` the earlier in the contest's contenders. */
@@ -206,6 +209,12 @@ export interface Contest {
   readonly params: Readonly<Record<string, never>>;
   readonly runtime: ResultBase["runtime"];
   readonly repetitionCount: number;
+  /**
+   * Whether the contenders that finished returned the same result: a contest whose results are
+   * `"different"` is not judged. `"skipped"` when a result could not be compared and no two others
+   * differ, `null` when there was nothing to compare.
+   */
+  readonly resultCheck: ResultCheck | null;
   /**
    * Sorted by rank then median, by median alone when not judged, in run order when not timed, the
    * failed ones last.

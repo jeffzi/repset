@@ -5,7 +5,10 @@ import { isRecord, valueAt } from "./utils.js";
 /** The most two equal numbers differ by: relative to the larger one, and absolute under 1. */
 const TOLERANCE = 1e-9;
 
-/** Whether the contenders returned the same; `skipped` when one of them could not be compared. */
+/**
+ * Whether the contenders returned the same: `different` when two results are known to differ, else
+ * `skipped` when one of them could not be compared.
+ */
 export type ResultCheck = "same" | "different" | "skipped";
 
 /** Why a contender's result could not be compared; `process` when its check process failed. */
@@ -42,7 +45,6 @@ interface Run {
   /** The index of the first member's first number, from the start of the member the run is in. */
   readonly start: number;
   readonly width: number;
-  /** How many members there are. */
   readonly count: number;
   /** The runs inside each member, which are the same in all of them. */
   readonly runs: readonly Run[];

@@ -1,12 +1,14 @@
 /**
- * Starting a run's children: the selection, then one child per case and runtime, and a contest's
- * contenders in repetitions of one child each, in a seeded random order per repetition.
+ * Starting a run's children: the selection, the processes that check what the contenders of each
+ * contest return, then one child per case and runtime, and a contest's contenders in repetitions of
+ * one child each, in a seeded random order per repetition.
  */
 import type { ChildError, ChildRequest } from "./child-protocol.js";
 import type { FoundRuntime, Outcome, StartOptions } from "./children.js";
 import { fewestRepetitions } from "./judge.js";
 import type { Runtime, RuntimeEntry } from "./measure/runtime.js";
 import { type OptionsInput, resolveOptions, type ResolvedOptions } from "./options.js";
+import type { ReturnedValueResult } from "./returned-value.js";
 import { type ChildFunctions, type SelectedCase, selectCases, startOptions } from "./select.js";
 import { pairsOf, valueAt } from "./utils.js";
 
@@ -21,8 +23,9 @@ export interface OnceInput extends OptionsInput, ChildFunctions {
   /**
    * Receives the number of children each phase will start, before that phase's first child starts:
    * the benchmark files to list, then one child per case and runtime to measure or run once, and
-   * one per contender in each repetition of a contest. A runtime that can read nothing of what
-   * `measure` holds starts no measuring child, so it adds none to the number.
+   * one per contender in each repetition of a contest. A run that times its contests also counts
+   * one process per contender and runtime that checks its result. A runtime that can read nothing
+   * of what `measure` holds starts neither, so it adds none to the number.
    */
   readonly onPlanned?: ((total: number) => void) | undefined;
   /**
@@ -52,30 +55,49 @@ interface Step<M extends ChildRequest["mode"]> {
   readonly orderInRepetition: number | null;
 }
 
+/** What the check process of each contender on one runtime answered, by case id. */
+type CheckAnswers = ReadonlyMap<string, ReturnedValueResult>;
+
 /** Which runtimes start children, and what those children's outcomes are passed to. */
 export interface StartHandlers<M extends ChildRequest["mode"]> {
   /** Whether the cases start their children on `runtime`; they do on every runtime when absent. */
   readonly startsOn?: ((options: ResolvedOptions, runtime: Runtime) => boolean) | undefined;
   /**
    * Called once the selection passed, before the first child of a case starts, with the number of
-   * children the cases will start on the runtimes `startsOn` accepts, repetitions included, and
-   * the cases of each contest that formed, the same on every runtime.
+   * children the cases will start on the runtimes `startsOn` accepts, checks and repetitions
+   * included, and the cases of each contest that formed, the same on every runtime.
    */
   readonly passed: (
     options: ResolvedOptions,
     total: number,
     contests: readonly (readonly SelectedCase[])[],
   ) => void;
+  /**
+   * Starts the process that runs a contender of a contest, in place of the child its request asks
+   * for; absent, every case starts that child.
+   */
+  readonly startContender?:
+    | ((
+        runtime: FoundRuntime,
+        contender: SelectedCase,
+        options: StartOptions,
+      ) => Promise<Outcome<M>>)
+    | undefined;
   /** Receives each child's outcome before the next child starts. */
   readonly finished: (step: Step<M>) => void;
   /** Receives the number of planned children a failed case will no longer start, when there are some. */
   readonly dropped?: ((count: number) => void) | undefined;
   /**
    * Called when a group's last repetition ended on a runtime, with the entry of `runtimes` it ran
-   * for, before the next child starts.
+   * for and what the runtime's check processes answered, before the next child starts.
    */
   readonly ended?:
-    | ((runtime: FoundRuntime, entry: RuntimeEntry, group: readonly SelectedCase[]) => void)
+    | ((
+        runtime: FoundRuntime,
+        entry: RuntimeEntry,
+        group: readonly SelectedCase[],
+        returned: CheckAnswers,
+      ) => void)
     | undefined;
 }
 
@@ -96,12 +118,16 @@ type RequestOf<R extends ChildRequest> = (
 ) => R;
 
 /** What starting the children of one group takes, shared by every group of a run. */
-interface GroupStart<R extends ChildRequest> {
+interface GroupStart<M extends ChildRequest["mode"]> {
   readonly options: ResolvedOptions;
-  readonly request: RequestOf<R>;
-  readonly handlers: StartHandlers<R["mode"]>;
-  readonly startChild: OnceInput["startChild"];
-  readonly childOptions: StartOptions;
+  readonly handlers: StartHandlers<M>;
+  /** Starts the child of one case in one repetition, `null` for a plain case. */
+  readonly startCase: (
+    runtime: FoundRuntime,
+    selected: SelectedCase,
+    repetition: number | null,
+  ) => Promise<Outcome<M>>;
+  readonly signal: AbortSignal | undefined;
   /** Draws the numbers that order each repetition of a contest. */
   readonly random: () => number;
   readonly onDebugFailure: OnceInput["onDebugFailure"];
@@ -195,6 +221,33 @@ export function repetitionsOf(
 // Starting children
 // ---------------------------------------------------------------------------
 
+/**
+ * Starts the check process of each contender on one runtime, one at a time.
+ *
+ * @param startReturnedValue - Starts a check process.
+ * @param runtime - The runtime the processes run on.
+ * @param contenders - The contenders to check.
+ * @param childOptions - The options each process starts with.
+ * @returns What each answered, a failure included, or `undefined` when the stop signal ended the
+ *   check: before a process, or by stopping the running one.
+ * @throws {@link Error} What starting a process throws.
+ */
+async function startChecks(
+  startReturnedValue: OnceInput["startReturnedValue"],
+  runtime: FoundRuntime,
+  contenders: readonly SelectedCase[],
+  childOptions: StartOptions,
+): Promise<CheckAnswers | undefined> {
+  const answers = new Map<string, ReturnedValueResult>();
+  for (const { path, id } of contenders) {
+    if (childOptions.signal?.aborted === true) return undefined;
+    const outcome = await startReturnedValue(runtime, { file: path, id }, childOptions);
+    if (outcome.status === "stopped") return undefined;
+    answers.set(id, outcome.status === "ok" ? outcome.result : outcome);
+  }
+  return answers;
+}
+
 /** One repetition of a group: its cases in the order they start. */
 interface Repetition {
   /** Every case of the group, in selection order, failed ones included. */
@@ -216,20 +269,19 @@ interface Repetition {
  * @throws {@link Error} What `finished`, `dropped` or `onDebugFailure` throws, or what starting a
  *   child throws.
  */
-async function startRepetition<R extends ChildRequest>(
-  start: GroupStart<R>,
+async function startRepetition<M extends ChildRequest["mode"]>(
+  start: GroupStart<M>,
   { found, entry }: RuntimeForEntry,
   repetition: Repetition,
 ): Promise<SelectedCase[] | undefined> {
-  const { options, request, handlers, startChild, childOptions, onDebugFailure } = start;
+  const { options, handlers, startCase, signal, onDebugFailure } = start;
   const { group, number, remaining } = repetition;
   const contest = isContest(group);
   const inRepetition = contest ? number : null;
   const failed: SelectedCase[] = [];
   for (const [index, selected] of repetition.order.entries()) {
-    if (childOptions.signal?.aborted === true) return undefined;
-    const asked = request(options, selected, inRepetition);
-    const outcome = await startChild(found, asked, childOptions);
+    if (signal?.aborted === true) return undefined;
+    const outcome = await startCase(found, selected, inRepetition);
     if (outcome.status === "stopped") return undefined;
     handlers.finished({
       runtime: found,
@@ -260,8 +312,8 @@ async function startRepetition<R extends ChildRequest>(
  * @throws {@link Error} What `finished`, `dropped` or `onDebugFailure` throws, or what starting a
  *   child throws.
  */
-async function startGroup<R extends ChildRequest>(
-  start: GroupStart<R>,
+async function startGroup<M extends ChildRequest["mode"]>(
+  start: GroupStart<M>,
   target: RuntimeForEntry,
   group: readonly SelectedCase[],
 ): Promise<boolean> {
@@ -280,16 +332,20 @@ async function startGroup<R extends ChildRequest>(
 /**
  * Resolves the caller's options, selects the cases, then starts their children one at a time,
  * runtime by runtime in the selection's order, cases in selection order. With a seed, the selected
- * contenders of one benchmark form a contest, which runs all its repetitions at the place of its
- * first contender; without one, every case runs once. A runtime `handlers.startsOn` refuses is
+ * contenders of one benchmark run together, all the repetitions of their contest at the place of
+ * its first contender; without one, every case runs once. A runtime `handlers.startsOn` refuses is
  * still looked up, and lists the files when it comes first, but starts no case's child.
+ *
+ * With a seed and a `measure` that holds `time`, one process per contender and runtime first sends
+ * back what the contender returned. All of them have exited before the first case's child starts, so
+ * none runs beside a measurement, and none draws from the seed's sequence.
  *
  * @param input - The caller's options, the positional files, the stop signal, the plan callback
  *   and the child functions.
  * @param request - The request of one case's child, from the resolved options and its repetition.
  * @param handlers - Which runtimes start the cases' children, and what the selection and each
  *   child's outcome are passed to.
- * @param seed - The seed of the repetition orders, or `undefined` to form no contest.
+ * @param seed - The seed of the repetition orders, or `undefined` to run no repetition.
  * @returns The resolved options, and whether the stop signal ended the run before every child ran:
  *   during listing, before the next child, or by stopping the running one.
  * @throws `ConfigError` When the options are invalid or the selection fails, before any child
@@ -312,28 +368,39 @@ export async function startEach<R extends ChildRequest>(
   const runtimes = selection.runtimes
     .map((found, index) => ({ found, entry: valueAt(options.runtimes, index) }))
     .filter(({ found }) => handlers.startsOn?.(options, found.runtime) ?? true);
-  const groups =
-    seed === undefined ? selection.cases.map((selected) => [selected]) : groupsOf(selection.cases);
+  const grouped = groupsOf(selection.cases);
+  const contests = grouped.filter(isContest);
+  const groups = seed === undefined ? selection.cases.map((selected) => [selected]) : grouped;
   const childrenPerRuntime = groups.reduce(
     (total, group) => total + group.length * repetitionsOf(group.length, options),
     0,
   );
-  const contests = groups.filter(isContest);
-  handlers.passed(options, runtimes.length * childrenPerRuntime, contests);
+  const checked = seed !== undefined && options.measure.includes("time") ? contests.flat() : [];
+  handlers.passed(options, runtimes.length * (checked.length + childrenPerRuntime), contests);
   const childOptions = startOptions(options, signal);
-  const start = {
+  const targets: { target: RuntimeForEntry; returned: CheckAnswers }[] = [];
+  for (const target of runtimes) {
+    const { startReturnedValue } = input;
+    const returned = await startChecks(startReturnedValue, target.found, checked, childOptions);
+    if (returned === undefined) return { options, interrupted: true };
+    targets.push({ target, returned });
+  }
+  const contenders = new Set(contests.flat());
+  const start: GroupStart<R["mode"]> = {
     options,
-    request,
     handlers,
-    startChild: input.startChild,
-    childOptions,
+    startCase: async (runtime, selected, repetition) =>
+      handlers.startContender !== undefined && contenders.has(selected)
+        ? handlers.startContender(runtime, selected, childOptions)
+        : input.startChild(runtime, request(options, selected, repetition), childOptions),
+    signal,
     random: seeded(seed ?? 0),
     onDebugFailure: input.onDebugFailure,
   };
-  for (const target of runtimes) {
+  for (const { target, returned } of targets) {
     for (const group of groups) {
       if (await startGroup(start, target, group)) return { options, interrupted: true };
-      handlers.ended?.(target.found, target.entry, group);
+      handlers.ended?.(target.found, target.entry, group, returned);
     }
   }
   return { options, interrupted: false };

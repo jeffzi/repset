@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { failureLines } from "../../src/cli/table.js";
 import { paint, visibleWidth } from "../../src/cli/terminal-text.js";
 import type { Contest, ContestPair, MeasuredResult, Result } from "../../src/report.js";
+import type { NotComparedReason } from "../../src/returned-value-comparison.js";
 import { found } from "../fake-children.js";
 import { repeated } from "../repeated.js";
 import {
@@ -87,6 +88,25 @@ function zeroMedianContest(medians: readonly [number, ...number[]]): {
       results.map(({ id, time }) => contender(id, time?.median ?? null)),
       [],
     ),
+  };
+}
+
+/** `entry` as it reads when its contenders returned different results. */
+function withDifferentResults(entry: Contest): Contest {
+  return { ...entry, resultCheck: "different" };
+}
+
+/** `entry` with each contender `reasons` names by id not compared for that reason, and no other. */
+function withNotCompared(
+  entry: Contest,
+  reasons: Readonly<Record<string, NotComparedReason>>,
+): Contest {
+  return {
+    ...entry,
+    contenders: entry.contenders.map((item) => ({
+      ...item,
+      notCompared: reasons[item.id] ?? null,
+    })),
   };
 }
 
@@ -593,6 +613,72 @@ describe("formatTable", () => {
       });
     });
 
+    describe("when its contenders returned different results", () => {
+      const few = notJudgedContest(3);
+      const zero = zeroMedianContest([100, 0, ...repeated(100, 7)]);
+
+      it.each([
+        { why: "ran enough repetitions", ...notJudgedContest(9), named: ["join", "loop"] },
+        { why: "ran too few repetitions", ...few, named: ["join", "loop"] },
+        { why: "had medians of 0", ...zero, named: ["join", "loop", "plus"] },
+      ])("says so in its one not judged line, naming them, when they $why", (scenario) => {
+        const { results, entry, named } = scenario;
+
+        const lines = tableLines(results, [withDifferentResults(entry)]);
+
+        const notes = lines.filter((line) => line.startsWith("not judged:"));
+        expect(notes).toStrictEqual([
+          expect.stringMatching(notePattern("concat", [...named, "same result"], [], null)),
+        ]);
+        expect(notes[0]).not.toMatch(/\brepetition|\bmedian/u);
+      });
+
+      it("names in that line a contender whose result could not be compared too, as it can be the one that differs", () => {
+        const { results, entry } = zero;
+
+        const lines = tableLines(results, [
+          withDifferentResults(withNotCompared(entry, { "concat/plus": "function" })),
+        ]);
+
+        expect(notesUnder(lines, "join")).toStrictEqual([
+          expect.stringMatching(notePattern("concat", ["join", "loop", "plus"], [], null)),
+          expect.stringMatching(
+            notePattern("concat", ["plus", "function"], ["join", "loop"], null),
+          ),
+        ]);
+      });
+    });
+
+    describe("when its contenders returned different results and a check process failed", () => {
+      it("leaves the contender of that process out of the not judged line", () => {
+        const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
+
+        const lines = tableLines(results, [
+          withDifferentResults(withNotCompared(entry, { "concat/plus": "process" })),
+        ]);
+
+        expect(notesUnder(lines, "join")).toStrictEqual([
+          expect.stringMatching(notePattern("concat", ["join", "loop"], ["plus"], null)),
+          expect.stringMatching(notePattern("concat", ["plus", "process"], ["join"], null)),
+        ]);
+      });
+    });
+
+    describe("when one contender returned undefined and the other a result that cannot be compared", () => {
+      it("names both in the not judged line", () => {
+        const { results, entry } = notJudgedContest(9);
+
+        const lines = tableLines(results, [
+          withDifferentResults(withNotCompared(entry, { "concat/loop": "function" })),
+        ]);
+
+        expect(notesUnder(lines, "loop")).toStrictEqual([
+          expect.stringMatching(notePattern("concat", ["join", "loop", "same result"], [], null)),
+          expect.stringMatching(notePattern("concat", ["loop", "function"], ["join"], null)),
+        ]);
+      });
+    });
+
     describe("when contenders had a median of 0", () => {
       it("names each of them, and no other, in the not judged line", () => {
         const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
@@ -670,6 +756,48 @@ describe("formatTable", () => {
         });
       });
 
+      describe("when a contest's contenders returned different results", () => {
+        const differing = notJudgedContest(9, "sort");
+        const different = {
+          results: differing.results,
+          entry: withDifferentResults(differing.entry),
+        };
+        const zero = zeroMedianContest([100, 0, ...repeated(100, 7)]);
+        const few = notJudgedContest(3, "parse");
+
+        it.each([
+          { others: "no other contest", mixed: [], median: false, repetitions: false },
+          { others: "one with a median of 0", mixed: [zero], median: true, repetitions: false },
+          {
+            others: "one with too few repetitions",
+            mixed: [few],
+            median: false,
+            repetitions: true,
+          },
+          { others: "one of each", mixed: [zero, few], median: true, repetitions: true },
+        ])(
+          "blames the results beside the causes of $others in the footer",
+          ({ mixed, median, repetitions }) => {
+            const all = [...mixed, different];
+
+            const lines = footerLines(
+              tableLines(
+                all.flatMap(({ results }) => results),
+                all.map(({ entry }) => entry),
+              ),
+            );
+
+            expect(
+              lines.map((line) => ({
+                results: line.includes("different results"),
+                median: line.includes("median of 0"),
+                repetitions: line.includes("more repetitions"),
+              })),
+            ).toStrictEqual([{ results: true, median, repetitions }]);
+          },
+        );
+      });
+
       describe("when two plain cases ran", () => {
         it("says how to get functions ranked after the footer of the same run without them", () => {
           const { results: contestResults, entry } = notJudgedContest(3);
@@ -693,7 +821,7 @@ describe("formatTable", () => {
         ];
         const contests = [
           judgedContest("concat", 7, ["join", "loop"]),
-          judgedContest("parse", 8, ["regex", "split"]),
+          { ...judgedContest("parse", 8, ["regex", "split"]), resultCheck: "same" as const },
         ];
 
         const lines = tableLines(results, contests);
@@ -723,6 +851,27 @@ describe("formatTable", () => {
         expect(notesUnder(lines, "scan")).toStrictEqual([
           expect.stringMatching(notePattern("parse", ["split", "scan"], ["regex"], null)),
         ]);
+      });
+    });
+
+    describe("when results of a judged contest could not be compared", () => {
+      it("names each such contender and why in one line after the tied pairs", () => {
+        const entry = withNotCompared(threeWayContest("parse", 9, [null, "timer"]), {
+          "parse/regex": "function",
+          "parse/scan": "process",
+        });
+
+        const lines = tableLines(threeWayResults("parse"), [{ ...entry, resultCheck: "skipped" }]);
+
+        const [tied, notCompared, ...rest] = notesUnder(lines, "scan");
+        expect({ tied, notCompared, rest }).toStrictEqual({
+          tied: expect.stringMatching(/^tied:/u),
+          notCompared: expect.stringMatching(
+            /^not compared: regex\b.*\bfunction\b.*\bscan\b.*\bcheck process failed\b/u,
+          ),
+          rest: [],
+        });
+        expect(notCompared).not.toContain("split");
       });
     });
 

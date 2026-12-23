@@ -7,7 +7,7 @@ some say when to measure the choice again.
 | Document                | What it covers                                                                                                                                        |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Timing](timing.md)     | How a process times one case, from the clock probe to the checks that keep it honest                                                                  |
-| [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults                                                                     |
+| [Contests](contests.md) | How repset tells contenders apart: repetitions, the test, the floor, the defaults, the results they return                                            |
 | [Memory](memory.md)     | How `--measure memory` reads the heap bytes one call allocates and what it promises, and how `--measure retained` reads the bytes a call leaves alive |
 
 When you change a constant or rule a record describes, update the record in the same commit, with
@@ -374,8 +374,9 @@ decide most records:
 - **#1, Honest numbers over convenience:**
   [nothing encloses the timed calls](timing.md#1-nothing-encloses-the-timed-calls),
   [per-call never batches](timing.md#13-per-call-never-batches),
-  [the state in flight](timing.md#15-per-call-teardown-and-the-state-in-flight) and
-  [memory's own samples](memory.md#1-memory-has-samples-of-its-own).
+  [the state in flight](timing.md#15-per-call-teardown-and-the-state-in-flight),
+  [memory's own samples](memory.md#1-memory-has-samples-of-its-own) and
+  [no verdict for results that differ](contests.md#10-the-contenders-results-are-compared-in-processes-of-their-own).
 - **#4, Measured defaults over options:**
   [the warmup](timing.md#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples),
   [the full budget per process](timing.md#17-each-process-keeps-the-full-budget),

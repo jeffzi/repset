@@ -11,8 +11,9 @@ import {
   type TimedResult,
 } from "../src/judge.js";
 import type { ContestPair, FailedResult, MeasuredResult } from "../src/report.js";
+import type { ReturnedValueResult } from "../src/returned-value.js";
 import { errorOf } from "./error-of.js";
-import { memoryOf } from "./fake-children.js";
+import { failedOutcome, memoryOf, returnedOutcome } from "./fake-children.js";
 import { repeated } from "./repeated.js";
 import {
   bytesPerCall,
@@ -91,6 +92,27 @@ function judgedOf(
   );
   if (first === undefined) throw new RangeError("a contest needs one contender");
   return contestOf([first, ...rest]);
+}
+
+/** What each contender's check process answered, by case id: that its body returned its key's entry of `values`. */
+function returned(values: Readonly<Record<string, unknown>>): Map<string, ReturnedValueResult> {
+  return new Map(
+    Object.entries(values).flatMap(([key, value]) => {
+      const outcome = returnedOutcome(value);
+      return outcome.status === "ok" ? [[`${CONTEST}/${key}`, outcome.result]] : [];
+    }),
+  );
+}
+
+/** The outcome of `contest`'s check, each contender's reason by its id, and how many pairs were judged. */
+function checkIn(contest: ReturnType<typeof contestOf>): object {
+  return {
+    resultCheck: contest.resultCheck,
+    notCompared: Object.fromEntries(
+      contest.contenders.map(({ id, notCompared }) => [id, notCompared]),
+    ),
+    pairs: contest.pairs.length,
+  };
 }
 
 /** The per-repetition `ln(b / a)` of two contenders' per-repetition medians. */
@@ -430,6 +452,106 @@ describe("contestOf", () => {
         { id: "concat/loop", ratio: null, rank: null },
         { id: "concat/join", ratio: null, rank: null },
       ]);
+    });
+  });
+
+  describe("when the contenders returned different results", () => {
+    it.each([
+      { why: "enough repetitions for a verdict", loop: repeated(100, 7) },
+      { why: "too few repetitions for a verdict", loop: repeated(100, 5) },
+      { why: "a median of 0 in one repetition", loop: [100, 100, 0, 100, 100, 100, 100] },
+    ])("holds the medians, sorted, with no rank, ratio or pair after $why", ({ loop }) => {
+      const contest = contestOf(
+        [timed("join", repeated(300, loop.length)), timed("loop", loop)],
+        returned({ join: 1, loop: 2 }),
+      );
+
+      expect(contest).toStrictEqual({
+        ...NOT_JUDGED_CONCAT,
+        repetitionCount: loop.length,
+        resultCheck: "different",
+      });
+    });
+  });
+
+  describe("when the contenders did not return different results", () => {
+    const JUDGED = { join: repeated(100, 7), loop: repeated(300, 7) };
+
+    it.each<{ why: string; values: Record<string, unknown>; resultCheck: string | null }>([
+      { why: "they returned the same", values: { join: 1, loop: 1 }, resultCheck: "same" },
+      {
+        why: "every one returned undefined",
+        values: { join: undefined, loop: undefined },
+        resultCheck: null,
+      },
+    ])("judges the contest when $why", ({ values, resultCheck }) => {
+      const contest = contestOf(
+        [timed("join", JUDGED.join), timed("loop", JUDGED.loop)],
+        returned(values),
+      );
+
+      expect(checkIn(contest)).toStrictEqual({
+        resultCheck,
+        notCompared: { "concat/join": null, "concat/loop": null },
+        pairs: 1,
+      });
+    });
+
+    it("judges the contest when a result could not be compared, giving that contender's reason after the sort", () => {
+      const checks = returned({ loop: 1, join: () => 1 });
+      checks.set("concat/plus", failedOutcome("child", "kiwi"));
+
+      const contest = contestOf(
+        [
+          timed("join", repeated(300, 8)),
+          timed("plus", repeated(200, 8)),
+          timed("loop", repeated(100, 8)),
+        ],
+        checks,
+      );
+
+      expect(checkIn(contest)).toStrictEqual({
+        resultCheck: "skipped",
+        notCompared: { "concat/loop": null, "concat/plus": "process", "concat/join": "function" },
+        pairs: 3,
+      });
+    });
+  });
+
+  describe("when a contender failed while it was measured", () => {
+    it.each<{ why: string; loop: unknown }>([
+      { why: "had returned another result", loop: 2 },
+      { why: "had returned a result that cannot be compared", loop: () => 1 },
+    ])("compares the others without it when it $why", ({ loop }) => {
+      const contest = contestOf(
+        [timed("join", repeated(100, 7)), failed("loop", [17]), timed("plus", repeated(300, 7))],
+        returned({ join: 1, loop, plus: 1 }),
+      );
+
+      expect(checkIn(contest)).toStrictEqual({
+        resultCheck: "same",
+        notCompared: { "concat/join": null, "concat/loop": null, "concat/plus": null },
+        pairs: 1,
+      });
+    });
+  });
+
+  describe("when one contender returned undefined and the others the same", () => {
+    it.each([
+      { setupPerCall: false, resultCheck: "different" },
+      { setupPerCall: true, resultCheck: "same" },
+    ])("is $resultCheck with a setupPerCall of $setupPerCall", ({ setupPerCall, resultCheck }) => {
+      const timedAt = (key: string): MeasuredResult => ({
+        ...timed(key, repeated(100, 8)),
+        setupPerCall,
+      });
+
+      const contest = contestOf(
+        [timedAt("join"), timedAt("loop"), timedAt("plus")],
+        returned({ join: 1, loop: undefined, plus: 1 }),
+      );
+
+      expect(contest.resultCheck).toBe(resultCheck);
     });
   });
 });

@@ -16,6 +16,9 @@
 // value. A `for … of` loop over the values costs about 5 ns per value: its 2000 values would run 1
 // call per sample, a resolution of 0.41 %, and the gap of 0.55 % would sit over the floor at 1.25.
 //
+// The two sums differ, and a contest whose contenders return different results gets no verdict, so
+// each contender returns whether its sum is positive.
+//
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
 // one, as a user's child does.
 import { bench } from "../../../dist/index.js";
@@ -47,5 +50,5 @@ function sumValues(values: Float64Array): number {
 for (const { name, extra } of GAPS) {
   const base = inputOf(BASE_VALUES);
   const slow = inputOf(BASE_VALUES + extra);
-  bench(name, { fn: { base: () => sumValues(base), slow: () => sumValues(slow) } });
+  bench(name, { fn: { base: () => sumValues(base) > 0, slow: () => sumValues(slow) > 0 } });
 }

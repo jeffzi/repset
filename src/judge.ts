@@ -16,6 +16,8 @@ import type {
   MeasuredResult,
   Result,
 } from "./report.js";
+import { compareReturnedValues, type NotComparedReason } from "./returned-value-comparison.js";
+import type { ReturnedValueResult } from "./returned-value.js";
 import { pairsOf, quantile, valueAt } from "./utils.js";
 
 /** The significance level of a contest's family of pairs. */
@@ -344,26 +346,60 @@ function pairOf(verdict: Verdict, order: readonly TimedResult[], level: number):
 /** The entry of a contender, its `time`, `memory` and `retained` its result's. */
 function contenderOf(
   result: Result,
+  notCompared: NotComparedReason | null = null,
   ratio: number | null = null,
   rank: number | null = null,
 ): ContestContender {
   const { id, time, memory, retained } = result;
-  return { id, time, memory, retained, ratio, rank };
+  return { id, time, memory, retained, ratio, rank, notCompared };
+}
+
+/**
+ * Compares what those of a contest's contenders that have a check process's answer returned.
+ *
+ * @param contenders - The contenders to compare; when one sets up per call, the comparison leaves
+ *   out those that returned `undefined`.
+ * @param returned - What each contender's check process answered, by case id.
+ * @returns The outcome, and by case id why each answered contender's result could not be compared,
+ *   `null` for one that could; a contender with no answer has no entry.
+ */
+export function comparisonOf(
+  contenders: readonly Pick<Result, "id" | "setupPerCall">[],
+  returned: ReadonlyMap<string, ReturnedValueResult>,
+): Pick<Contest, "resultCheck"> & {
+  readonly notCompared: ReadonlyMap<string, NotComparedReason | null>;
+} {
+  const checked = contenders.flatMap(({ id }) => {
+    const answer = returned.get(id);
+    return answer === undefined ? [] : [{ id, answer }];
+  });
+  const { resultCheck, notCompared } = compareReturnedValues(
+    checked.map(({ answer }) => answer),
+    contenders.some(({ setupPerCall }) => setupPerCall),
+  );
+  const reasons = new Map(checked.map(({ id }, index) => [id, notCompared[index] ?? null]));
+  return { resultCheck, notCompared: reasons };
 }
 
 /**
  * Judges a contest from its contenders' results. A contest left with fewer than two contenders
- * that never failed, whose contenders were not timed, in which one of those that never failed has a
- * process with a median of 0, or whose repetitions `n` fail `2 / 2ⁿ ≤ 0.05 / pairs`, is not judged.
+ * that never failed, whose contenders were not timed, in which two of those that never failed
+ * returned different results or one has a process with a median of 0, or whose repetitions `n` fail
+ * `2 / 2ⁿ ≤ 0.05 / pairs`, is not judged.
  *
  * @param results - The contest's results on one runtime, in the order they were emitted.
+ * @param returned - What the check process of each contender answered on that runtime, by case id;
+ *   none when the contest was not checked or did not end.
  * @returns The contest's entry; when it is not judged, its contenders hold their times, memory and
  *   retained bytes with a `null` rank and ratio, and its `pairs` is empty.
  * @throws RangeError When two timed contenders of a judged contest ran different repetitions, the
  *   message naming both, or when a broken invariant leaves a judged pair too few repetitions for its
  *   interval's level.
  */
-export function contestOf(results: readonly [Result, ...Result[]]): Contest {
+export function contestOf(
+  results: readonly [Result, ...Result[]],
+  returned: ReadonlyMap<string, ReturnedValueResult> = new Map(),
+): Contest {
   const [{ name, runtime }] = results;
   const repetitionCount = Math.max(
     ...results.flatMap(({ measurements }) =>
@@ -376,14 +412,17 @@ export function contestOf(results: readonly [Result, ...Result[]]): Contest {
     .filter((result) => result.status === "failed")
     .map((result) => contenderOf(result));
   const pairCount = pairsOf(timed.length);
-  const head = { name, params: {}, runtime, repetitionCount };
+  const { resultCheck, notCompared } = comparisonOf(measured, returned);
+  const head = { name, params: {}, runtime, repetitionCount, resultCheck };
   const tooFewRepetitions = repetitionCount < fewestRepetitions(pairCount);
   const notTimed = timed.length < measured.length;
-  if (notTimed || timed.length < 2 || tooFewRepetitions || timed.some(hasZeroMedian)) {
+  const cannotJudge =
+    notTimed || timed.length < 2 || tooFewRepetitions || timed.some(hasZeroMedian);
+  if (cannotJudge || resultCheck === "different") {
     const sorted: readonly MeasuredResult[] = notTimed
       ? measured
       : timed.toSorted((left, right) => left.time.median - right.time.median);
-    const contenders = sorted.map((result) => contenderOf(result));
+    const contenders = sorted.map((result) => contenderOf(result, notCompared.get(result.id)));
     return { ...head, contenders: [...contenders, ...failed], pairs: [] };
   }
   const verdicts = verdictsOf(timed);
@@ -409,8 +448,9 @@ export function contestOf(results: readonly [Result, ...Result[]]): Contest {
         : position(left.a) - position(right.a),
     );
   const fastest = valueAt(order, 0);
-  const contenders = ranked.map(({ result, rank }) =>
-    contenderOf(result, result === fastest ? 1 : ratioOf(logRatios(fastest, result)), rank),
-  );
+  const contenders = ranked.map(({ result, rank }) => {
+    const ratio = result === fastest ? 1 : ratioOf(logRatios(fastest, result));
+    return contenderOf(result, notCompared.get(result.id), ratio, rank);
+  });
   return { ...head, contenders: [...contenders, ...failed], pairs };
 }

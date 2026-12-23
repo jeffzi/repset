@@ -12,7 +12,7 @@ The report below is a run of the README's
 [`concat` contest](../README.md#compare-functions-in-a-contest) that measured `time` alone, cut to
 one result holding one measurement: `results` leaves out `concat/join`, which `contests` still
 holds. Every number is the run's. The run came from an unreleased build after release 0.4.0, which
-still reports its version as `0.4.0`.
+still reports its version as `0.4.0`. `resultCheck` and `notCompared` were added to it later.
 
 ```json
 {
@@ -107,6 +107,7 @@ still reports its version as `0.4.0`.
         "entry": "node"
       },
       "repetitionCount": 7,
+      "resultCheck": "same",
       "contenders": [
         {
           "id": "concat/loop",
@@ -118,7 +119,8 @@ still reports its version as `0.4.0`.
           "memory": null,
           "retained": null,
           "ratio": 1,
-          "rank": 1
+          "rank": 1,
+          "notCompared": null
         },
         {
           "id": "concat/join",
@@ -130,7 +132,8 @@ still reports its version as `0.4.0`.
           "memory": null,
           "retained": null,
           "ratio": 3.2984782164317474,
-          "rank": 2
+          "rank": 2,
+          "notCompared": null
         }
       ],
       "pairs": [
@@ -163,9 +166,10 @@ still reports its version as `0.4.0`.
 | `results`     | One entry per case and runtime, in run order                         |
 | `contests`    | One entry per contest and runtime, in run order                      |
 
-The report's keys changed after release 0.3.0, and `runtime.entry` appeared in results and contests
-after release 0.4.0, while `schema` stayed `1`: reports written by release 0.4.0 or earlier hold no
-`runtime.entry`. Check `repset` too when you read reports that an older version wrote.
+The report's keys changed after release 0.3.0 while `schema` stayed `1`. `runtime.entry` appeared in
+results and contests after release 0.4.0, and `resultCheck` and `notCompared` in contests after
+release 0.5.0, so older reports lack them. Check `repset` too when you read reports that an older
+version wrote.
 
 `options` holds the values the run used, after the config file and the flags were merged. The
 README's [Configure a project](../README.md#configure-a-project) table describes the options it
@@ -308,32 +312,63 @@ its own `time`, `memory` and `retained`.
 
 ## Contests
 
-| Key               | What it holds                                      |
-| ----------------- | -------------------------------------------------- |
-| `name`            | The contest's name                                 |
-| `params`          | Always `{}`                                        |
-| `runtime`         | The runtime's `name`, `version` and `entry`        |
-| `repetitionCount` | The repetitions the contest ran                    |
-| `contenders`      | One entry per contender, described below           |
-| `pairs`           | One entry per pair of contenders that did not fail |
+| Key               | What it holds                                                    |
+| ----------------- | ---------------------------------------------------------------- |
+| `name`            | The contest's name                                               |
+| `params`          | Always `{}`                                                      |
+| `runtime`         | The runtime's `name`, `version` and `entry`                      |
+| `repetitionCount` | The repetitions the contest ran                                  |
+| `resultCheck`     | Whether the contenders returned the same result, described below |
+| `contenders`      | One entry per contender, described below                         |
+| `pairs`           | One entry per pair of contenders that did not fail               |
 
 Each entry of `contenders` holds:
 
-| Key        | What it holds                                                              |
-| ---------- | -------------------------------------------------------------------------- |
-| `id`       | The contender's case id                                                    |
-| `time`     | The `time` of its entry in `results`                                       |
-| `memory`   | The `memory` of its entry in `results`                                     |
-| `retained` | The `retained` of its entry in `results`                                   |
-| `ratio`    | How many times longer it takes than the first contender, `1` for the first |
-| `rank`     | 1 plus the number of contenders proven faster                              |
+| Key           | What it holds                                                              |
+| ------------- | -------------------------------------------------------------------------- |
+| `id`          | The contender's case id                                                    |
+| `time`        | The `time` of its entry in `results`                                       |
+| `memory`      | The `memory` of its entry in `results`                                     |
+| `retained`    | The `retained` of its entry in `results`                                   |
+| `ratio`       | How many times longer it takes than the first contender, `1` for the first |
+| `rank`        | 1 plus the number of contenders proven faster                              |
+| `notCompared` | Why its result could not be compared, described below, or `null`           |
 
 Contenders are sorted by rank then median, by median alone when the contest was not judged, and in
 run order when it was not timed. Failed contenders come last.
 
 A contest that repset [cannot judge](../README.md#compare-functions-in-a-contest) has `null` for
 each `ratio` and `rank`, and no `pairs`. A failed contender has `null` for `time`, `memory`,
-`retained`, `ratio` and `rank`, and appears in no pair.
+`retained`, `ratio`, `rank` and `notCompared`, and appears in no pair.
+
+`resultCheck` says how the results of the contenders that finished
+[compare](../README.md#contenders-must-return-the-same-result):
+
+| `resultCheck` | What it means                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| `"same"`      | They returned the same result                                                                  |
+| `"different"` | Two of them returned different results, so repset did not judge the contest                    |
+| `"skipped"`   | A result could not be compared, and no difference is known. repset can still judge the contest |
+| `null`        | Nothing was compared, for one of the reasons below. repset can still judge the contest         |
+
+`resultCheck` is `null` when:
+
+- every contender returned `undefined`;
+- fewer than two contenders were left to compare: the others failed, or returned `undefined` with
+  `setupPerCall`;
+- the run did not measure `time`.
+
+`notCompared` holds one of these reasons:
+
+| `notCompared` | Why the result could not be compared                                                       |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `"function"`  | It holds a function                                                                        |
+| `"symbol"`    | It holds a symbol                                                                          |
+| `"cycle"`     | It holds a reference to itself                                                             |
+| `"object"`    | It holds an instance with no enumerable field, of a class whose content repset cannot read |
+| `"getter"`    | It holds a getter that throws                                                              |
+| `"size"`      | It takes more than 10,000,000 characters to encode, or nests too deep                      |
+| `"process"`   | The process that ran the contender for the check failed                                    |
 
 Each entry of `pairs` holds:
 

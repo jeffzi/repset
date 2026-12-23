@@ -13,6 +13,7 @@ import {
   answered,
   APPLE,
   BANANA,
+  checkStarter,
   chromiumVersionOf,
   contender,
   failedOutcome,
@@ -28,7 +29,11 @@ import {
   memoryOf,
   ranOnce,
   retainedOf,
+  returnedOutcome,
+  returnsNothing,
+  returnsPerContender,
   type StartChild,
+  startsNoCheck,
   startsNoChild,
   stopped,
 } from "./fake-children.js";
@@ -40,6 +45,7 @@ import {
   JOIN,
   LOOP,
   measuresAll,
+  PLUS,
   type RunInput,
   runHere,
   starter,
@@ -84,6 +90,7 @@ async function runOnceHere(input: Partial<OnceInput> = {}): ReturnType<typeof ru
     files: ["zeta.bench.ts"],
     findRuntime: findAny,
     startChild: starter(() => ranOnce),
+    startReturnedValue: returnsNothing,
     ...input,
   });
 }
@@ -572,6 +579,32 @@ describe("run", () => {
         "measure",
       ]);
     });
+
+    it("counts one check process per contender, before the first of them starts", async () => {
+      const events: string[] = [];
+
+      await runHere({
+        contestRepetitionCount: 1,
+        startChild: logsStarts(
+          events,
+          listingStarter(PLAIN_AND_CONTEST, (request) => answered(request)),
+        ),
+        startReturnedValue: checkStarter(() => {
+          events.push("check");
+          return returnedOutcome(1);
+        }),
+        onPlanned: logsPlans(events),
+      });
+
+      expect(events.slice(1)).toStrictEqual([
+        "planned 5",
+        "check",
+        "check",
+        "measure",
+        "measure",
+        "measure",
+      ]);
+    });
   });
 
   describe("the package's version", () => {
@@ -583,6 +616,40 @@ describe("run", () => {
 
         await expect(result).rejects.toThrow(packageJson);
         await expect(result).rejects.not.toBeInstanceOf(ConfigError);
+      });
+    });
+  });
+
+  describe("when the stop signal fires while a contender's result is checked", () => {
+    it.each([
+      { why: "kills the check process", ended: stopped },
+      { why: "comes as the check process ends", ended: returnedOutcome(1) },
+    ])("returns an interrupted report, starting nothing more, when it $why", async ({ ended }) => {
+      const controller = new AbortController();
+      const checked: string[] = [];
+
+      const report = await runHere({
+        signal: controller.signal,
+        startChild: listingStarter(PLAIN_AND_CONTEST, () => {
+          throw new Error("a measuring child started");
+        }),
+        startReturnedValue: checkStarter((request) => {
+          checked.push(request.id);
+          controller.abort();
+          return ended;
+        }),
+      });
+
+      expect({
+        checked,
+        interrupted: report.interrupted,
+        results: report.results,
+        contests: report.contests,
+      }).toStrictEqual({
+        checked: ["concat/join"],
+        interrupted: true,
+        results: [],
+        contests: [],
       });
     });
   });
@@ -698,24 +765,133 @@ describe("runOnce", () => {
         },
         { id: "a.bench.ts", runtime: "node", entry: "node", status: "ok" },
       ],
+      contests: [],
     });
   });
 
-  it("runs each selected contender once in selection order, forming no repetitions", async () => {
+  it("runs each case once in selection order, a contender in the one process that sends back its result", async () => {
+    const events: string[] = [];
+
     const outcome = await runOnceHere({
       contestRepetitionCount: 3,
-      startChild: listingStarter(
-        [APPLE, contender("join"), BANANA, contender("loop")],
-        () => ranOnce,
+      startChild: logsStarts(
+        events,
+        listingStarter([APPLE, contender("join"), BANANA, contender("loop")], () => ranOnce),
       ),
+      startReturnedValue: checkStarter(({ id }) => {
+        events.push(id);
+        return returnedOutcome(1);
+      }),
+      onPlanned: logsPlans(events),
     });
 
-    expect(outcome.results.map((result) => result.id)).toStrictEqual([
-      "apple",
-      "concat/join",
-      "banana",
-      "concat/loop",
-    ]);
+    expect({
+      events: events.slice(1),
+      results: outcome.results.map(({ id, status }) => [id, status]),
+    }).toStrictEqual({
+      events: ["planned 4", "once", "concat/join", "once", "concat/loop"],
+      results: [
+        ["apple", "ok"],
+        ["concat/join", "ok"],
+        ["banana", "ok"],
+        ["concat/loop", "ok"],
+      ],
+    });
+  });
+
+  it("runs a contender selected alone as a plain case, checking nothing", async () => {
+    const outcome = await runOnceHere({
+      filter: "join",
+      startChild: listingStarter([JOIN, LOOP], () => ranOnce),
+      startReturnedValue: startsNoCheck,
+    });
+
+    expect(outcome).toStrictEqual({
+      interrupted: false,
+      results: [{ id: "concat/join", runtime: "node", entry: "node", status: "ok" }],
+      contests: [],
+    });
+  });
+
+  describe("when a contest's contenders ran", () => {
+    /** Runs the contest of join, loop and plus once, its contenders answering as `startReturnedValue` does. */
+    async function runContestOnce(
+      startReturnedValue: OnceInput["startReturnedValue"],
+      input: Partial<OnceInput> = {},
+    ): ReturnType<typeof runOnce> {
+      return runOnceHere({
+        startChild: listingStarter([JOIN, LOOP, PLUS], () => ranOnce),
+        startReturnedValue,
+        ...input,
+      });
+    }
+
+    it("compares their results on each runtime, whatever measure holds", async () => {
+      const outcome = await runContestOnce(
+        returnsPerContender({ join: 1, loop: 2, plus: () => 1 }),
+        { runtimes: ["bun", "node"], measure: ["memory"] },
+      );
+
+      const compared = {
+        name: "concat",
+        resultCheck: "different",
+        contenders: [
+          { id: "concat/join", contender: "join", notCompared: null },
+          { id: "concat/loop", contender: "loop", notCompared: null },
+          { id: "concat/plus", contender: "plus", notCompared: "function" },
+        ],
+      };
+      expect(outcome.contests).toStrictEqual([
+        { ...compared, runtime: "bun", entry: "bun" },
+        { ...compared, runtime: "node", entry: "node" },
+      ]);
+    });
+
+    it("reports one that failed as a failed case, comparing the others without it", async () => {
+      const outcome = await runContestOnce(
+        checkStarter(({ id }) =>
+          id === "concat/loop" ? failedOutcome("fn", "kiwi") : returnedOutcome(1),
+        ),
+      );
+
+      expect({
+        failed: outcome.results.filter(({ status }) => status === "failed"),
+        contests: outcome.contests.map(({ resultCheck, contenders }) => [
+          resultCheck,
+          contenders.map(({ id }) => id),
+        ]),
+      }).toStrictEqual({
+        failed: [
+          {
+            id: "concat/loop",
+            runtime: "node",
+            entry: "node",
+            status: "failed",
+            error: { phase: "fn", message: "kiwi", teardownError: null },
+          },
+        ],
+        contests: [["same", ["concat/join", "concat/plus"]]],
+      });
+    });
+
+    it("keeps the results it has and compares nothing when the stop signal fires in one of them", async () => {
+      const controller = new AbortController();
+
+      const outcome = await runContestOnce(
+        checkStarter(({ id }) => {
+          if (id === "concat/join") return returnedOutcome(1);
+          controller.abort();
+          return stopped;
+        }),
+        { signal: controller.signal },
+      );
+
+      expect(outcome).toStrictEqual({
+        interrupted: true,
+        results: [{ id: "concat/join", runtime: "node", entry: "node", status: "ok" }],
+        contests: [],
+      });
+    });
   });
 
   describe("when measure holds only memory", () => {

@@ -13,6 +13,7 @@ import {
   type LookupOptions,
   findRuntime as realFindRuntime,
   startChild as realStartChild,
+  startReturnedValue as realStartReturnedValue,
 } from "../children.js";
 import type { RuntimeEntry } from "../measure/runtime.js";
 import { ConfigError, resolveOptions } from "../options.js";
@@ -29,6 +30,7 @@ import {
   parseCommand,
   REPOSITORY,
 } from "./command-line.js";
+import { onceContestLines } from "./contest-verdict.js";
 import { type GuardedOutput, guardOutput, type WatchedOutput } from "./guarded-output.js";
 import { progressOn, type Progress } from "./progress.js";
 import { reportTarget, reportText, reportWrites, writeReportOrFail } from "./report-file.js";
@@ -90,6 +92,7 @@ interface SignalSource {
 export interface CommandIo {
   readonly findRuntime?: ChildFunctions["findRuntime"] | undefined;
   readonly startChild?: ChildFunctions["startChild"] | undefined;
+  readonly startReturnedValue?: ChildFunctions["startReturnedValue"] | undefined;
   /** The directory positional files, `--output` and `--config` are relative to; `process.cwd()` by default. */
   readonly cwd?: string | undefined;
   readonly stdout?: WatchedOutput | undefined;
@@ -234,23 +237,39 @@ function runtimeNames(find: typeof realFindRuntime): RuntimeNames {
   };
 }
 
+/** What the progress says a process that sends back a contender's result does, by what started it. */
+type CheckVerb = "checking" | "running";
+
 /**
- * A child starter that shows each child on the progress before it starts it.
+ * Child starters that show each child on the progress before they start it.
  *
- * @param context - The working directory, the progress and the child starter to wrap.
- * @param names - Names the runtime a running or measuring child starts on.
- * @returns The wrapped child starter.
+ * @param context - The working directory, the progress and the child starters to wrap.
+ * @param names - Names the runtime a running, checking or measuring child starts on.
+ * @param checkVerb - What a process that sends back a contender's result is said to do.
+ * @returns The wrapped child starters.
  */
-function announcing(context: Context, names: RuntimeNames): typeof realStartChild {
-  const { cwd, progress, startChild } = context;
-  return async (runtime, request, options) => {
-    if (request.mode === "list") {
-      progress.starting(`listing ${shownPath(cwd, request.file)}`);
-    } else {
-      const verb = request.mode === "once" ? "running" : "measuring";
-      progress.starting(`${verb} ${request.id} on ${names.nameOf(names.entryOf(runtime))}`);
-    }
-    return startChild(runtime, request, options);
+function announcing(
+  context: Context,
+  names: RuntimeNames,
+  checkVerb: CheckVerb,
+): Pick<ChildFunctions, "startChild" | "startReturnedValue"> {
+  const { cwd, progress, startChild, startReturnedValue } = context;
+  const starting = (verb: string, id: string, runtime: FoundRuntime): void => {
+    progress.starting(`${verb} ${id} on ${names.nameOf(names.entryOf(runtime))}`);
+  };
+  return {
+    startChild: async (runtime, request, options) => {
+      if (request.mode === "list") {
+        progress.starting(`listing ${shownPath(cwd, request.file)}`);
+      } else {
+        starting(request.mode === "once" ? "running" : "measuring", request.id, runtime);
+      }
+      return startChild(runtime, request, options);
+    },
+    startReturnedValue: async (runtime, request, options) => {
+      starting(checkVerb, request.id, runtime);
+      return startReturnedValue(runtime, request, options);
+    },
   };
 }
 
@@ -260,21 +279,20 @@ function announcing(context: Context, names: RuntimeNames): typeof realStartChil
  * @param context - The working directory, the stop signal, the progress and the child functions.
  * @param names - The runtime lookup that keeps each entry it looks up, and how a child's line
  *   names its runtime.
- * @returns The working directory, the stop signal, the runtime lookup, the child starter that
- *   shows each child on the progress, and the plan and debug failure callbacks.
+ * @param checkVerb - What the progress says a process that sends back a contender's result does.
+ * @returns The working directory, the stop signal, the runtime lookup, the child starters that
+ *   show each child on the progress, and the plan and debug failure callbacks.
  */
 function childInput(
   context: Context,
   names: RuntimeNames = runtimeNames(context.findRuntime),
-): Pick<
-  OnceInput,
-  "cwd" | "signal" | "findRuntime" | "startChild" | "onPlanned" | "onDebugFailure"
-> {
+  checkVerb: CheckVerb = "checking",
+): ChildFunctions & Pick<OnceInput, "cwd" | "signal" | "onPlanned" | "onDebugFailure"> {
   return {
     cwd: context.cwd,
     signal: context.signal,
     findRuntime: names.findRuntime,
-    startChild: announcing(context, names),
+    ...announcing(context, names, checkVerb),
     onPlanned: (total) => {
       context.progress.planned(total);
     },
@@ -380,7 +398,8 @@ const ONCE_INDENT = "  ";
 /**
  * Runs every selected case once per runtime, printing a line per case and runtime with each further
  * line of a failure's message beneath its first, and a labelled line beneath a failed one whose
- * cleanup teardown failed too.
+ * cleanup teardown failed too. Then it prints a line for each contest whose contenders returned
+ * different results, and one for each contest with results it could not compare.
  *
  * @param command - What the command line asks for.
  * @param context - The streams, the working directory, the stop signal and the child functions.
@@ -391,7 +410,7 @@ const ONCE_INDENT = "  ";
  */
 async function once(command: Command, context: Context): Promise<number> {
   const names = runtimeNames(context.findRuntime);
-  const outcome = await runOnce({ ...command.input, ...childInput(context, names) });
+  const outcome = await runOnce({ ...command.input, ...childInput(context, names, "running") });
   context.progress.stop();
   const color = context.colors.stdout;
   for (const result of outcome.results) {
@@ -406,6 +425,10 @@ async function once(command: Command, context: Context): Promise<number> {
         .map((line) => `${line}\n`)
         .join(""),
     );
+  }
+  for (const contest of outcome.contests) {
+    const lines = onceContestLines(contest, names.nameOf(contest.entry));
+    context.stdout.write(lines.map((line) => `${line}\n`).join(""));
   }
   return outcome.results.some((result) => result.status === "failed") ? 1 : 0;
 }
@@ -614,6 +637,7 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
         progress,
         findRuntime: io.findRuntime ?? realFindRuntime,
         startChild: io.startChild ?? realStartChild,
+        startReturnedValue: io.startReturnedValue ?? realStartReturnedValue,
       });
     } finally {
       for (const [signal, listener] of listeners) signals.off(signal, listener);

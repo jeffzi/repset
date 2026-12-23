@@ -16,6 +16,8 @@ This document groups the records by topic:
 - [How many repetitions](#how-many-repetitions) it runs
   - [8. The default: the fewest repetitions that survive one dissent](#8-the-default-the-fewest-repetitions-that-survive-one-dissent)
   - [9. Each process settles its own calls per sample](#9-each-process-settles-its-own-calls-per-sample)
+- [What the contenders return](#what-the-contenders-return), and why it can withhold a verdict
+  - [10. The contenders' results are compared in processes of their own](#10-the-contenders-results-are-compared-in-processes-of-their-own)
 
 Each record states a decision and why repset made it. Some records also name what was tried instead,
 and some say when to measure the choice again. A record that embeds tables puts them last, in a
@@ -2317,3 +2319,51 @@ count  ratio to 4      low     high   level      p
 <!-- /docs -->
 
 </details>
+
+## What the contenders return
+
+### 10. The contenders' results are compared in processes of their own
+
+Before its first measuring process starts, a run that times a contest starts one check process per
+contender and runtime, one at a time. Each runs its contender once and sends back an encoding of
+what the body returned. `--once` compares the results as well, from the one process each contender
+runs in.
+
+- A contest whose contenders returned different results gets no verdict.
+- When a result cannot be compared and no difference is known, the contest is judged, and a line
+  under its table says why.
+- When every contender returns `undefined`, the contest is judged and nothing is printed.
+- With `setupPerCall`, a contender that returns `undefined` is left out, since its work can be a
+  change to the state.
+
+**Why.** A contest answers which contender does the same work faster. A contender that returns
+something else did other work, and its median says nothing about that question.
+
+The check stays out of every measuring process:
+
+- It does not run the body there, or compare its result there. Running other code before the body
+  changes how Node's engine compiles it (see
+  [the body runs first](timing.md#12-the-body-runs-first-and-the-empty-run-has-loops-of-its-own)).
+- It loads no code there. Under Bun, loaded module code moves timed calls even when it never runs
+  (see
+  [the child loads as few modules as it can](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can)).
+  So the check has its own child entry and its own page entry. They repeat a few helpers of the
+  measuring entries, because even an added `export` would change the code a measuring process loads.
+- Every check process has exited before the first measuring process starts, so none shares the
+  machine with a timed one. The repetitions keep their order for a given seed.
+
+The comparison ignores differences that do not change the work: rounding, the order of an object's
+fields, of a `Map`'s entries and of a `Set`'s members, the class of an object, and whether numbers
+sit in an array or a typed array. Two numbers match when they differ by at most 1e-9 times the
+larger one, or by at most 1e-9 when both are under 1 in size. A number inside a `Map` key, or inside
+an array or object that is a member of a `Set`, must match exactly, because repset uses that content
+to find which entry or member to compare it with.
+
+A result is encoded up to 10,000,000 characters. Past that, repset says it cannot compare the result
+instead of comparing a part of it.
+
+There is no option to turn the check off. Contenders that differ by design can return an equal value
+that depends on the work, or all return `undefined`. Bodies that differ on purpose, such as the
+known gaps under `scripts/design/contests/`, return whether their sum is positive.
+
+**Revisit when** a real benchmark's results differ in a way that does not change the work.

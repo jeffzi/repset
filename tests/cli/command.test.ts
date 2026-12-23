@@ -11,8 +11,6 @@ import { chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import {
   captured,
   clearShellEnv,
-  closed,
-  closedHeld,
   command,
   failsParse,
   FILES,
@@ -23,11 +21,11 @@ import {
   starter,
   startsNoCase,
   stubColorTerminalEnv,
-  tableOf,
   terminal,
   workspace,
 } from "../command-harness.js";
 import {
+  checkStarter,
   chromiumVersionOf,
   contender,
   failedOutcome,
@@ -37,8 +35,11 @@ import {
   listingStarter,
   measuredOutcome,
   ranOnce,
+  returnedOutcome,
+  returnsPerContender,
   starter as fakeStarter,
   type StartChild,
+  type StartReturnedValue,
   startsNoChild,
   stopped,
 } from "../fake-children.js";
@@ -76,14 +77,16 @@ function failsSort(stderr: { readonly text: string }, seen: string[]): StartChil
   });
 }
 
+/** A child starter that lists the contenders join, loop and plus of `concat` and runs each. */
+const listsContest = listingStarter(
+  [contender("join"), contender("loop"), contender("plus")],
+  (request) => (request.mode === "measure" ? measuredOutcome(4656) : ranOnce),
+);
+
 /** Whether `text` holds the failed case's stack and its child's output. */
 function holdsFailure(text: string): { stack: boolean; output: boolean } {
   return { stack: text.includes(STACK), output: text.includes(OUTPUT) };
 }
-
-/** A child starter that ends as stopped once the run is aborted, and measures every case before. */
-const measuresUnlessAborted: StartChild = async (runtime, request, options) =>
-  options.signal?.aborted === true ? stopped : measuresAll(runtime, request, options);
 
 describe("main", () => {
   beforeEach(() => {
@@ -318,6 +321,83 @@ describe("main", () => {
     });
   });
 
+  describe("when a contest's contenders return different results", () => {
+    it("prints the contest as not judged and exits 0", async () => {
+      const { code, stdout } = await command(workspace(), ["sort.bench.ts"], {
+        startChild: listsContest,
+        startReturnedValue: returnsPerContender({ join: 1, loop: 2, plus: 1 }),
+      });
+
+      expect({
+        code,
+        notJudged: linesOf(stdout).filter((line) => line.startsWith("not judged:")),
+      }).toStrictEqual({ code: 0, notJudged: [naming("join", "loop", "plus", "same result")] });
+    });
+  });
+
+  describe("when --once runs a contest", () => {
+    /** Runs `concat` with `--once`, its contenders answering as `startReturnedValue` does, and gives the exit code and the lines after those of its three cases per runtime. */
+    async function checkedOnce(
+      startReturnedValue: StartReturnedValue,
+      runtimes = "node",
+    ): Promise<{ code: number; lines: string[] }> {
+      const { code, stdout } = await command(
+        workspace(),
+        ["--once", "--runtime", runtimes, "sort.bench.ts"],
+        { startChild: listsContest, startReturnedValue, findRuntime: findChromiumBuilds },
+      );
+      return { code, lines: linesOf(stdout).slice(3 * runtimes.split(",").length) };
+    }
+
+    it("names the contenders of a contest whose results differ, then each it could not compare and why, exiting 0", async () => {
+      const ended = await checkedOnce(returnsPerContender({ join: 1, loop: 2, plus: () => 1 }));
+
+      expect(ended).toStrictEqual({
+        code: 0,
+        lines: [
+          naming("concat", "node", "join", "loop", "plus", "same result"),
+          naming("concat", "node", "plus", "function"),
+        ],
+      });
+    });
+
+    it("prints no line on a contest whose contenders return the same", async () => {
+      const ended = await checkedOnce(returnsPerContender({ join: 1, loop: 1, plus: 1 }));
+
+      expect(ended).toStrictEqual({ code: 0, lines: [] });
+    });
+
+    it("names each runtime's version in those lines when the run names a runtime more than once", async () => {
+      const { lines } = await checkedOnce(
+        returnsPerContender({ join: 1, loop: 2, plus: 1 }),
+        CHROMIUM_TWICE,
+      );
+
+      expect(lines).toStrictEqual([
+        naming("concat", "chromium", chromiumVersionOf("chromium"), "same result"),
+        naming("concat", "chromium", chromiumVersionOf(OLDEST_CHROMIUM), "same result"),
+      ]);
+    });
+
+    it("prints a contender's failure as a failed case, exiting 1", async () => {
+      const ended = await command(workspace(), ["--once", "sort.bench.ts"], {
+        startChild: listsContest,
+        startReturnedValue: checkStarter(({ id }) =>
+          id === "concat/loop" ? failedOutcome("fn", "kiwi") : returnedOutcome(1),
+        ),
+      });
+
+      expect({ code: ended.code, lines: linesOf(ended.stdout) }).toStrictEqual({
+        code: 1,
+        lines: [
+          naming("node", "concat/join"),
+          naming("node", "concat/loop", "fn", "kiwi"),
+          naming("node", "concat/plus"),
+        ],
+      });
+    });
+  });
+
   describe("when --once is given", () => {
     it("prints one line per case, naming a failure's phase and message, exiting 1", async () => {
       const dir = workspace();
@@ -496,6 +576,37 @@ describe("main", () => {
       },
     );
 
+    it.each([
+      {
+        run: "a measuring run",
+        args: ["--contest-repetition-count", "1"],
+        doing: "checking",
+        of: 6,
+      },
+      { run: "a --once run", args: ["--once"], doing: "running", of: 3 },
+    ])(
+      "shows a counted live line naming the contender and the runtime as $run asks what each contender returns",
+      async ({ args, doing, of }) => {
+        const stderr = terminalOf(80);
+        const seen: string[] = [];
+
+        await command(workspace(), [...args, "sort.bench.ts"], {
+          stderr,
+          startChild: listsContest,
+          startReturnedValue: checkStarter(() => {
+            seen.push(lastRow(stderr.text));
+            return returnedOutcome(1);
+          }),
+        });
+
+        expect(seen).toStrictEqual([
+          live(`[1/${of}] ${doing} concat/join on node`),
+          live(`[2/${of}] ${doing} concat/loop on node`),
+          live(`[3/${of}] ${doing} concat/plus on node`),
+        ]);
+      },
+    );
+
     it("lowers the live line's total by the repetitions a failed contender will not run, keeping its started count", async () => {
       const stderr = terminalOf(80);
       const seen: string[][] = [];
@@ -520,9 +631,9 @@ describe("main", () => {
         first: counts.at(0)?.[1],
         last: counts.at(-1)?.[1],
       }).toStrictEqual({
-        started: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        first: 12,
-        last: 10,
+        started: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+        first: 15,
+        last: 13,
       });
     });
 
@@ -696,152 +807,6 @@ describe("main", () => {
         heading: true,
         loop: [expect.stringMatching(/^loop +│ \S.* kiwi$/u)],
       });
-    });
-  });
-
-  /** Runs three files with --output while `stream` fails with `code` as `parse/fast` starts. */
-  async function failsInParse(
-    stream: "stdout" | "stderr",
-    code: string,
-  ): Promise<{
-    ended: Awaited<ReturnType<typeof command>>;
-    started: string[];
-    report: ReturnType<typeof reportAt>;
-  }> {
-    const dir = workspace();
-    writeFileSync(join(dir, "pear.bench.ts"), "");
-    const failing = captured();
-    const started: string[] = [];
-    const failsStreamInParse = starter((request, runtime, options) => {
-      started.push(request.id);
-      if (request.id === "parse/fast") failing.fail(code);
-      return measuresUnlessAborted(runtime, request, options);
-    });
-    const failingStream = stream === "stdout" ? { stdout: failing } : { stderr: failing };
-
-    const ended = await command(dir, [...FILES, "pear.bench.ts", "--output", "report.json"], {
-      ...failingStream,
-      startChild: failsStreamInParse,
-    });
-
-    return { ended, started, report: reportAt(join(dir, "report.json")) };
-  }
-
-  describe("when a write to stdout fails", () => {
-    it.each([
-      { code: "EPIPE", exit: 141, said: [] },
-      { code: "EOF", exit: 141, said: [] },
-      { code: "EIO", exit: 1, said: [naming("EIO")] },
-    ])("on $code stops the run like an interrupt, exiting $exit", async ({ code, exit, said }) => {
-      const { ended, started } = await failsInParse("stdout", code);
-
-      expect({
-        code: ended.code,
-        started,
-        stdout: ended.stdout,
-        said: linesOf(ended.stderr).filter((line) => line.includes(code)),
-      }).toStrictEqual({
-        code: exit,
-        started: ["sort/fast", "parse/fast"],
-        stdout: "",
-        said,
-      });
-    });
-
-    it("exits 141 with interrupted false when the closed stdout only met the table, the last write", async () => {
-      const { code, report } = await runWithReport([], { stdout: closed("EPIPE") });
-
-      expect({
-        code,
-        interrupted: report.interrupted,
-        ran: report.results.length,
-      }).toStrictEqual({ code: 141, interrupted: false, ran: 2 });
-    });
-
-    it.each([
-      { first: "SIGTERM", second: "EPIPE", exit: 143 },
-      { first: "EPIPE", second: "SIGINT", exit: 141 },
-    ])("exits $exit when $first comes before $second", async ({ first, second, exit }) => {
-      const signals = new EventEmitter();
-      const stdout = captured();
-      const deliver = (event: string): void => {
-        if (event.startsWith("SIG")) signals.emit(event);
-        else stdout.fail(event);
-      };
-      const stopsTwice = starter(() => {
-        deliver(first);
-        deliver(second);
-        return stopped;
-      });
-
-      const { code } = await command(workspace(), FILES, {
-        signals,
-        stdout,
-        startChild: stopsTwice,
-      });
-
-      expect(code).toBe(exit);
-    });
-
-    it("names the error's message on stderr when it carries no code", async () => {
-      const stdout = captured();
-      const failsStdout = starter((request, runtime, options) => {
-        stdout.fail(new Error("banana"));
-        return measuresUnlessAborted(runtime, request, options);
-      });
-
-      const { code, stderr } = await command(workspace(), ["sort.bench.ts"], {
-        stdout,
-        startChild: failsStdout,
-      });
-
-      expect({
-        code,
-        said: linesOf(stderr).filter((line) => line.includes("banana")),
-      }).toStrictEqual({
-        code: 1,
-        said: [naming("banana")],
-      });
-    });
-
-    it("keeps listening for stdout's error once a write failed, so its late error event does not crash", async () => {
-      const stdout = closedHeld("EPIPE");
-
-      await command(workspace(), ["sort.bench.ts"], { stdout });
-
-      expect(() => {
-        stdout.emitHeld();
-      }).not.toThrow();
-    });
-  });
-
-  describe("when a write to stderr fails", () => {
-    it("on EIO stops the run like an interrupt, exiting 1", async () => {
-      const { ended, started, report } = await failsInParse("stderr", "EIO");
-
-      expect({
-        code: ended.code,
-        started,
-        ran: report.results.map((result) => result.id),
-        stdout: ended.stdout,
-      }).toStrictEqual({
-        code: 1,
-        started: ["sort/fast", "parse/fast"],
-        ran: ["sort/fast"],
-        stdout: tableOf(report, false),
-      });
-    });
-
-    it("keeps listening for stderr's error after a crash, so the crash report's failed write does not crash", async () => {
-      const stderr = captured();
-
-      await expect(
-        command(workspace(), ["sort.bench.ts"], { stderr, startChild: startsNoCase }),
-      ).rejects.toThrow("a case started");
-
-      expect(() => {
-        stderr.fail("EPIPE");
-      }).not.toThrow();
     });
   });
 });

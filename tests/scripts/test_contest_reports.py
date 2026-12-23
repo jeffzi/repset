@@ -391,6 +391,32 @@ def test_repeated_when_no_body_has_two_pairs_does_raise_naming_the_runtime():
         reports.repeated("bun", bodies)
 
 
+def test_repeated_when_a_body_has_one_pair_does_keep_only_the_bodies_with_two():
+    pair = Pair(Process(1.0), Process(1.0))
+
+    kept = reports.repeated("bun", {"apple": [pair, pair], "kiwi": [pair]})
+
+    assert kept == {"apple": [pair, pair]}
+
+
+# ---------------------------------------------------------------------------
+# finite
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("banana", id="text"),
+        pytest.param(True, id="boolean"),
+        pytest.param(math.inf, id="infinite"),
+    ],
+)
+def test_finite_when_the_value_is_not_a_finite_number_does_raise_naming_the_field(value: object):
+    with pytest.raises(ValueError, match=r"\btimingMs\b"):
+        reports.finite(value, "timingMs")
+
+
 # ---------------------------------------------------------------------------
 # positive, count and fraction
 # ---------------------------------------------------------------------------

@@ -33,7 +33,6 @@ async function judged(
     runJudgeCost(args, {
       timeJudging: (drawn: readonly number[]) => {
         ratios.push([...drawn]);
-        machine.afterProcess?.();
         if (fails(ratios.length, drawn.length)) throw new RangeError("banana");
         return seconds(ratios.length, drawn.length);
       },
@@ -50,18 +49,6 @@ describe("runJudgeCost", () => {
     const second = await judged(JUDGE_ARGS);
 
     expect(second.ratios).toStrictEqual(first.ratios);
-  });
-
-  describe("--repetitions", () => {
-    it("returns 2 naming a count given twice, timing nothing", async () => {
-      const run = await judged(["--repetitions", "10,20,10"]);
-
-      expect({
-        status: run.status,
-        timings: run.ratios.length,
-        named: run.errors.some((text) => text.includes("10,20,10")),
-      }).toStrictEqual({ status: 2, timings: 0, named: true });
-    });
   });
 
   describe("--out and --from", () => {

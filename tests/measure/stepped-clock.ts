@@ -5,29 +5,34 @@ export const STEP_MS = 0.125;
 
 export interface SteppedClock {
   readonly now: () => number;
-  /** Moves the clock on by `ms`, as a call outside the clock does, ending the run of reads. */
-  readonly advance: (ms: number) => void;
+  /**
+   * Moves the clock on by `ms`, as a call outside the clock does, ending the run of reads. Returns
+   * the new time.
+   */
+  readonly advance: (ms: number) => number;
 }
 
 /**
  * Builds a scripted clock that starts at 1000 ms: a read that directly follows another read finds
- * it `resolutionMs()` on.
+ * it `resolutionMs(time)` on.
  *
- * @param resolutionMs - How far a read that follows another moves the clock, in milliseconds.
+ * @param resolutionMs - How far a read that follows another moves the clock, in milliseconds, given
+ *   the clock's time before that read.
  * @returns The clock's read and its advance.
  */
-export function steppedClock(resolutionMs: () => number = () => STEP_MS): SteppedClock {
+export function steppedClock(resolutionMs: (time: number) => number = () => STEP_MS): SteppedClock {
   let time = 1000;
   let followsRead = false;
   return {
     now: () => {
-      if (followsRead) time += resolutionMs();
+      if (followsRead) time += resolutionMs(time);
       followsRead = true;
       return time;
     },
     advance: (ms) => {
       followsRead = false;
       time += ms;
+      return time;
     },
   };
 }
@@ -45,10 +50,10 @@ export interface Spiked {
 }
 
 /**
- * The shared-state body of the skewed run: 340 resolutions a call. Against
- * {@link SKEWED_SHARED_STATE_READ}, the medians are 1.7 apart and the means under 1.42.
+ * The shared-state body of the skewed run: 290 resolutions a call. Against
+ * {@link SKEWED_SHARED_STATE_READ}, the medians are 1.45 apart and the means under 1.42.
  */
-export const SKEWED_SHARED_STATE_BODY: Spiked = { steps: 340, every: 1, extra: 0 };
+export const SKEWED_SHARED_STATE_BODY: Spiked = { steps: 290, every: 1, extra: 0 };
 
 /** The empty body's reads of the skewed shared-state run: 200 resolutions, 300 more every fifth read. */
 export const SKEWED_SHARED_STATE_READ: Spiked = { steps: 200, every: 5, extra: 300 };

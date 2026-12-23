@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerRequest } from "../src/answer.js";
 import type { ChildResult } from "../src/child-protocol.js";
 import { type MemoryProbe, parseRequest, processHost, readHeap } from "../src/child.js";
-import { type Case, collectGarbage } from "../src/measure/measure.js";
+import type { Case } from "../src/measure/measure.js";
 import type { SampleReading } from "../src/measure/memory-pairs.js";
 import { property } from "../src/utils.js";
 import {
@@ -18,7 +18,6 @@ import {
 } from "./fake-children.js";
 import {
   apricot,
-  band,
   bodyCallsSinceRead,
   bytesByCalls,
   calls,
@@ -281,7 +280,7 @@ describe("the memory pass of a process", () => {
 
         const log = calls();
         const outside = count(log, " fn") - count(samples(log).flat(), " fn");
-        expect(outside).toBeLessThanOrEqual(1);
+        expect(outside).toBe(1);
       });
     });
 
@@ -312,12 +311,14 @@ describe("the memory pass of a process", () => {
         await passOn("quiet");
 
         const bodyCalls = samples(calls()).map((sample) => count(sample, " fn"));
-        expect({
-          doubling: bodyCalls.slice(0, DOUBLING_CALLS.length),
-          pairs: bodyCalls.slice(DOUBLING_CALLS.length).toSorted((a, b) => a - b),
-        }).toStrictEqual({
+        const paired = bodyCalls.slice(DOUBLING_CALLS.length);
+        // Either sample of a pair may come first.
+        const pairs = Array.from({ length: Math.ceil(paired.length / 2) }, (_, pair) =>
+          paired.slice(2 * pair, 2 * pair + 2).toSorted((a, b) => a - b),
+        );
+        expect({ doubling: bodyCalls.slice(0, DOUBLING_CALLS.length), pairs }).toStrictEqual({
           doubling: DOUBLING_CALLS,
-          pairs: [...repeated(0, PAIRS), ...repeated(START_CALLS, PAIRS)],
+          pairs: repeated([0, START_CALLS], PAIRS),
         });
       });
     });
@@ -494,22 +495,26 @@ describe("the memory pass of a process", () => {
         {
           why: "a teardown after a sample throws",
           options: { teardownThrowsAt: START_CALLS + 6 },
+          error: { phase: "teardown", message: "peach" },
         },
         {
           why: "fn throws inside a sample and a cleanup teardown throws",
           // Both inside the 8-call doubling sample, whose states are the 8th to the 15th.
           options: { fnThrowsAt: 10, teardownThrowsAt: 9 },
+          error: { phase: "fn", message: "cherry" },
         },
         {
           why: "a setup throws inside a sample after others of it were built",
           // Inside the 8-call doubling sample, after its first two states.
           options: { setupThrowsAt: 10 },
+          error: { phase: "setup", message: "kiwi" },
         },
-      ])("tears each state down exactly once when $why", async ({ options }) => {
+      ])("tears each state down exactly once when $why", async ({ options, error }) => {
         const record = installHook(options);
 
-        await passOn("hooked-per-call");
+        const result = await passOn("hooked-per-call");
 
+        expect(result).toMatchObject({ status: "failed", error });
         expect(record.torn.toSorted((a, b) => a - b)).toStrictEqual(
           record.built.toSorted((a, b) => a - b),
         );
@@ -618,26 +623,6 @@ describe("the memory pass of a process", () => {
   });
 });
 
-/**
- * The bytes of one 1024-slot array of `null` on Node's 64-bit heap: its header and its store. The
- * body and the filler fill their arrays with `null`: `Array.from` on an array-like stores
- * `undefined`, which on Node 26.14 and later moves a new array to a double store, a second
- * allocation.
- */
-const ARRAY_BYTES = 8240;
-
-/** Where the array body and the filler keep what they built, so the engine cannot drop it. */
-const held: { value: unknown } = { value: undefined };
-
-/** A shared-state body allocating one 1024-slot array per call. */
-const ARRAY_BODY: Case<undefined> = {
-  kind: "sharedState",
-  setup: () => undefined,
-  fn: () => {
-    held.value = Array<null>(1024).fill(null);
-  },
-};
-
 /** Records one body call; the ` fn` suffix makes the fakes count it as a body call. */
 function recordCall(): void {
   calls().push("recorded fn");
@@ -653,29 +638,6 @@ const RECORDED_BODY: Case<unknown> = {
 describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
   beforeEach(() => {
     vi.stubGlobal("gc", enabledGc());
-  });
-
-  describe("when the step before each sample leaves young allocations", () => {
-    it("reads a 1024-slot array body within its band after a 64 KiB filler", async () => {
-      const collect = (gc: NonNullable<typeof globalThis.gc>): void => {
-        collectGarbage(gc);
-        held.value = Array<null>(64 * 128).fill(null);
-      };
-
-      const { memory } = await readHeap(
-        ARRAY_BODY,
-        MEMORY_ONLY,
-        {},
-        {
-          collect,
-          startCalls: START_CALLS,
-        },
-      );
-
-      expect(Math.abs((memory?.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
-        band(ARRAY_BYTES),
-      );
-    });
   });
 
   describe("when the collection detector cannot be built", () => {

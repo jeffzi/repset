@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -7,8 +8,15 @@ from typing import Protocol
 import pytest
 
 type ProcessRow = tuple[int | None, int | None, float]
-type ContenderResult = Callable[[str, str | None, list[ProcessRow]], dict[str, object]]
 type ReportFile = Callable[[list[dict[str, object]]], Path]
+
+
+class ContenderResult(Protocol):
+    """Builds a result of `body` on `runtime`, one measurement per (repetition, order, median); a `side` of None marks a plain case."""
+
+    def __call__(
+        self, body: str, side: str | None, processes: list[ProcessRow], *, runtime: str = ...
+    ) -> dict[str, object]: ...
 
 
 class NamedReportFile(Protocol):
@@ -46,22 +54,42 @@ def result_of(
 OK: dict[str, object] = {"status": "ok", "error": None}
 
 
+def _contender_result(
+    body: str, side: str | None, processes: list[ProcessRow], *, runtime: str = "node"
+) -> dict[str, object]:
+    """A result of `body` on `runtime`, one measurement per (repetition, order, median)."""
+    measurements: list[dict[str, object]] = [
+        {
+            "repetition": repetition,
+            "orderInRepetition": order,
+            "time": {"stats": {"median": median}},
+        }
+        for repetition, order, median in processes
+    ]
+    return result_of(body, measurements, contender=side, runtime=runtime)
+
+
 @pytest.fixture
 def contender_result() -> ContenderResult:
-    """Builds a result of `body` on Node, one measurement per (repetition, order, median); None marks a plain case."""
+    """Builds a result of one contender's processes, or of a plain case's."""
+    return _contender_result
 
-    def build(body: str, side: str | None, processes: list[ProcessRow]) -> dict[str, object]:
-        measurements: list[dict[str, object]] = [
-            {
-                "repetition": repetition,
-                "orderInRepetition": order,
-                "time": {"stats": {"median": median}},
-            }
-            for repetition, order, median in processes
-        ]
-        return result_of(body, measurements, contender=side)
 
-    return build
+def aa_results(
+    body: str, log_ratios: list[float], *, runtime: str = "node"
+) -> list[dict[str, object]]:
+    """The two results of an A/A body whose repetitions read `log_ratios` as ln(b / a), a reading 1."""
+    return [
+        _contender_result(
+            body, "a", [(index + 1, 1, 1.0) for index in range(len(log_ratios))], runtime=runtime
+        ),
+        _contender_result(
+            body,
+            "b",
+            [(index + 1, 2, math.exp(ratio)) for index, ratio in enumerate(log_ratios)],
+            runtime=runtime,
+        ),
+    ]
 
 
 @pytest.fixture

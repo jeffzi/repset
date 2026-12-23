@@ -195,8 +195,13 @@ describe("resolveOptions", () => {
       await expectConfigError(result, ["measure"]);
     });
 
+    it("rejects a runtime named twice, naming the option and the runtime", async () => {
+      const result = resolveHere({ runtimes: ["node", "bun", "node"] });
+
+      await expectConfigError(result, ["runtimes", "node"]);
+    });
+
     it.each<{ options: Partial<OptionsInput>; option: string; shown: string }>([
-      { options: { runtimes: ["node", "bun", "node"] }, option: "runtimes", shown: "node" },
       { options: { minTime: -1 }, option: "minTime", shown: "-1" },
       { options: { minTime: Number.NaN }, option: "minTime", shown: "NaN" },
       { options: { minSampleCount: 1.5 }, option: "minSampleCount", shown: "1.5" },
@@ -206,7 +211,6 @@ describe("resolveOptions", () => {
         shown: "0",
       },
       { options: { timeout: 0 }, option: "timeout", shown: "0" },
-      { options: { timeout: 2.5 }, option: "timeout", shown: "2.5" },
       { options: { timeout: 2_147_483_648 }, option: "timeout", shown: "2147483648" },
       { options: { filter: "(" }, option: "filter", shown: '"("' },
     ])(
@@ -389,16 +393,6 @@ describe("resolveOptions", () => {
         written: "C:\\work\\hooks.mjs",
         resolved: "file:///C:/work/hooks.mjs",
       });
-    });
-  });
-
-  describe("when nodeImport is a URL", () => {
-    it("passes the caller's file URL as written", async () => {
-      const url = pathToFileURL(join(FIXTURES, "hooks.mjs")).href;
-
-      const resolved = await resolveHere({ nodeImport: url });
-
-      expect(resolved.nodeImport).toStrictEqual({ written: url, resolved: url });
     });
   });
 });

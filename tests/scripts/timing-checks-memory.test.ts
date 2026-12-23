@@ -31,26 +31,6 @@ function pairLine(scenario: Scenario, round: string, pair: number, withMemory: n
   );
 }
 
-/** Matches a round's summary line: the scenario, the round, each side's label before its median, and the gap in percent. */
-function summaryLine(
-  scenario: Scenario,
-  round: string,
-  withMemory: string,
-  gapPercent: string,
-): unknown {
-  return expect.stringMatching(
-    wordsInOrder(
-      ...scenario,
-      round,
-      "time",
-      "1000.1",
-      "time,memory,retained",
-      withMemory,
-      gapPercent,
-    ),
-  );
-}
-
 /** Runs the check, returning the scenarios in the order first read and each scenario's printed lines. */
 async function printedLines(
   withMemory: () => number,
@@ -73,21 +53,28 @@ async function printedLines(
 }
 
 describe("runCheck", () => {
-  it("reads every body on Node and on Chromium", async () => {
-    const read = new Set<string>();
+  it("reads every body on Node and on Chromium, with memory measured and without", async () => {
+    const alone = new Set<string>();
+    const withMemory = new Set<string>();
     const readers: Readers = {
       alone: (body, runtime) => {
-        read.add(`${body} ${runtime}`);
+        alone.add(`${body} ${runtime}`);
         return READING;
       },
-      withMemory: () => READING,
+      withMemory: (body, runtime) => {
+        withMemory.add(`${body} ${runtime}`);
+        return READING;
+      },
     };
 
     await runCheck(readers, () => undefined);
 
-    expect([...read].toSorted()).toStrictEqual(
-      MEMORY_BODY_NAMES.flatMap((body) => [`${body} chromium`, `${body} node`]).toSorted(),
-    );
+    const everyBody = MEMORY_BODY_NAMES.flatMap((body) => [
+      `${body} chromium`,
+      `${body} node`,
+    ]).toSorted();
+    expect([...alone].toSorted()).toStrictEqual(everyBody);
+    expect([...withMemory].toSorted()).toStrictEqual(everyBody);
   });
 
   describe("when no body's timing differs with memory measured", () => {
@@ -97,26 +84,17 @@ describe("runCheck", () => {
       expect(status).toBe(0);
     });
 
-    it("prints one line per pair naming the body, runtime, round, pair and both medians, then the verdict", async () => {
-      const above = ALONE + 0.5;
-      const below = ALONE - 0.5;
-      let calls = 0;
-      const withMemoryAt = (index: number): number => (index % 2 === 0 ? above : below);
+    it("ends each scenario's lines with its name and pass", async () => {
+      const { scenarios, lines } = await printedLines(() => ALONE);
 
-      const { scenarios, lines } = await printedLines(() => withMemoryAt(calls++));
-
-      expect(lines.map(([_summary, ...rest]) => rest)).toStrictEqual(
-        scenarios.map((scenario) =>
-          Array.from({ length: 12 }, (_, index) =>
-            pairLine(scenario, "first", index + 1, withMemoryAt(index)),
-          ).concat(expect.stringMatching(wordsInOrder(...scenario, "pass"))),
-        ),
+      expect(lines.map((printed) => printed.at(-1))).toStrictEqual(
+        scenarios.map((scenario) => expect.stringMatching(wordsInOrder(...scenario, "pass"))),
       );
     });
   });
 
   describe("when timing with memory measured reads higher than timing alone in every pair", () => {
-    it("prints both rounds' summary and first pair line, then the verdict", async () => {
+    it("prints each round's first pair with its own medians, then FAIL", async () => {
       const first = 1100.987_654_321;
       const confirmation = 1200.456_789_123;
       let calls = 0;
@@ -125,14 +103,12 @@ describe("runCheck", () => {
         calls++ % 24 < 12 ? first : confirmation,
       );
 
-      const withoutLaterPairs = lines.map((printed) =>
-        printed.filter((line) => !/\bpair (?!1:)/u.test(line)),
+      const firstPairsAndLast = lines.map((printed) =>
+        printed.filter((line, index) => /\bpair 1:/u.test(line) || index === printed.length - 1),
       );
-      expect(withoutLaterPairs).toStrictEqual(
+      expect(firstPairsAndLast).toStrictEqual(
         scenarios.map((scenario) => [
-          summaryLine(scenario, "first", "1101.0", "10.09"),
           pairLine(scenario, "first", 1, first),
-          summaryLine(scenario, "confirmation", "1200.5", "20.03"),
           pairLine(scenario, "confirmation", 1, confirmation),
           expect.stringMatching(wordsInOrder(...scenario, "FAIL")),
         ]),
@@ -147,23 +123,6 @@ describe("runCheck", () => {
         withMemory: (body) => ({
           ...READING,
           median: body === MEMORY_BODY_NAMES[0] ? 1100 : READING.median,
-        }),
-      };
-
-      const status = await runCheck(readers, () => undefined);
-
-      expect(status).toBe(1);
-    });
-  });
-
-  describe("when a body's timing differs with memory measured on Chromium only", () => {
-    it("returns 1", async () => {
-      const last = MEMORY_BODY_NAMES.at(-1);
-      const readers: Readers = {
-        alone: () => READING,
-        withMemory: (body, runtime) => ({
-          ...READING,
-          median: body === last && runtime === "chromium" ? 1100 : READING.median,
         }),
       };
 

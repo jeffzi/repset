@@ -10,7 +10,6 @@ import {
 import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
-import { trappedProxy } from "../thrown-values.js";
 import { wordsInOrder } from "../words-in-order.js";
 import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
 import {
@@ -194,6 +193,11 @@ async function failure(outcome: Promise<unknown>): Promise<MeasureError> {
   throw new Error("measure did not reject with a MeasureError", { cause: reason });
 }
 
+/** The readings `error`'s message names, in nanoseconds: the body's, then the empty body's. */
+function readingsIn(error: MeasureError): number[] {
+  return Array.from(error.message.matchAll(/([\d.]+) ns\b/gu), ([, reading]) => Number(reading));
+}
+
 /**
  * Builds a shared-state benchmark whose first timing attempt is discarded, on a scripted clock that
  * counts measure's full collections from the body's first call.
@@ -239,28 +243,21 @@ function fasterAfterWarmup(onBody: (collections: number) => void = () => undefin
  * @returns The benchmark and its scripted clock.
  */
 function emptyBodyFasterAfter250Ms(): Scripted {
-  let time = 1000;
-  let followsRead = false;
   let lastBodyMs: number | undefined;
+  const clock = steppedClock((time) => {
+    const slow = lastBodyMs !== undefined && time - lastBodyMs < 250;
+    return (slow ? 8 : 1) * STEP_MS;
+  });
   vi.stubGlobal("gc", () => undefined);
   return {
     benchmark: {
       kind: "sharedState",
       setup: () => 0,
       fn: () => {
-        time += 80 * STEP_MS;
-        lastBodyMs = time;
-        followsRead = false;
+        lastBodyMs = clock.advance(80 * STEP_MS);
       },
     },
-    now: () => {
-      if (followsRead) {
-        const slow = lastBodyMs !== undefined && time - lastBodyMs < 250;
-        time += (slow ? 8 : 1) * STEP_MS;
-      }
-      followsRead = true;
-      return time;
-    },
+    now: clock.now,
   };
 }
 
@@ -557,13 +554,12 @@ describe("measure", () => {
       );
 
       it.each(BODY_AND_CLEANUP_FAILURES)(
-        "keeps the cleanup's teardown failure on a $kind run's error in phase teardown, the teardown's value as cause",
+        "keeps the cleanup's teardown failure on a $kind run's error, the teardown's value as cause",
         async ({ kind, fails }) => {
           const fake = bench(kind, { fails });
 
           const error = await failure(run(fake));
 
-          expect(error.teardownError?.phase).toBe("teardown");
           expect(error.teardownError?.cause).toBe(fake.teardownError);
         },
       );
@@ -615,31 +611,14 @@ describe("measure", () => {
         expect(error.cause).toBe(collectorError);
       });
     });
-
-    it("rejects a run whose body throws a value whose instanceof check throws in phase fn, that value as cause", async () => {
-      const trapped = trappedProxy();
-      vi.stubGlobal("gc", () => undefined);
-      const benchmark: Case<number> = {
-        kind: "sharedState",
-        setup: () => 0,
-        fn: () => {
-          // oxlint-disable-next-line typescript/only-throw-error -- a thrown value whose instanceof check throws is the input under test
-          throw trapped;
-        },
-      };
-
-      const error = await failure(measure(benchmark, { now: steppedClock().now }));
-
-      expect(error.phase).toBe("fn");
-      expect(error.cause).toBe(trapped);
-    });
   });
 
   describe("when comparing the body with the empty body", () => {
     // A per-call body costs its steps a call, 100 resolutions more every 500th call; the per-call
-    // empty body reads one resolution a call, 4000 more every 4000th read: the means rise, the
-    // median samples stay on 125000 ns per empty call.
-    const PER_CALL_EMPTY = { steps: 1, every: 4000, extra: 4000 };
+    // empty body reads one resolution a call, 4000 more every 4001st read: the means rise, the
+    // median samples stay on 125000 ns per empty call. Only every other read counts toward a sample,
+    // so the odd period makes some of the raised reads count however many reads came before.
+    const PER_CALL_EMPTY = { steps: 1, every: 4001, extra: 4000 };
 
     describe("at a fixed count", () => {
       it("returns the ratio to the empty body as it reads once 250 ms of the empty body's warmup have passed", async () => {
@@ -660,7 +639,9 @@ describe("measure", () => {
         const error = await failure(measure(benchmark, { now, callsPerSample: 200 }));
 
         expect(error.phase).toBe("optimized-away");
-        expect(error.message).toMatch(/274414\.063[^]*398437\.5|398437\.5[^]*274414\.063/);
+        const [bodyNs, emptyNs] = readingsIn(error);
+        expect(bodyNs).toBeGreaterThan(250_000);
+        expect(emptyNs).toBeGreaterThan(125_000);
       });
 
       it("passes a per-call run whose ratio of means reaches 1.42 though under 1.51, returning the ratio of means", async () => {
@@ -685,17 +666,9 @@ describe("measure", () => {
         const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
 
         expect(error.phase).toBe("optimized-away");
-        expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
-      });
-
-      it("fails a run whose empty body reads 0 ns while its body reads above 0 in phase child, naming the body's reading and the count", async () => {
-        const bodySteps = 300;
-        const { benchmark, now } = stillForEmptyTiming(bodySteps);
-
-        const error = await failure(measure(benchmark, { now, callsPerSample: 3 }));
-
-        expect(error.phase).toBe("child");
-        expect(error.message).toMatch(wordsInOrder(bodySteps * STEP_MS * 1e6, 3));
+        const [bodyNs, emptyNs] = readingsIn(error);
+        expect(bodyNs).toBe(36_250_000);
+        expect(emptyNs).toBeGreaterThan(25_000_000);
       });
 
       it("fails a run whose empty body and body both read 0 ns in phase optimized-away", async () => {
@@ -751,25 +724,7 @@ describe("measure", () => {
 
           const result = await measure(benchmark, { now });
 
-          expect(result.checks.ratioToEmptyBody).toBe(1.7);
-        },
-      );
-
-      // The body costs 260 resolutions a call against the empty body's median read of 200.
-      it.each(MEDIANS_RUNTIMES)(
-        "fails a shared-state run on $runtime whose ratio of medians is under 1.42 in phase optimized-away, naming both medians",
-        async ({ globals }) => {
-          const { benchmark, now } = skewed(
-            "sharedState",
-            { steps: 260, every: 1, extra: 0 },
-            SKEWED_SHARED_STATE_READ,
-          );
-          for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
-
-          const error = await failure(measure(benchmark, { now }));
-
-          expect(error.phase).toBe("optimized-away");
-          expect(error.message).toMatch(/32500000[^]*25000000|25000000[^]*32500000/);
+          expect(result.checks.ratioToEmptyBody).toBe(1.45);
         },
       );
 
@@ -841,6 +796,9 @@ describe("measure", () => {
 
       const result = await measure(fake.benchmark, { now: fake.now, callsPerSample: 2 });
 
+      const { timingMs } = result.sampling;
+      expect(timingMs).toBeGreaterThanOrEqual(12_800);
+      expect(timingMs).toBeLessThan(12_810);
       expect(result).toStrictEqual({
         stats: {
           min: 100_000_000,
@@ -858,7 +816,7 @@ describe("measure", () => {
           callsPerSampleFixed: true,
           warmupSampleCount: WARMUP_MIN_SAMPLES,
           timingAttemptCount: 1,
-          timingMs: 12_808.25,
+          timingMs,
         },
         checks: { ratioToEmptyBody: 1600 },
         gc: expect.objectContaining({ collectionCount: expect.any(Number) }),

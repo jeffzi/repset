@@ -194,6 +194,11 @@ export function processesOf<Process extends { round: number }>(
   return processes.filter((process) => process.round === round);
 }
 
+/** The rounds `processes` ran in, each once, in the order they ran. */
+export function roundsRun(processes: readonly { readonly round: number }[]): number[] {
+  return [...new Set(processes.map(({ round }) => round))];
+}
+
 /** Runs `run` on a fresh reading path in a temporary directory named from `prefix`; returns how it ended and the reading it wrote, parsed. */
 export async function builtReading(
   prefix: string,
@@ -216,12 +221,19 @@ export function rewriteFirstKeptLine(
   writeFileSync(file, [JSON.stringify({ ...kept, ...change }), ...rest].join("\n"));
 }
 
+/** Every line of the `.jsonl` file at `path`, each parsed. */
+export function jsonLinesOf(path: string): unknown[] {
+  return readFileSync(path, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line): unknown => JSON.parse(line));
+}
+
 /** Every line kept in the `.jsonl` files directly under `dir`, each parsed. */
 export function keptLinesIn(dir: string): unknown[] {
   return readdirSync(dir)
     .filter((name) => name.endsWith(".jsonl"))
-    .flatMap((name) => readFileSync(join(dir, name), "utf8").trimEnd().split("\n"))
-    .map((line): unknown => JSON.parse(line));
+    .flatMap((name) => jsonLinesOf(join(dir, name)));
 }
 
 /** The line kept in `dir` whose `keys` match `process`'s. */

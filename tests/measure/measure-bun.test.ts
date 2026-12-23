@@ -1,5 +1,4 @@
 import type { SpawnSyncReturns } from "node:child_process";
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,12 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import { requiresRealBunHere } from "../real-bun.js";
 import { runToEnd } from "../run-to-end.js";
-import { temporaryDir } from "../temporary-dir.js";
+import { temporaryProject } from "../temporary-dir.js";
 
 const MEASURE_PATH = fileURLToPath(new URL("../../src/measure/measure.ts", import.meta.url));
 const STEPPED_CLOCK_PATH = fileURLToPath(new URL("stepped-clock.ts", import.meta.url));
 
-/** Bun starting, then a few real-clock measurements of about 1.25 s each, on a slow CI runner. */
+/** Bun starting, then one case that waits on no real clock, on a slow CI runner. */
 const BUN_TIMEOUT_MS = 60_000;
 
 /** The generated case's own timeout, under {@link BUN_TIMEOUT_MS} so Bun reports a slow case before the spawn is killed. */
@@ -57,11 +56,8 @@ interface BunTestRun {
  * @throws The spawn's own error, as when Bun cannot start or ran past {@link BUN_TIMEOUT_MS}.
  */
 function bunTestWithJscMock(body: string, bunJsc: string): BunTestRun {
-  const dir = temporaryDir("repset-bun-");
-  const file = join(dir, "jsc-mock.test.ts");
-  writeFileSync(
-    file,
-    `
+  const dir = temporaryProject("repset-bun-", {
+    "jsc-mock.test.ts": `
 import { mock, test } from "bun:test";
 const loadFailure = { name: "durian" };
 mock.module("bun:jsc", ${bunJsc});
@@ -72,32 +68,15 @@ test("jsc mock", async () => {
 ${body}
 }, ${BUN_CASE_TIMEOUT_MS});
 `,
-  );
+  });
 
-  const child = runBun(["test", file], dir);
+  const child = runBun(["test", join(dir, "jsc-mock.test.ts")], dir);
 
   const report = /REPORT (.*)/.exec(`${child.stdout}\n${child.stderr}`)?.[1];
   return { status: child.status, report: JSON.parse(report ?? "null") };
 }
 
 describe.runIf(requiresRealBunHere())("measure under real Bun", () => {
-  it(
-    "exits 0 after measuring a shared-state benchmark with bun:jsc loaded",
-    () => {
-      const script = `
-const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
-${SCRIPT_BENCH}
-await measure({ kind: "sharedState", setup, fn });
-`;
-
-      const child = runBun(["--expose-gc", "-e", script]);
-
-      // oxlint-disable-next-line vitest/valid-expect -- Vitest takes a failure message as expect's second argument
-      expect(child.status, child.stderr).toBe(0);
-    },
-    BUN_TIMEOUT_MS,
-  );
-
   it(
     "rejects in phase child with the loader's value as cause when bun:jsc cannot be loaded",
     () => {

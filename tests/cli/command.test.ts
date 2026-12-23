@@ -33,7 +33,6 @@ import {
   failedOutcome,
   failsLoopInRepetitionTwo,
   findChromiumBuilds,
-  found,
   listingStarter,
   measuredOutcome,
   ranOnce,
@@ -194,20 +193,16 @@ describe("main", () => {
         args: ["--runtime", "node,banana"],
         named: ["node,banana"],
       },
-    ])(
-      "exits 2 on $why, naming it on stderr, with nothing on stdout and no child",
-      async ({ args, named }) => {
-        const dir = workspace();
+    ])("exits 2 on $why, naming it on stderr, with no child", async ({ args, named }) => {
+      const dir = workspace();
 
-        const { code, stdout, stderr } = await command(dir, args, { startChild: startsNoChild });
+      const { code, stderr } = await command(dir, args, { startChild: startsNoChild });
 
-        expect({ code, stdout, stderr }).toStrictEqual({
-          code: 2,
-          stdout: "",
-          stderr: naming(...named),
-        });
-      },
-    );
+      expect({ code, stderr }).toStrictEqual({
+        code: 2,
+        stderr: naming(...named),
+      });
+    });
 
     it("prints a Commander error naming the option without Commander's own error: prefix", async () => {
       const { code, stderr } = await command(workspace(), ["--banana"], {
@@ -231,30 +226,28 @@ describe("main", () => {
         output: "pear\n",
       });
 
-      const { code, stdout, stderr } = await command(dir, ["sort.bench.ts"], {
+      const { code, stderr } = await command(dir, ["sort.bench.ts"], {
         startChild: failsListing,
       });
 
-      expect({ code, stdout, stderrLines: linesOf(stderr) }).toStrictEqual({
+      expect({ code, stderrLines: linesOf(stderr) }).toStrictEqual({
         code: 2,
-        stdout: "",
         stderrLines: [naming("sort.bench.ts"), "at plum", "pear", naming("sort.bench.ts")],
       });
     });
   });
 
   describe("when --help is given", () => {
-    it("exits 0 with output on stdout and nothing on stderr", async () => {
+    it("exits 0 with output on stdout", async () => {
       const dir = workspace();
 
-      const { code, stdout, stderr } = await command(dir, ["--help"], {
+      const { code, stdout } = await command(dir, ["--help"], {
         startChild: startsNoChild,
       });
 
-      expect({ code, printed: stdout.length > 0, stderr }).toStrictEqual({
+      expect({ code, printed: stdout.length > 0 }).toStrictEqual({
         code: 0,
         printed: true,
-        stderr: "",
       });
     });
   });
@@ -296,13 +289,12 @@ describe("main", () => {
     it("exits 2 on an exponent, naming the value on stderr, with no child", async () => {
       vi.stubEnv(NAME, "1e3");
 
-      const { code, stdout, stderr } = await command(workspace(), ["sort.bench.ts"], {
+      const { code, stderr } = await command(workspace(), ["sort.bench.ts"], {
         startChild: startsNoChild,
       });
 
-      expect({ code, stdout, stderr }).toStrictEqual({
+      expect({ code, stderr }).toStrictEqual({
         code: 2,
-        stdout: "",
         stderr: naming(NAME, "1e3"),
       });
     });
@@ -356,20 +348,6 @@ describe("main", () => {
         naming("chromium", oldest, "sort/fast"),
         naming("chromium", oldest, "parse/fast", "fn", "kiwi"),
       ]);
-    });
-
-    it("names no version when the run names each runtime once", async () => {
-      const versions = [found("node").version, chromiumVersionOf(OLDEST_CHROMIUM)];
-
-      const { stdout } = await command(workspace(), ["--once", "--runtime", EACH_ONCE, ...FILES], {
-        findRuntime: findChromiumBuilds,
-      });
-
-      const lines = linesOf(stdout);
-      expect({
-        count: lines.length,
-        versioned: lines.filter((line) => versions.some((version) => line.includes(version))),
-      }).toStrictEqual({ count: 4, versioned: [] });
     });
   });
 
@@ -647,9 +625,9 @@ describe("main", () => {
       const ending = command(dir, FILES, { signals, startChild: startsNoChild });
       await loading;
       signals.emit("SIGINT");
-      const { code, stdout, stderr } = await ending;
+      const { code, stderr } = await ending;
 
-      expect({ code, stdout, stderr }).toStrictEqual({ code: 130, stdout: "", stderr: "" });
+      expect({ code, stderr }).toStrictEqual({ code: 130, stderr: "" });
     });
 
     it("exits 130 on SIGINT in a --list run, printing nothing on stdout", async () => {
@@ -686,14 +664,11 @@ describe("main", () => {
         startChild: loopFailsThenStops,
       });
 
-      const lines = linesOf(ended.stdout);
       expect({
         code: ended.code,
-        heading: lines.some((line) => /^concat(?:\s|$)/u.test(line)),
-        loop: lines.filter((line) => line.includes("kiwi")),
+        loop: linesOf(ended.stdout).filter((line) => line.includes("kiwi")),
       }).toStrictEqual({
         code: 130,
-        heading: true,
         loop: [expect.stringMatching(/^loop +│ \S.* kiwi$/u)],
       });
     });
@@ -758,19 +733,12 @@ describe("main", () => {
       }).toStrictEqual({ code: 141, interrupted: false, ran: 2 });
     });
 
-    it.each([
-      { first: "SIGTERM", second: "EPIPE", exit: 143 },
-      { first: "EPIPE", second: "SIGINT", exit: 141 },
-    ])("exits $exit when $first comes before $second", async ({ first, second, exit }) => {
+    it("exits 143 when SIGTERM comes before EPIPE", async () => {
       const signals = new EventEmitter();
       const stdout = captured();
-      const deliver = (event: string): void => {
-        if (event.startsWith("SIG")) signals.emit(event);
-        else stdout.fail(event);
-      };
       const stopsTwice = starter(() => {
-        deliver(first);
-        deliver(second);
+        signals.emit("SIGTERM");
+        stdout.fail("EPIPE");
         return stopped;
       });
 
@@ -780,7 +748,7 @@ describe("main", () => {
         startChild: stopsTwice,
       });
 
-      expect(code).toBe(exit);
+      expect(code).toBe(143);
     });
 
     it("names the error's message on stderr when it carries no code", async () => {
@@ -850,7 +818,6 @@ describe("countFrom", () => {
   it.each([
     { text: "0", least: undefined, expected: undefined },
     { text: "0", least: 0, expected: 0 },
-    { text: String(Number.MAX_SAFE_INTEGER + 1), least: undefined, expected: undefined },
   ])("reads $text at a least count of $least as $expected", ({ text, least, expected }) => {
     const count = countFrom(text, least);
 

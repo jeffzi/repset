@@ -173,9 +173,9 @@ describe("startEach", () => {
     });
 
     it("forms no contest", async () => {
-      const { contests } = await scheduleJoinAlone();
+      const { total, contests } = await scheduleJoinAlone();
 
-      expect(contests).toBe(0);
+      expect({ total, contests }).toStrictEqual({ total: 2, contests: 0 });
     });
   });
 
@@ -235,7 +235,7 @@ describe("startEach", () => {
     it("hands its failure to no onDebugFailure while debug is off", async () => {
       const failures: unknown[] = [];
 
-      await schedule([JOIN, LOOP, PLUS], {
+      const { started } = await schedule([JOIN, LOOP, PLUS], {
         input: {
           contestRepetitionCount: 4,
           debug: false,
@@ -244,7 +244,10 @@ describe("startEach", () => {
         answer: failsLoopInRepetitionTwo(),
       });
 
-      expect(failures).toStrictEqual([]);
+      expect({ loop: startsOf(started, "concat/loop"), failures }).toStrictEqual({
+        loop: 2,
+        failures: [],
+      });
     });
   });
 });

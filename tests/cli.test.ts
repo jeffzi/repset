@@ -5,10 +5,13 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
 import { fixturePath, ROOT } from "./fixture-path.js";
 import { CLI_ENTRY, type Ended, runCli, runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { escapedPattern } from "./words-in-order.js";
+
+const NEXT_NODE_MAJOR = `${SUPPORTED_VERSIONS.node.newestMajor + 1}.0.0`;
 
 /** The flags that import the cli fixture `name` before the entry. */
 function importing(name: string): string[] {
@@ -113,7 +116,7 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the runtime that starts it is a newer major", () => {
     it("runs a command that measures nothing", () => {
-      const ended = cli({ node: "27.0.0" });
+      const ended = cli({ node: NEXT_NODE_MAJOR });
 
       expect({ code: ended.code, stdout: ended.stdout }).toStrictEqual({
         code: 0,

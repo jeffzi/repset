@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,7 +9,7 @@ import {
 import type { FetchJson } from "../../scripts/chromium-versions.js";
 import { chromiumListJson } from "../chromium-versions.js";
 import { span } from "../span.js";
-import { temporaryProject } from "../temporary-dir.js";
+import { temporaryProject, textAt } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const TODAY = new Date("2026-12-12T12:00:00Z");
@@ -95,14 +92,9 @@ function project(shell = "160.0.8195.19"): string {
   });
 }
 
-/** The text of `src/chromium-versions.json` under `root`. */
-function listTextIn(root: string): string {
-  return readFileSync(join(root, LIST), "utf8");
-}
-
 /** The parsed `src/chromium-versions.json` under `root`. */
 function listIn(root: string): unknown {
-  return JSON.parse(listTextIn(root));
+  return JSON.parse(textAt(root, LIST));
 }
 
 /** The entries a list of every milestone from `first` through `last` holds, whatever their builds. */
@@ -158,7 +150,7 @@ describe("updateChromiumVersions", () => {
       const updating = updateChromiumVersions({ root, today: TODAY, fetchJson: fetching() });
 
       await expect(updating).rejects.toThrow(wordsInOrder(142, 143));
-      expect(listTextIn(root)).toBe(CURRENT_LIST);
+      expect(textAt(root, LIST)).toBe(CURRENT_LIST);
     });
   });
 
@@ -255,7 +247,7 @@ describe("updateChromiumVersions", () => {
         });
 
         await expect(updating).rejects.toThrow(named);
-        expect(listTextIn(root)).toBe(CURRENT_LIST);
+        expect(textAt(root, LIST)).toBe(CURRENT_LIST);
       },
     );
   });

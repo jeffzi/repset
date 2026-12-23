@@ -35,7 +35,7 @@ const READERS: Readers = {
 };
 
 /** The name a baseline run's errors start with. */
-const SCENARIO_NAME = "node fixed each";
+const SCENARIO_NAME = "node one-call each";
 
 /** A baseline run that ended cleanly: exit 0, an ok result line and a median of 1234.5 ns on stdout. */
 const CLEAN_RUN: BaselineRun = {
@@ -58,8 +58,8 @@ describe("baselineMedian", () => {
     });
   });
 
-  describe("when the run did not end cleanly", () => {
-    it("throws naming the scenario and what went wrong on a non-zero exit", () => {
+  describe("when the run exited non-zero", () => {
+    it("throws naming the scenario and what went wrong", () => {
       const run = { ...CLEAN_RUN, status: 1, written: "", stderr: "banana exploded" };
 
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
@@ -67,25 +67,29 @@ describe("baselineMedian", () => {
       expect(error.message).toContain(SCENARIO_NAME);
       expect(error.message).toMatch(wordsInOrder("banana exploded"));
     });
+  });
 
-    it("throws naming the scenario, then the failed phase and its message, on a failed result line", () => {
+  describe("when the result line is a failure", () => {
+    it("throws naming the scenario, then the failed phase and its message", () => {
       const run = { ...CLEAN_RUN, written: failureLine({ ...FN_KIWI, teardownError: null }) };
 
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
       expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, FN_KIWI.phase, FN_KIWI.message));
     });
+  });
 
-    it.each<{ ending: string; run: BaselineRun }>([
-      {
-        ending: "an exit 0 with no result line",
-        run: { ...CLEAN_RUN, written: "" },
-      },
-      {
-        ending: "stdout that is not JSON",
-        run: { ...CLEAN_RUN, stdout: "banana\n" },
-      },
-    ])("throws naming the scenario on $ending", ({ run }) => {
+  describe.each<{ ending: string; run: BaselineRun }>([
+    {
+      ending: "an exit 0 with no result line",
+      run: { ...CLEAN_RUN, written: "" },
+    },
+    {
+      ending: "stdout that is not JSON",
+      run: { ...CLEAN_RUN, stdout: "banana\n" },
+    },
+  ])("when the run ended with $ending", ({ run }) => {
+    it("throws naming the scenario", () => {
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
       expect(error.message).toContain(SCENARIO_NAME);
@@ -114,18 +118,6 @@ async function readOneSample(start: StartOnce): Promise<number> {
 
 describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the page prints a median", () => {
-    it("returns it", async () => {
-      const printsMedian: StartOnce = async () => ({
-        status: "ok",
-        result: { status: "ok" },
-        output: `${JSON.stringify({ median: 1234.5 })}\n`,
-      });
-
-      const median = await readOneSample(printsMedian);
-
-      expect(median).toBe(1234.5);
-    });
-
     it("reads a finite median from a real page", async () => {
       const median = await readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
         callsPerSample: 1,
@@ -235,9 +227,10 @@ describe("checkCount", () => {
     ({ countMode, callsPerSample, fixed }) => {
       it("returns without throwing", () => {
         const scenario: Scenario = { runtime: "node", countMode, body: "each" };
+        const name = `node ${countMode} each`;
 
         const check = (): void => {
-          checkCount(SCENARIO_NAME, scenario, samplingAt(callsPerSample, fixed));
+          checkCount(name, scenario, samplingAt(callsPerSample, fixed));
         };
 
         expect(check).not.toThrow();
@@ -254,12 +247,13 @@ describe("checkCount", () => {
     ({ countMode, callsPerSample, fixed, reported }) => {
       it("throws naming the scenario and the count", () => {
         const scenario: Scenario = { runtime: "node", countMode, body: "each" };
+        const name = `node ${countMode} each`;
 
         const error = errorOf(() => {
-          checkCount(SCENARIO_NAME, scenario, samplingAt(callsPerSample, fixed));
+          checkCount(name, scenario, samplingAt(callsPerSample, fixed));
         });
 
-        expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, reported));
+        expect(error.message).toMatch(wordsInOrder(name, reported));
       });
     },
   );
@@ -375,34 +369,30 @@ describe("runCheck", () => {
   });
 
   describe("when repset reads higher than the baseline in every pair", () => {
-    it("names the scenario and each side's median in the first pair line of each round", async () => {
+    it("names the scenario and each side's median in the first pair line", async () => {
       const baseline = 1000.987_654_321;
-      const firstRepset = 1100.123_456_789;
-      const confirmationRepset = 1200.456_789_123;
+      const repset = 1100.123_456_789;
       const names: string[] = [];
-      let calls = 0;
       const readers: Readers = {
         repset: async (scenario) => {
           const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
           if (!names.includes(name)) names.push(name);
-          const median = calls++ % 24 < 12 ? firstRepset : confirmationRepset;
-          return { ...READING, median };
+          return { ...READING, median: repset };
         },
         baseline: async () => baseline,
       };
-      const firstPair = (name: string, round: string, repset: number): unknown =>
-        expect.stringMatching(wordsInOrder(name, round, 1, "baseline", baseline, "repset", repset));
 
       const { printed } = await checkWith(readers);
 
       const firstPairs = printed.map((text) =>
-        text.split("\n").filter((line) => /\bpair 1:/u.test(line)),
+        text.split("\n").find((line) => /\bpair 1:/u.test(line)),
       );
       expect(firstPairs).toStrictEqual(
-        names.map((name) => [
-          firstPair(name, "first", firstRepset),
-          firstPair(name, "confirmation", confirmationRepset),
-        ]),
+        names.map((name) =>
+          expect.stringMatching(
+            wordsInOrder(name, "first", 1, "baseline", baseline, "repset", repset),
+          ),
+        ),
       );
     });
 

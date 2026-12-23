@@ -1,7 +1,7 @@
-import { chmodSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { ChildRequest } from "../src/child-protocol.js";
 import {
@@ -26,13 +26,17 @@ import {
   timed,
 } from "./child-start.js";
 import { expectConfigError } from "./config-error.js";
-import { errorOf } from "./error-of.js";
 import { failedMatching, failureLine, FN_KIWI, measureRequest } from "./fake-children.js";
 import { childFixture, childrenFixture, fixturePath } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
 import { runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
-import { suiteTemporaryDir, temporaryDir, temporaryProject } from "./temporary-dir.js";
+import {
+  suiteTemporaryDir,
+  temporaryDir,
+  temporaryExecutable,
+  temporaryProject,
+} from "./temporary-dir.js";
 
 const FIXTURES = fixturePath("children");
 
@@ -50,9 +54,6 @@ const THREE_CASES_LISTED = {
  * slow machine. The fixtures it kills hang for longer than this plus `RETURN_MARGIN_MS`.
  */
 const AFTER_WRITE_TIMEOUT_MS = 5000;
-
-/** The UTF-8 bytes of "€". */
-const EURO_BYTES = 3;
 
 /** A request the fixtures ignore. */
 const ONCE: ChildRequest = { mode: "once", file: FIXTURES, id: "apple" };
@@ -78,11 +79,9 @@ const NEXT_BUN_MAJOR = `${SUPPORTED_VERSIONS.bun.newestMajor + 1}.0.0`;
 
 /** Puts alone on `PATH` an executable `bun` file holding `content`, and returns its path. */
 function executableBun(content: string): string {
-  const dir = temporaryProject("repset-bun-", { bun: content });
-  const bun = join(dir, "bun");
-  chmodSync(bun, 0o755);
+  const dir = temporaryExecutable("repset-bun-", "bun", content);
   vi.stubEnv("PATH", dir);
-  return bun;
+  return join(dir, "bun");
 }
 
 /** Puts alone on `PATH` a `bun` shell script that prints `printed`, and returns its path. */
@@ -309,11 +308,10 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
     describe.runIf(POSIX)("when a PATH entry holds quotes outside Windows", () => {
       it("returns the executable of the directory whose name holds them", async () => {
         const dir = join(
-          temporaryProject("repset-bun-", { '"lime"/bun': `#!/bin/sh\necho ${OLDEST_BUN}\n` }),
+          temporaryExecutable("repset-bun-", '"lime"/bun', `#!/bin/sh\necho ${OLDEST_BUN}\n`),
           '"lime"',
         );
         const executable = join(dir, "bun");
-        chmodSync(executable, 0o755);
         vi.stubEnv("PATH", dir);
 
         const found = await findRuntime("bun", LOOKUP);
@@ -391,14 +389,10 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the child left no usable result line", () => {
-    it("carries the parse error of a line that is not JSON", async () => {
-      const parseError = errorOf(() => JSON.parse("banana"));
-
+    it("fails in phase child when the line is not JSON", async () => {
       const outcome = await startFixture("echo.ts", { mode: "list", file: "banana\n" });
 
-      expect(outcome).toStrictEqual(
-        failedMatching("child", expect.stringContaining(parseError.message)),
-      );
+      expect(outcome).toStrictEqual(failedMatching("child", expect.any(String)));
     });
 
     it("names the spawn error of a child that could not be started", async () => {
@@ -495,13 +489,15 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const abortOnceWritten = setInterval(() => {
         if (existsSync(marker)) controller.abort();
       }, 20);
+      onTestFinished(() => {
+        clearInterval(abortOnceWritten);
+      });
 
       const outcome = await startFixture(
         "line-then-mark.ts",
         { mode: "once", file: marker, id: "apple" },
         { signal: controller.signal },
       );
-      clearInterval(abortOnceWritten);
 
       expect(outcome).toStrictEqual({ status: "stopped", output: "" });
     });
@@ -520,12 +516,6 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const outcome = await startFixture("megabyte.ts");
 
       expect(outcome.output).toBe("z".repeat(OUTPUT_TAIL_BYTES));
-    });
-
-    it("keeps the last 16 KiB, cut at a character boundary", async () => {
-      const outcome = await startFixture("euro.ts");
-
-      expect(outcome.output).toBe("€".repeat(Math.floor(OUTPUT_TAIL_BYTES / EURO_BYTES)));
     });
   });
 

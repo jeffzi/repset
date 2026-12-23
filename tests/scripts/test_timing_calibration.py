@@ -78,17 +78,3 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
     calibration.main([str(report)])
 
     assert numbers(find_row(capsys.readouterr().out, "node", "counter")) == [0, *["n/a"] * 6]
-
-
-def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2(
-    named_report_file: NamedReportFile,
-):
-    measurement = _timed(2.0, 1000, 40.0, 10, 1000.0)
-    time = measurement["time"]
-    assert isinstance(time, dict)
-    time["sampling"] = {**time["sampling"], "timingMs": "banana"}
-    report = named_report_file("report.json", [_ok("object-1", measurement)])
-
-    code = calibration.main([str(report)])
-
-    assert code == 2

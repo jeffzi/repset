@@ -171,7 +171,7 @@ describe("listVersions", () => {
   });
 
   describe("when mise.lock pins no version of a runtime", () => {
-    it("throws naming the lock and the runtime", () => {
+    it("throws naming the runtime", () => {
       const root = rootPinning({ node: PINNED.node });
 
       const error = errorOf(() => listVersions(root, miseListing()));
@@ -353,7 +353,10 @@ describe("reportResults", () => {
 
   describe("when the plan's Chromium jobs are not what the list command prints", () => {
     it.each([
-      { when: "a milestone has none", plan: { ...PLAN, chromium: [{ name: CHROMIUM_NAME }] } },
+      {
+        when: "a Chromium job has no milestone",
+        plan: { ...PLAN, chromium: [{ name: CHROMIUM_NAME }] },
+      },
       {
         when: "a memory timing check's milestone is text",
         plan: { ...PLAN, memoryTiming: [{ name: MEMORY_MILESTONE_NAME, milestone: "150" }] },

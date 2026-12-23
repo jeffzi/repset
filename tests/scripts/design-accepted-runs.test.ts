@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,8 @@ import {
   idleWorkers,
   makeDistStale,
   recordingRepset,
+  rejectedFilesIn,
+  reportPathIn,
   repsetExiting,
   repsetExitingOne,
   repsetExitingWithoutReport,
@@ -37,15 +39,9 @@ function setFilesIn(dir: string): string[] {
   return readdirSync(dir).filter((name) => name !== "rejected" && !RUN_FILE_PATTERN.test(name));
 }
 
-/** The files the series in `out` set aside under `rejected/`, sorted; none when it has no such directory. */
-function rejectedFilesIn(out: string): string[] {
-  const rejected = join(out, "rejected");
-  return existsSync(rejected) ? readdirSync(rejected).toSorted() : [];
-}
-
 /** The file name of the report each run of `runs` was asked to write. */
 function reportNames(runs: readonly (readonly string[])[]): string[] {
-  return runs.map((args) => basename(args[args.indexOf("-o") + 1] ?? ""));
+  return runs.map((args) => basename(reportPathIn(args)));
 }
 
 /**
@@ -219,6 +215,16 @@ describe("runSeries", () => {
         runs: series.runs.length,
         files: runFilesIn(series.out),
       }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
+    });
+  });
+
+  describe("when --out does not exist yet", () => {
+    it("keeps the run's files there", async () => {
+      const out = join(temporaryDir(RUN_DIR_PREFIX), "kiwi");
+
+      await seriesStreams(["banana.bench.ts", "--out", out], repsetExiting(0));
+
+      expect(runFilesIn(out)).toStrictEqual(["banana-01.json", "banana-01.txt"]);
     });
   });
 
@@ -483,11 +489,31 @@ describe("startArgsOf", () => {
   const START_ONLY = new Set(["--out"]);
 
   it.each([
-    { given: ["--out", "kiwi", "--runs", "2"], inline: false, kept: ["--runs", "2"] },
-    { given: ["--runs", "2", "--resume"], inline: false, kept: ["--runs", "2"] },
-    { given: ["--out=kiwi", "--runs", "2"], inline: true, kept: ["--runs", "2"] },
-    { given: ["--out=kiwi", "--runs", "2"], inline: false, kept: ["--out=kiwi", "--runs", "2"] },
-  ])("keeps $kept of $given when inline values are read is $inline", ({ given, inline, kept }) => {
+    {
+      rule: "drops a start-only option with its value",
+      given: ["--out", "kiwi", "--runs", "2"],
+      inline: false,
+      kept: ["--runs", "2"],
+    },
+    {
+      rule: "drops --resume",
+      given: ["--runs", "2", "--resume"],
+      inline: false,
+      kept: ["--runs", "2"],
+    },
+    {
+      rule: "drops a start-only option given as --option=value when inline values are read",
+      given: ["--out=kiwi", "--runs", "2"],
+      inline: true,
+      kept: ["--runs", "2"],
+    },
+    {
+      rule: "keeps --option=value when inline values are not read",
+      given: ["--out=kiwi", "--runs", "2"],
+      inline: false,
+      kept: ["--out=kiwi", "--runs", "2"],
+    },
+  ])("$rule", ({ given, inline, kept }) => {
     const args = startArgsOf(given, START_ONLY, inline);
 
     expect(args).toStrictEqual(kept);

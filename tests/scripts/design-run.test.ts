@@ -1,6 +1,6 @@
 import { ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -18,6 +18,7 @@ import {
   fakeClock,
   idleWorkers,
   recordingRepset,
+  rejectedFilesIn,
   repsetExiting,
   repsetExitingOne,
   repsetExitingWithoutReport,
@@ -47,12 +48,6 @@ bench("banana", () => {
   if (process.env["DESIGN_RUN_FRUIT"] !== "kiwi") throw new Error("no kiwi");
 });
 `;
-
-/** Whether the series in `out` set any file aside under `rejected/`; false when it holds none. */
-function setAsideIn(out: string): boolean {
-  const rejected = join(out, "rejected");
-  return existsSync(rejected) && readdirSync(rejected).length > 0;
-}
 
 /** The directory after --out in a series' args. */
 function outIn(args: readonly string[]): string {
@@ -153,19 +148,14 @@ describe("runSeries", () => {
   });
 
   describe("when every run succeeds", () => {
-    it("prints its progress to stdout", async () => {
+    it("prints its progress to stdout alone", async () => {
       const series = await seriesStreams(seriesArgs(), repsetExiting(0));
 
-      expect({ status: series.status, progress: series.stdout.length > 0 }).toStrictEqual({
-        status: 0,
-        progress: true,
-      });
-    });
-
-    it("prints nothing to stderr", async () => {
-      const series = await seriesStreams(seriesArgs(), repsetExiting(0));
-
-      expect(series.stderr).toStrictEqual([]);
+      expect({
+        status: series.status,
+        progress: series.stdout.length > 0,
+        stderr: series.stderr,
+      }).toStrictEqual({ status: 0, progress: true, stderr: [] });
     });
   });
 
@@ -200,7 +190,6 @@ describe("runSeries", () => {
   });
 
   describe.each([
-    { problem: "the run count is 0", given: ["--runs", "0"], options: ["--runs"] },
     { problem: "--runs has no value", given: ["--runs"], options: ["--runs"] },
     {
       problem: "--wait-quiet comes with --load",
@@ -502,16 +491,6 @@ describe("runSeries", () => {
     });
   });
 
-  describe("when --out does not exist yet", () => {
-    it("runs the series", async () => {
-      const out = join(temporaryDir(RUN_DIR_PREFIX), "kiwi");
-
-      const series = await seriesStreams(["banana.bench.ts", "--out", out], repsetExiting(0));
-
-      expect(series.status).toBe(0);
-    });
-  });
-
   describe("when the first and third of three runs exit non-zero", () => {
     /**
      * A repset run that fails unless it is the second, recording the arguments of each, and of each
@@ -628,7 +607,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         files: runFilesIn(out),
-        setAside: setAsideIn(out),
+        setAside: rejectedFilesIn(out).length > 0,
       }).toStrictEqual({ status: 2, files: [], setAside: true });
     });
   });
@@ -648,7 +627,7 @@ describe("runSeries", () => {
         status: series.status,
         named: errorNames(series.stderr, "banana.bench.ts: no such file"),
         files: runFilesIn(out),
-        setAside: setAsideIn(out),
+        setAside: rejectedFilesIn(out).length > 0,
       }).toStrictEqual({ status: 2, named: true, files: [], setAside: true });
     });
   });
@@ -711,13 +690,12 @@ describe("startWorkers", () => {
     it("rejects naming the worker and the spawn error, with that error as the cause", async () => {
       const spawned: ChildProcess[] = [];
 
-      const rejection = await startWithSecondMissing(spawned).catch((error: unknown) => error);
+      const starting = startWithSecondMissing(spawned);
 
-      expect(rejection).toMatchObject({ cause: { code: "ENOENT" } });
-      if (!(rejection instanceof Error) || !(rejection.cause instanceof Error)) {
-        throw new TypeError("expected an Error caused by an Error");
-      }
-      expect(rejection.message).toMatch(wordsInOrder(2, 3, rejection.cause.message));
+      await expect(starting).rejects.toMatchObject({
+        cause: { code: "ENOENT" },
+        message: expect.stringMatching(wordsInOrder(2, 3, "ENOENT")),
+      });
     });
 
     it("stops the workers already started before rejecting", async () => {

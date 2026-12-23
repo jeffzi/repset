@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChildRequest } from "../src/child-protocol.js";
 import { answerPage } from "../src/page.js";
+import { answerPage as answerReturnedValuePage } from "../src/returned-value-page.js";
 import { errorMatching, measureRequest } from "./fake-children.js";
 import { calls, useCallList } from "./fake-memory-probe.js";
 import { childFixture, pageFixture } from "./fixture-path.js";
@@ -66,6 +67,26 @@ describe("answerPage", () => {
         status: "failed",
         error: { phase: "fn", message: "kiwi", stack: expect.any(String), teardownError: null },
       });
+    });
+  });
+});
+
+describe("answerPage of the check of returned values", () => {
+  beforeEach(() => {
+    stubEventTarget();
+  });
+
+  it.each([
+    { why: "an error event before the answer", id: "error", phase: "child", message: "melon" },
+    { why: "a body that failed on its own first", id: "fn", phase: "fn", message: "kiwi" },
+  ])("fails in phase $phase for $why", async ({ id, phase, message }) => {
+    const file = pageFixture("events.ts");
+
+    const result = await answerReturnedValuePage({ file, id }, pathToFileURL(file).href);
+
+    expect(result).toMatchObject({
+      status: "failed",
+      error: { phase, message: expect.stringContaining(message) },
     });
   });
 });

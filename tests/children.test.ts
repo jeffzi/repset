@@ -11,18 +11,27 @@ import {
   type Outcome,
   type StartOptions,
 } from "../src/children.js";
+import type { ReturnedValueRequest } from "../src/returned-value.js";
 import { SUPPORTED_VERSIONS } from "../src/supported-versions.js";
 import {
+  isLargeReturned,
+  listReturned,
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
+  MEGABYTE_END,
+  MEGABYTE_ENDINGS,
   NODE,
   onBuiltNode,
+  onBuiltNodeCheck,
   OUTPUT_TAIL_BYTES,
+  returnedInstead,
   runOn,
   SHORT_TIMEOUT_MS,
+  startCheck,
   startFrom,
   STOP_AFTER_MS,
   stopSoon,
+  STREAM_ENDINGS,
   timed,
 } from "./child-start.js";
 import { expectConfigError } from "./config-error.js";
@@ -562,6 +571,141 @@ describe("startChild", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const outcome = await startChild(bun, LIST, { timeout: KILL_AFTER_MS, nodeImport: "banana" });
 
       expect(outcome).toMatchObject(THREE_CASES_LISTED);
+    });
+  });
+});
+
+/** A request for what the case `id` of the child fixture `name` returns. */
+function returnedOf(id: string, name = "returned.ts"): ReturnedValueRequest {
+  return { file: childFixture(name), id };
+}
+
+describe("startReturnedValue", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  describe("when the case runs", () => {
+    it("returns the encoding of what it returned", async () => {
+      const outcome = await startCheck(NODE, returnedOf("list"));
+
+      expect(outcome).toStrictEqual(listReturned());
+    });
+
+    it.each([
+      { why: "null for undefined", id: "nothing", returned: null },
+      { why: "the reason for a value with no encoding", id: "function", returned: "function" },
+    ])("returns $why", async ({ id, returned }) => {
+      const outcome = await startCheck(NODE, returnedOf(id));
+
+      expect(outcome).toStrictEqual(returnedInstead(returned));
+    });
+
+    it("returns the whole encoding of a value of 12 MB", async () => {
+      const outcome = await startCheck(NODE, returnedOf("large"));
+
+      expect(isLargeReturned(outcome)).toBe(true);
+    });
+
+    it("keeps what the case printed out of the result", async () => {
+      const outcome = await startCheck(NODE, returnedOf("loud"));
+
+      expect(outcome).toStrictEqual(listReturned(expect.stringContaining("plum\n")));
+      expect(outcome.output).toContain('{"status":"ok","returned":null}\n');
+    });
+  });
+
+  describe("when the case gives no value", () => {
+    it.each([
+      { why: "a body that throws", request: returnedOf("kiwi"), phase: "fn", message: "kiwi" },
+      {
+        why: "a file that does not load",
+        request: returnedOf("apple", "top-level-throw.ts"),
+        phase: "load",
+        message: "banana",
+      },
+      {
+        why: "an id the file does not register",
+        request: returnedOf("banana"),
+        phase: "load",
+        message: expect.stringContaining("banana"),
+      },
+      {
+        why: "an id the file registers twice",
+        request: returnedOf("apple/green", "duplicate.ts"),
+        phase: "load",
+        message: expect.stringContaining("apple/green"),
+      },
+      {
+        why: "a process that exits first",
+        request: returnedOf("exit"),
+        phase: "child",
+        message: expect.stringMatching(/\b3\b/u),
+      },
+    ])("fails in phase $phase for $why", async ({ request, phase, message }) => {
+      const outcome = await startCheck(NODE, request);
+
+      expect(outcome).toMatchObject({ status: "failed", error: { phase, message } });
+    });
+
+    it("fails in phase child for an error thrown two timer turns after the body returned", async () => {
+      const outcome = await startCheck(NODE, returnedOf("late"));
+
+      expect(outcome).toStrictEqual(
+        failedMatching("child", expect.any(String), expect.stringContaining("melon")),
+      );
+    });
+
+    it("fails in phase child naming the timeout it ran past", async () => {
+      const outcome = await startCheck(NODE, returnedOf("loop"), { timeout: SHORT_TIMEOUT_MS });
+
+      expect(outcome).toStrictEqual(
+        failedMatching("child", expect.stringMatching(NAMES_SHORT_TIMEOUT)),
+      );
+    });
+
+    it("ends as stopped when the stop signal fires", async () => {
+      const outcome = await startCheck(NODE, returnedOf("loop"), { signal: stopSoon() });
+
+      expect(outcome).toStrictEqual({ status: "stopped", output: "" });
+    });
+  });
+
+  describe("when the process answers with neither an encoding nor a reason", () => {
+    it("fails in phase child quoting the answer", async () => {
+      const answer = '{"status":"ok","returned":"banana"}';
+
+      const outcome = await startCheck(
+        NODE,
+        { file: `${answer}\n`, id: "apple" },
+        { entry: childrenFixture("echo.ts") },
+      );
+
+      expect(outcome).toStrictEqual(failedMatching("child", expect.stringContaining(answer)));
+    });
+  });
+
+  describe("when the file leaves a timer open", () => {
+    it.each(STREAM_ENDINGS)("exits after its result when the case $act", async ({ id }) => {
+      const [outcome, elapsed] = await timed(async () =>
+        startCheck(NODE, returnedOf(id, "streams.ts")),
+      );
+
+      expect(outcome).toMatchObject({ status: "ok" });
+      expect(elapsed).toBeLessThan(KILL_AFTER_MS);
+    });
+
+    it.each(MEGABYTE_ENDINGS)("keeps the end of the output when the case $act", async ({ id }) => {
+      const outcome = await startCheck(NODE, returnedOf(id, "streams.ts"));
+
+      expect(outcome).toMatchObject({
+        status: "ok",
+        output: expect.stringContaining(MEGABYTE_END),
+      });
+    });
+  });
+
+  describe("from the built dist/children.js", () => {
+    it("starts the built entry beside it", async () => {
+      const outcome = await onBuiltNodeCheck(returnedOf("list"), "tsx");
+
+      expect(outcome).toStrictEqual(listReturned());
     });
   });
 });

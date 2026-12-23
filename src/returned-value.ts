@@ -10,9 +10,10 @@
  *
  * One order is not settled by the text alone: `Map` entries whose keys have equal content and whose
  * values differ only in several numbers each. No sort of such values holds under a tolerance, so the
- * encoding names them in {@link EncodedValue.runs} and the parent pairs them.
+ * parent finds them in the shape and pairs them.
  */
-import type { Failed } from "./child-protocol.js";
+import { registeredCases } from "./bench.js";
+import { type Failed, failedResult } from "./child-protocol.js";
 import { type Case, withCaseState } from "./measure/measure.js";
 import { isInstance, isRecord, valueAt } from "./utils.js";
 
@@ -45,22 +46,6 @@ export interface EncodedValue {
   readonly shape: string;
   /** One number for each `0` that stands for a number in `shape`, in the same order. */
   readonly numbers: readonly EncodedNumber[];
-  /** The `Map` values the parent has to pair, in the order `shape` meets them. */
-  readonly runs: readonly Run[];
-}
-
-/**
- * Consecutive `Map` values of one shape, under keys of equal content: which one of another encoding
- * each stands for is not known from its place. Every member holds `width` numbers.
- */
-export interface Run {
-  /** The index of the first member's first number, from the start of the member the run is in. */
-  readonly start: number;
-  readonly width: number;
-  /** How many members there are. */
-  readonly count: number;
-  /** The runs inside each member, which are the same in all of them. */
-  readonly runs: readonly Run[];
 }
 
 /**
@@ -98,7 +83,6 @@ type Fields = Readonly<Record<string, unknown>>;
 interface Draft {
   shape: string;
   readonly numbers: number[];
-  readonly runs: Run[];
 }
 
 /** A `Map` entry being written. */
@@ -142,41 +126,6 @@ function compareDrafts(left: Draft, right: Draft): number {
 function compareEntries(left: DraftEntry, right: DraftEntry): number {
   const byKey = compareDrafts(left.key, right.key);
   return byKey === 0 ? compareDrafts(left.value, right.value) : byKey;
-}
-
-/**
- * Finds the entries whose place does not say which entry of another `Map` they pair with.
- *
- * Values of one number each need no pairing: in ascending order, each is as near its counterpart as
- * any order can bring it.
- *
- * @param entries - The entries of a `Map`, sorted.
- * @param start - The index the first value's first number gets.
- * @returns The runs among the entries, and the runs inside the values that are in none.
- */
-function runsOf(entries: readonly DraftEntry[], start: number): Run[] {
-  const runs: Run[] = [];
-  let first = 0;
-  let at = start;
-  while (first < entries.length) {
-    const { key, value } = valueAt(entries, first);
-    let end = first + 1;
-    while (end < entries.length) {
-      const next = valueAt(entries, end);
-      if (next.key.shape !== key.shape || next.value.shape !== value.shape) break;
-      end += 1;
-    }
-    const count = end - first;
-    const width = value.numbers.length;
-    if (count > 1 && width > 1) {
-      runs.push({ start: at, width, count, runs: value.runs });
-    } else {
-      for (const run of value.runs) runs.push({ ...run, start: at + run.start });
-    }
-    at += width * count;
-    first = end;
-  }
-  return runs;
 }
 
 /**
@@ -239,7 +188,7 @@ class Walk {
 
   /** Encodes `value` into a draft of its own; `exact` writes its numbers into the text. */
   encode(value: unknown, exact: boolean): Draft {
-    const draft: Draft = { shape: "", numbers: [], runs: [] };
+    const draft: Draft = { shape: "", numbers: [] };
     this.#writeValue(draft, value, exact);
     return draft;
   }
@@ -335,7 +284,6 @@ class Walk {
       value: this.encode(value, exact),
     }));
     const sorted = entries.toSorted(compareEntries);
-    for (const run of runsOf(sorted, draft.numbers.length)) draft.runs.push(run);
     this.#writeDrafts(
       draft,
       "map",
@@ -352,7 +300,12 @@ class Walk {
 
   /**
    * Appends drafts under `tag`: their text, whose characters were counted as they were written, and
-   * their numbers. A `Set`'s members hold no runs, and a `Map`'s are added apart.
+   * their numbers.
+   *
+   * @param draft - The draft to append to.
+   * @param tag - The tag that names the kind of list.
+   * @param parts - The drafts to append, in order.
+   * @throws NotEncodable with the reason `size` when the text gets too long.
    */
   #writeDrafts(draft: Draft, tag: string, parts: readonly Draft[]): void {
     this.#write(draft, `{"${tag}":[`);
@@ -391,8 +344,8 @@ function encodedNumber(value: number): EncodedNumber {
  */
 function encodeValue(value: unknown): EncodedValue | NotEncodedReason {
   try {
-    const { shape, numbers, runs } = new Walk().encode(value, false);
-    return { shape, numbers: numbers.map(encodedNumber), runs };
+    const { shape, numbers } = new Walk().encode(value, false);
+    return { shape, numbers: numbers.map(encodedNumber) };
   } catch (error) {
     if (isInstance(error, NotEncodable)) return error.reason;
     return isInstance(error, RangeError) ? "size" : "getter";
@@ -419,4 +372,52 @@ export function runForReturnedValue<State>(benchmark: Case<State>): Returned {
     },
   };
   return withCaseState(encoding, () => ({ status: "ok", returned }));
+}
+
+/**
+ * Picks the case registered under `id`.
+ *
+ * It repeats the selection `answer` makes for a measuring process, whose module exports none of it:
+ * measuring processes load that module, so its compiled code must not change.
+ *
+ * @param id - The case's id.
+ * @returns The case.
+ * @throws Error when `id` does not name exactly one registered case.
+ * @throws TypeError when the registry holds something else than cases.
+ */
+function selectedCase(id: string): Case<unknown> {
+  const matches = registeredCases().filter((registered) => registered.id === id);
+  const [match] = matches;
+  if (match === undefined) throw new Error(`no benchmark is registered under the id ${id}`);
+  if (matches.length > 1) throw new Error(`the id ${id} is registered ${matches.length} times`);
+  return match.case;
+}
+
+/**
+ * Loads a benchmark file, runs one of its cases once and encodes what it returned.
+ *
+ * @param id - The case to run.
+ * @param importFile - Imports the benchmark file; it resolves once the file's top-level `await` has
+ *   finished.
+ * @returns What {@link runForReturnedValue} gives, or a failure: in phase `load` when the file fails
+ *   to load or `id` does not select exactly one case, otherwise in the phase of the callback that
+ *   failed. It never rejects for what the file or the case throws.
+ */
+export async function answerReturnedValue(
+  id: string,
+  importFile: () => Promise<unknown>,
+): Promise<ReturnedValueResult> {
+  let selected: Case<unknown>;
+  try {
+    await importFile();
+    selected = selectedCase(id);
+  } catch (error) {
+    return failedResult("load", error);
+  }
+  try {
+    return runForReturnedValue(selected);
+  } catch (error) {
+    // Only the fallback: the run throws MeasureErrors alone, whose own phase the result carries.
+    return failedResult("child", error);
+  }
 }

@@ -1,14 +1,20 @@
 import { onTestFinished } from "vitest";
 
-import { startChild as startBuiltChild } from "../dist/children.js";
+import {
+  startChild as startBuiltChild,
+  startReturnedValue as startBuiltReturnedValue,
+} from "../dist/children.js";
 import type { ChildRequest } from "../src/child-protocol.js";
 import {
   findRuntime,
   type FoundRuntime,
   type Outcome,
+  type ReturnedValueOutcome,
   startChild,
   type StartOptions,
+  startReturnedValue,
 } from "../src/children.js";
+import type { ReturnedValueRequest } from "../src/returned-value.js";
 import { namesWholeNumber } from "./config-error.js";
 import { KILL_AFTER_MS } from "./spawn-limits.js";
 
@@ -65,6 +71,70 @@ export async function startFrom<R extends ChildRequest>(
     entry,
     ...options,
   });
+}
+
+/** Asks `runtime` for what the requested case returns, killed after `KILL_AFTER_MS` unless `options` says otherwise. */
+export async function startCheck(
+  runtime: FoundRuntime,
+  request: ReturnedValueRequest,
+  options: Partial<StartOptions> = {},
+): Promise<ReturnedValueOutcome> {
+  return startReturnedValue(runtime, request, {
+    timeout: KILL_AFTER_MS,
+    nodeImport: "tsx",
+    ...options,
+  });
+}
+
+/** Asks a Node child for what the requested case returns, from the built `dist/children.js`, importing `nodeImport` first when given. */
+export async function onBuiltNodeCheck(
+  request: ReturnedValueRequest,
+  nodeImport?: string,
+): Promise<ReturnedValueOutcome> {
+  return startBuiltReturnedValue(NODE, request, { timeout: KILL_AFTER_MS, nodeImport });
+}
+
+/** The cases of the `streams.ts` child fixture that stop their stdout from ever reporting its end. */
+export const STREAM_ENDINGS = [
+  { act: "replaced stdout's write with one that never calls back", id: "replaces-write" },
+  { act: "replaced stdout's end with one that never calls back", id: "replaces-end" },
+  { act: "ended stdout", id: "ends-stdout" },
+] as const;
+
+/** The cases of the `streams.ts` child fixture that print more than a pipe holds. */
+export const MEGABYTE_ENDINGS = [
+  { act: "left stdout open", id: "prints-a-megabyte" },
+  { act: "ended stdout", id: "ends-with-a-megabyte" },
+] as const;
+
+/** The end of what those cases print on stdout, which their stderr never prints. */
+export const MEGABYTE_END = `${"o".repeat(3)}last\n`;
+
+/** The outcome of the `list` case of a `returned.ts` fixture, its output matching `output`. */
+export function listReturned(output: unknown = ""): object {
+  return {
+    status: "ok",
+    result: {
+      status: "ok",
+      returned: { shape: '[0,0,"kiwi"]', numbers: [1, 0.5] },
+    },
+    output,
+  };
+}
+
+/** The outcome of a case whose result holds `returned` in place of an encoding. */
+export function returnedInstead(returned: string | null): object {
+  return { status: "ok", result: { status: "ok", returned }, output: "" };
+}
+
+/** Whether `outcome` holds the whole encoding of the `large` case of a `returned.ts` fixture, without printing it. */
+export function isLargeReturned(outcome: ReturnedValueOutcome): boolean {
+  const returned = outcome.status === "ok" ? outcome.result.returned : null;
+  return (
+    returned !== null &&
+    typeof returned === "object" &&
+    returned.shape === JSON.stringify("€".repeat(4_000_000))
+  );
 }
 
 /** Makes this process report `platform` and `arch` until the test ends. */

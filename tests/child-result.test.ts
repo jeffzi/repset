@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChildRequest, MeasureRequest } from "../src/child-protocol.js";
-import { checkResult, readResult } from "../src/child-result.js";
+import {
+  checkResult,
+  checkReturnedValue,
+  readResult,
+  readReturnedValue,
+} from "../src/child-result.js";
+import { runForReturnedValue } from "../src/returned-value.js";
 import { errorOf } from "./error-of.js";
 import {
   failureLine,
@@ -325,5 +331,155 @@ describe("checkResult", () => {
 
       expect(result).toStrictEqual(expect.stringMatching(new RegExp(`: ${quoted}$`, "u")));
     });
+  });
+});
+
+/** The result of a case whose body returns `value`, as the parent parses it. */
+function returnedResult(value: unknown): unknown {
+  const result = runForReturnedValue({
+    kind: "sharedState",
+    setup: () => undefined,
+    fn: () => value,
+  });
+  return JSON.parse(JSON.stringify(result));
+}
+
+/** A value of every kind an encoding holds, with a 0 in each place that stands for no number. */
+const EVERY_KIND = [
+  [null, true, false, undefined, 0, Number.NaN, Infinity, -Infinity, -1.5e300, 70n, [], {}],
+  ["", "0", 'a"0', "0\\", "[0,0]", "\uD800", "\n", "€"],
+  { 0: 0, 'a"0': [0], undefined: 0 },
+  new Map<unknown, unknown>([
+    [0, 0],
+    [
+      [0, { kiwi: 0 }],
+      [0, 0],
+    ],
+    [new Set([0]), "0"],
+  ]),
+  new Set<unknown>([0, 1.5, [0], new Map([[0, 0]]), "0"]),
+  [new Date(0), new Date(Number.NaN), /0"0/gu, new Map(), new Set()],
+  [new Uint8Array([0, 0]).buffer, new DataView(new ArrayBuffer(2)), new Float64Array([0, 0])],
+];
+
+/** Arrays nested far deeper than a stack of calls goes, around one number. */
+const DEEP_SHAPE = `${"[".repeat(1_000_000)}0${"]".repeat(1_000_000)}`;
+
+/** The encoding of four numbers in one array, with `fields` in place of its own. */
+function fourNumbers(fields: object = {}): object {
+  return { shape: "[0,0,0,0]", numbers: [1, 2, 3, 4], ...fields };
+}
+
+/** The encoding of the one number 1 with `shape` in place of its own. */
+function shaped(shape: string): object {
+  return { shape, numbers: [1] };
+}
+
+describe("checkReturnedValue", () => {
+  describe("when the value answers the request", () => {
+    it.each([
+      { why: "null for undefined", value: { status: "ok", returned: null } },
+      { why: "a reason", value: { status: "ok", returned: "size" } },
+      { why: "an encoding of every kind of value", value: returnedResult(EVERY_KIND) },
+      {
+        why: "an encoding nested a million deep",
+        value: { status: "ok", returned: shaped(DEEP_SHAPE) },
+      },
+      {
+        why: "a failure",
+        value: { status: "failed", error: { ...FN_KIWI, teardownError: MELON } },
+      },
+    ])("returns $why", ({ value }) => {
+      const result = checkReturnedValue(value);
+
+      expect(result).toStrictEqual(value);
+    });
+  });
+
+  describe("when the value holds neither an encoding nor a reason", () => {
+    it.each([
+      { why: "no returned field", returned: undefined },
+      { why: "an unknown reason", returned: "banana" },
+      { why: "a reason named like an inherited object property", returned: "toString" },
+      { why: "a number", returned: 1 },
+      { why: "a shape that is not text", returned: fourNumbers({ shape: 0 }) },
+      { why: "numbers that are no array", returned: fourNumbers({ numbers: "1234" }) },
+      { why: "fewer numbers than the shape has", returned: fourNumbers({ numbers: [1, 2, 3] }) },
+      {
+        why: "more numbers than the shape has",
+        returned: fourNumbers({ numbers: [1, 2, 3, 4, 5] }),
+      },
+      { why: "a null number", returned: fourNumbers({ numbers: [1, 2, 3, null] }) },
+      { why: "an infinite number", returned: fourNumbers({ numbers: [1, 2, 3, Infinity] }) },
+      { why: "an unknown name", returned: fourNumbers({ numbers: [1, 2, 3, "banana"] }) },
+    ])("returns what is wrong for $why", ({ returned }) => {
+      const result = checkReturnedValue({ status: "ok", returned });
+
+      expect(result).toStrictEqual(expect.any(String));
+    });
+
+    it.each([
+      { why: "empty", shape: "" },
+      { why: "cut short", shape: "[0" },
+      { why: "closed twice", shape: "[0]]" },
+      { why: "closed by the other bracket", shape: "[0}" },
+      { why: "two values", shape: "0,null" },
+      { why: "a list with a trailing comma", shape: "[0,]" },
+      { why: "a string that does not end", shape: '[0,"kiwi]' },
+      { why: "a string with an unknown escape", shape: String.raw`[0,"\k"]` },
+      { why: "a bare number other than 0", shape: "[0,1]" },
+      { why: "an unknown tag", shape: '[0,{"banana":[]}]' },
+      { why: "a tag with the wrong content", shape: '[0,{"date":[]}]' },
+      { why: "an exact number with more digits than it needs", shape: '[0,{"exact":"1.50"}]' },
+      { why: "a bigint that is not hexadecimal", shape: '[0,{"bigint":"fig"}]' },
+      { why: "a date that is no number", shape: '[0,{"date":"banana"}]' },
+      { why: "a date between two milliseconds", shape: '[0,{"date":"1e-7"}]' },
+      { why: "an object with a key alone", shape: '[0,{"object":["kiwi"]}]' },
+      { why: "an object whose key is no string", shape: '{"object":[null,0]}' },
+      { why: "a Map with a key alone", shape: '[0,{"map":[null]}]' },
+      { why: "a number inside a Map key", shape: '{"map":[[0],null]}' },
+      { why: "a number inside a composite Set member", shape: '{"set":[[0]]}' },
+      { why: "a byte in place of a number", shape: '{"buffer":[0]}' },
+      { why: "a byte past 255", shape: '[0,{"view":[256]}]' },
+    ])("returns what is wrong for a shape that is $why", ({ shape }) => {
+      const result = checkReturnedValue({ status: "ok", returned: shaped(shape) });
+
+      expect(result).toStrictEqual(expect.any(String));
+    });
+
+    it.each([
+      { why: "text", returned: fourNumbers({ shape: "banana".repeat(1_000_000) }) },
+      {
+        why: "a list",
+        returned: fourNumbers({ numbers: Array.from({ length: 100_000 }, () => 7) }),
+      },
+    ])("quotes a bounded part of a result with too much $why", ({ returned }) => {
+      const result = checkReturnedValue({ status: "ok", returned });
+
+      expect(result).toStrictEqual(expect.stringContaining('{"status":"ok","returned":{"shape":"'));
+      expect(JSON.stringify(result).length).toBeLessThan(1000);
+    });
+  });
+});
+
+describe("readReturnedValue", () => {
+  it("returns the result of a line that answers the request", () => {
+    const result = readReturnedValue(`${JSON.stringify(returnedResult([1, "kiwi"]))}\n`);
+
+    expect(result).toStrictEqual(returnedResult([1, "kiwi"]));
+  });
+
+  it("returns what is wrong with a line that was cut short", () => {
+    const result = readReturnedValue('{"status":"ok","returned":null}');
+
+    expect(result).toStrictEqual(expect.any(String));
+  });
+
+  it("quotes the first 200 characters of a line that does not answer the request", () => {
+    const written = `${JSON.stringify({ status: "ok", pear: "x".repeat(300) })}\n`;
+
+    const result = readReturnedValue(written);
+
+    expect(result).toStrictEqual(expect.stringMatching(/\{"status":"ok","pear":"x{177}$/u));
   });
 });

@@ -1,6 +1,11 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
-  "entry": ["src/child.ts", "src/page.ts"],
+  "entry": [
+    "src/child.ts",
+    "src/page.ts",
+    "src/returned-value-child.ts",
+    "src/returned-value-page.ts"
+  ],
   "supportEntry": [
     "scripts/*.ts",
     "scripts/timing-gate/*.ts",

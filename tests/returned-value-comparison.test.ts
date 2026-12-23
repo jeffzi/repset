@@ -144,6 +144,34 @@ describe("compareReturnedValues", () => {
         ]),
       },
       {
+        name: "such Maps after numbers in a Set, in a field",
+        left: { fig: new Set([1, 2]), kiwi: underEqualKeys([1, 5], [NEAR, 2]) },
+        right: { fig: new Set([1, 2]), kiwi: underEqualKeys([NEAR, 5], [1, 2]) },
+      },
+      {
+        name: "such Maps inside each other, between other numbers",
+        left: [
+          7,
+          new Map([
+            ...underEqualKeys(
+              [NEAR, underEqualKeys([1, 5], [NEAR, 2])],
+              [1, underEqualKeys([1, 6], [NEAR, 3])],
+            ),
+            [{ id: 2 }, 9],
+          ]),
+        ],
+        right: [
+          7,
+          new Map([
+            ...underEqualKeys(
+              [1, underEqualKeys([NEAR, 5], [1, 2])],
+              [NEAR, underEqualKeys([NEAR, 6], [1, 3])],
+            ),
+            [{ id: 2 }, 9],
+          ]),
+        ],
+      },
+      {
         name: "Set members in another order",
         left: new Set([["b"], ["a"]]),
         right: new Set([["a"], ["b"]]),
@@ -212,6 +240,22 @@ describe("compareReturnedValues", () => {
         name: "a number after the pairs under keys with equal content",
         left: [underEqualKeys([1, 2], [1, 3]), 1],
         right: [underEqualKeys([1, 2], [1, 3]), 2],
+      },
+      {
+        name: "pairs swapped between two keys",
+        left: new Map([
+          ["fig", [1, 2]],
+          ["kiwi", [3, 4]],
+        ]),
+        right: new Map([
+          ["fig", [3, 4]],
+          ["kiwi", [1, 2]],
+        ]),
+      },
+      {
+        name: "pairs swapped between two values of other content, under keys with equal content",
+        left: underEqualKeys([[], 1, 2], [[null], 3, 4]),
+        right: underEqualKeys([[], 3, 4], [[null], 1, 2]),
       },
       { name: "near numbers as Map keys", left: new Map([[1, 1]]), right: new Map([[NEAR, 1]]) },
       {

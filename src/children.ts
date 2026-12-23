@@ -16,6 +16,7 @@ import {
   type Mode,
   noResult,
   readResult,
+  readReturnedValue,
   type ResultByMode,
 } from "./child-result.js";
 import {
@@ -29,11 +30,18 @@ import {
 import { ConfigError, failedWith } from "./options.js";
 import { OutputTail } from "./output-tail.js";
 import { RESULT_FD } from "./result-fd.js";
+import type { Returned, ReturnedValueRequest } from "./returned-value.js";
 import { unsupportedVersion, versionStanding } from "./supported-versions.js";
 import { describe } from "./utils.js";
 
 /** The child entry beside this module, with its extension: `child.js` built, `child.ts` from source. */
 const CHILD_ENTRY = join(import.meta.dirname, `child${extname(import.meta.filename)}`);
+
+/** The entry of a child asked for a returned value, beside this module like {@link CHILD_ENTRY}. */
+const RETURNED_VALUE_ENTRY = join(
+  import.meta.dirname,
+  `returned-value-child${extname(import.meta.filename)}`,
+);
 
 /**
  * How long to wait for a spawned process's pipes to close once it exited. A process it started can
@@ -60,14 +68,23 @@ export interface StartOptions {
   readonly nodeImport: string | undefined;
   /** Kills the child when it fires; the call then ends as stopped. */
   readonly signal?: AbortSignal | undefined;
-  /** The file to start in place of the child entry, or for Chromium the page entry, beside this module. */
+  /**
+   * The file to start in place of the entry beside this module that answers the request, in a child
+   * or, for Chromium, in the page.
+   */
   readonly entry?: string | undefined;
 }
 
-interface Succeeded<M extends Mode> extends Captured {
+interface SucceededWith<T> extends Captured {
   readonly status: "ok";
-  readonly result: ResultByMode[M];
+  readonly result: T;
 }
+
+/**
+ * Generic over the mode, not the result: TypeScript then relates two of them by mode, so a child
+ * starter that answers with any mode's outcome still fits `startChild`.
+ */
+interface Succeeded<M extends Mode> extends SucceededWith<ResultByMode[M]> {}
 
 interface Stopped extends Captured {
   readonly status: "stopped";
@@ -78,6 +95,12 @@ interface Stopped extends Captured {
  * caller asked for.
  */
 export type Outcome<M extends Mode = Mode> = Succeeded<M> | ChildFailed | Stopped;
+
+/** How the call of a child asked for a returned value ended, as {@link Outcome} says. */
+export type ReturnedValueOutcome = OutcomeOf<Returned>;
+
+/** How the call of a child whose result is a `T` ended. */
+export type OutcomeOf<T> = SucceededWith<T> | ChildFailed | Stopped;
 
 /** How a spawned process ended, or the error that kept it from starting. */
 type Ended = Ending | { readonly kind: "error"; readonly error: Error };
@@ -279,13 +302,75 @@ export async function startChild<R extends ChildRequest>(
 ): Promise<Outcome<R["mode"]>> {
   if (runtime.runtime === "chromium")
     return (await import("./chromium/browser.js")).startPage(runtime.executable, request, options);
-  const { nodeImport, entry = CHILD_ENTRY } = options;
+  const { entry = CHILD_ENTRY } = options;
+  return startProcess({ runtime, entry, request }, options, (written) =>
+    readResult(written, request),
+  );
+}
+
+/**
+ * Starts a child that runs one case once and sends back what its body returned, as
+ * {@link startChild} starts one that answers a request. On Chromium, a fresh browser page does it.
+ *
+ * Its entry is not the one of a measuring child, so nothing it needs is loaded where a case is timed.
+ *
+ * @param runtime - The runtime to start the child on.
+ * @param request - The benchmark file and the case.
+ * @param options - The child's timeout, the module a Node child imports first, the caller's stop
+ *   signal, and the file to start in place of the entry for returned values.
+ * @returns The encoding of what the body returned or the reason there is none, the child's own
+ *   failure, a failure in phase `child` when it left neither, could not start or ran past
+ *   `timeout`, or a stop when `signal` fired while it ran. Each carries the end of what the child
+ *   printed.
+ * @throws Error What starting the process throws, such as an argument `spawn` rejects, or, on
+ *   Chromium, when the page server cannot start.
+ */
+export async function startReturnedValue(
+  runtime: FoundRuntime,
+  request: ReturnedValueRequest,
+  options: StartOptions,
+): Promise<ReturnedValueOutcome> {
+  if (runtime.runtime === "chromium") {
+    const { startReturnedValuePage } = await import("./chromium/browser.js");
+    return startReturnedValuePage(runtime.executable, request, options);
+  }
+  const { entry = RETURNED_VALUE_ENTRY } = options;
+  return startProcess({ runtime, entry, request }, options, readReturnedValue);
+}
+
+/** A child to start: its entry, the runtime it starts on and the request it gets as its argument. */
+interface ChildToStart {
+  readonly runtime: FoundRuntime;
+  readonly entry: string;
+  readonly request: ChildRequest | ReturnedValueRequest;
+}
+
+/**
+ * Starts a child process and reads back its result, capturing what it prints.
+ *
+ * @param child - The child to start.
+ * @param options - The child's timeout, the module a Node child imports first, and the caller's stop
+ *   signal.
+ * @param read - Reads what the child wrote on file descriptor {@link RESULT_FD}: its result, or what
+ *   was wrong with it.
+ * @returns How the child's call ended.
+ * @throws Error What `spawn` throws for an argument it rejects.
+ */
+async function startProcess<T>(
+  { runtime, entry, request }: ChildToStart,
+  options: StartOptions,
+  read: (written: string) => T | Failed | string,
+): Promise<OutcomeOf<T>> {
   const tail = new OutputTail();
   const resultChunks: Buffer[] = [];
   const ended = await runProcess(
     {
       executable: runtime.executable,
-      args: [...childRuntimeFlags(runtime.runtime, nodeImport), entry, JSON.stringify(request)],
+      args: [
+        ...childRuntimeFlags(runtime.runtime, options.nodeImport),
+        entry,
+        JSON.stringify(request),
+      ],
       // `stdio` is positional: descriptor RESULT_FD exists in the child only when every slot
       // below it is filled, so the slots between stderr and the result's are pipes too.
       stdio: ["ignore", ...Array.from({ length: RESULT_FD }, () => "pipe" as const)],
@@ -308,7 +393,7 @@ export async function startChild<R extends ChildRequest>(
     return noResult(`could not start the child: ${ended.error.message}`, tail.text());
   }
   const written = Buffer.concat(resultChunks).toString("utf8");
-  return outcomeOf(ended, readResult(written, request), tail.text());
+  return outcomeOf(ended, read(written), tail.text());
 }
 
 /** A process to spawn, and what reads its streams. */
@@ -434,11 +519,7 @@ export function childRuntimeFlags(runtime: Runtime, nodeImport: string | undefin
  * @returns A stop when the caller stopped the child; otherwise the result or the child's own
  *   failure when it wrote one, or a failure in phase `child` saying how it ended.
  */
-function outcomeOf<M extends Mode>(
-  ending: Ending,
-  read: ResultByMode[M] | Failed | string,
-  output: string,
-): Outcome<M> {
+function outcomeOf<T>(ending: Ending, read: T | Failed | string, output: string): OutcomeOf<T> {
   if (ending.kind === "stopped") return { status: "stopped", output };
   if (typeof read !== "string") {
     return isFailed(read)

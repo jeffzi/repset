@@ -506,11 +506,11 @@ repset compares results by their content:
 - **A typed array** is the same as an array of the same numbers. `Date`, `RegExp`, `ArrayBuffer` and
   `DataView` values compare by content.
 - **Some results cannot be compared:** one that holds a function, a symbol, a reference to itself, a
-  getter that throws, or an instance of a class of your own with no enumerable field. The same goes
-  for a result that nests too deep or takes more than 10,000,000 characters to encode, and for a
-  contender whose check process failed. repset then judges the contest as usual, and a line under
-  its table names the contender and the reason. When the results are still known to differ, there is
-  no verdict.
+  getter that throws, or an instance with no enumerable field of its own, such as a plain `Error` or
+  a `WeakMap`. The same goes for a result that nests too deep or takes more than 10,000,000
+  characters to encode, and for a contender whose check process failed. repset then judges the
+  contest as usual, and a line under its table names the contender and the reason. When the results
+  are still known to differ, there is no verdict.
 
 Only the first call is compared, so repset misses contenders that differ on a later one.
 

@@ -38,7 +38,7 @@ import { performance } from "node:perf_hooks";
 
 import { ALPHA, signedRankInterval, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
-import { property, thrownMessage } from "../../../src/utils.js";
+import { isFiniteNumber, property, thrownMessage } from "../../../src/utils.js";
 import { rightAligned } from "../layout.js";
 import { CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import { rejectedTable, triesOf } from "./count-tables.js";
@@ -203,9 +203,7 @@ function keptSeconds(path: string, repetitions: number): number[] {
   }
   const listed = property(kept, "seconds");
   const values: readonly unknown[] = Array.isArray(listed) ? listed : [];
-  const seconds = values.filter(
-    (value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0,
-  );
+  const seconds = values.filter((value): value is number => isFiniteNumber(value) && value >= 0);
   if (property(kept, "repetitions") !== repetitions || seconds.length === 0) {
     throw new Error(`${path}: not a timing of ${String(repetitions)} repetitions with its seconds`);
   }

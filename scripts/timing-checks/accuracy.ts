@@ -67,7 +67,7 @@ import { PROCESS_RUNTIMES, type Runtime } from "../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { cpuModel } from "../../src/run.js";
-import { property } from "../../src/utils.js";
+import { isFiniteNumber, property } from "../../src/utils.js";
 import { type CommandRun, howRunEnded, throwSpawnError } from "../command-run.js";
 import {
   BASELINE_CALLS_VAR,
@@ -188,7 +188,7 @@ function printedMedian(name: string, stdout: string): number {
     printed = undefined;
   }
   const median = property(printed, "median");
-  if (typeof median !== "number" || !Number.isFinite(median)) {
+  if (!isFiniteNumber(median)) {
     throw new Error(`${name}: the baseline child printed no finite median`);
   }
   return median;

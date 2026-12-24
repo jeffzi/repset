@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "./measure/measure.js";
 import { RUNTIMES, type RuntimeEntry } from "./measure/runtime.js";
-import { describe, isCount, property, quotedList, thrownMessage } from "./utils.js";
+import { describe, isCount, isFiniteNumber, property, quotedList, thrownMessage } from "./utils.js";
 
 /** What a run can measure of each case. */
 export const MEASURES = ["time", "memory", "retained"] as const;
@@ -365,7 +365,7 @@ function checkedRuntime(entry: unknown): RuntimeEntry {
 }
 
 function checkedMinTime(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+  if (!isFiniteNumber(value) || value < 0) {
     throw invalid("minTime", "a finite number of 0 or more", value);
   }
   return value;

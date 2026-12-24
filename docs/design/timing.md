@@ -451,7 +451,8 @@ bodies discarded none either way.
 
 The loop warmup moved no median by more than 0.13 %. Fewer processes read slow with it, 2 of 100
 against 7 on `each` and 1 against 4 on `inlined`, but counts that small do not separate the two. So
-what it saves is the discarded attempt's time: 100 ms of loop warmup in place of a full `minTime`.
+what it saves is the discarded attempt's time: 100 ms of loop warmup in place of an attempt that can
+last almost all of `minTime`.
 
 **Tried instead.** No loop warmup: the measurement above. A 1250 ms warmup for bodies that allocate.
 It settled one body of five, on Node only, and one body's median still rose 7 % about 2.3 s after
@@ -1293,8 +1294,8 @@ other  shared-state bun  outcome  nothing separates
 <!-- /docs -->
 
 The counts of the run with both warmups in place, on the two M2 Max cells. Its own placement would
-keep 1.42 on medians for Bun's shared-state cases, but it holds no runner cell, and the runner is
-where Bun's real bodies read under the empty one:
+keep 1.42 on medians for Bun's shared-state cases. The decision set's does not, since `object-2`
+read as low as 0.780 there, so those cases stay on means:
 
 <!-- docs CODE
   src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-warmup-confirmation-confirmation.txt"

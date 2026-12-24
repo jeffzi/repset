@@ -1,20 +1,20 @@
-# start 2026-12-06T08:14:58.713Z: repset 704a247, tree clean, dist current
+# start 2026-12-23T18:37:44.309Z: repset 62f71c0, tree clean, dist current
 # arguments: --measure empty --rounds 12 --wait-quiet
 # machine: Apple M2 Max, Darwin 25.6.0
-# node v26.13.1, bun 1.4.4, repset 704a247, tree clean, dist current
+# node v26.15.0, bun 1.4.5, repset 62f71c0, tree clean, dist current
 # rounds: wait for a one-minute load under 2.00, rejected when ending at 3.00 or above
 # measure empty: variants repset, after-body
 # runtimes node,bun: bodies walk-objects, square-roots
 # bench scripts/design/timing/timing-loop-variants.bench.ts
-# round 1, try 1: quiet at 1.55, start load 1.55, end load 1.53
-# round 2, try 1: quiet at 1.53, start load 1.53, end load 1.94
-# round 3, try 1: quiet at 1.94, start load 1.94, end load 1.88
-# round 4, try 1: quiet at 1.88, start load 1.88, end load 1.75
-# round 5, try 1: quiet at 1.75, start load 1.75, end load 1.69
-# round 6, try 1: quiet at 1.69, start load 1.69, end load 1.92
-# round 7, try 1: quiet at 1.92, start load 1.92, end load 2.08
-# round 8, try 1: quiet at 1.77, start load 1.77, end load 1.75
-# round 9, try 1: quiet at 1.75, start load 1.75, end load 1.65
-# round 10, try 1: quiet at 1.65, start load 1.65, end load 1.74
-# round 11, try 1: quiet at 1.74, start load 1.74, end load 2.03
-# round 12, try 1: quiet at 1.81, start load 1.81, end load 1.58
+# round 1, try 1: quiet at 1.26, start load 1.26, end load 1.27
+# round 2, try 1: quiet at 1.27, start load 1.27, end load 1.19
+# round 3, try 1: quiet at 1.19, start load 1.19, end load 1.15
+# round 4, try 1: quiet at 1.15, start load 1.15, end load 1.10
+# round 5, try 1: quiet at 1.10, start load 1.10, end load 1.30
+# round 6, try 1: quiet at 1.30, start load 1.30, end load 1.38
+# round 7, try 1: quiet at 1.38, start load 1.38, end load 1.27
+# round 8, try 1: quiet at 1.27, start load 1.27, end load 1.21
+# round 9, try 1: quiet at 1.21, start load 1.21, end load 1.22
+# round 10, try 1: quiet at 1.22, start load 1.22, end load 1.17
+# round 11, try 1: quiet at 1.17, start load 1.17, end load 1.13
+# round 12, try 1: quiet at 1.13, start load 1.13, end load 1.30

@@ -88,7 +88,7 @@ own.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:321`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:339`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
@@ -120,7 +120,7 @@ nearest whole step.
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
-nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:166-168`), so
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:196-198`), so
 a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
 through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
 samples span 200 clock steps only when the count is large enough.
@@ -129,7 +129,10 @@ samples span 200 clock steps only when the count is large enough.
 lightly loaded M2 Max, the median process's median sample spanned 204.3 to 354.7 clock steps, for
 every body that ran more than one call per sample. On the runner, in `aa-runner`, it spanned 205.3
 to 432.1. There one process of Bun's 50 ns body read 199.6 steps, which rounds to 200. Bun's
-per-call body read as low as 143.7: warmup settled its count, and nothing checked it again.
+per-call body read as low as 143.7: warmup settled its count, and nothing checked it again. Both
+sets predate the [loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples)
+and the [500 ms floor of a per-call warmup](#14-per-call-warmup-and-timing-run-on-wall-time), which
+let a count grow for longer before timing.
 
 `count.ts` swept fixed counts on two shared-state cases, at 1/8, 1/4, 1/2, 1, 2 and 4 times the
 count each calibrates to: about 25 to 800 clock steps per sample. Against the count at 4 times, the
@@ -142,13 +145,14 @@ every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift un
 ruled out there.
 
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
-count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:194-208`). The next sample
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:224-238`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
 shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
 clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
 and 1.121, so Bun ran no body far under one step. In no process did warmup read a sample with no
 clock change, so the factor never acted, and the settled calls per sample matched across factors.
-The factor of 100 stays on the list of figures [not yet measured](README.md#not-yet-measured).
+That set predates the loop warmup, whose rounds can grow a count again. The factor of 100 stays on
+the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.** 100 clock steps, the rule in use before repset. On the sweep's 50 ns case, a
 sample of about 100 steps read up to 0.93 % above one of about 800, past the 0.5 % floor of gymrat's
@@ -425,15 +429,143 @@ A shared-state case warms up for at least 250 ms and at least 16 samples before 
 empty-body run warms up the same way. A per-call case warms up on wall time instead, under
 [record 14's rule](#14-per-call-warmup-and-timing-run-on-wall-time).
 
+On Node, a shared-state case at a calibrated count then gets a loop warmup. After
+[the first collection](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive) and
+before the first timing attempt, the body runs for at least 100 ms in the timing loop itself, in
+rounds of about 20 ms. Between rounds, repset checks the median sample. When it spans under 200
+clock steps, the calls per sample grow from the round's shortest sample, as they do after a
+discarded attempt. No sample of the loop warmup reaches the statistics; `warmupSampleCount` counts
+them. A fixed count, a per-call case, and any case on Bun or in Chromium get no loop warmup.
+
 **Why.** Warmup grows the calls per sample until a sample spans 200 clock steps. Every case runs in
 [a process of its own](#16-one-process-per-case-runtime-and-repetition), so every case is read at
 the same point after launch. The floors themselves, 250 ms and 16 samples, are on the list of
 figures [not yet measured](README.md#not-yet-measured).
 
-**Tried instead.** A 1250 ms warmup for bodies that allocate. It settled one body of five, on Node
-only, and one body's median still rose 7 % about 2.3 s after launch, whatever the warmup.
+Node optimizes the timing loop apart from the warmup loop, so a body that warmup left at 200 clock
+steps can get faster once timing starts, and its first attempt then falls short. The loop warmup
+moves that speed-up ahead of the first attempt. `timing-loop-variants.ts` ran 100 rounds on Node,
+lightly loaded, each with one process per variant. Without the loop warmup, `each` and `inlined`
+discarded an attempt in 100 of 100 processes each. With it, neither discarded one. The other three
+bodies discarded none either way.
 
-**Revisit when** a Node or Bun major changes when the optimizer tiers up.
+The loop warmup moved no median by more than 0.13 %. Fewer processes read slow with it, 2 of 100
+against 7 on `each` and 1 against 4 on `inlined`, but counts that small do not separate the two. So
+what it saves is the discarded attempt's time: 100 ms of loop warmup in place of a full `minTime`.
+
+**Tried instead.** No loop warmup: the measurement above. A 1250 ms warmup for bodies that allocate.
+It settled one body of five, on Node only, and one body's median still rose 7 % about 2.3 s after
+launch, whatever the warmup.
+
+**Revisit when** a Node or Bun major changes when the optimizer tiers up: run
+`timing-loop-variants.ts --measure loop-warmup` again.
+
+**Evidence.** The loop warmup's figures come from
+`node --import tsx scripts/design/timing/timing-loop-variants.ts` on
+`timing-loop-variants-loop-warmup`:
+
+<details>
+<summary>Tables for record 5</summary>
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-loop-warmup-processes.txt"
+  lang="text"
+-->
+
+```text
+# processes: medians in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant        processes  median   mean     slow
+allocating    node     cold-loop      100        3.97     4.34     0
+allocating    node     collect-after  100        3.99     4.36     0
+allocating    node     repset         100        3.96     4.33     0
+each          node     cold-loop      100        929.10   935.68   7
+each          node     collect-after  100        929.10   937.38   8
+each          node     repset         100        929.10   936.19   2
+inlined       node     cold-loop      100        883.30   894.37   4
+inlined       node     collect-after  100        883.30   902.63   6
+inlined       node     repset         100        883.30   891.42   1
+square-roots  node     cold-loop      100        986.11   1021.55  0
+square-roots  node     collect-after  100        986.11   1021.89  0
+square-roots  node     repset         100        986.11   1023.21  0
+walk-objects  node     cold-loop      100        3611.00  3629.88  0
+walk-objects  node     collect-after  100        3611.00  3637.03  0
+walk-objects  node     repset         100        3611.00  3631.75  0
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-loop-warmup-estimates.txt"
+  lang="text"
+-->
+
+```text
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/10
+body          runtime  variant        ratio    low      high
+allocating    node     cold-loop      +0.13 %  -0.05 %  +0.31 %
+allocating    node     collect-after  +0.58 %  +0.36 %  +0.81 %
+each          node     cold-loop      +0.11 %  -0.01 %  +0.22 %
+each          node     collect-after  +0.17 %  +0.01 %  +0.34 %
+inlined       node     cold-loop      +0.00 %  -0.01 %  +0.23 %
+inlined       node     collect-after  +0.00 %  -0.00 %  +0.23 %
+square-roots  node     cold-loop      +0.00 %  +0.00 %  +0.00 %
+square-roots  node     collect-after  +0.00 %  -0.23 %  +0.00 %
+walk-objects  node     cold-loop      +0.00 %  -0.19 %  +0.00 %
+walk-objects  node     collect-after  +0.19 %  +0.00 %  +0.19 %
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-loop-warmup-slow-counts.txt"
+  lang="text"
+-->
+
+```text
+# slow counts against repset: Fisher's p, power at 0.05/10, rounds for 80 % power
+body          runtime  variant        slow      repset    p      power  rounds
+allocating    node     cold-loop      0 of 100  0 of 100  1.00   0.000  >200
+allocating    node     collect-after  0 of 100  0 of 100  1.00   0.000  >200
+each          node     cold-loop      7 of 100  2 of 100  0.170  0.063  >200
+each          node     collect-after  8 of 100  2 of 100  0.101  0.111  >200
+inlined       node     cold-loop      4 of 100  1 of 100  0.369  0.008  >200
+inlined       node     collect-after  6 of 100  1 of 100  0.118  0.068  >200
+square-roots  node     cold-loop      0 of 100  0 of 100  1.00   0.000  >200
+square-roots  node     collect-after  0 of 100  0 of 100  1.00   0.000  >200
+walk-objects  node     cold-loop      0 of 100  0 of 100  1.00   0.000  >200
+walk-objects  node     collect-after  0 of 100  0 of 100  1.00   0.000  >200
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-loop-warmup-discards.txt"
+  lang="text"
+-->
+
+```text
+# discards: the processes that discarded a timing attempt
+body          runtime  variant        processes  discarded
+allocating    node     cold-loop      100        0
+allocating    node     collect-after  100        0
+allocating    node     repset         100        0
+each          node     cold-loop      100        100
+each          node     collect-after  100        100
+each          node     repset         100        0
+inlined       node     cold-loop      100        100
+inlined       node     collect-after  100        53
+inlined       node     repset         100        0
+square-roots  node     cold-loop      100        0
+square-roots  node     collect-after  100        0
+square-roots  node     repset         100        0
+walk-objects  node     cold-loop      100        0
+walk-objects  node     collect-after  100        0
+walk-objects  node     repset         100        0
+```
+
+<!-- /docs -->
+
+</details>
 
 ### 6. A timing attempt that falls short is timed again
 
@@ -441,12 +573,15 @@ For a shared-state case at a calibrated count, repset discards a timing attempt 
 spans under 200 clock steps. It grows the count and times again, up to three attempts.
 
 **Why.** On Node, a body can keep getting faster after warmup ends, so samples shrink below 200
-clock steps during timing. repset checks each attempt after it ends, outside the timing loop. An
-attempt whose median sample spans under 200 clock steps is discarded. So is one that filled its
-buffer before both `minTime` and `minSampleCount` had passed; an attempt that fills it later is kept
-(`isKept`, `src/measure/sampler.ts:447-455`). The count grows from that attempt's shortest sample,
-and repset collects and times again. A third short attempt fails the case in phase `calibration`. So
-does a count that would pass a cap set by the shortest body repset can time, 0.1 ns per call.
+clock steps during timing. The
+[loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) catches the bodies
+known to do that, and this rule catches one that speeds up later. repset checks each attempt after
+it ends, outside the timing loop. An attempt whose median sample spans under 200 clock steps is
+discarded. So is one that filled its buffer before both `minTime` and `minSampleCount` had passed;
+an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:497-499`). The count grows
+from that attempt's shortest sample, and repset collects and times again. A third short attempt
+fails the case in phase `calibration`. So does a count that would pass a cap set by the shortest
+body repset can time, 0.1 ns per call.
 
 A second attempt adds one more attempt's time to the process. What it does to the median, and to the
 mean of a body that allocates, is on the list of figures
@@ -455,7 +590,9 @@ mean of a body that allocates, is on the list of figures
 In the A/A sets, every Node process of `aa-each` and `aa-inlined` discarded its first attempt in
 `aa-m2-light-1`: 200 of 200 each. On the runner, 185 and 187 of 200 did. Elsewhere few did. On the
 runner, 10 of 200 did in Bun's 50 ns body, 2 in Bun's `aa-each` and 1 in Node's 50 ns body. None did
-in the other bodies of either set.
+in the other bodies of either set. Both sets predate the loop warmup. With it, `each` and `inlined`
+discarded no attempt in 100 Node processes each, in
+[record 5's tables](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples).
 
 **Tried instead.**
 
@@ -583,11 +720,23 @@ per-call cases.
 repset forces a garbage collection before each timing attempt. For a per-call case, one state that
 was built and run stays alive across that collection.
 
-**Why.** Collecting gives every attempt the same starting heap. For a per-call case, collecting with
-no state alive made the first 16 timed samples of two bodies read 4.7 and 3.6 times slower on Node.
-With one state alive, nothing moved.
+**Why.** Collecting clears what earlier work left on the heap, so an attempt does not pay for
+warmup's garbage or for a discarded attempt's. On Node, the first attempt of a shared-state case at
+a calibrated count is the exception: the
+[loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) runs after the
+collection, so that attempt starts with about 100 ms of the body's garbage. On a body that
+allocates, that garbage did not show: its mean read 4.33 ns with the loop warmup and 4.34 ns without
+it, over 100 processes each.
 
-**Tried instead.** Collecting with no state alive.
+The first collection comes before the loop warmup because collecting after it costs time. In record
+5's tables, its `collect-after` rows, the allocating body read +0.58 % slower that way, with an
+interval of +0.36 % to +0.81 %, and `each` still discarded an attempt in 100 of 100 processes and
+`inlined` in 53.
+
+For a per-call case, collecting with no state alive made the first 16 timed samples of two bodies
+read 4.7 and 3.6 times slower on Node. With one state alive, nothing moved.
+
+**Tried instead.** Collecting with no state alive. Collecting after the loop warmup, as above.
 
 **Revisit when** a Node major changes how a full collection treats young objects.
 
@@ -599,12 +748,11 @@ The collection before each timing attempt is a minor collection followed by a fu
 generation, spread over many pages. A minor collection first compacts the state, so the full one
 moves it as a block. The timing accuracy check's baseline loop collects the same way.
 
-Measured, the order made no difference. `timing-loop-variants.ts` ran 100 rounds on Node, lightly
-loaded, each with one process per variant. A body that walks a few thousand objects built in `setup`
-read +0.00 % after a full collection alone against repset's minor then full, with an interval of
-−0.19 % to +0.38 %. The 1 µs square-root loop read +0.00 %, −0.00 % to +0.00 %. No process of either
-variant read slow: 0 of 100 each. The minor collection stays because it costs nothing measured and
-keeps repset collecting as the baseline loop does.
+Measured, the minor collection makes a small difference. `timing-loop-variants.ts` ran 100 rounds on
+Node, lightly loaded, each with one process per variant. A body that walks a few thousand objects
+built in `setup` read +0.38 % slower after a full collection alone than after repset's minor then
+full, with an interval of +0.19 % to +0.76 %. The 1 µs square-root loop, which holds no such state,
+read +0.00 %, −0.00 % to +0.23 %. No process of either variant read slow: 0 of 100 each.
 
 **Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did: the measurement above.
 
@@ -626,8 +774,8 @@ again.
 ```text
 # estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/2
 body          runtime  variant    ratio    low      high
-square-roots  node     full-only  +0.00 %  -0.00 %  +0.00 %
-walk-objects  node     full-only  +0.00 %  -0.19 %  +0.38 %
+square-roots  node     full-only  +0.00 %  -0.00 %  +0.23 %
+walk-objects  node     full-only  +0.38 %  +0.19 %  +0.76 %
 ```
 
 <!-- /docs -->
@@ -640,10 +788,10 @@ walk-objects  node     full-only  +0.00 %  -0.19 %  +0.38 %
 ```text
 # processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
 body          runtime  variant    processes  median   slow
-square-roots  node     full-only  100        958.33   0
-square-roots  node     repset     100        958.33   0
-walk-objects  node     full-only  100        3514.00  0
-walk-objects  node     repset     100        3513.67  0
+square-roots  node     full-only  100        976.83   0
+square-roots  node     repset     100        963.00   0
+walk-objects  node     full-only  100        3611.00  0
+walk-objects  node     repset     100        3600.75  0
 ```
 
 <!-- /docs -->
@@ -714,10 +862,19 @@ A threshold fits only above the removed side's bound and at or under the real si
 The per-call threshold is 1.51, the lowest two-decimal value above the removed side's bound. In no
 cell does the do-nothing per-call body (`per-call-nothing`) pass 1.502 against the empty body. The
 sorting body (`per-call-sort`) never reads under 26.098, and so clears 1.51 in every cell. No
-per-call body was measured between 1.502 and 26.098, so the threshold sits at the removed side's
+per-call body of that set read between 1.502 and 26.098, so the threshold sits at the removed side's
 bound rather than midway. A second run of the same three cells, `empty-body-ratio-confirmation`,
 confirmed 1.51 in all 12 per-call counts: no removed process read at or above it, and no sorting
 process read under it.
+
+Every set above predates the
+[loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) and the
+[500 ms floor of a per-call warmup](#14-per-call-warmup-and-timing-run-on-wall-time). Both run for
+the body alone and not for the empty body, so either could move a ratio. A third run,
+`empty-body-ratio-warmup-confirmation`, measured the two M2 Max cells again with both in place. It
+confirms the thresholds in all 12 of its counts, 8 per-call and 4 shared-state on Node: no removed
+process read at or above its threshold, and no real one read under it. The runner's cells were not
+measured again, so they still describe the code before both warmups.
 
 Shared-state cases are placed per runtime, since the runtimes read them apart. On Node the procedure
 keeps 1.42, on medians, because the ratio of medians separates. In no cell does Node's removed side
@@ -785,9 +942,9 @@ in `optimized-away`: rerun the Chromium probe on that milestone.
 
 **Evidence.** The figures in this record come from
 `uv run scripts/design/timing/empty_body_ratio.py` on `empty-body-ratio-decision`,
-`empty-body-ratio-confirmation`, `empty-body-ratio-chromium`,
-`empty-body-ratio-chromium-confirmation`, `empty-body-ratio-bench-m2` and
-`empty-body-ratio-bench-runner`.
+`empty-body-ratio-confirmation`, `empty-body-ratio-warmup-confirmation`,
+`empty-body-ratio-chromium`, `empty-body-ratio-chromium-confirmation`, `empty-body-ratio-bench-m2`
+and `empty-body-ratio-bench-runner`.
 
 <details>
 <summary>Tables for record 11</summary>
@@ -1131,6 +1288,65 @@ other  shared-state bun  ratio  L  object-2  0.822  does not qualify
 other  shared-state bun  difference  N  3.536
 other  shared-state bun  difference  L  object-2  -0.136  does not qualify
 other  shared-state bun  outcome  nothing separates
+```
+
+<!-- /docs -->
+
+The counts of the run with both warmups in place, on the two M2 Max cells. Its own placement would
+keep 1.42 on medians for Bun's shared-state cases, but it holds no runner cell, and the runner is
+where Bun's real bodies read under the empty one:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-warmup-confirmation-confirmation.txt"
+  lang="text"
+-->
+
+```text
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind               dir        runtime  body              count  processes  k   counts  verdict
+shared-state node  m2-light   node     nothing           0      310        10  12      confirms
+shared-state node  m2-light   node     object-2          0      310        10  12      confirms
+shared-state node  m2-load16  node     nothing           0      310        10  12      confirms
+shared-state node  m2-load16  node     object-2          0      310        10  12      confirms
+per-call           m2-light   bun      per-call-nothing  0      310        10  12      confirms
+per-call           m2-light   bun      per-call-sort     0      310        10  12      confirms
+per-call           m2-light   node     per-call-nothing  0      310        10  12      confirms
+per-call           m2-light   node     per-call-sort     0      310        10  12      confirms
+per-call           m2-load16  bun      per-call-nothing  0      310        10  12      confirms
+per-call           m2-load16  bun      per-call-sort     0      310        10  12      confirms
+per-call           m2-load16  node     per-call-nothing  0      310        10  12      confirms
+per-call           m2-load16  node     per-call-sort     0      310        10  12      confirms
+
+Kinds the decision gave no threshold: both placements
+decision  shared-state bun  pure body  m2-light  bun  2 of 310 removed
+decision  shared-state bun  pure body  m2-load16  bun  not removed here
+decision  shared-state bun  pure body  runner  bun  14 of 310 removed
+decision  shared-state bun  ratio  N  1.247
+decision  shared-state bun  ratio  L  object-2  0.780  does not qualify
+decision  shared-state bun  difference  N  2.865
+decision  shared-state bun  difference  L  object-2  -0.159  does not qualify
+decision  shared-state bun  outcome  nothing separates
+other  shared-state bun  pure body  m2-light  bun  not removed here
+other  shared-state bun  pure body  m2-load16  bun  not removed here
+other  shared-state bun  ratio  N  1.245
+other  shared-state bun  ratio  L  object-2  2.195  qualifies
+other  shared-state bun  difference  N  1.999
+other  shared-state bun  difference  L  object-2  0.017  does not qualify
+other  shared-state bun  outcome  keeps 1.42
+other  shared-state bun  m2-light  bun  counter  passes
+other  shared-state bun  m2-light  bun  object-1  passes
+other  shared-state bun  m2-light  bun  object-4  passes
+other  shared-state bun  m2-light  bun  object-8  passes
+other  shared-state bun  m2-light  bun  roots-1  passes
+other  shared-state bun  m2-light  bun  roots-2  passes
+other  shared-state bun  m2-light  bun  roots-4  passes
+other  shared-state bun  m2-load16  bun  counter  fails
+other  shared-state bun  m2-load16  bun  object-1  passes
+other  shared-state bun  m2-load16  bun  object-4  passes
+other  shared-state bun  m2-load16  bun  object-8  passes
+other  shared-state bun  m2-load16  bun  roots-1  passes
+other  shared-state bun  m2-load16  bun  roots-2  fails
+other  shared-state bun  m2-load16  bun  roots-4  passes
 ```
 
 <!-- /docs -->
@@ -1571,15 +1787,17 @@ have the same shape as the body's.
 **Why.** On Node, running another function through the timing loops first changes how the engine
 compiles the body. So does a collection before the body's setup. `timing-loop-variants.ts` ran 100
 rounds, lightly loaded, with one fresh process per order. On Node, the body that walks objects read
-+3.94 % slower when the empty function ran through the loops first, with an interval of +2.77 % to
-+5.29 %. Of its 100 processes, 15 read slow, against 0 of 100 in repset's order, at p 3.46e-5. A
-collection before the body's setup read it +2.93 % slower, +2.14 % to +3.76 %, with 4 slow processes
-against 0 at p 0.121. On Bun the same orders read it +0.64 % and +0.42 % slower. The 1 µs
-square-root loop read +0.00 % on both runtimes. The intervals are at the joint level 1 − 0.05/8.
++3.26 % slower when the empty function ran through the loops first, with an interval of +2.46 % to
++4.23 %. A collection before the body's setup read it +3.46 % slower, +2.84 % to +4.05 %. The
+[loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) ran in every order
+and did not undo either effect. Slow processes were too few to separate the orders: 5 of 100 and 2
+of 100, against 0 of 100 in repset's order. On Bun the same orders moved it by +0.20 % and −0.21 %.
+The 1 µs square-root loop read +0.00 % on both runtimes. The intervals are at the joint level 1 −
+0.05/8.
 
 For the same reason, a timing loop that has already run the body reads the empty body slow, so the
-empty run cannot share it. Over 12 rounds, that empty body read +803.19 % and +805.79 % above
-repset's own empty run on Node, 3.63 ns against 0.40 ns per call. On Bun it read +39.80 % and +36.21
+empty run cannot share it. Over 12 rounds, that empty body read +802.42 % and +802.80 % above
+repset's own empty run on Node, 3.62 ns against 0.40 ns per call. On Bun it read +32.30 % and +34.47
 % above. All 12 of its processes read slow, on both runtimes and after both bodies.
 
 **Tried instead.** Running the empty body first, and a collection before the body's setup: the
@@ -1602,14 +1820,14 @@ and `timing-loop-variants-empty`:
 ```text
 # estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/8
 body          runtime  variant           ratio    low      high
-square-roots  bun      collection-first  +0.00 %  -0.00 %  +0.00 %
+square-roots  bun      collection-first  +0.00 %  +0.00 %  +0.00 %
 square-roots  bun      empty-first       +0.00 %  +0.00 %  +0.00 %
-walk-objects  bun      collection-first  +0.42 %  +0.21 %  +0.43 %
-walk-objects  bun      empty-first       +0.64 %  +0.42 %  +0.85 %
+walk-objects  bun      collection-first  -0.21 %  -0.42 %  -0.00 %
+walk-objects  bun      empty-first       +0.20 %  -0.01 %  +0.21 %
 square-roots  node     collection-first  +0.00 %  +0.00 %  +0.00 %
 square-roots  node     empty-first       +0.00 %  -0.00 %  +0.00 %
-walk-objects  node     collection-first  +2.93 %  +2.14 %  +3.76 %
-walk-objects  node     empty-first       +3.94 %  +2.77 %  +5.29 %
+walk-objects  node     collection-first  +3.46 %  +2.84 %  +4.05 %
+walk-objects  node     empty-first       +3.26 %  +2.46 %  +4.23 %
 ```
 
 <!-- /docs -->
@@ -1625,15 +1843,15 @@ body          runtime  variant           processes  median   slow
 square-roots  bun      collection-first  100        1255.86  0
 square-roots  bun      empty-first       100        1255.86  0
 square-roots  bun      repset            100        1255.86  0
-walk-objects  bun      collection-first  100        4875.00  0
-walk-objects  bun      empty-first       100        4896.00  0
-walk-objects  bun      repset            100        4854.50  0
-square-roots  node     collection-first  100        958.33   0
-square-roots  node     empty-first       100        958.33   0
-square-roots  node     repset            100        958.33   0
-walk-objects  node     collection-first  100        3645.83  4
-walk-objects  node     empty-first       100        3639.00  15
-walk-objects  node     repset            100        3513.67  0
+walk-objects  bun      collection-first  100        5041.50  0
+walk-objects  bun      empty-first       100        5062.50  0
+walk-objects  bun      repset            100        5042.00  0
+square-roots  node     collection-first  100        986.11   0
+square-roots  node     empty-first       100        986.11   0
+square-roots  node     repset            100        986.11   0
+walk-objects  node     collection-first  100        3736.00  2
+walk-objects  node     empty-first       100        3722.33  5
+walk-objects  node     repset            100        3611.00  0
 ```
 
 <!-- /docs -->
@@ -1645,15 +1863,15 @@ walk-objects  node     repset            100        3513.67  0
 
 ```text
 # slow counts against repset: Fisher's p, power at 0.05/8, rounds for 80 % power
-body          runtime  variant           slow       repset    p        power  rounds
-square-roots  bun      collection-first  0 of 100   0 of 100  1.00     0.000  >200
-square-roots  bun      empty-first       0 of 100   0 of 100  1.00     0.000  >200
-walk-objects  bun      collection-first  0 of 100   0 of 100  1.00     0.000  >200
-walk-objects  bun      empty-first       0 of 100   0 of 100  1.00     0.000  >200
-square-roots  node     collection-first  0 of 100   0 of 100  1.00     0.000  >200
-square-roots  node     empty-first       0 of 100   0 of 100  1.00     0.000  >200
-walk-objects  node     collection-first  4 of 100   0 of 100  0.121    0.019  >200
-walk-objects  node     empty-first       15 of 100  0 of 100  3.46e-5  0.973  75
+body          runtime  variant           slow      repset    p       power  rounds
+square-roots  bun      collection-first  0 of 100  0 of 100  1.00    0.000  >200
+square-roots  bun      empty-first       0 of 100  0 of 100  1.00    0.000  >200
+walk-objects  bun      collection-first  0 of 100  0 of 100  1.00    0.000  >200
+walk-objects  bun      empty-first       0 of 100  0 of 100  1.00    0.000  >200
+square-roots  node     collection-first  0 of 100  0 of 100  1.00    0.000  >200
+square-roots  node     empty-first       0 of 100  0 of 100  1.00    0.000  >200
+walk-objects  node     collection-first  2 of 100  0 of 100  0.497   0.000  >200
+walk-objects  node     empty-first       5 of 100  0 of 100  0.0594  0.063  >200
 ```
 
 <!-- /docs -->
@@ -1666,10 +1884,10 @@ walk-objects  node     empty-first       15 of 100  0 of 100  3.46e-5  0.973  75
 ```text
 # estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/4
 body          runtime  variant     ratio      low        high
-square-roots  bun      after-body  +39.80 %   +35.02 %   +42.22 %
-walk-objects  bun      after-body  +36.21 %   +34.39 %   +37.97 %
-square-roots  node     after-body  +803.19 %  +793.08 %  +812.26 %
-walk-objects  node     after-body  +805.79 %  +794.52 %  +807.96 %
+square-roots  bun      after-body  +32.30 %   +25.43 %   +42.06 %
+walk-objects  bun      after-body  +34.47 %   +31.14 %   +36.13 %
+square-roots  node     after-body  +802.42 %  +798.33 %  +804.84 %
+walk-objects  node     after-body  +802.80 %  +799.38 %  +811.53 %
 ```
 
 <!-- /docs -->
@@ -1682,13 +1900,13 @@ walk-objects  node     after-body  +805.79 %  +794.52 %  +807.96 %
 ```text
 # processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
 body          runtime  variant     processes  median  slow
-square-roots  bun      after-body  12         1.76    12
-square-roots  bun      repset      12         1.25    1
-walk-objects  bun      after-body  12         1.58    12
-walk-objects  bun      repset      12         1.15    0
-square-roots  node     after-body  12         3.63    12
+square-roots  bun      after-body  12         1.69    12
+square-roots  bun      repset      12         1.29    9
+walk-objects  bun      after-body  12         1.59    12
+walk-objects  bun      repset      12         1.18    0
+square-roots  node     after-body  12         3.62    12
 square-roots  node     repset      12         0.40    0
-walk-objects  node     after-body  12         3.63    12
+walk-objects  node     after-body  12         3.62    12
 walk-objects  node     repset      12         0.40    0
 ```
 
@@ -1712,17 +1930,86 @@ ahead. Summed spans stay unbiased in the mean even under a coarse clock.
 
 ### 14. Per-call warmup and timing run on wall time
 
-A per-call case warms up for at most 1000 samples, and stops sooner once it has run 3000 ms and 16
-samples. Its timing budget counts wall time, every `setup` and `teardown` call included.
+A per-call case warms up until 1000 samples and 500 ms of wall time have both passed. A case whose
+samples are long stops sooner, once it has run 3000 ms and 16 samples. Its timing budget counts wall
+time, every `setup` and `teardown` call included.
 
 **Why.** A per-call body builds a fresh state every call, so a budget in wall time bounds what a
 case costs. Against fixed counts, it moved no median and cut the per-call set's time by a fifth to a
 quarter.
 
-**Tried instead.** Fixed counts. A tighter budget, which moved the shortest per-call body by 7 to 8
-%.
+The 500 ms floor is there because 1000 samples of 200 clock steps can pass in about 10 ms, before an
+optimizer has had time to finish. On the two bodies measured, it changed nothing.
+`timing-loop-variants.ts` ran 100 rounds on each runtime, lightly loaded, with a sort of 200 numbers
+and edits to a 100-entry map. Stopping at 1000 samples moved no median by more than 0.01 %, and no
+interval reached past 0.24 % either way. The floor stays as a guard for bodies that settle later,
+and costs a case at most half a second.
+
+**Tried instead.** No floor: the measurement above. Fixed counts. A tighter budget, which moved the
+shortest per-call body by 7 to 8 %.
 
 **Revisit when** per-call bodies far outside 1 to 5 µs become common.
+
+**Evidence.** The floor's figures come from
+`node --import tsx scripts/design/timing/timing-loop-variants.ts` on
+`timing-loop-variants-per-call-warmup`:
+
+<details>
+<summary>Tables for record 14</summary>
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-per-call-warmup-processes.txt"
+  lang="text"
+-->
+
+```text
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant       processes  median    slow
+map-edits     bun      repset        100        763.92    0
+map-edits     bun      samples-only  100        763.92    0
+sort-numbers  bun      repset        100        5771.00   0
+sort-numbers  bun      samples-only  100        5771.00   0
+map-edits     node     repset        100        1493.00   0
+map-edits     node     samples-only  100        1486.33   0
+sort-numbers  node     repset        100        11125.00  0
+sort-numbers  node     samples-only  100        11125.00  0
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-per-call-warmup-estimates.txt"
+  lang="text"
+-->
+
+```text
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/4
+body          runtime  variant       ratio    low      high
+map-edits     bun      samples-only  +0.00 %  -0.02 %  +0.22 %
+sort-numbers  bun      samples-only  +0.01 %  +0.00 %  +0.18 %
+map-edits     node     samples-only  -0.01 %  -0.24 %  +0.23 %
+sort-numbers  node     samples-only  -0.00 %  -0.19 %  +0.18 %
+```
+
+<!-- /docs -->
+
+<!-- docs CODE
+  src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-per-call-warmup-slow-counts.txt"
+  lang="text"
+-->
+
+```text
+# slow counts against repset: Fisher's p, power at 0.05/4, rounds for 80 % power
+body          runtime  variant       slow      repset    p     power  rounds
+map-edits     bun      samples-only  0 of 100  0 of 100  1.00  0.000  >200
+sort-numbers  bun      samples-only  0 of 100  0 of 100  1.00  0.000  >200
+map-edits     node     samples-only  0 of 100  0 of 100  1.00  0.000  >200
+sort-numbers  node     samples-only  0 of 100  0 of 100  1.00  0.000  >200
+```
+
+<!-- /docs -->
+
+</details>
 
 ### 15. Per-call teardown and the state in flight
 
@@ -1789,7 +2076,7 @@ how `page.evaluate` returns a value.
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:478`). A child that runs a case once, without timing
+collector (`exposedGc`, `src/measure/measure.ts:495`). A child that runs a case once, without timing
 it, needs none (`runOnce`, `src/answer.ts:141`).
 
 **Why.**
@@ -1992,7 +2279,10 @@ accepts.
 
 - **On Node, `p99`, the 99th-percentile sample, includes a body's slow first samples.** Some bodies
   run up to 1.8 times slower for their first 1024 samples. The median ignores them, but dropping
-  them lowered `p99` by up to 18 %. repset keeps those samples because no fixed cut fits every body.
+  them lowered `p99` by up to 18 %. Those figures predate the
+  [loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples), which now runs
+  some of those samples before timing starts. repset keeps the rest because no fixed cut fits every
+  body.
 - **An allocating body's mean can depend on its process's history.** A process can time a case twice
   (see [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). What a second attempt
   does to an allocating body's mean is [not yet measured](README.md#not-yet-measured). Compare

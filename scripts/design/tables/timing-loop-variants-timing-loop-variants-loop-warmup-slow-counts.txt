@@ -1,0 +1,12 @@
+# slow counts against repset: Fisher's p, power at 0.05/10, rounds for 80 % power
+body          runtime  variant        slow      repset    p      power  rounds
+allocating    node     cold-loop      0 of 100  0 of 100  1.00   0.000  >200
+allocating    node     collect-after  0 of 100  0 of 100  1.00   0.000  >200
+each          node     cold-loop      7 of 100  2 of 100  0.170  0.063  >200
+each          node     collect-after  8 of 100  2 of 100  0.101  0.111  >200
+inlined       node     cold-loop      4 of 100  1 of 100  0.369  0.008  >200
+inlined       node     collect-after  6 of 100  1 of 100  0.118  0.068  >200
+square-roots  node     cold-loop      0 of 100  0 of 100  1.00   0.000  >200
+square-roots  node     collect-after  0 of 100  0 of 100  1.00   0.000  >200
+walk-objects  node     cold-loop      0 of 100  0 of 100  1.00   0.000  >200
+walk-objects  node     collect-after  0 of 100  0 of 100  1.00   0.000  >200

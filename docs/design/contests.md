@@ -2007,8 +2007,10 @@ the verdict then holds only at that count. Each process also keeps the full timi
 **Why.** A verdict must replicate everything that is not the contender, and processes settle
 different counts. In `aa-m2-light-1`, among the counts that 5 or more processes of one contender
 settled, Bun's allocating body ranged from 2017 to 2040 calls per sample, and Node's `aa-each` took
-9 or 10. A count frozen in the first repetition would carry that one draw through every repetition
-and hide it from the test.
+9 or 10. That set predates the
+[loop warmup](timing.md#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples), which
+now settles Node's count before the first attempt. A count frozen in the first repetition would
+carry that one draw through every repetition and hide it from the test.
 
 The count does move a reading where a sample spans few clock steps. `count.ts` swept six fixed
 counts on two shared-state cases, at 1/8 to 4 times the count each calibrates to. Against 4 times

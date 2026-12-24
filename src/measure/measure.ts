@@ -294,7 +294,7 @@ export async function observedBodyRun<State>(
  *
  * Nothing samples or collects before the body's run. On Node, another function run through the
  * sampling loops, or a collection before the body's setup, changes how the engine compiles the
- * body: timing record 12 read one body 3.94 % and 2.93 % slower.
+ * body: timing record 12 read one body 3.26 % and 3.46 % slower.
  *
  * @param benchmark - The benchmark to measure.
  * @param options - A fixed count, a clock to read, and the `minTime` and

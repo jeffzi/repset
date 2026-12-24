@@ -1,0 +1,6 @@
+# slow counts against repset: Fisher's p, power at 0.05/4, rounds for 80 % power
+body          runtime  variant       slow      repset    p     power  rounds
+map-edits     bun      samples-only  0 of 100  0 of 100  1.00  0.000  >200
+sort-numbers  bun      samples-only  0 of 100  0 of 100  1.00  0.000  >200
+map-edits     node     samples-only  0 of 100  0 of 100  1.00  0.000  >200
+sort-numbers  node     samples-only  0 of 100  0 of 100  1.00  0.000  >200

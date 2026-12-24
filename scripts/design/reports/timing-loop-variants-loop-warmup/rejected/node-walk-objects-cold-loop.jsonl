@@ -1,0 +1,2 @@
+{"round":35,"runtime":"node","body":"walk-objects","variant":"cold-loop","reading":3833.3333333184783,"error":null,"bodyRun":{"mean":8953.692490932226,"timingAttemptCount":1}}
+{"round":99,"runtime":"node","body":"walk-objects","variant":"cold-loop","reading":3749.999999930272,"error":null,"bodyRun":{"mean":3782.0832440113163,"timingAttemptCount":1}}

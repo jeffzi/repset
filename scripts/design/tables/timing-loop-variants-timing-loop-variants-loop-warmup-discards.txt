@@ -1,0 +1,17 @@
+# discards: the processes that discarded a timing attempt
+body          runtime  variant        processes  discarded
+allocating    node     cold-loop      100        0
+allocating    node     collect-after  100        0
+allocating    node     repset         100        0
+each          node     cold-loop      100        100
+each          node     collect-after  100        100
+each          node     repset         100        0
+inlined       node     cold-loop      100        100
+inlined       node     collect-after  100        53
+inlined       node     repset         100        0
+square-roots  node     cold-loop      100        0
+square-roots  node     collect-after  100        0
+square-roots  node     repset         100        0
+walk-objects  node     cold-loop      100        0
+walk-objects  node     collect-after  100        0
+walk-objects  node     repset         100        0

@@ -1,0 +1,2 @@
+{"round":35,"runtime":"node","body":"square-roots","variant":"repset","reading":1032.4444444399383,"error":null,"bodyRun":{"mean":1427.3795168782892,"timingAttemptCount":1}}
+{"round":99,"runtime":"node","body":"square-roots","variant":"repset","reading":1023.222222228368,"error":null,"bodyRun":{"mean":1245.1550375651698,"timingAttemptCount":1}}

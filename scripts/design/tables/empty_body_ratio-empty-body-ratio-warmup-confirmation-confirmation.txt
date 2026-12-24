@@ -1,0 +1,45 @@
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind               dir        runtime  body              count  processes  k   counts  verdict
+shared-state node  m2-light   node     nothing           0      310        10  12      confirms
+shared-state node  m2-light   node     object-2          0      310        10  12      confirms
+shared-state node  m2-load16  node     nothing           0      310        10  12      confirms
+shared-state node  m2-load16  node     object-2          0      310        10  12      confirms
+per-call           m2-light   bun      per-call-nothing  0      310        10  12      confirms
+per-call           m2-light   bun      per-call-sort     0      310        10  12      confirms
+per-call           m2-light   node     per-call-nothing  0      310        10  12      confirms
+per-call           m2-light   node     per-call-sort     0      310        10  12      confirms
+per-call           m2-load16  bun      per-call-nothing  0      310        10  12      confirms
+per-call           m2-load16  bun      per-call-sort     0      310        10  12      confirms
+per-call           m2-load16  node     per-call-nothing  0      310        10  12      confirms
+per-call           m2-load16  node     per-call-sort     0      310        10  12      confirms
+
+Kinds the decision gave no threshold: both placements
+decision  shared-state bun  pure body  m2-light  bun  2 of 310 removed
+decision  shared-state bun  pure body  m2-load16  bun  not removed here
+decision  shared-state bun  pure body  runner  bun  14 of 310 removed
+decision  shared-state bun  ratio  N  1.247
+decision  shared-state bun  ratio  L  object-2  0.780  does not qualify
+decision  shared-state bun  difference  N  2.865
+decision  shared-state bun  difference  L  object-2  -0.159  does not qualify
+decision  shared-state bun  outcome  nothing separates
+other  shared-state bun  pure body  m2-light  bun  not removed here
+other  shared-state bun  pure body  m2-load16  bun  not removed here
+other  shared-state bun  ratio  N  1.245
+other  shared-state bun  ratio  L  object-2  2.195  qualifies
+other  shared-state bun  difference  N  1.999
+other  shared-state bun  difference  L  object-2  0.017  does not qualify
+other  shared-state bun  outcome  keeps 1.42
+other  shared-state bun  m2-light  bun  counter  passes
+other  shared-state bun  m2-light  bun  object-1  passes
+other  shared-state bun  m2-light  bun  object-4  passes
+other  shared-state bun  m2-light  bun  object-8  passes
+other  shared-state bun  m2-light  bun  roots-1  passes
+other  shared-state bun  m2-light  bun  roots-2  passes
+other  shared-state bun  m2-light  bun  roots-4  passes
+other  shared-state bun  m2-load16  bun  counter  fails
+other  shared-state bun  m2-load16  bun  object-1  passes
+other  shared-state bun  m2-load16  bun  object-4  passes
+other  shared-state bun  m2-load16  bun  object-8  passes
+other  shared-state bun  m2-load16  bun  roots-1  passes
+other  shared-state bun  m2-load16  bun  roots-2  fails
+other  shared-state bun  m2-load16  bun  roots-4  passes

@@ -1,0 +1,12 @@
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/10
+body          runtime  variant        ratio    low      high
+allocating    node     cold-loop      +0.13 %  -0.05 %  +0.31 %
+allocating    node     collect-after  +0.58 %  +0.36 %  +0.81 %
+each          node     cold-loop      +0.11 %  -0.01 %  +0.22 %
+each          node     collect-after  +0.17 %  +0.01 %  +0.34 %
+inlined       node     cold-loop      +0.00 %  -0.01 %  +0.23 %
+inlined       node     collect-after  +0.00 %  -0.00 %  +0.23 %
+square-roots  node     cold-loop      +0.00 %  +0.00 %  +0.00 %
+square-roots  node     collect-after  +0.00 %  -0.23 %  +0.00 %
+walk-objects  node     cold-loop      +0.00 %  -0.19 %  +0.00 %
+walk-objects  node     collect-after  +0.19 %  +0.00 %  +0.19 %

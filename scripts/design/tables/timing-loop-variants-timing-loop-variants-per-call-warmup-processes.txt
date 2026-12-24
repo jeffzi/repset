@@ -1,0 +1,10 @@
+# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant       processes  median    slow
+map-edits     bun      repset        100        763.92    0
+map-edits     bun      samples-only  100        763.92    0
+sort-numbers  bun      repset        100        5771.00   0
+sort-numbers  bun      samples-only  100        5771.00   0
+map-edits     node     repset        100        1493.00   0
+map-edits     node     samples-only  100        1486.33   0
+sort-numbers  node     repset        100        11125.00  0
+sort-numbers  node     samples-only  100        11125.00  0

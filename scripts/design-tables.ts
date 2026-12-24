@@ -297,6 +297,16 @@ const TABLES: readonly DesignTable[] = [
   ),
   ...tablesOf(
     `${TIMING}/empty_body_ratio.py`,
+    ["confirmation"],
+    "empty-body-ratio-warmup-confirmation",
+    [
+      ...cellsOf("empty-body-ratio-warmup-confirmation", ["m2-light", "m2-load16"]),
+      "--decision",
+      ...cellsOf("empty-body-ratio-decision"),
+    ],
+  ),
+  ...tablesOf(
+    `${TIMING}/empty_body_ratio.py`,
     ["cells", "placement"],
     "empty-body-ratio-chromium",
     cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS),

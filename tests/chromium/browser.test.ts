@@ -433,6 +433,14 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
+  describe("when the benchmark file imports a stylesheet", () => {
+    it("gives the file the stylesheet's rules", async () => {
+      const outcome = await inPage(listOf("stylesheet.js"));
+
+      expect(outcome).toMatchObject({ status: "ok", result: { cases: [{ id: "banana" }] } });
+    });
+  });
+
   describe("when memory is measured", () => {
     it.each([
       { id: "zero", bytes: 0 },

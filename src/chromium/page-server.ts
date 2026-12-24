@@ -57,6 +57,13 @@ const COMMONJS_CAUSE = "it is a CommonJS module, and a browser loads only ES mod
 
 const NOT_JAVASCRIPT_CAUSE = "it is not JavaScript, so a browser cannot import it";
 
+/** The files a browser imports only with a `type` attribute, by extension: the type, and what the file is. */
+const TYPED_IMPORTS: ReadonlyMap<string, { readonly type: string; readonly what: string }> =
+  new Map([
+    [".css", { type: "css", what: "a stylesheet" }],
+    [".json", { type: "json", what: "JSON" }],
+  ]);
+
 const TEXT = "text/plain; charset=utf-8";
 
 const JAVASCRIPT = "text/javascript; charset=utf-8";
@@ -193,8 +200,8 @@ function listeningServers(): number {
   return process.getActiveResourcesInfo().filter((resource) => resource === "TCPServerWrap").length;
 }
 
-function isJsonImport(entry: StaticImport): boolean {
-  return entry.attributes?.some(([key, value]) => key === "type" && value === "json") ?? false;
+function hasType(entry: StaticImport, type: string): boolean {
+  return entry.attributes?.some(([key, value]) => key === "type" && value === type) ?? false;
 }
 
 /** Why a browser cannot import a file with `extension` that is neither a module nor JSON. */
@@ -202,19 +209,26 @@ function refusalCause(extension: string): string {
   return COMMONJS_EXTENSIONS.has(extension) ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
 }
 
-/** Throws when a static import of `target` from `importer` names a file a browser cannot import as written. */
+/**
+ * Refuses a static import a browser cannot load as written.
+ *
+ * @param entry - The import.
+ * @param target - The real path of the file it resolves to.
+ * @param importer - The real path of the module holding it.
+ * @throws LoadError naming `target` and `importer` when `target` is no JavaScript, TypeScript, JSON
+ *   or CSS file, or is JSON or CSS and `entry` lacks the matching `type` attribute.
+ */
 function checkStaticTarget(entry: StaticImport, target: string, importer: string): void {
   const extension = extname(target);
   if (MODULES.has(extension)) return;
-  if (extension === ".json") {
-    if (isJsonImport(entry)) return;
-    throw new LoadError(
-      target,
-      importer,
-      'it is JSON, which a browser imports only with { type: "json" }',
-    );
-  }
-  throw new LoadError(target, importer, refusalCause(extension));
+  const typed = TYPED_IMPORTS.get(extension);
+  if (typed === undefined) throw new LoadError(target, importer, refusalCause(extension));
+  if (hasType(entry, typed.type)) return;
+  throw new LoadError(
+    target,
+    importer,
+    `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`,
+  );
 }
 
 /**

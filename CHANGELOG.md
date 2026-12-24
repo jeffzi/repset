@@ -7,6 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Load a benchmark file in Chromium that imports a CSS module with
+  `import sheet from "./s.css" with { type: "css" }`.
+
+### Changed
+
+- Warm a `setupPerCall` case up for at least 500 ms before timing it.
+- Run a case without `setupPerCall` for another 0.1 s on Node before timing it, unless
+  `REPSET_CALLS_PER_SAMPLE` is set, so that repset discards fewer first timing attempts.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

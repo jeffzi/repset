@@ -16,10 +16,10 @@ Under busy workers, a round script's header prints the same start load for every
 the load read once, before the workers started. The start of
 `empty-body-ratio-confirmation/m2-load16` that ran rounds 1 to 141 prints 23.37 for each of them.
 
-The commits the sets name belong to pull request #41's branch, and for the two Chromium sets to pull
-request #55's. `62f71c0` belongs to the pull request of the branch `warmup-and-css-imports`. `main`
-receives squash merges, so none of them is on `main`. Fetch the branch, or
-`refs/pull/<number>/head`, to check a set out at its commit.
+The commits the sets name belong to pull request #41's branch, for the two Chromium sets to pull
+request #55's, and for the sets at `62f71c0` to pull request #59's. `main` receives squash merges,
+so none of them is on `main`. Fetch the branch, or `refs/pull/<number>/head`, to check a set out at
+its commit.
 
 ## Machines and load
 

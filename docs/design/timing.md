@@ -1940,18 +1940,24 @@ case costs. Against fixed counts, it moved no median and cut the per-call set's 
 quarter.
 
 The 500 ms floor is there because 1000 samples of 200 clock steps can pass in about 10 ms, before an
-optimizer has had time to finish. On the two bodies measured, it changed nothing.
-`timing-loop-variants.ts` ran 100 rounds on each runtime, lightly loaded, with a sort of 200 numbers
-and edits to a 100-entry map. Stopping at 1000 samples moved no median by more than 0.01 %, and no
-interval reached past 0.24 % either way. The floor stays as a guard for bodies that settle later,
-and costs a case at most half a second.
+optimizer has had time to finish. At the default `minTime` of 1000 ms, it changed nothing on the two
+bodies measured. `timing-loop-variants.ts` ran 100 rounds on each runtime, lightly loaded, with a
+sort of 200 numbers and edits to a 100-entry map. Stopping at 1000 samples moved no body by more
+than 0.01 %, by the median of the rounds' paired ratios, and no interval reached past 0.24 % either
+way.
 
-**Tried instead.** No floor: the measurement above. Fixed counts. A tighter budget, which moved the
+At a short `minTime`, the floor makes a run agree with a long one. A copy of the map body ran on Bun
+in 14 pairs of processes, with and without the floor, on an M2 Max that was not quiet. At a
+`minTime` of 50 ms it read 788 ns without the floor and 862 ns with it, and the reading without it
+was the lower in all 14 pairs. At 1000 ms the two read 860 ns and 863 ns. No report set holds those
+readings. The floor costs a case at most half a second.
+
+**Tried instead.** No floor: the measurements above. Fixed counts. A tighter budget, which moved the
 shortest per-call body by 7 to 8 %.
 
 **Revisit when** per-call bodies far outside 1 to 5 µs become common.
 
-**Evidence.** The floor's figures come from
+**Evidence.** The floor's figures at a `minTime` of 1000 ms over 100 rounds come from
 `node --import tsx scripts/design/timing/timing-loop-variants.ts` on
 `timing-loop-variants-per-call-warmup`:
 

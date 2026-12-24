@@ -104,12 +104,13 @@ ran beside 8 or 16 busy workers.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
-round. Apart from the runs meant to test noise, nothing else heavy on the CPU ran alongside. The
-contests records' worked example reads one run of `examples/compare.bench.ts`. The page-server
-figures in the Chromium parts of timing records 3, 16 and 24 and memory records 3 and 8 ran on the
-M2 Max. They used Playwright 1.62.1 (Chromium 151) and 1.66.0 (Chromium 160), at one-minute loads of
-3.4 to 4.7. They show that a page reads values close to Node's, or about half of Node's for memory.
-They rank nothing against Node.
+round. Apart from the runs meant to test noise, and timing record 14's at a `minTime` of 50 ms and
+1000 ms, nothing else heavy on the CPU ran alongside. Those of record 14 ran on Bun 1.4.5 on the M2
+Max, at one-minute loads of 7.1 to 9.6. The contests records' worked example reads one run of
+`examples/compare.bench.ts`. The page-server figures in the Chromium parts of timing records 3, 16
+and 24 and memory records 3 and 8 ran on the M2 Max. They used Playwright 1.62.1 (Chromium 151) and
+1.66.0 (Chromium 160), at one-minute loads of 3.4 to 4.7. They show that a page reads values close
+to Node's, or about half of Node's for memory. They rank nothing against Node.
 
 Two limits apply throughout:
 

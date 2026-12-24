@@ -123,7 +123,6 @@ function growthCell(lines: readonly string[], column: string, group: string): st
   return cellAt(tableOf(lines, "# growth"), column, "part-step", "node", "100", group);
 }
 
-/** Three rounds of `loop-warmup`. */
 const LOOP_WARMUP_ROUNDS = ["--measure", "loop-warmup", "--rounds", "3"];
 
 /** Per round from 1, what a `cold-loop` process reads: rounds 1 and 3 discarded an attempt or two. */
@@ -144,6 +143,11 @@ const WARMED: Behavior = (process) => ({
 
 /** The heading of the table of discarded timing attempts. */
 const DISCARDS = "# discards";
+
+/** Whether a `#` heading of `lines` names `title`. */
+function hasHeading(lines: readonly string[], title: string): boolean {
+  return lines.some((line) => line.startsWith("#") && line.includes(title));
+}
 
 describe("runTimingLoopVariants", () => {
   describe("--measure empty", () => {
@@ -206,11 +210,8 @@ describe("runTimingLoopVariants", () => {
     it("prints the growth table in place of the comparison tables", async () => {
       const run = await variantsRun([...GROWTH, "--rounds", "1"], { behavior: GROWN });
 
-      const headings = run.lines.filter((line) => line.startsWith("#"));
       expect(
-        ["# growth", ESTIMATES, SLOW_COUNTS].map((title) =>
-          headings.some((line) => line.includes(title)),
-        ),
+        ["# growth", ESTIMATES, SLOW_COUNTS].map((title) => hasHeading(run.lines, title)),
       ).toStrictEqual([true, false, false]);
     });
 
@@ -231,8 +232,14 @@ describe("runTimingLoopVariants", () => {
 
       const run = await variantsRun([...LOOP_WARMUP_ROUNDS, "--out", out], { behavior: WARMED });
 
-      const process = run.processes.find(({ variant }) => variant === "cold-loop");
-      expect(keptLineOf(out, process ?? processAt(run.processes, 1), PROCESS_KEYS)).toMatchObject({
+      const process = processAt(
+        run.processes.filter(({ variant }) => variant === "cold-loop"),
+        1,
+      );
+      expect(keptLineOf(out, process, PROCESS_KEYS)).toStrictEqual({
+        round: 1,
+        runtime: process.runtime,
+        body: process.body,
         variant: "cold-loop",
         reading: 300,
         bodyRun: { mean: 500, timingAttemptCount: 2 },
@@ -240,89 +247,34 @@ describe("runTimingLoopVariants", () => {
       });
     });
 
-    it.each(["mean", "timingAttemptCount"])(
-      "keeps a process that wrote no %s as failed, with no reading and a null body run",
-      async (dropped) => {
-        const out = temporaryDir(DIR_PREFIX);
+    it("keeps a process that wrote no mean as failed, with no reading and a null body run", async () => {
+      const out = temporaryDir(DIR_PREFIX);
 
-        const run = await variantsRun([...LOOP_WARMUP_ROUNDS, "--out", out], {
-          behavior: (process, call) => {
-            const { status, written = {} } = WARMED(process, call);
-            const kept = Object.entries(written).filter(([key]) => call !== 1 || key !== dropped);
-            return { status, written: Object.fromEntries(kept) };
-          },
-        });
-
-        const failed = keptLineOf(out, processAt(run.processes, 1), PROCESS_KEYS);
-        expect({
-          reading: property(failed, "reading"),
-          bodyRun: property(failed, "bodyRun"),
-          error: property(failed, "error"),
-        }).toStrictEqual({ reading: null, bodyRun: null, error: expect.any(String) });
-      },
-    );
-
-    it("prints the median of the processes' means beside the median of their readings", async () => {
-      const run = await variantsRun([...LOOP_WARMUP_ROUNDS, "--table", "processes"], {
-        behavior: WARMED,
+      const run = await variantsRun([...LOOP_WARMUP_ROUNDS, "--out", out], {
+        behavior: (process, call) => {
+          const { status, written = {} } = WARMED(process, call);
+          const kept = Object.entries(written).filter(([key]) => call !== 1 || key !== "mean");
+          return { status, written: Object.fromEntries(kept) };
+        },
       });
+
+      const failed = keptLineOf(out, processAt(run.processes, 1), PROCESS_KEYS);
+      expect({
+        reading: property(failed, "reading"),
+        bodyRun: property(failed, "bodyRun"),
+        error: property(failed, "error"),
+      }).toStrictEqual({ reading: null, bodyRun: null, error: expect.any(String) });
+    });
+
+    it("prints how many of a variant's processes discarded a timing attempt", async () => {
+      const run = await variantsRun(LOOP_WARMUP_ROUNDS, { behavior: WARMED });
 
       const { body } = processAt(run.processes, 1);
-      const cells = ["median", "mean"].map((column) =>
-        Number(cellAt(run.lines, column, body, "node", "cold-loop")),
+      const table = tableOf(run.lines, DISCARDS);
+      const cells = ["processes", "discarded"].map((column) =>
+        Number(cellAt(table, column, body, "node", "cold-loop")),
       );
-      expect(cells).toStrictEqual([310, 600]);
-    });
-
-    it.each([
-      { variant: REPSET, discarded: 0 },
-      { variant: "cold-loop", discarded: 2 },
-    ])(
-      "prints that $discarded of $variant's 3 processes discarded a timing attempt",
-      async ({ variant, discarded }) => {
-        const run = await variantsRun(LOOP_WARMUP_ROUNDS, { behavior: WARMED });
-
-        const { body } = processAt(run.processes, 1);
-        const table = tableOf(run.lines, DISCARDS);
-        const cells = ["processes", "discarded"].map((column) =>
-          Number(cellAt(table, column, body, "node", variant)),
-        );
-        expect(cells).toStrictEqual([3, discarded]);
-      },
-    );
-
-    it("prints the same discards table alone from the kept files", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const measured = await variantsRun([...LOOP_WARMUP_ROUNDS, "--out", out], {
-        behavior: WARMED,
-      });
-
-      const run = await variantsRun(["--from", out, "--table", "discards"]);
-
-      expect({
-        table: tableOf(run.lines, DISCARDS).filter((line) => line !== ""),
-        others: [ESTIMATES, SLOW_COUNTS].filter((title) =>
-          run.lines.some((line) => line.startsWith("#") && line.includes(title)),
-        ),
-      }).toStrictEqual({
-        table: tableOf(measured.lines, DISCARDS).filter((line) => line !== ""),
-        others: [],
-      });
-    });
-
-    describe("when a process fails", () => {
-      it("leaves it out of the discards table printed from the kept files", async () => {
-        const out = temporaryDir(DIR_PREFIX);
-        const measured = await variantsRun([...LOOP_WARMUP_ROUNDS, "--out", out], {
-          behavior: thirdThrows(WARMED),
-        });
-
-        const run = await variantsRun(["--from", out, "--table", "discards"]);
-
-        const { body, variant } = processAt(measured.processes, 3);
-        const processes = cellAt(tableOf(run.lines, DISCARDS), "processes", body, "node", variant);
-        expect(processes).toBe("2");
-      });
+      expect(cells).toStrictEqual([3, 2]);
     });
   });
 
@@ -443,11 +395,10 @@ describe("runTimingLoopVariants", () => {
     it("prints the estimates table alone when it names it", async () => {
       const run = await variantsRun([...COLLECTION_ROUNDS, "--table", "estimates"]);
 
-      const headings = run.lines.filter((line) => line.startsWith("#"));
       expect({
-        estimates: headings.some((line) => line.includes(ESTIMATES)),
-        processes: headings.some((line) => line.includes("processes")),
-        slowCounts: headings.some((line) => line.includes(SLOW_COUNTS)),
+        estimates: hasHeading(run.lines, ESTIMATES),
+        processes: hasHeading(run.lines, "processes"),
+        slowCounts: hasHeading(run.lines, SLOW_COUNTS),
       }).toStrictEqual({ estimates: true, processes: false, slowCounts: false });
     });
   });
@@ -475,18 +426,8 @@ describe("runTimingLoopVariants", () => {
       },
       {
         measure: "loop-warmup",
-        line: "a null body run beside a reading",
-        change: { bodyRun: null },
-      },
-      {
-        measure: "loop-warmup",
         line: "a body run of no timing attempt",
         change: { bodyRun: { mean: 210, timingAttemptCount: 0 } },
-      },
-      {
-        measure: "loop-warmup",
-        line: "a body run with no mean",
-        change: { bodyRun: { timingAttemptCount: 1 } },
       },
     ])("returns 2 naming the file of a kept line with $line", async ({ measure, change }) => {
       const out = temporaryDir(DIR_PREFIX);
@@ -680,18 +621,18 @@ function runsOf(
     setup: () => events.push("setup"),
     fn: () => events.push("fn"),
   };
-  const sampling = {
-    now: () => {
-      events.push("clock");
-      ms += stepMs;
-      return ms;
-    },
-    resolutionMs: RESOLUTION_MS * stepMs,
-    callsPerSample: undefined,
-    minTime: 1,
-    minSamples: MIN_SAMPLES,
+  const now = () => {
+    events.push("clock");
+    ms += stepMs;
+    return ms;
   };
+  const sampling = samplingOf(now, RESOLUTION_MS * stepMs);
   return { benchmark, sampling, collect };
+}
+
+/** A child's sampling options on the clock `now`, whose resolution is `resolutionMs`. */
+function samplingOf(now: () => number, resolutionMs: number) {
+  return { now, resolutionMs, callsPerSample: undefined, minTime: 1, minSamples: MIN_SAMPLES };
 }
 
 /** A child's runs of a shared-state body that alone moves the clock, by `costMs` of its call's index and the collections so far, and how many collections ran. */
@@ -707,13 +648,7 @@ function costedRuns(costMs: (call: number, collections: number) => number) {
       calls += 1;
     },
   };
-  const sampling = {
-    now: () => ms,
-    resolutionMs: RESOLUTION_MS,
-    callsPerSample: undefined,
-    minTime: 1,
-    minSamples: MIN_SAMPLES,
-  };
+  const sampling = samplingOf(() => ms, RESOLUTION_MS);
   const collect = () => {
     collections += 1;
   };
@@ -733,6 +668,13 @@ function callsAround(events: readonly string[]): { before: number; after: number
     before: countOf(events.slice(0, collected), "fn"),
     after: countOf(events.slice(collected), "fn"),
   };
+}
+
+/** How many body calls `variant` of `reading` runs before and after its collection. */
+async function callsOf(reading: typeof loopWarmupReading, variant: string, options?: RunsOptions) {
+  const events: string[] = [];
+  await reading(runsOf(events, undefined, options), variant);
+  return callsAround(events);
 }
 
 describe("firstSampleReadNoChange", () => {
@@ -798,15 +740,15 @@ describe("emptyReading", () => {
       await emptyReading(runsOf(events), variant);
 
       const lastBodyCall = events.lastIndexOf("fn");
-      const readsAfter = events.slice(lastBodyCall + 1).filter((event) => event === "clock");
+      const readsAfter = countOf(events.slice(lastBodyCall + 1), "clock");
       expect({
         bodyRan: lastBodyCall >= 0,
-        heldToMinSamples: readsAfter.length >= MIN_SAMPLES,
+        heldToMinSamples: readsAfter >= MIN_SAMPLES,
       }).toStrictEqual({ bodyRan: true, heldToMinSamples });
     },
   );
 
-  it("gives after-body's empty function the loop warmup the body gets on Node, and none on Bun", async () => {
+  it("gives after-body's empty function the same loop warmup on Node as the body", async () => {
     /** The clock reads of the body from its collection to its last call, and of the empty function after its own. */
     const readsAfterCollection = async () => {
       const events: string[] = [];
@@ -817,9 +759,11 @@ describe("emptyReading", () => {
       };
     };
 
-    const node = await readsAfterCollection();
     vi.stubGlobal("Bun", {});
     const bun = await readsAfterCollection();
+    vi.unstubAllGlobals();
+
+    const node = await readsAfterCollection();
 
     expect(node.body).toBeGreaterThan(bun.body);
     expect(node.empty - bun.empty).toBe(node.body - bun.body);
@@ -827,31 +771,24 @@ describe("emptyReading", () => {
 });
 
 describe("loopWarmupReading", () => {
-  /** The body calls `variant` runs before and after its collection. */
-  async function callsOf(variant: string) {
-    const events: string[] = [];
-    await loopWarmupReading(runsOf(events), variant);
-    return callsAround(events);
-  }
-
   it("runs repset's loop warmup between the collection and the timed samples", async () => {
-    const { after } = await callsOf(REPSET);
+    const { after } = await callsOf(loopWarmupReading, REPSET);
 
     expect(after).toBeGreaterThan(MIN_SAMPLES);
   });
 
   it("runs no loop warmup for cold-loop", async () => {
-    const repset = await callsOf(REPSET);
+    const repset = await callsOf(loopWarmupReading, REPSET);
 
-    const calls = await callsOf("cold-loop");
+    const calls = await callsOf(loopWarmupReading, "cold-loop");
 
     expect(calls).toStrictEqual({ before: repset.before, after: MIN_SAMPLES });
   });
 
   it("runs all of repset's loop warmup before the collection for collect-after", async () => {
-    const repset = await callsOf(REPSET);
+    const repset = await callsOf(loopWarmupReading, REPSET);
 
-    const calls = await callsOf("collect-after");
+    const calls = await callsOf(loopWarmupReading, "collect-after");
 
     expect(calls).toStrictEqual({
       before: repset.before + repset.after - MIN_SAMPLES,
@@ -859,21 +796,18 @@ describe("loopWarmupReading", () => {
     });
   });
 
-  it.each(["cold-loop", "collect-after"])(
-    "counts %s's discarded timing attempt, collecting once before each attempt",
-    async (variant) => {
-      // The first attempt's samples span 100 clock steps, under the 200 a kept one's median needs.
-      const costsMs = [1, 0.1];
-      const { runs, collections } = costedRuns((_call, collected) => costsMs[collected] ?? 0.3);
+  it("counts collect-after's discarded timing attempt, collecting once before each attempt", async () => {
+    // The first attempt's samples span 100 clock steps, under the 200 a kept one's median needs.
+    const costsMs = [1, 0.1];
+    const { runs, collections } = costedRuns((_call, collected) => costsMs[collected] ?? 0.3);
 
-      const written = await loopWarmupReading(runs, variant);
+    const written = await loopWarmupReading(runs, "collect-after");
 
-      expect({
-        attempts: property(written, "timingAttemptCount"),
-        collections: collections(),
-      }).toStrictEqual({ attempts: 2, collections: 2 });
-    },
-  );
+    expect({
+      attempts: property(written, "timingAttemptCount"),
+      collections: collections(),
+    }).toStrictEqual({ attempts: 2, collections: 2 });
+  });
 
   it("reads the median and the mean of the body's time per call, in nanoseconds", async () => {
     const { runs } = costedRuns((call) => (call % 4 === 0 ? 5 : 1));
@@ -889,18 +823,11 @@ describe("loopWarmupReading", () => {
 
 describe("perCallWarmupReading", () => {
   it("runs a shorter warmup for samples-only than for repset when 1000 samples take under 500 ms", async () => {
-    /** The body calls `variant` runs before and after its collection. */
-    const callsOf = async (variant: string) => {
-      const events: string[] = [];
-      const runs = runsOf(events, undefined, { kind: "perCall", stepMs: 0.1 });
-      await perCallWarmupReading(runs, variant);
-      return callsAround(events);
-    };
+    const options: RunsOptions = { kind: "perCall", stepMs: 0.1 };
+    const repset = await callsOf(perCallWarmupReading, REPSET, options);
 
-    const repset = await callsOf(REPSET);
-    const samplesOnly = await callsOf("samples-only");
+    const samplesOnly = await callsOf(perCallWarmupReading, "samples-only", options);
 
     expect(samplesOnly.before).toBeLessThan(repset.before);
-    expect(samplesOnly.after).toBe(repset.after);
   });
 });

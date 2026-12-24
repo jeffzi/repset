@@ -37,6 +37,21 @@ function readingsOf(
   return values.map((reading, index) => ({ body, runtime, variant, round: index + 1, reading }));
 }
 
+/** Repset's readings of the rounds from 1, each with the body run at its place in `bodyRuns`. */
+function readingsWithBodyRuns(
+  values: readonly (number | null)[],
+  bodyRuns: readonly VariantReading["bodyRun"][],
+): VariantReading[] {
+  return values.map((reading, index) => ({
+    body: BODY,
+    runtime: "node",
+    variant: REPSET,
+    round: index + 1,
+    reading,
+    bodyRun: bodyRuns[index],
+  }));
+}
+
 /** The cell under `column` of the processes table, in `variant`'s row for the body on Node. */
 function processCell(
   readings: readonly VariantReading[],
@@ -157,6 +172,17 @@ describe("analysisTables' processes table", { timeout: POWER_CACHE_TIMEOUT_MS },
     expect(slow).toBe("0");
   });
 
+  it("prints the median of the means of the processes that keep their body run", () => {
+    const withMeans = readingsWithBodyRuns(
+      [300, 310, 320],
+      [500, 900, 600].map((mean) => ({ mean, timingAttemptCount: 1 })),
+    );
+
+    const mean = processCell(withMeans, "mean", REPSET);
+
+    expect(Number(mean)).toBeCloseTo(600, 6);
+  });
+
   describe("when a variant has no reading", () => {
     it("prints n/a for its median", () => {
       const failed = [...readingsOf(REPSET, [10, 11, 12]), ...readingsOf(VARIANT, [null, null])];
@@ -165,6 +191,22 @@ describe("analysisTables' processes table", { timeout: POWER_CACHE_TIMEOUT_MS },
 
       expect(median).toBe("n/a");
     });
+  });
+});
+
+describe("analysisTables' discards table", () => {
+  it("counts, of the processes that read, those that discarded a timing attempt", () => {
+    const readings = readingsWithBodyRuns(
+      [300, 310, null],
+      [{ mean: 500, timingAttemptCount: 1 }, { mean: 500, timingAttemptCount: 2 }, null],
+    );
+
+    const table = analysisTables(readings, REPSET).discards;
+
+    const cells = ["processes", "discarded"].map((column) =>
+      cellAt(table, column, BODY, "node", REPSET),
+    );
+    expect(cells).toStrictEqual(["2", "1"]);
   });
 });
 

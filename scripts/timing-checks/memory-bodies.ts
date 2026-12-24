@@ -32,11 +32,10 @@ export interface Holder {
 
 const SORTED_SIZE = 64;
 
-/**
- * Scatters the sorted body's values: a prime stride modulo a smaller prime, so no run is sorted.
- */
+/** The prime stride {@link scattered} scatters its values by. */
 const SCATTER_STRIDE = 7919;
 
+/** A prime smaller than the stride, so no run of the sorted body's values is sorted. */
 const SCATTER_MODULUS = 101;
 
 /** A fresh allocating state, with no call made yet. */
@@ -54,12 +53,20 @@ export function allocate(holder: Holder): void {
   holder.latest = { a: holder.calls, b: holder.calls * 2 };
 }
 
+/**
+ * Builds values scattered by a prime stride.
+ *
+ * @param length - How many values to build.
+ * @param modulus - What each value is taken modulo.
+ * @returns At each index, the index times the stride, modulo `modulus`.
+ */
+export function scattered(length: number, modulus: number): number[] {
+  return Array.from({ length }, (_, index) => (index * SCATTER_STRIDE) % modulus);
+}
+
 /** The setup-per-call body's fresh state: {@link SORTED_SIZE} values in no sorted run. */
 export function scatteredValues(): number[] {
-  return Array.from(
-    { length: SORTED_SIZE },
-    (_, index) => (index * SCATTER_STRIDE) % SCATTER_MODULUS,
-  );
+  return scattered(SORTED_SIZE, SCATTER_MODULUS);
 }
 
 /**

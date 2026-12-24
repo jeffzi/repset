@@ -29,7 +29,7 @@
  * It writes the run's median time per call in nanoseconds, the empty function's for `empty` and the
  * body's for every other measure: `{"reading": <number>}`. A `growth` process also writes what its
  * warmup did (see {@link GrowthWarmup}), and a `loop-warmup` one its mean and its timing attempts (see
- * {@link AttemptedRun}). When the run fails, or the measure, body or variant is not known, it writes
+ * {@link BodyRun}). When the run fails, or the measure, body or variant is not known, it writes
  * `{"error": "<phase>: <message>"}` and exits 1.
  *
  * It imports only the built `measure` modules, `bench` and `utils`, and `node:fs`, as repset's own
@@ -80,7 +80,7 @@ interface Sampling {
  * first sample, which runs one call. Only that sample can read no change: once a sample reads a
  * step, the next count spans 200 steps and a count never shrinks.
  */
-interface GrowthWarmup {
+export interface GrowthWarmup {
   /** The clock step, in nanoseconds. */
   readonly stepNs: number;
   readonly applied: boolean;
@@ -99,7 +99,7 @@ interface GrowthWarmup {
 }
 
 /** What a `loop-warmup` process writes beside its reading. */
-interface AttemptedRun {
+export interface BodyRun {
   /** The body's mean time per call, in nanoseconds. */
   readonly mean: number;
   /** The timing attempts taken, the kept one included: above 1 when any was discarded. */
@@ -110,18 +110,21 @@ interface AttemptedRun {
 type Written =
   | { readonly reading: number }
   | ({ readonly reading: number } & GrowthWarmup)
-  | ({ readonly reading: number } & AttemptedRun);
+  | ({ readonly reading: number } & BodyRun);
 
 /** The clock reads up to the end of the shared-state warmup's first sample (see {@link GrowthWarmup}). */
 const FIRST_SAMPLE_READS = 3;
 
 const NS_PER_MS = 1e6;
 
+/** Repset's own variant of every measure whose variants are not growth factors. */
+const REPSET = "repset";
+
 /** The variants of `order`, each a body run after what its name says comes first. */
-const ORDERS: ReadonlySet<string> = new Set(["repset", "empty-first", "collection-first"]);
+const ORDERS: ReadonlySet<string> = new Set([REPSET, "empty-first", "collection-first"]);
 
 /** The variants of `loop-warmup`, each a body run whose loop warmup and first collection differ. */
-const LOOP_WARMUPS: ReadonlySet<string> = new Set(["repset", "cold-loop", "collect-after"]);
+const LOOP_WARMUPS: ReadonlySet<string> = new Set([REPSET, "cold-loop", "collect-after"]);
 
 /**
  * The same clock, keeping its first {@link FIRST_SAMPLE_READS} reads. Every read past them pays one
@@ -193,7 +196,7 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
   await bodyRun(benchmark, sampling, collect);
   const emptyCase: Case<unknown> = { kind: "sharedState", setup: () => undefined, fn: empty };
   const emptyRun =
-    variant === "repset"
+    variant === REPSET
       ? sampleEmpty({ kind: benchmark.kind, ...sampling, collect })
       : await bodyRun(emptyCase, sampling, collect);
   return { reading: medianOf(emptyRun) };
@@ -279,7 +282,7 @@ export async function collectionReading(
   const { benchmark, sampling, collect } = runs;
   // Any other variant makes a full collection alone, without the minor one repset makes first.
   const collection =
-    variant === "repset"
+    variant === REPSET
       ? collect
       : () => {
           gc();
@@ -390,13 +393,13 @@ const MEASURES: ReadonlyMap<string, Measure> = new Map<string, Measure>([
   [
     "collection",
     {
-      accepts: (variant) => variant === "repset" || variant === "full-only",
+      accepts: (variant) => variant === REPSET || variant === "full-only",
       read: collectionReading,
     },
   ],
   [
     "empty",
-    { accepts: (variant) => variant === "repset" || variant === "after-body", read: emptyReading },
+    { accepts: (variant) => variant === REPSET || variant === "after-body", read: emptyReading },
   ],
   ["order", { accepts: (variant) => ORDERS.has(variant), read: orderReading }],
   ["growth", { accepts: isFactor, read: (runs, variant) => growthReading(runs, Number(variant)) }],
@@ -404,7 +407,7 @@ const MEASURES: ReadonlyMap<string, Measure> = new Map<string, Measure>([
   [
     "per-call-warmup",
     {
-      accepts: (variant) => variant === "repset" || variant === "samples-only",
+      accepts: (variant) => variant === REPSET || variant === "samples-only",
       read: perCallWarmupReading,
     },
   ],
@@ -418,7 +421,10 @@ const MEASURES: ReadonlyMap<string, Measure> = new Map<string, Measure>([
  * @param benchmark - The body's case.
  * @returns The reading, in nanoseconds per call, and what the measure adds to it.
  * @throws Error naming the measure and variant when either is not known.
- * @throws MeasureError from the runs, as `measure` throws it.
+ * @throws MeasureError from {@link readiedCollector}, when no garbage collector is exposed or
+ *   `bun:jsc` cannot be loaded, and from the runs, as `measure` throws it.
+ * @throws CalibrationError from repset's own empty run, under `empty` and `order`, when its count
+ *   would pass the sampler's cap.
  */
 async function readingOf(
   measure: string,

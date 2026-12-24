@@ -193,6 +193,7 @@ function countSets(kind: string, cases: readonly string[]): string[] {
 
 const COUNT_PAIR_SETS = countSets("count-pair", ["setup-per-call", "shared-state-1us"]);
 const COUNT_SWEEP_SETS = countSets("count-sweep", ["shared-state-50ns", "shared-state-1us"]);
+const LOOP_VARIANTS = `${TIMING}/timing-loop-variants.ts`;
 const VARIANT_SETS = ["collection", "order", "empty", "loop-warmup", "per-call-warmup"].map(
   (name) => `timing-loop-variants-${name}`,
 );
@@ -249,6 +250,19 @@ function cellsOf(set: string, cells: readonly string[] = EMPTY_BODY_CELLS): Argu
   return cells.map((path) => ({ set, path }));
 }
 
+/** The tables of `empty_body_ratio.py` for `set`, read from its cells and then `decision`. */
+function cellTables(
+  tables: readonly string[],
+  set: string,
+  cells: readonly string[] = EMPTY_BODY_CELLS,
+  decision: readonly Argument[] = [],
+): DesignTable[] {
+  return tablesOf(`${TIMING}/empty_body_ratio.py`, tables, set, [
+    ...cellsOf(set, cells),
+    ...decision,
+  ]);
+}
+
 /**
  * The tables the design records and the sets' READMEs embed, the same tables of the other sets but the
  * pilots, and the tables of the sets still to be measured, which no document embeds yet.
@@ -263,13 +277,9 @@ const TABLES: readonly DesignTable[] = [
     keptTables(`${CONTESTS}/count.ts`, COUNT_TABLES, set),
   ),
   ...VARIANT_SETS.flatMap((set) =>
-    keptTables(`${TIMING}/timing-loop-variants.ts`, ["processes", "estimates", "slow-counts"], set),
+    keptTables(LOOP_VARIANTS, ["processes", "estimates", "slow-counts"], set),
   ),
-  ...keptTables(
-    `${TIMING}/timing-loop-variants.ts`,
-    ["discards"],
-    "timing-loop-variants-loop-warmup",
-  ),
+  ...keptTables(LOOP_VARIANTS, ["discards"], "timing-loop-variants-loop-warmup"),
   ...keptTables(`${TIMING}/top-level-await.ts`, ["processes", "estimates"], "top-level-await"),
   ...keptTables(`${CONTESTS}/judge-cost.ts`, ["timings"], "judge-cost-m2"),
   ...BENCH_SETS.flatMap((set) => benchTables(set)),
@@ -279,53 +289,27 @@ const TABLES: readonly DesignTable[] = [
     "empty-body-ratio-decision-m2-light",
     ["--from", { set: "empty-body-ratio-decision", path: "m2-light" }],
   ),
-  ...tablesOf(
-    `${TIMING}/empty_body_ratio.py`,
-    ["cells", "placement"],
-    "empty-body-ratio-decision",
-    cellsOf("empty-body-ratio-decision"),
-  ),
-  ...tablesOf(
-    `${TIMING}/empty_body_ratio.py`,
+  ...cellTables(["cells", "placement"], "empty-body-ratio-decision"),
+  ...cellTables(
     ["cells", "placement", "confirmation"],
     "empty-body-ratio-confirmation",
-    [
-      ...cellsOf("empty-body-ratio-confirmation"),
-      "--decision",
-      ...cellsOf("empty-body-ratio-decision"),
-    ],
+    EMPTY_BODY_CELLS,
+    ["--decision", ...cellsOf("empty-body-ratio-decision")],
   ),
-  ...tablesOf(
-    `${TIMING}/empty_body_ratio.py`,
+  ...cellTables(
     ["confirmation"],
     "empty-body-ratio-warmup-confirmation",
-    [
-      ...cellsOf("empty-body-ratio-warmup-confirmation", ["m2-light", "m2-load16"]),
-      "--decision",
-      ...cellsOf("empty-body-ratio-decision"),
-    ],
+    ["m2-light", "m2-load16"],
+    ["--decision", ...cellsOf("empty-body-ratio-decision")],
   ),
-  ...tablesOf(
-    `${TIMING}/empty_body_ratio.py`,
-    ["cells", "placement"],
-    "empty-body-ratio-chromium",
-    cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS),
-  ),
-  ...tablesOf(
-    `${TIMING}/empty_body_ratio.py`,
+  ...cellTables(["cells", "placement"], "empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS),
+  ...cellTables(
     ["cells", "placement", "confirmation"],
     "empty-body-ratio-chromium-confirmation",
-    [
-      ...cellsOf("empty-body-ratio-chromium-confirmation", CHROMIUM_EMPTY_BODY_CELLS),
-      "--decision",
-      ...cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS),
-    ],
+    CHROMIUM_EMPTY_BODY_CELLS,
+    ["--decision", ...cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS)],
   ),
-  ...keptTables(
-    `${TIMING}/timing-loop-variants.ts`,
-    ["steps", "growth"],
-    "timing-loop-variants-growth",
-  ),
+  ...keptTables(LOOP_VARIANTS, ["steps", "growth"], "timing-loop-variants-growth"),
   ...keptTables(
     `${MEMORY}/memory-pass-variants.ts`,
     ["collection"],

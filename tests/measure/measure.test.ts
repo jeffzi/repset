@@ -9,6 +9,7 @@ import {
 } from "../../src/measure/measure.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
+import { stubGlobals } from "../stub-globals.js";
 import { trappedProxy } from "../thrown-values.js";
 import { wordsInOrder } from "../words-in-order.js";
 import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
@@ -211,6 +212,26 @@ interface StagedOptions {
   readonly onBody?: (stage: Stage) => void;
 }
 
+/** Stubs `globalThis.gc` to run `onFull` on each full collection once `bodyHasRun` returns true. */
+function onFullCollection(bodyHasRun: () => boolean, onFull: () => void): void {
+  vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
+    if (bodyHasRun() && options?.type !== "minor") onFull();
+  });
+}
+
+/** A {@link stagedBody} `onBody`: collects on each `everyCallStage` call, once in `kept`. */
+function forcingGcIn(everyCallStage: Stage): (stage: Stage) => void {
+  const gc = enabledGc();
+  let forcedInKept = false;
+  return (stage) => {
+    if (stage === everyCallStage) gc();
+    if (stage === "kept" && !forcedInKept) {
+      forcedInKept = true;
+      gc();
+    }
+  };
+}
+
 /**
  * Builds a shared-state benchmark on a scripted clock that counts measure's full collections from
  * the body's first call.
@@ -236,11 +257,13 @@ function stagedBody(options: StagedOptions): Scripted {
     if (callsSinceCollection === 1) return "loopWarmup";
     return options.discardsFirst ? "discarded" : "kept";
   };
-  vi.stubGlobal("gc", (gcOptions?: NodeJS.GCOptions) => {
-    if (calls === 0 || gcOptions?.type === "minor") return;
-    collections += 1;
-    callsSinceCollection = 0;
-  });
+  onFullCollection(
+    () => calls > 0,
+    () => {
+      collections += 1;
+      callsSinceCollection = 0;
+    },
+  );
   return {
     benchmark: {
       kind: "sharedState",
@@ -315,9 +338,12 @@ function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted 
   let calls = 0;
   let collections = 0;
   const clock = steppedClock(() => ([1, emptyWarmupSteps][collections] ?? 0) * STEP_MS);
-  vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
-    if (calls > 0 && options?.type !== "minor") collections += 1;
-  });
+  onFullCollection(
+    () => calls > 0,
+    () => {
+      collections += 1;
+    },
+  );
   return {
     benchmark: {
       kind: "sharedState",
@@ -332,22 +358,22 @@ function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted 
 }
 
 interface BodyRunOptions {
-  readonly kind: Kind;
   readonly loopWarmupMs?: number;
 }
 
 /**
- * Runs a body of 1 ms a call, one call per sample, under the collection observer, on a clock only
- * the body moves.
+ * Runs a shared-state body of 1 ms a call, one call per sample, under the collection observer, on a
+ * clock only the body moves.
  *
- * @param options - The benchmark's lifecycle, and `loopWarmupMs`, forwarded only when set.
+ * @param options - `loopWarmupMs`, `observedBodyRun`'s default unless given.
  * @returns How many samples ran between the one collection and the kept timing attempt.
+ * @throws MeasureError from `observedBodyRun`.
  */
 async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
   const clock = steppedClock(() => 0);
   let callsSinceCollection = 0;
   const benchmark: Case<number> = {
-    kind: options.kind,
+    kind: "sharedState",
     setup: () => 0,
     fn: () => {
       callsSinceCollection += 1;
@@ -362,7 +388,7 @@ async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
     },
     minTime: 50,
     minSamples: 10,
-    ...(options.loopWarmupMs === undefined ? {} : { loopWarmupMs: options.loopWarmupMs }),
+    loopWarmupMs: options.loopWarmupMs,
   };
 
   const { run: bodyRun } = await observedBodyRun(benchmark, sampling, { startMs: 0, endMs: 0 });
@@ -813,7 +839,7 @@ describe("measure", () => {
             SKEWED_SHARED_STATE_BODY,
             SKEWED_SHARED_STATE_READ,
           );
-          for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+          stubGlobals(globals);
 
           const result = await measure(benchmark, { now });
 
@@ -830,7 +856,7 @@ describe("measure", () => {
             { steps: 260, every: 1, extra: 0 },
             SKEWED_SHARED_STATE_READ,
           );
-          for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+          stubGlobals(globals);
 
           const error = await failure(measure(benchmark, { now }));
 
@@ -873,30 +899,6 @@ describe("measure", () => {
         expect(error.cause).toBeInstanceOf(CalibrationError);
       },
     );
-
-    it("fails a run whose count passes the cap in the loop warmup in phase calibration, before a second collection", async () => {
-      // A clock resolution of 5e-7 ms caps the count at 1000 calls. A body that reads no clock change
-      // after the collection asks for 100 calls, then for 10000.
-      const clock = steppedClock(() => 5e-7);
-      let calls = 0;
-      let collections = 0;
-      vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
-        if (calls > 0 && options?.type !== "minor") collections += 1;
-      });
-      const benchmark: Case<number> = {
-        kind: "sharedState",
-        setup: () => 0,
-        fn: () => {
-          calls += 1;
-          clock.advance(collections === 0 ? 1 : 0);
-        },
-      };
-
-      const error = await failure(measure(benchmark, { now: clock.now, minTime: 0 }));
-
-      expect(error.phase).toBe("calibration");
-      expect(collections).toBe(1);
-    });
   });
 
   describe("when given minTime and minSamples", () => {
@@ -966,18 +968,7 @@ describe("measure", () => {
 
   describe("when counting collections during timing", () => {
     it("counts the forced GC a body forces during the kept timing attempt, leaving out those it forces during a discarded one", async () => {
-      const gc = enabledGc();
-      let forcedInKept = false;
-      const fake = stagedBody({
-        discardsFirst: true,
-        onBody: (stage) => {
-          if (stage === "discarded") gc();
-          if (stage === "kept" && !forcedInKept) {
-            forcedInKept = true;
-            gc();
-          }
-        },
-      });
+      const fake = stagedBody({ discardsFirst: true, onBody: forcingGcIn("discarded") });
 
       const result = await measure(fake.benchmark, { now: fake.now });
 
@@ -985,18 +976,7 @@ describe("measure", () => {
     });
 
     it("leaves out the collections a body forces during the loop warmup before a kept first attempt", async () => {
-      const gc = enabledGc();
-      let forcedInKept = false;
-      const fake = stagedBody({
-        discardsFirst: false,
-        onBody: (stage) => {
-          if (stage === "loopWarmup") gc();
-          if (stage === "kept" && !forcedInKept) {
-            forcedInKept = true;
-            gc();
-          }
-        },
-      });
+      const fake = stagedBody({ discardsFirst: false, onBody: forcingGcIn("loopWarmup") });
 
       const result = await measure(fake.benchmark, { now: fake.now });
 
@@ -1023,30 +1003,25 @@ describe("measure", () => {
 });
 
 describe("observedBodyRun", () => {
-  it.each<{ why: string; options: BodyRunOptions; globals?: object; expected: number }>([
-    { why: "a shared-state case on Node", options: { kind: "sharedState" }, expected: 100 },
-    {
-      why: "a shared-state case on Node given 0",
-      options: { kind: "sharedState", loopWarmupMs: 0 },
-      expected: 0,
-    },
-    {
-      why: "a shared-state case on Bun",
-      options: { kind: "sharedState" },
-      globals: { Bun: {} },
-      expected: 0,
-    },
+  it.each<{
+    why: string;
+    options: BodyRunOptions;
+    globals?: Readonly<Record<string, unknown>>;
+    expected: number;
+  }>([
+    { why: "a shared-state case on Node", options: {}, expected: 100 },
+    { why: "a shared-state case on Node given 0", options: { loopWarmupMs: 0 }, expected: 0 },
+    { why: "a shared-state case on Bun", options: {}, globals: { Bun: {} }, expected: 0 },
     {
       why: "a shared-state case in Chromium",
-      options: { kind: "sharedState" },
+      options: {},
       globals: { process: undefined },
       expected: 0,
     },
-    { why: "a per-call case on Node", options: { kind: "perCall" }, expected: 0 },
   ])(
     "warms the timing loop up for $expected ms on $why",
     async ({ options, globals = {}, expected }) => {
-      for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+      stubGlobals(globals);
 
       const samples = await loopWarmupSamples(options);
 

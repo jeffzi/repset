@@ -32,14 +32,7 @@ import { medianText, NOT_AVAILABLE, percent, pText } from "../contests/report.js
 import { binomialMasses } from "../contests/share-bound.js";
 import { aligned } from "../layout.js";
 import { MOST_ROUNDS } from "./process-rounds.js";
-
-/** What a process keeps of its body run beside its reading. */
-export interface BodyRun {
-  /** The body's mean time per call, in nanoseconds. */
-  readonly mean: number;
-  /** The timing attempts taken, the kept one included: above 1 when any was discarded. */
-  readonly timingAttemptCount: number;
-}
+import type { BodyRun } from "./timing-loop-variants-child.js";
 
 /** One process's reading of one variant: nanoseconds per call, or `null` on failure. */
 export interface VariantReading {
@@ -240,7 +233,7 @@ function bodyRunsOf(readings: readonly VariantReading[]): BodyRun[] {
 }
 
 /** Whether the processes in `cells` keep their body run, as a failed one's `null` says too. */
-function keepBodyRuns(cells: readonly Cell[]): boolean {
+function hasBodyRuns(cells: readonly Cell[]): boolean {
   return cells.some(({ variants }) =>
     [...variants.values()].flat().some(({ bodyRun }) => bodyRun !== undefined),
   );
@@ -254,7 +247,7 @@ function keepBodyRuns(cells: readonly Cell[]): boolean {
  * @returns The table's lines.
  */
 export function processesTable(cells: readonly Cell[]): string[] {
-  const withMeans = keepBodyRuns(cells);
+  const withMeans = hasBodyRuns(cells);
   const rows = cells.flatMap((cell) =>
     [...cell.variants].map(([variant, readings]) => {
       const values = readValues(readings);
@@ -283,7 +276,7 @@ export function processesTable(cells: readonly Cell[]): string[] {
  * @returns The table's lines, none when the processes keep no body run.
  */
 function discardsTable(cells: readonly Cell[]): string[] {
-  if (!keepBodyRuns(cells)) return [];
+  if (!hasBodyRuns(cells)) return [];
   const rows = cells.flatMap(({ body, runtime, variants }) =>
     [...variants].map(([variant, readings]) => {
       const bodyRuns = bodyRunsOf(readings);

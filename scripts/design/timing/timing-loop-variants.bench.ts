@@ -18,7 +18,7 @@
 // one, as a user's child does.
 import { bench } from "../../../dist/index.js";
 import { BODIES, buildState } from "../../timing-checks/accuracy-bodies.js";
-import { allocate, newHolder, sortValues } from "../../timing-checks/memory-bodies.js";
+import { allocate, newHolder, scattered, sortValues } from "../../timing-checks/memory-bodies.js";
 import { inputOf, sumRoots } from "../contests/square-roots.js";
 
 /** The objects `walk-objects` sums, enough that its state spans many pages. */
@@ -33,15 +33,11 @@ const UNDER_STEP_VALUES = 1;
 /** Values whose square roots take about 20 ns per call, half a 41 ns clock step. */
 const PART_STEP_VALUES = 6;
 
-/** The numbers `sort-numbers` sorts. */
 const SORTED_NUMBERS = 200;
 
-/** Scatters the sorted numbers: a prime stride modulo a larger prime, so no two are equal. */
-const SCATTER_STRIDE = 7919;
-
+/** A prime larger than the stride of `scattered`, so no two sorted numbers are equal. */
 const SCATTER_MODULUS = 10_007;
 
-/** The entries `map-edits` starts from. */
 const MAP_ENTRIES = 100;
 
 /** One object `walk-objects` reads. */
@@ -72,11 +68,7 @@ bench("allocating", { setup: newHolder, fn: allocate });
 
 bench("sort-numbers", {
   setupPerCall: true,
-  setup: () =>
-    Array.from(
-      { length: SORTED_NUMBERS },
-      (_, index) => (index * SCATTER_STRIDE) % SCATTER_MODULUS,
-    ),
+  setup: () => scattered(SORTED_NUMBERS, SCATTER_MODULUS),
   fn: sortValues,
 });
 

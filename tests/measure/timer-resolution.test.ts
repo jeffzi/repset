@@ -13,9 +13,11 @@ const RESOLUTION = 0.125;
  * then coarse again, so a probe that keeps its largest, first or last change instead of the
  * smallest fails. Move both when P changes.
  */
-const COARSE_TRANSITIONS = 3000;
+const FINE_TRANSITIONS_START = 3000;
 
-/** The first transition after {@link COARSE_TRANSITIONS} that spans several resolutions again. */
+/**
+ * The first transition after {@link FINE_TRANSITIONS_START} that spans several resolutions again.
+ */
 const FINE_TRANSITIONS_END = 3500;
 
 /**
@@ -44,7 +46,7 @@ describe("timerResolutionMs", () => {
     it("returns the single resolution", () => {
       const now = scriptedClock(
         (transition) =>
-          transition >= COARSE_TRANSITIONS && transition < FINE_TRANSITIONS_END
+          transition >= FINE_TRANSITIONS_START && transition < FINE_TRANSITIONS_END
             ? 1
             : 2 + (transition % 2),
         RESOLUTION,

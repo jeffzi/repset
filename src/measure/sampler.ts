@@ -605,18 +605,19 @@ function loopWarmup<State>(
  */
 export function sampleSharedState<State>(options: SharedStateOptions<State>): SamplerResult {
   const { fn, state, callsPerSample, now, resolutionMs } = options;
+  const calibrated = callsPerSample === undefined;
   const growth = options.zeroStepGrowth ?? ZERO_STEP_GROWTH;
   const timed: Timed<State> = { now, fn, state };
   const warmed = sharedStateWarmup(timed, resolutionMs, callsPerSample, growth);
   const spans = sampleBuffer(
     options,
-    callsPerSample === undefined ? calibratedSampleMs(resolutionMs) : warmed.shortestMs,
+    calibrated ? calibratedSampleMs(resolutionMs) : warmed.shortestMs,
   );
   let calls = warmed.callsPerSample;
   let warmupSampleCount = warmed.warmupSampleCount;
   let timingAttemptCount = 1;
   options.collect();
-  if (callsPerSample === undefined) {
+  if (calibrated) {
     const looped = loopWarmup(timed, calls, spans, {
       resolutionMs,
       growth,
@@ -626,7 +627,7 @@ export function sampleSharedState<State>(options: SharedStateOptions<State>): Sa
     warmupSampleCount += looped.warmupSampleCount;
   }
   let run = timingAttempt(timed, calls, spans, options);
-  if (callsPerSample === undefined) {
+  if (calibrated) {
     while (!isKept(spans, run, resolutionMs)) {
       calls = grownCount(calls, spans.subarray(0, run.stored), resolutionMs, growth);
       if (timingAttemptCount === MAX_TIMING_ATTEMPTS) {

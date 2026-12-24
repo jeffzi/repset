@@ -80,8 +80,8 @@ interface Cell {
   readonly floor: number;
   readonly pairs: readonly ContestPair[];
   readonly medians: readonly number[];
-  /** The processes that took more than one timing attempt. */
-  readonly retried: number;
+  /** The processes that discarded their first timing attempt. */
+  readonly discarded: number;
   readonly windows: readonly Window[];
 }
 
@@ -141,7 +141,7 @@ function cellOf(report: Report, contest: Contest, place: number): Omit<Cell, "le
     floor: timerFloor(a, b),
     pairs: contest.pairs,
     medians: processes.map(({ time }) => time.stats.median),
-    retried: processes.filter(({ time }) => time.sampling.timingAttemptCount > 1).length,
+    discarded: processes.filter(({ time }) => time.sampling.timingAttemptCount > 1).length,
     windows: readWindows(ratios),
   };
 }
@@ -214,7 +214,13 @@ function cellsTable(cells: readonly Cell[]): string[] {
   return aligned(["report", "cell", "reps", "b/a", "low", "high", "p", "1×", "verdict"], rows);
 }
 
-/** The timer table: each cell's quantization, timer floor, command's gap and retried processes. */
+/**
+ * The timer table: each cell's quantization, timer floor, command's gap and the processes that
+ * discarded their first timing attempt.
+ *
+ * @param cells - The cells to print, one per row.
+ * @returns The table's lines, its header first.
+ */
 function timerTable(cells: readonly Cell[]): string[] {
   const rows = cells.map((cell) => {
     const gaps = cell.pairs.map((pair) => percentOf(gapOf(Math.log(pair.ratio)), 3));
@@ -227,11 +233,11 @@ function timerTable(cells: readonly Cell[]): string[] {
       percentOf(cell.resolution, 3),
       percentOf(cell.floor, 3),
       listed(gaps),
-      String(cell.retried),
+      String(cell.discarded),
     ];
   });
   const header = ["report", "cell", "a median", "equal", "distinct", "resolution", "floor"];
-  return aligned([...header, "gap", "retried"], rows);
+  return aligned([...header, "gap", "discarded"], rows);
 }
 
 /** The rows of a per-report table, then its total row, from each report's windows. */

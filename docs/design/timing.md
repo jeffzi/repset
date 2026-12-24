@@ -442,7 +442,7 @@ them. A fixed count, a per-call case, and any case on Bun or in Chromium get no 
 the same point after launch. The floors themselves, 250 ms and 16 samples, are on the list of
 figures [not yet measured](README.md#not-yet-measured).
 
-Node optimizes the timing loop apart from the warmup loop, so a body that warmup left at 200 clock
+Node optimizes the timing loop apart from the warmup loop. A body that warmup left at 200 clock
 steps can get faster once timing starts, and its first attempt then falls short. The loop warmup
 moves that speed-up ahead of the first attempt. `timing-loop-variants.ts` ran 100 rounds on Node,
 lightly loaded, each with one process per variant. Without the loop warmup, `each` and `inlined`
@@ -454,12 +454,13 @@ against 7 on `each` and 1 against 4 on `inlined`, but counts that small do not s
 what it saves is the discarded attempt's time: 100 ms of loop warmup in place of an attempt that can
 last almost all of `minTime`.
 
-**Tried instead.** No loop warmup: the measurement above. A 1250 ms warmup for bodies that allocate.
-It settled one body of five, on Node only, and one body's median still rose 7 % about 2.3 s after
-launch, whatever the warmup.
+**Tried instead.** No loop warmup, which discarded an attempt in every process of `each` and
+`inlined`. A 1250 ms warmup for bodies that allocate. It settled one body of five, on Node only, and
+one body's median still rose 7 % about 2.3 s after launch, whatever the warmup.
 
-**Revisit when** a Node or Bun major changes when the optimizer tiers up: run
-`timing-loop-variants.ts --measure loop-warmup` again.
+**Revisit when** a Node major changes when the optimizer tiers up: run
+`timing-loop-variants.ts --measure loop-warmup` again. A Bun major that does so reopens the 250 ms
+and 16-sample floors, which no script measures yet.
 
 **Evidence.** The loop warmup's figures come from
 `node --import tsx scripts/design/timing/timing-loop-variants.ts` on
@@ -467,6 +468,9 @@ launch, whatever the warmup.
 
 <details>
 <summary>Tables for record 5</summary>
+
+`repset` is the rule as described, `cold-loop` runs no loop warmup, and `collect-after` runs the
+first collection after the loop warmup.
 
 <!-- docs CODE
   src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-loop-warmup-processes.txt"
@@ -607,7 +611,7 @@ failures.
 
 **Evidence.** The figures in this record come from
 `node --import tsx scripts/design/contests/analyze-aa.ts` on `aa-m2-light-1` and `aa-runner`, its
-`timer` table's `retried` column:
+`timer` table's `discarded` column:
 
 <details>
 <summary>Tables for record 6</summary>
@@ -622,7 +626,7 @@ failures.
 # report 1: failed results 0
 
 # timer
-report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+report  cell                    a median    equal  distinct  resolution  floor    gap      discarded
 1       node aa-50ns            49.1744 ns  36     27/200    0.488 %     0.609 %  0.000 %  0
 1       node aa-1us             958.333 ns  41     10/200    0.475 %     0.594 %  0.000 %  0
 1       node aa-100us           92584.0 ns  10     26/200    0.044 %     0.055 %  0.022 %  0
@@ -652,7 +656,7 @@ report  cell                    a median    equal  distinct  resolution  floor  
 # report 1: bun aa-allocating: a contender failed
 
 # timer
-report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+report  cell                    a median    equal  distinct  resolution  floor    gap      discarded
 1       node aa-50ns            41.3592 ns  0      196/200   0.505 %     0.631 %  0.043 %  1
 1       node aa-1us             741.829 ns  0      162/200   0.481 %     0.602 %  0.009 %  0
 1       node aa-100us           72183.5 ns  1      173/200   0.139 %     0.173 %  0.129 %  0
@@ -723,21 +727,23 @@ was built and run stays alive across that collection.
 
 **Why.** Collecting clears what earlier work left on the heap, so an attempt does not pay for
 warmup's garbage or for a discarded attempt's. On Node, the first attempt of a shared-state case at
-a calibrated count is the exception: the
+a calibrated count is the exception. The
 [loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) runs after the
 collection, so that attempt starts with about 100 ms of the body's garbage. On a body that
 allocates, that garbage did not show: its mean read 4.33 ns with the loop warmup and 4.34 ns without
 it, over 100 processes each.
 
-The first collection comes before the loop warmup because collecting after it costs time. In record
-5's tables, its `collect-after` rows, the allocating body read +0.58 % slower that way, with an
-interval of +0.36 % to +0.81 %, and `each` still discarded an attempt in 100 of 100 processes and
-`inlined` in 53.
+The first collection comes before the loop warmup because collecting after it costs time. The
+`collect-after` rows of
+[record 5's tables](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) show it. The
+allocating body read +0.58 % slower that way, with an interval of +0.36 % to +0.81 %. `each` still
+discarded an attempt in 100 of 100 processes, and `inlined` in 53.
 
 For a per-call case, collecting with no state alive made the first 16 timed samples of two bodies
 read 4.7 and 3.6 times slower on Node. With one state alive, nothing moved.
 
-**Tried instead.** Collecting with no state alive. Collecting after the loop warmup, as above.
+**Tried instead.** Collecting with no state alive. Collecting after the loop warmup, which read the
+allocating body +0.58 % slower and left the discards in place.
 
 **Revisit when** a Node major changes how a full collection treats young objects.
 
@@ -752,8 +758,9 @@ moves it as a block. The timing accuracy check's baseline loop collects the same
 Measured, the minor collection makes a small difference. `timing-loop-variants.ts` ran 100 rounds on
 Node, lightly loaded, each with one process per variant. A body that walks a few thousand objects
 built in `setup` read +0.38 % slower after a full collection alone than after repset's minor then
-full, with an interval of +0.19 % to +0.76 %. The 1 µs square-root loop, which holds no such state,
-read +0.00 %, −0.00 % to +0.23 %. No process of either variant read slow: 0 of 100 each.
+full. The interval of that difference was +0.19 % to +0.76 %. The 1 µs square-root loop, which holds
+no such state, read +0.00 %, −0.00 % to +0.23 %. No process of either variant read slow: 0 of 100
+each.
 
 **Tried instead.** A full collection alone, as v0.1.0 and v0.2.0 did: the measurement above.
 
@@ -868,7 +875,7 @@ bound rather than midway. A second run of the same three cells, `empty-body-rati
 confirmed 1.51 in all 12 per-call counts: no removed process read at or above it, and no sorting
 process read under it.
 
-Every set above predates the
+The decision set and its confirmation predate the
 [loop warmup](#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples) and the
 [500 ms floor of a per-call warmup](#14-per-call-warmup-and-timing-run-on-wall-time). Both run for
 the body alone and not for the empty body, so either could move a ratio. A third run,
@@ -921,7 +928,9 @@ Chromium's set alone would keep 1.42 for per-call cases too: its removed side re
 `per-call-sort` never reads under 20.769. The per-call threshold covers every runtime, and 1.51
 separates Chromium's per-call bodies as well. A second run of the six cells,
 `empty-body-ratio-chromium-confirmation`, confirms both thresholds: none of its 18 shared-state and
-12 per-call counts contradicts them.
+12 per-call counts contradicts them. Both Chromium sets predate the 500 ms floor of a per-call
+warmup, so their per-call figures describe the code before it. Chromium gets no loop warmup, so its
+shared-state figures are unaffected.
 
 The ratio of means would separate in Chromium too. No removed shared-state process reads a ratio of
 means above 1.075, and the lowest real body, `counter`, never reads under 2.242. The rule takes
@@ -1799,7 +1808,9 @@ The 1 µs square-root loop read +0.00 % on both runtimes. The intervals are at t
 For the same reason, a timing loop that has already run the body reads the empty body slow, so the
 empty run cannot share it. Over 12 rounds, that empty body read +802.42 % and +802.80 % above
 repset's own empty run on Node, 3.62 ns against 0.40 ns per call. On Bun it read +32.30 % and +34.47
-% above. All 12 of its processes read slow, on both runtimes and after both bodies.
+% above. All 12 of its processes read slow, on both runtimes and after both bodies. On Bun, repset's
+own empty run also read slow in 9 of 12 processes after the square-root body, so there the ratio,
+not the slow count, separates the two.
 
 **Tried instead.** Running the empty body first, and a collection before the body's setup: the
 measurements above.
@@ -1943,8 +1954,9 @@ The 500 ms floor is there because 1000 samples of 200 clock steps can pass in ab
 optimizer has had time to finish. At the default `minTime` of 1000 ms, it changed nothing on the two
 bodies measured. `timing-loop-variants.ts` ran 100 rounds on each runtime, lightly loaded, with a
 sort of 200 numbers and edits to a 100-entry map. Stopping at 1000 samples moved no body by more
-than 0.01 %, by the median of the rounds' paired ratios, and no interval reached past 0.24 % either
-way.
+than 0.01 %, by the
+[Hodges–Lehmann ratio](contests.md#6-the-effect-a-hodgeslehmann-ratio-with-an-exact-interval) over
+the paired rounds, and no interval reached past 0.24 % either way.
 
 At a short `minTime`, the floor makes a run agree with a long one. A copy of the map body ran on Bun
 in 14 pairs of processes, with and without the floor, on an M2 Max that was not quiet. At a
@@ -1952,8 +1964,8 @@ in 14 pairs of processes, with and without the floor, on an M2 Max that was not 
 was the lower in all 14 pairs. At 1000 ms the two read 860 ns and 863 ns. No report set holds those
 readings. The floor costs a case at most half a second.
 
-**Tried instead.** No floor: the measurements above. Fixed counts. A tighter budget, which moved the
-shortest per-call body by 7 to 8 %.
+**Tried instead.** No floor, which read a Bun body 788 ns instead of 862 ns at a `minTime` of 50 ms.
+Fixed counts. A tighter budget, which moved the shortest per-call body by 7 to 8 %.
 
 **Revisit when** per-call bodies far outside 1 to 5 µs become common.
 
@@ -1963,6 +1975,8 @@ shortest per-call body by 7 to 8 %.
 
 <details>
 <summary>Tables for record 14</summary>
+
+`repset` keeps the 500 ms floor, and `samples-only` stops at 1000 samples.
 
 <!-- docs CODE
   src="../../scripts/design/tables/timing-loop-variants-timing-loop-variants-per-call-warmup-processes.txt"

@@ -25,9 +25,10 @@ deviation are defined in the [glossary](README.md#glossary).
 
 The measured figures come from the report sets under `scripts/design/reports/`, listed with their
 machine, commit and load in [their README](../../scripts/design/reports/README.md). Each record
-names the scripts that read them and embeds the tables it quotes, which `task design-tables` writes
-to `scripts/design/tables/`. Five A/A sets recur, from `aa-m2-light-1` to `aa-runner`.
-[The A/A sets](README.md#the-aa-sets) says what each set holds and where it ran.
+names the scripts that read them and embeds the tables it quotes, or names the record that does.
+`task design-tables` writes those tables to `scripts/design/tables/`. Five A/A sets recur, from
+`aa-m2-light-1` to `aa-runner`. [The A/A sets](README.md#the-aa-sets) says what each set holds and
+where it ran.
 
 ## Scheduling
 
@@ -1440,7 +1441,7 @@ on `floor-m2`:
 # report 1: failed results 0
 
 # timer
-report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+report  cell                    a median    equal  distinct  resolution  floor    gap      discarded
 1       node aa-50ns            49.1744 ns  36     27/200    0.488 %     0.609 %  0.000 %  0
 1       node aa-1us             958.333 ns  41     10/200    0.475 %     0.594 %  0.000 %  0
 1       node aa-100us           92584.0 ns  10     26/200    0.044 %     0.055 %  0.022 %  0

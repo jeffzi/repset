@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
+import { stubGlobals } from "../stub-globals.js";
 
 describe("runningRuntime", () => {
   it.each<{ why: string; globals: Readonly<Record<string, unknown>>; runtime: Runtime }>([
@@ -13,7 +14,7 @@ describe("runningRuntime", () => {
     },
     { why: "no process", globals: { process: undefined }, runtime: "chromium" },
   ])("names $runtime under $why", ({ globals, runtime }) => {
-    for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+    stubGlobals(globals);
 
     const running = runningRuntime();
 

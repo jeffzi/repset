@@ -16,10 +16,10 @@ Under busy workers, a round script's header prints the same start load for every
 the load read once, before the workers started. The start of
 `empty-body-ratio-confirmation/m2-load16` that ran rounds 1 to 141 prints 23.37 for each of them.
 
-The commits the sets name belong to pull request #41's branch, for the two Chromium sets to pull
-request #55's, and for the sets at `62f71c0` to pull request #59's. `main` receives squash merges,
-so none of them is on `main`. Fetch the branch, or `refs/pull/<number>/head`, to check a set out at
-its commit.
+The commits the sets name belong to pull request branches; the table under [The sets](#the-sets)
+gives each commit's pull request. `main` receives squash merges, so none of them is on `main`. Fetch
+the branch, or `refs/pull/<number>/head` with the number from that table, to check a set out at its
+commit.
 
 ## Machines and load
 
@@ -53,11 +53,17 @@ under 3.0.
 
 ## The sets
 
-All sets at `704a247` but ten: `empty-body-ratio-bench-m2`, at `4f2dd9d`; the decision set, at
-`f6af5ef`; the two Chromium sets, at `3801c25`; and, at `62f71c0`,
-`timing-loop-variants-collection`, `-order`, `-empty`, `-loop-warmup` and `-per-call-warmup`, and
-`empty-body-ratio-warmup-confirmation`. "Records" names the records of `docs/design/` that read each
-set.
+Each set was measured at one commit, on the branch of one pull request:
+
+| Commit    | Pull request | Sets                                                                                                                                                                                                                 |
+| --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `f6af5ef` | #41          | `empty-body-ratio-decision`                                                                                                                                                                                          |
+| `704a247` | #41          | every set not listed in another row                                                                                                                                                                                  |
+| `4f2dd9d` | #41          | `empty-body-ratio-bench-m2`                                                                                                                                                                                          |
+| `3801c25` | #55          | `empty-body-ratio-chromium` and `empty-body-ratio-chromium-confirmation`                                                                                                                                             |
+| `62f71c0` | #59          | `timing-loop-variants-collection`, `timing-loop-variants-order`, `timing-loop-variants-empty`, `timing-loop-variants-loop-warmup`, `timing-loop-variants-per-call-warmup` and `empty-body-ratio-warmup-confirmation` |
+
+"Records" names the records of `docs/design/` that read each set.
 
 | Set                                      | Script and bench file                                                                                               | Arguments                                                                                  | Measured            | Machine and load        | Records                                      |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------- | ----------------------- | -------------------------------------------- |
@@ -133,9 +139,11 @@ These were measured again at `62f71c0`, which holds both:
 - The two M2 Max cells of the empty-body confirmation, as `empty-body-ratio-warmup-confirmation`,
   because both warmups change the body's side of the ratio and not the empty body's.
 
-The others stand. The A/A sets' discard counts, `timing-loop-variants-growth` and the warmup counts
-of the count sets describe the code before both warmups, and the records that quote them say so.
-Every remaining set compares contenders or variants that all got the same warmup.
+The A/A sets' discard and warmup counts, and `timing-loop-variants-growth`, describe the code before
+both warmups. Timing records 4 and 6 say so. The other empty-body sets, the runner's cells included,
+were not measured again: their ratios describe the code before both warmups. A page gets no loop
+warmup, so in the two Chromium sets only the per-call floor is missing. Every other remaining set
+that compares contenders or variants gave them all the same warmup.
 
 ## Rejected and interrupted rounds
 
@@ -148,21 +156,30 @@ Their headers are kept under the set's `rejected/` directory.
 | `empty-body-ratio-bench-m2` | 57  | 1   | 1.96       | 7.26     |
 
 These rounds were rejected, each listed with its start and end one-minute load; each was accepted on
-its next try. The set's header lists each one. The two sets at `62f71c0` keep the readings under
-`rejected/`; the others' are kept outside the repository.
+its next try. The set's header lists each one. The sets at `62f71c0` and `3801c25` keep the readings
+under their `rejected/` directories; the others' are kept outside the repository.
 
-| Set                                             | Round | Try | Start load | End load |
-| ----------------------------------------------- | ----- | --- | ---------- | -------- |
-| `empty-body-ratio-confirmation/m2-light`        | 124   | 1   | 1.89       | 3.66     |
-| `empty-body-ratio-confirmation/m2-light`        | 154   | 1   | 2.00       | 3.09     |
-| `empty-body-ratio-confirmation/m2-light`        | 184   | 1   | 1.94       | 3.09     |
-| `empty-body-ratio-confirmation/m2-light`        | 244   | 1   | 1.85       | 3.21     |
-| `empty-body-ratio-warmup-confirmation/m2-light` | 25    | 1   | 1.77       | 4.66     |
-| `empty-body-ratio-warmup-confirmation/m2-light` | 158   | 1   | 1.87       | 3.43     |
-| `empty-body-ratio-warmup-confirmation/m2-light` | 243   | 1   | 1.81       | 6.57     |
-| `timing-loop-variants-loop-warmup`              | 35    | 1   | 1.77       | 8.59     |
-| `timing-loop-variants-loop-warmup`              | 99    | 1   | 1.82       | 3.87     |
-| `pilot-top-level-await`                         | 12    | 1   | 1.97       | 3.90     |
+| Set                                                   | Round | Try | Start load | End load |
+| ----------------------------------------------------- | ----- | --- | ---------- | -------- |
+| `empty-body-ratio-confirmation/m2-light`              | 124   | 1   | 1.89       | 3.66     |
+| `empty-body-ratio-confirmation/m2-light`              | 154   | 1   | 2.00       | 3.09     |
+| `empty-body-ratio-confirmation/m2-light`              | 184   | 1   | 1.94       | 3.09     |
+| `empty-body-ratio-confirmation/m2-light`              | 244   | 1   | 1.85       | 3.21     |
+| `empty-body-ratio-warmup-confirmation/m2-light`       | 25    | 1   | 1.77       | 4.66     |
+| `empty-body-ratio-warmup-confirmation/m2-light`       | 158   | 1   | 1.87       | 3.43     |
+| `empty-body-ratio-warmup-confirmation/m2-light`       | 243   | 1   | 1.81       | 6.57     |
+| `empty-body-ratio-chromium/143-m2-light`              | 19    | 1   | 1.62       | 3.29     |
+| `empty-body-ratio-chromium/143-m2-light`              | 24    | 1   | 1.84       | 30.59    |
+| `empty-body-ratio-chromium/143-m2-light`              | 154   | 1   | 1.92       | 3.32     |
+| `empty-body-ratio-chromium/160-m2-light`              | 90    | 1   | 1.90       | 3.10     |
+| `empty-body-ratio-chromium/160-m2-light`              | 231   | 1   | 1.69       | 3.04     |
+| `empty-body-ratio-chromium/160-m2-light`              | 290   | 1   | 1.53       | 3.15     |
+| `empty-body-ratio-chromium/160-m2-light`              | 310   | 1   | 1.88       | 3.16     |
+| `empty-body-ratio-chromium-confirmation/143-m2-light` | 259   | 1   | 1.89       | 5.35     |
+| `empty-body-ratio-chromium-confirmation/160-m2-light` | 123   | 1   | 1.41       | 9.29     |
+| `timing-loop-variants-loop-warmup`                    | 35    | 1   | 1.77       | 8.59     |
+| `timing-loop-variants-loop-warmup`                    | 99    | 1   | 1.82       | 3.87     |
+| `pilot-top-level-await`                               | 12    | 1   | 1.97       | 3.90     |
 
 The decision set's rejected rounds are listed in [its README](empty-body-ratio-decision/README.md).
 

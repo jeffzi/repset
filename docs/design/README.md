@@ -94,13 +94,14 @@ committed under `scripts/design/reports/`. A set holds the runs of one command l
 [The sets' README](../../scripts/design/reports/README.md) gives each set's script, arguments,
 machine and load, and each set's header gives every run's one-minute load. `task design-tables` runs
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
-embeds the tables it quotes, and quotes no measured figure they do not show. Those sets ran on Node
-26.13.1 and Bun 1.4.4, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. The six
-sets that measure the loop warmup and the per-call warmup's floor, or were measured again because of
-them, ran on Node 26.15.0 and Bun 1.4.5, on the M2 Max. The two Chromium empty-body sets ran on
-Chromium 143.0.7499.192 and 160.0.8195.19, driven from Node 26.15, on the same two machines. On the
-M2 Max, a lightly loaded run waited for a one-minute load under 2.0 before it started; other runs
-ran beside 8 or 16 busy workers.
+embeds the tables it quotes, or names the record that does. A figure no table shows comes from the
+measurements the next paragraph describes. The report sets ran on Node 26.13.1 and Bun 1.4.4, on the
+M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Six sets ran on Node 26.15.0 and Bun
+1.4.5, on the M2 Max. They measure the loop warmup and the per-call warmup's floor, or were measured
+again because of them. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
+160.0.8195.19, driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC
+9V45. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0 before it started;
+other runs ran beside 8 or 16 busy workers.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
@@ -431,6 +432,9 @@ until a measurement backs it or replaces it.
   measured a fixed count, so no table places it. Under 16 busy workers every Node ratio of medians
   read about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
   measures why.
+- [Timing #14](timing.md#14-per-call-warmup-and-timing-run-on-wall-time): the per-call warmup's
+  floor of 500 ms was compared only with no floor, not with another length. The readings at a
+  `minTime` of 50 ms are in no report set.
 - [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
   module code that never runs moves a Bun reading.
 - [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`

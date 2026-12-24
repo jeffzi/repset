@@ -442,8 +442,8 @@ export type Collector = NonNullable<typeof globalThis.gc>;
  * On Node, a full collection that finds the benchmark's state still in the young generation
  * promotes it straight to the old one, often spread over many pages. The minor collection first
  * compacts the state, so the full one moves it as a block: timing record 10 read one body 0.38 %
- * slower after a full collection alone. The timing accuracy check's baseline loop collects the same
- * way.
+ * slower after a full collection alone. The timing accuracy check's baseline loop keeps its own
+ * copy of this order, so a change here moves repset's reading alone.
  *
  * @param gc - The runtime's exposed collector.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.

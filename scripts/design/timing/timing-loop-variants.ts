@@ -83,7 +83,7 @@ import {
   type ProcessRuntime,
 } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
-import { isCount, property, valueAt } from "../../../src/utils.js";
+import { isCount, isFiniteNumber, property, valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -109,23 +109,13 @@ import {
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
-import { analysisTables, type BodyRun, type VariantReading } from "./variant-analysis.js";
-
-/** What a `growth` process's warmup did, as its child wrote it. */
-interface Growth {
-  /** The clock step, in nanoseconds. */
-  readonly stepNs: number;
-  /** Whether the warmup read a sample with no clock change, so its count grew by the factor. */
-  readonly applied: boolean;
-  readonly warmupSamples: number;
-  readonly callsPerSample: number;
-  readonly warmupMs: number;
-}
+import type { BodyRun, GrowthWarmup } from "./timing-loop-variants-child.js";
+import { analysisTables, type VariantReading } from "./variant-analysis.js";
 
 /** A `growth` process that read: its reading and what its warmup did. */
 interface GrownReading extends VariantReading {
   readonly reading: number;
-  readonly growth: Growth;
+  readonly growth: GrowthWarmup;
 }
 
 /**
@@ -310,10 +300,10 @@ interface KeptLine extends VariantReading {
   readonly runtime: ProcessRuntime;
   readonly error: string | null;
   /** Present on a `growth` line alone, `null` when the process failed. */
-  readonly growth?: Growth | null | undefined;
+  readonly growth?: GrowthWarmup | null | undefined;
 }
 
-/** The numbers a `growth` child writes beside `applied`, in {@link Growth}'s order. */
+/** The numbers a `growth` child writes beside `applied`, in {@link GrowthWarmup}'s order. */
 const GROWTH_NUMBERS = ["stepNs", "warmupSamples", "callsPerSample", "warmupMs"] as const;
 
 function isMeasure(name: string): name is MeasureName {
@@ -354,11 +344,11 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
  * @returns The warmup, or `undefined` when `applied` is not a boolean or a number is missing or not
  *   finite.
  */
-function growthOf(value: unknown): Growth | undefined {
+function growthOf(value: unknown): GrowthWarmup | undefined {
   const applied = property(value, "applied");
   const [stepNs, warmupSamples, callsPerSample, warmupMs] = GROWTH_NUMBERS.map((key) => {
     const field = property(value, key);
-    return typeof field === "number" && Number.isFinite(field) ? field : undefined;
+    return isFiniteNumber(field) ? field : undefined;
   });
   if (typeof applied !== "boolean" || stepNs === undefined || warmupSamples === undefined) {
     return undefined;
@@ -377,7 +367,7 @@ function growthOf(value: unknown): Growth | undefined {
 function bodyRunOf(value: unknown): BodyRun | undefined {
   const mean = property(value, "mean");
   const timingAttemptCount = property(value, "timingAttemptCount");
-  if (typeof mean !== "number" || !Number.isFinite(mean)) return undefined;
+  if (!isFiniteNumber(mean)) return undefined;
   return isCount(timingAttemptCount, 1) ? { mean, timingAttemptCount } : undefined;
 }
 
@@ -397,13 +387,7 @@ function keptLineOf(variantProcess: VariantProcess, end: RunEnd, places: Places)
   const growth = measure === "growth" ? (growthOf(written) ?? null) : undefined;
   const bodyRun = measure === "loop-warmup" ? (bodyRunOf(written) ?? null) : undefined;
   const line = { round, runtime, body, variant };
-  if (
-    end.status === 0 &&
-    typeof reading === "number" &&
-    Number.isFinite(reading) &&
-    growth !== null &&
-    bodyRun !== null
-  ) {
+  if (end.status === 0 && isFiniteNumber(reading) && growth !== null && bodyRun !== null) {
     return { ...line, reading, error: null, growth, bodyRun };
   }
   return {
@@ -505,15 +489,10 @@ function keptOutcomeOf(
   if (!isKeptDetail(growth, read, growthOf) || !isKeptDetail(bodyRun, read, bodyRunOf)) {
     return undefined;
   }
-  if (read) return { reading, error, growth: growthOf(growth), bodyRun: bodyRunOf(bodyRun) };
+  if (read) return { reading, error, growth, bodyRun };
   const failure = failureIn(value, ["reading"]);
   if (failure === undefined) return undefined;
-  return {
-    reading: null,
-    error: failure,
-    growth: growth === null ? null : undefined,
-    bodyRun: bodyRun === null ? null : undefined,
-  };
+  return { reading: null, error: failure, growth, bodyRun };
 }
 
 /**
@@ -525,11 +504,11 @@ function keptOutcomeOf(
  * @param detailOf - Reads the field as its child wrote it, `undefined` when it is anything else.
  * @returns Whether the field fits the line.
  */
-function isKeptDetail(
+function isKeptDetail<Detail extends object>(
   kept: unknown,
   read: boolean,
-  detailOf: (value: unknown) => object | undefined,
-): boolean {
+  detailOf: (value: unknown) => Detail | undefined,
+): kept is Detail | null | undefined {
   if (kept === undefined) return true;
   return read ? detailOf(kept) !== undefined : kept === null;
 }

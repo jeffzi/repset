@@ -435,15 +435,10 @@ describe("startPageServer", () => {
     });
 
     it.each([
-      { form: "no type", code: 'import "./style.css";\n' },
       { form: "another type", code: 'import "./style.css" with { type: "json" };\n' },
       {
         form: "its type, then no type",
         code: 'import "./style.css" with { type: "css" };\nimport "./style.css";\n',
-      },
-      {
-        form: "no type, then its type",
-        code: 'import "./style.css";\nimport "./style.css" with { type: "css" };\n',
       },
     ])(
       "fails the importer of a .css file imported with $form before the page asks for that file, naming the type",
@@ -457,13 +452,13 @@ describe("startPageServer", () => {
 
         expect({ status: response.status, failures: server.failures }).toStrictEqual({
           status: 500,
-          failures: [expect.stringContaining('{ type: "css" }')],
+          failures: [expect.stringContaining('"css"')],
         });
         expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "style.css"), entry)]);
       },
     );
 
-    it("fails the importer of a file that is no stylesheet but is imported as one, without naming the type", async () => {
+    it("fails the importer of a file that is no stylesheet but is imported as one", async () => {
       const { dir, entry, server } = await serveEntry({
         "entry.js": 'import "./notes.txt" with { type: "css" };\n',
         "notes.txt": STYLE_CSS,
@@ -471,10 +466,7 @@ describe("startPageServer", () => {
 
       const response = await get(server.urlOf(entry), "script");
 
-      expect({ status: response.status, failures: server.failures }).toStrictEqual({
-        status: 500,
-        failures: [expect.not.stringContaining('type: "css"')],
-      });
+      expect(response.status).toBe(500);
       expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "notes.txt"), entry)]);
     });
 

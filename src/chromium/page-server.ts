@@ -204,7 +204,7 @@ function hasType(entry: StaticImport, type: string): boolean {
   return entry.attributes?.some(([key, value]) => key === "type" && value === type) ?? false;
 }
 
-/** Why a browser cannot import a file with `extension` that is neither a module nor JSON. */
+/** Why a browser cannot import a file whose `extension` is neither `.json` nor in `MODULES`. */
 function refusalCause(extension: string): string {
   return COMMONJS_EXTENSIONS.has(extension) ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
 }
@@ -215,8 +215,9 @@ function refusalCause(extension: string): string {
  * @param entry - The import.
  * @param target - The real path of the file it resolves to.
  * @param importer - The real path of the module holding it.
- * @throws LoadError naming `target` and `importer` when `target` is no JavaScript, TypeScript, JSON
- *   or CSS file, or is JSON or CSS and `entry` lacks the matching `type` attribute.
+ * @throws LoadError naming `target` and `importer` when `target` is not a `.js`, `.mjs`, `.ts`,
+ *   `.mts`, `.json` or `.css` file, or is a `.json` or `.css` file and `entry` lacks the matching
+ *   `type` attribute.
  */
 function checkStaticTarget(entry: StaticImport, target: string, importer: string): void {
   const extension = extname(target);

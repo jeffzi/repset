@@ -3,7 +3,7 @@
  * the file each goes to, and reading them back. The format is the one that script's module comment
  * describes.
  */
-import { isCount, property } from "../../../src/utils.js";
+import { isCount, isFiniteNumber, property } from "../../../src/utils.js";
 import { failureIn, keptLinesIn, parsedKeptLine } from "../timing/process-rounds.js";
 
 export const MEASURE_NAMES = ["collection", "start", "reading"] as const;
@@ -81,7 +81,7 @@ export function keptFile({ measure, body, timing, variant }: Omit<KeptIdentity, 
 
 /** Whether `value` is a reading: a finite number, or `null` when no pair was clean. */
 function isReading(value: unknown): value is number | null {
-  return value === null || (typeof value === "number" && Number.isFinite(value));
+  return value === null || isFiniteNumber(value);
 }
 
 /**
@@ -96,7 +96,7 @@ function passCostOf(value: unknown): PassCost | undefined {
   const startCalls = property(value, "startCalls");
   const wallMs = property(value, "wallMs");
   const peakResidentBytes = property(value, "peakResidentBytes");
-  const timed = typeof wallMs === "number" && Number.isFinite(wallMs) && wallMs >= 0;
+  const timed = isFiniteNumber(wallMs) && wallMs >= 0;
   if (!isCount(startCalls, 1) || !timed || !isCount(peakResidentBytes, 0)) return undefined;
   return { startCalls, wallMs, peakResidentBytes };
 }

@@ -1,0 +1,6 @@
+# estimates over repset: ratio over the paired rounds, interval at joint level 1 − 0.05/4
+body          runtime  variant       ratio    low      high
+map-edits     bun      samples-only  +0.00 %  -0.02 %  +0.22 %
+sort-numbers  bun      samples-only  +0.01 %  +0.00 %  +0.18 %
+map-edits     node     samples-only  -0.01 %  -0.24 %  +0.23 %
+sort-numbers  node     samples-only  -0.00 %  -0.19 %  +0.18 %

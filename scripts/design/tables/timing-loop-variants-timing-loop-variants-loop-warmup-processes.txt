@@ -1,0 +1,17 @@
+# processes: medians in ns per call; slow: over 10 % above the body and runtime's fastest
+body          runtime  variant        processes  median   mean     slow
+allocating    node     cold-loop      100        3.97     4.34     0
+allocating    node     collect-after  100        3.99     4.36     0
+allocating    node     repset         100        3.96     4.33     0
+each          node     cold-loop      100        929.10   935.68   7
+each          node     collect-after  100        929.10   937.38   8
+each          node     repset         100        929.10   936.19   2
+inlined       node     cold-loop      100        883.30   894.37   4
+inlined       node     collect-after  100        883.30   902.63   6
+inlined       node     repset         100        883.30   891.42   1
+square-roots  node     cold-loop      100        986.11   1021.55  0
+square-roots  node     collect-after  100        986.11   1021.89  0
+square-roots  node     repset         100        986.11   1023.21  0
+walk-objects  node     cold-loop      100        3611.00  3629.88  0
+walk-objects  node     collect-after  100        3611.00  3637.03  0
+walk-objects  node     repset         100        3611.00  3631.75  0

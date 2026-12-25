@@ -38,8 +38,10 @@ below it to one number.
    up to three attempts. A third discarded attempt fails the case in `calibration`. Every other case
    keeps its first attempt.
 3. **A process** warms the body up, times attempts until one is kept or the third is discarded, and
-   reports the kept attempt's median sample, as time per call. repset starts a fresh process for
-   every case, so no case reads after another.
+   reports the kept attempt's median sample, as time per call. On Node, a shared-state case at a
+   calibrated count also runs in the timing loop for 100 ms before its first attempt, the
+   [loop warmup](#loop-warmup). repset starts a fresh process for every case, so no case reads after
+   another.
 4. **A repetition** starts one fresh process per contender, back to back, in a random order. It
    yields one number per pair of contenders: the log ratio `ln(median_b / median_a)` of the two
    processes' medians.
@@ -92,20 +94,24 @@ committed under `scripts/design/reports/`. A set holds the runs of one command l
 [The sets' README](../../scripts/design/reports/README.md) gives each set's script, arguments,
 machine and load, and each set's header gives every run's one-minute load. `task design-tables` runs
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
-embeds the tables it quotes, and quotes no measured figure they do not show. Those sets ran on Node
-26.13.1 and Bun 1.4.4, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. The two
-Chromium empty-body sets ran on Chromium 143.0.7499.192 and 160.0.8195.19, driven from Node 26.15,
-on the same two machines. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0
-before it started; other runs ran beside 8 or 16 busy workers.
+embeds the tables it quotes, or names the record that does. A figure no table shows comes from the
+measurements the next paragraph describes. The report sets ran on Node 26.13.1 and Bun 1.4.4, on the
+M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Six sets ran on Node 26.15.0 and Bun
+1.4.5, on the M2 Max. They measure the loop warmup and the per-call warmup's floor, or were measured
+again because of them. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
+160.0.8195.19, driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC
+9V45. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0 before it started;
+other runs ran beside 8 or 16 busy workers.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
-round. Apart from the runs meant to test noise, nothing else heavy on the CPU ran alongside. The
-contests records' worked example reads one run of `examples/compare.bench.ts`. The page-server
-figures in the Chromium parts of timing records 3, 16 and 24 and memory records 3 and 8 ran on the
-M2 Max. They used Playwright 1.62.1 (Chromium 151) and 1.66.0 (Chromium 160), at one-minute loads of
-3.4 to 4.7. They show that a page reads values close to Node's, or about half of Node's for memory.
-They rank nothing against Node.
+round. Apart from the runs meant to test noise, and timing record 14's at a `minTime` of 50 ms and
+1000 ms, nothing else heavy on the CPU ran alongside. Those of record 14 ran on Bun 1.4.5 on the M2
+Max, at one-minute loads of 7.1 to 9.6. The contests records' worked example reads one run of
+`examples/compare.bench.ts`. The page-server figures in the Chromium parts of timing records 3, 16
+and 24 and memory records 3 and 8 ran on the M2 Max. They used Playwright 1.62.1 (Chromium 151) and
+1.66.0 (Chromium 160), at one-minute loads of 3.4 to 4.7. They show that a page reads values close
+to Node's, or about half of Node's for memory. They rank nothing against Node.
 
 Two limits apply throughout:
 
@@ -212,6 +218,12 @@ The level each interval of a group is set at so that all of them hold together a
 
 The natural logarithm of a process's median time per call. A repetition's log ratio is the
 difference of its two processes' log medians.
+
+### Loop warmup
+
+On Node, the 100 ms a shared-state case at a calibrated count runs in the timing loop itself, after
+the first collection and before the first timing attempt. Warmup runs in a loop of its own, so
+without it the engine has yet to optimize the timing loop when timing starts.
 
 ### Memory pass
 
@@ -329,9 +341,10 @@ the tier-up, and it can happen partway through a measurement.
 
 ### Timing attempt
 
-One run of samples, timed after warmup and a forced collection. A process can discard an attempt and
-time another; the one it keeps gives the reading. The report's `timingAttemptCount` says how many
-attempts a process took.
+One run of samples, timed after warmup and a forced collection, and on Node after the
+[loop warmup](#loop-warmup) for the first attempt of a shared-state case at a calibrated count. A
+process can discard an attempt and time another; the one it keeps gives the reading. The report's
+`timingAttemptCount` says how many attempts a process took.
 
 ### Timing window
 
@@ -409,7 +422,8 @@ until a measurement backs it or replaces it.
   under 1.40 % is not ruled out at 200 clock steps.
 - [Timing #5](timing.md#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples): the
   warmup's floors of 250 ms and 16 samples. The record compares the warmup only with a longer one,
-  of 1250 ms. No recorded measurement compares it with a shorter one, or sets the 16 samples.
+  of 1250 ms. No recorded measurement compares it with a shorter one, or sets the 16 samples. The
+  loop warmup's 100 ms was compared only with no loop warmup, not with another length.
 - [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
   does to the median, and to the mean of a body that allocates.
 - [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
@@ -418,6 +432,9 @@ until a measurement backs it or replaces it.
   measured a fixed count, so no table places it. Under 16 busy workers every Node ratio of medians
   read about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
   measures why.
+- [Timing #14](timing.md#14-per-call-warmup-and-timing-run-on-wall-time): the per-call warmup's
+  floor of 500 ms was compared only with no floor, not with another length. The readings at a
+  `minTime` of 50 ms are in no report set.
 - [Timing #20](timing.md#20-under-bun-the-child-loads-as-few-modules-as-it-can): how far loaded
   module code that never runs moves a Bun reading.
 - [Timing #22](timing.md#22-top-level-await-is-allowed): on Node's `inlined` body, top-level `await`

@@ -1,11 +1,13 @@
 /**
  * The analysis of a timing loop variants series, `timing-loop-variants.ts`: the readings of
  * variants of repset's timing loop, one of them repset's own, one fresh process per variant each
- * round, so a round's readings pair across variants. It prints three tables:
+ * round, so a round's readings pair across variants. It prints three tables, and a fourth for a
+ * measure whose processes keep their body run:
  *
  * - `processes`: per body, runtime and variant, the processes that read, their median reading in
  *   nanoseconds per call, and the slow ones: those more than 10 % above the fastest process of that
- *   body and runtime over every variant.
+ *   body and runtime over every variant. For a measure whose processes keep their body run, also the
+ *   median of their means per call, beside the median reading.
  * - `estimates`: per body, runtime and variant other than repset's, one of the `m` comparisons, the
  *   Hodges–Lehmann ratio of the variant over repset's from the per-round log ratios, with its exact
  *   signed-rank interval at the joint level `1 − 0.05 / m`.
@@ -13,6 +15,8 @@
  *   them, its power at `0.05 / m` with the two slow shares read over the rounds run, and the fewest
  *   rounds that would give it 80 % power at those shares, printed as `>200` when 200 rounds, the
  *   most it tries, do not.
+ * - `discards`: per body, runtime and variant, the processes that read and how many of them discarded
+ *   a timing attempt.
  *
  * The comparisons take two tables, so that each line stays within 100 characters.
  *
@@ -28,6 +32,7 @@ import { medianText, NOT_AVAILABLE, percent, pText } from "../contests/report.js
 import { binomialMasses } from "../contests/share-bound.js";
 import { aligned } from "../layout.js";
 import { MOST_ROUNDS } from "./process-rounds.js";
+import type { BodyRun } from "./timing-loop-variants-child.js";
 
 /** One process's reading of one variant: nanoseconds per call, or `null` on failure. */
 export interface VariantReading {
@@ -36,6 +41,8 @@ export interface VariantReading {
   readonly variant: string;
   readonly round: number;
   readonly reading: number | null;
+  /** Set for a measure whose processes keep their body run, `null` when the process failed. */
+  readonly bodyRun?: BodyRun | null | undefined;
 }
 
 /** One side's slow processes out of the processes that read. */
@@ -219,19 +226,67 @@ function slowCount(cell: Cell, variant: string): SlowCount {
   return { slow, processes: values.length };
 }
 
-/** The processes table: per body, runtime and variant, the processes, median and slow ones. */
+function bodyRunsOf(readings: readonly VariantReading[]): BodyRun[] {
+  return readings.flatMap(({ bodyRun }) =>
+    bodyRun === null || bodyRun === undefined ? [] : [bodyRun],
+  );
+}
+
+/** Whether the processes in `cells` keep their body run, as a failed one's `null` says too. */
+function hasBodyRuns(cells: readonly Cell[]): boolean {
+  return cells.some(({ variants }) =>
+    [...variants.values()].flat().some(({ bodyRun }) => bodyRun !== undefined),
+  );
+}
+
+/**
+ * The processes table: per body, runtime and variant, the processes, their median, the median of
+ * their means when they keep their body run, and the slow ones.
+ *
+ * @param cells - The readings by body and runtime.
+ * @returns The table's lines.
+ */
 export function processesTable(cells: readonly Cell[]): string[] {
+  const withMeans = hasBodyRuns(cells);
   const rows = cells.flatMap((cell) =>
     [...cell.variants].map(([variant, readings]) => {
       const values = readValues(readings);
-      const median = medianText(values, 2);
+      const means = bodyRunsOf(readings).map(({ mean }) => mean);
       const { slow } = slowCount(cell, variant);
-      return [cell.body, cell.runtime, variant, String(values.length), median, String(slow)];
+      return [cell.body, cell.runtime, variant, String(values.length)].concat(
+        medianText(values, 2),
+        withMeans ? medianText(means, 2) : [],
+        String(slow),
+      );
+    }),
+  );
+  const figures = withMeans ? "medians" : "median";
+  const columns = ["median", ...(withMeans ? ["mean"] : []), "slow"];
+  return [
+    `# processes: ${figures} in ns per call; slow: over 10 % above the body and runtime's fastest`,
+    ...aligned(["body", "runtime", "variant", "processes", ...columns], rows),
+  ];
+}
+
+/**
+ * The discards table: per body, runtime and variant, the processes that read and those that
+ * discarded a timing attempt.
+ *
+ * @param cells - The readings by body and runtime.
+ * @returns The table's lines, none when the processes keep no body run.
+ */
+function discardsTable(cells: readonly Cell[]): string[] {
+  if (!hasBodyRuns(cells)) return [];
+  const rows = cells.flatMap(({ body, runtime, variants }) =>
+    [...variants].map(([variant, readings]) => {
+      const bodyRuns = bodyRunsOf(readings);
+      const discarded = bodyRuns.filter(({ timingAttemptCount }) => timingAttemptCount > 1).length;
+      return [body, runtime, variant, String(bodyRuns.length), String(discarded)];
     }),
   );
   return [
-    "# processes: median in ns per call; slow: over 10 % above the body and runtime's fastest",
-    ...aligned(["body", "runtime", "variant", "processes", "median", "slow"], rows),
+    "# discards: the processes that discarded a timing attempt",
+    ...aligned(["body", "runtime", "variant", "processes", "discarded"], rows),
   ];
 }
 
@@ -342,11 +397,13 @@ interface AnalysisTables {
   readonly processes: string[];
   readonly estimates: string[];
   readonly slowCounts: string[];
+  /** No line when the processes keep no body run. */
+  readonly discards: string[];
 }
 
 /**
  * Lays out the analysis of a measure's readings: the processes table, then the estimates and the
- * slow counts of every other variant against repset's own.
+ * slow counts of every other variant against repset's own, and the discards table.
  *
  * @param readings - Every process's reading, failed ones included.
  * @param repset - The variant that is repset's own loop, which every other variant is compared
@@ -358,5 +415,9 @@ export function analysisTables(
   repset: string,
 ): AnalysisTables {
   const cells = cellsOf(readings);
-  return { processes: processesTable(cells), ...comparisonTables(cells, repset) };
+  return {
+    processes: processesTable(cells),
+    ...comparisonTables(cells, repset),
+    discards: discardsTable(cells),
+  };
 }

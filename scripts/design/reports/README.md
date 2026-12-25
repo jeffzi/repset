@@ -16,14 +16,16 @@ Under busy workers, a round script's header prints the same start load for every
 the load read once, before the workers started. The start of
 `empty-body-ratio-confirmation/m2-load16` that ran rounds 1 to 141 prints 23.37 for each of them.
 
-The commits the sets name belong to pull request #41's branch, and for the two Chromium sets to pull
-request #55's: `main` receives squash merges, so they are not on `main`. Fetch the branch, or
-`refs/pull/<number>/head`, to check a set out at its commit.
+The commits the sets name belong to pull request branches; the table under [The sets](#the-sets)
+gives each commit's pull request. `main` receives squash merges, so none of them is on `main`. Fetch
+the branch, or `refs/pull/<number>/head` with the number from that table, to check a set out at its
+commit.
 
 ## Machines and load
 
-- **The M2 Max:** Apple M2 Max, Darwin 25.6.0, Node v26.13.1 and Bun 1.4.4. Every set but the
-  runner's was measured there from a git worktree built at its commit.
+- **The M2 Max:** Apple M2 Max, Darwin 25.6.0, Node v26.13.1 and Bun 1.4.4, or Node v26.15.0 and Bun
+  1.4.5 for the sets at `62f71c0`. Every set but the runner's was measured there from a git worktree
+  built at its commit.
 - **The runner:** a GitHub Actions `ubuntu-latest` runner whose CPU read AMD EPYC 9V45 96-Core
   Processor, Linux 7.0.0-1020-azure, Node v26.13.1 and Bun 1.4.4. The evidence workflow
   (`.github/workflows/design-evidence.yml`) checks the CPU before it measures; a job that drew
@@ -51,9 +53,17 @@ under 3.0.
 
 ## The sets
 
-All sets at `704a247` but four: `empty-body-ratio-bench-m2`, at `4f2dd9d`, the decision set, at
-`f6af5ef`, and the two Chromium sets, at `3801c25`. "Records" names the records of `docs/design/`
-that read each set.
+Each set was measured at one commit, on the branch of one pull request:
+
+| Commit    | Pull request | Sets                                                                                                                                                                                                                 |
+| --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `f6af5ef` | #41          | `empty-body-ratio-decision`                                                                                                                                                                                          |
+| `704a247` | #41          | every set not listed in another row                                                                                                                                                                                  |
+| `4f2dd9d` | #41          | `empty-body-ratio-bench-m2`                                                                                                                                                                                          |
+| `3801c25` | #55          | `empty-body-ratio-chromium` and `empty-body-ratio-chromium-confirmation`                                                                                                                                             |
+| `62f71c0` | #59          | `timing-loop-variants-collection`, `timing-loop-variants-order`, `timing-loop-variants-empty`, `timing-loop-variants-loop-warmup`, `timing-loop-variants-per-call-warmup` and `empty-body-ratio-warmup-confirmation` |
+
+"Records" names the records of `docs/design/` that read each set.
 
 | Set                                      | Script and bench file                                                                                               | Arguments                                                                                  | Measured            | Machine and load        | Records                                      |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------- | ----------------------- | -------------------------------------------- |
@@ -69,6 +79,7 @@ that read each set.
 | `judge-cost-m2`                          | `contests/judge-cost.ts`                                                                                            | `--wait-quiet`                                                                             | 5 rounds            | M2 Max, lightly loaded  | Contests 4                                   |
 | `empty-body-ratio-decision`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [its README](empty-body-ratio-decision/README.md)                            | 310 rounds per cell | three cells             | Timing 11                                    |
 | `empty-body-ratio-confirmation`          | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`; `runner`: none                       | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-warmup-confirmation`   | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`                                       | 310 rounds per cell | two M2 Max cells        | Timing 11                                    |
 | `empty-body-ratio-chromium`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [its README](empty-body-ratio-chromium/README.md)                            | 310 rounds per cell | six cells               | Timing 11                                    |
 | `empty-body-ratio-chromium-confirmation` | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-chromium`                                                             | 310 rounds per cell | six cells               | Timing 11                                    |
 | `empty-body-ratio-bench-m2`              | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --wait-quiet --runtime node,bun`                                   | 59 runs             | M2 Max, lightly loaded  | Timing 11                                    |
@@ -77,6 +88,8 @@ that read each set.
 | `timing-loop-variants-order`             | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure order --rounds 100 --wait-quiet`                                                | 100 rounds          | M2 Max, lightly loaded  | Timing 12                                    |
 | `timing-loop-variants-empty`             | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure empty --rounds 12 --wait-quiet`                                                 | 12 rounds           | M2 Max, lightly loaded  | Timing 12                                    |
 | `timing-loop-variants-growth`            | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure growth --rounds 12 --wait-quiet`                                                | 12 rounds           | M2 Max, lightly loaded  | Timing 4                                     |
+| `timing-loop-variants-loop-warmup`       | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure loop-warmup --rounds 100 --wait-quiet`                                          | 100 rounds          | M2 Max, lightly loaded  | Timing 5, 6, 9                               |
+| `timing-loop-variants-per-call-warmup`   | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure per-call-warmup --rounds 100 --wait-quiet`                                      | 100 rounds          | M2 Max, lightly loaded  | Timing 14                                    |
 | `top-level-await`                        | `timing/top-level-await.ts` on `timing/with-top-level-await.bench.ts` and `timing/without-top-level-await.bench.ts` | `--rounds 100 --wait-quiet`                                                                | 100 rounds          | M2 Max, lightly loaded  | Timing 22                                    |
 | `memory-pass-variants-collection`        | `memory/memory-pass-variants.ts`                                                                                    | `--measure collection --rounds 59 --wait-quiet`                                            | 59 rounds           | M2 Max, lightly loaded  | Memory 4                                     |
 | `memory-pass-variants-start`             | `memory/memory-pass-variants.ts`                                                                                    | `--measure start --rounds 59 --wait-quiet`                                                 | 59 rounds           | M2 Max, lightly loaded  | Memory 5                                     |
@@ -91,8 +104,9 @@ calibrates to, rounded to a whole number; its header names them.
 
 A pilot set ran 12 rounds of the script whose rounds it sized: `count-pair-*`,
 `timing-loop-variants-collection`, `-order` and `-empty`, and `top-level-await`. The set itself then
-ran the rounds the pilot asked for, at least 12 and at most 100. No record quotes a pilot's figure
-as a comparison's result.
+ran the rounds the pilot asked for, at least 12 and at most 100. The three `timing-loop-variants`
+pilots sized the sets first measured at `704a247`; the sets at `62f71c0` ran the same number of
+rounds. No record quotes a pilot's figure as a comparison's result.
 
 Every run of both `empty-body-ratio-bench-*` sets exits 1, and the sets keep every one: the bench
 holds bodies that fail the empty-body check by design.
@@ -116,6 +130,21 @@ that set again; a change to how a script prints means printing its tables again.
 `empty-body-ratio-bench-m2` had kept such runs, so it alone was measured again at `4f2dd9d`. Every
 other set accepts the same runs and rounds under `4f2dd9d`, and its tables print the same.
 
+`0ede270` gave Node's shared-state cases a loop warmup before their first timing attempt, and every
+per-call case a warmup of at least 500 ms. Every set at an earlier commit was measured without them.
+These were measured again at `62f71c0`, which holds both:
+
+- `timing-loop-variants-collection`, `-order` and `-empty`, because the loop warmup now runs between
+  what they vary and the first attempt.
+- The two M2 Max cells of the empty-body confirmation, as `empty-body-ratio-warmup-confirmation`,
+  because both warmups change the body's side of the ratio and not the empty body's.
+
+The A/A sets' discard and warmup counts, and `timing-loop-variants-growth`, describe the code before
+both warmups. Timing records 4 and 6 say so. The other empty-body sets, the runner's cells included,
+were not measured again: their ratios describe the code before both warmups. A page gets no loop
+warmup, so in the two Chromium sets only the per-call floor is missing. Every other remaining set
+that compares contenders or variants gave them all the same warmup.
+
 ## Rejected and interrupted rounds
 
 Two runs were rejected, both in `empty-body-ratio-bench-m2`, and each was accepted on its next try.
@@ -127,24 +156,38 @@ Their headers are kept under the set's `rejected/` directory.
 | `empty-body-ratio-bench-m2` | 57  | 1   | 1.96       | 7.26     |
 
 These rounds were rejected, each listed with its start and end one-minute load; each was accepted on
-its next try. The set's header lists each one; its readings are kept outside the repository.
+its next try. The set's header lists each one. The sets at `62f71c0` and `3801c25` keep the readings
+under their `rejected/` directories; the others' are kept outside the repository.
 
-| Set                                      | Round | Try | Start load | End load |
-| ---------------------------------------- | ----- | --- | ---------- | -------- |
-| `empty-body-ratio-confirmation/m2-light` | 124   | 1   | 1.89       | 3.66     |
-| `empty-body-ratio-confirmation/m2-light` | 154   | 1   | 2.00       | 3.09     |
-| `empty-body-ratio-confirmation/m2-light` | 184   | 1   | 1.94       | 3.09     |
-| `empty-body-ratio-confirmation/m2-light` | 244   | 1   | 1.85       | 3.21     |
-| `timing-loop-variants-collection`        | 24    | 1   | 1.99       | 4.35     |
-| `timing-loop-variants-collection`        | 28    | 1   | 1.91       | 4.48     |
-| `pilot-top-level-await`                  | 12    | 1   | 1.97       | 3.90     |
+| Set                                                   | Round | Try | Start load | End load |
+| ----------------------------------------------------- | ----- | --- | ---------- | -------- |
+| `empty-body-ratio-confirmation/m2-light`              | 124   | 1   | 1.89       | 3.66     |
+| `empty-body-ratio-confirmation/m2-light`              | 154   | 1   | 2.00       | 3.09     |
+| `empty-body-ratio-confirmation/m2-light`              | 184   | 1   | 1.94       | 3.09     |
+| `empty-body-ratio-confirmation/m2-light`              | 244   | 1   | 1.85       | 3.21     |
+| `empty-body-ratio-warmup-confirmation/m2-light`       | 25    | 1   | 1.77       | 4.66     |
+| `empty-body-ratio-warmup-confirmation/m2-light`       | 158   | 1   | 1.87       | 3.43     |
+| `empty-body-ratio-warmup-confirmation/m2-light`       | 243   | 1   | 1.81       | 6.57     |
+| `empty-body-ratio-chromium/143-m2-light`              | 19    | 1   | 1.62       | 3.29     |
+| `empty-body-ratio-chromium/143-m2-light`              | 24    | 1   | 1.84       | 30.59    |
+| `empty-body-ratio-chromium/143-m2-light`              | 154   | 1   | 1.92       | 3.32     |
+| `empty-body-ratio-chromium/160-m2-light`              | 90    | 1   | 1.90       | 3.10     |
+| `empty-body-ratio-chromium/160-m2-light`              | 231   | 1   | 1.69       | 3.04     |
+| `empty-body-ratio-chromium/160-m2-light`              | 290   | 1   | 1.53       | 3.15     |
+| `empty-body-ratio-chromium/160-m2-light`              | 310   | 1   | 1.88       | 3.16     |
+| `empty-body-ratio-chromium-confirmation/143-m2-light` | 259   | 1   | 1.89       | 5.35     |
+| `empty-body-ratio-chromium-confirmation/160-m2-light` | 123   | 1   | 1.41       | 9.29     |
+| `timing-loop-variants-loop-warmup`                    | 35    | 1   | 1.77       | 8.59     |
+| `timing-loop-variants-loop-warmup`                    | 99    | 1   | 1.82       | 3.87     |
+| `pilot-top-level-await`                               | 12    | 1   | 1.97       | 3.90     |
 
 The decision set's rejected rounds are listed in [its README](empty-body-ratio-decision/README.md).
 
-Two starts ended early without a rejection, and the series continued each with `--resume`:
+Three starts ended early without a rejection, and the series continued each with `--resume`:
 
 - `memory-pass-variants-start`: round 52 did not start, because the one-minute load had not fallen
   under 2.00 when the quiet wait ran out. Nothing of that round was measured.
+- `timing-loop-variants-per-call-warmup`: round 19 did not start, for the same reason.
 - `empty-body-ratio-confirmation/m2-load16`: the series was paused during round 142 to free the
   machine. The processes that round had finished are kept outside the repository; they were not
   rejected for their load. The round was measured again in full. Shortly before the pause, a short

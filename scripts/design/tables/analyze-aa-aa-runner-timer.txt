@@ -3,7 +3,7 @@
 # report 1: bun aa-allocating: a contender failed
 
 # timer
-report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+report  cell                    a median    equal  distinct  resolution  floor    gap      discarded
 1       node aa-50ns            41.3592 ns  0      196/200   0.505 %     0.631 %  0.043 %  1
 1       node aa-1us             741.829 ns  0      162/200   0.481 %     0.602 %  0.009 %  0
 1       node aa-100us           72183.5 ns  1      173/200   0.139 %     0.173 %  0.129 %  0

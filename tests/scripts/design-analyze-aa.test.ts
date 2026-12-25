@@ -306,9 +306,9 @@ describe("analyze-aa's timer table", () => {
     const b = withAttempts(results[1], [1, 1, 3, 1, 1, 1, 1]);
     const report = reportOfCells([{ results: [a, b], entry }]);
 
-    const retried = cellOfTable(report, "timer", "retried");
+    const discarded = cellOfTable(report, "timer", "discarded");
 
-    expect(retried).toBe("2");
+    expect(discarded).toBe("2");
   });
 });
 

@@ -25,9 +25,10 @@ deviation are defined in the [glossary](README.md#glossary).
 
 The measured figures come from the report sets under `scripts/design/reports/`, listed with their
 machine, commit and load in [their README](../../scripts/design/reports/README.md). Each record
-names the scripts that read them and embeds the tables it quotes, which `task design-tables` writes
-to `scripts/design/tables/`. Five A/A sets recur, from `aa-m2-light-1` to `aa-runner`.
-[The A/A sets](README.md#the-aa-sets) says what each set holds and where it ran.
+names the scripts that read them and embeds the tables it quotes, or names the record that does.
+`task design-tables` writes those tables to `scripts/design/tables/`. Five A/A sets recur, from
+`aa-m2-light-1` to `aa-runner`. [The A/A sets](README.md#the-aa-sets) says what each set holds and
+where it ran.
 
 ## Scheduling
 
@@ -1440,7 +1441,7 @@ on `floor-m2`:
 # report 1: failed results 0
 
 # timer
-report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+report  cell                    a median    equal  distinct  resolution  floor    gap      discarded
 1       node aa-50ns            49.1744 ns  36     27/200    0.488 %     0.609 %  0.000 %  0
 1       node aa-1us             958.333 ns  41     10/200    0.475 %     0.594 %  0.000 %  0
 1       node aa-100us           92584.0 ns  10     26/200    0.044 %     0.055 %  0.022 %  0
@@ -2007,8 +2008,10 @@ the verdict then holds only at that count. Each process also keeps the full timi
 **Why.** A verdict must replicate everything that is not the contender, and processes settle
 different counts. In `aa-m2-light-1`, among the counts that 5 or more processes of one contender
 settled, Bun's allocating body ranged from 2017 to 2040 calls per sample, and Node's `aa-each` took
-9 or 10. A count frozen in the first repetition would carry that one draw through every repetition
-and hide it from the test.
+9 or 10. That set predates the
+[loop warmup](timing.md#5-a-shared-state-case-warms-up-for-at-least-250-ms-and-16-samples), which
+now settles Node's count before the first attempt. A count frozen in the first repetition would
+carry that one draw through every repetition and hide it from the test.
 
 The count does move a reading where a sample spans few clock steps. `count.ts` swept six fixed
 counts on two shared-state cases, at 1/8 to 4 times the count each calibrates to. Against 4 times

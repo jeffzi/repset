@@ -18,13 +18,19 @@
  * - `growth`, on `under-step` and `part-step`: the body run with the sampler's growth after a
  *   sample that read no clock change set to 10, 100 and 1000, one variant per factor, named by it.
  *   It is not compared with repset's own.
+ * - `loop-warmup`, on Node alone, on `each`, `inlined`, `allocating`, `walk-objects` and
+ *   `square-roots`: the body run with repset's loop warmup after the first collection, against
+ *   `cold-loop`, no loop warmup, and `collect-after`, the first collection after the loop warmup.
+ * - `per-call-warmup`, on the per-call bodies `sort-numbers` and `map-edits`: the body run with
+ *   repset's floor of wall time under its warmup, against `samples-only`, no floor.
  *
- * Every measure but `collection` runs on Node and on Bun. `--rounds` sets how many accepted rounds
- * the series holds (default 12, at most 100). Each round runs one process per runtime, body and
- * variant, the variants' order reversed in even rounds. Rounds follow the rules of `count.ts`'s
- * rounds: `--wait-quiet` and `--resume` act on each round as they do there, a round rejected for
- * its end load runs again, and one rejected on its third try is lost and a further round takes its
- * place.
+ * On Node, every variant of a shared-state body gets repset's loop warmup, except `cold-loop`. Every
+ * measure but `collection` and `loop-warmup` runs on Node and on Bun. `--rounds` sets how many
+ * accepted rounds the series holds (default 12, at most 100). Each round runs one process per
+ * runtime, body and variant, the variants' order reversed in even rounds. Rounds follow the rules of
+ * `count.ts`'s rounds: `--wait-quiet` and `--resume` act on each round as they do there, a round
+ * rejected for its end load runs again, and one rejected on its third try is lost and a further round
+ * takes its place.
  *
  * A body that throws, or a process that exits non-zero or leaves no reading, is kept as failed with
  * its error and does not stop the series; a process that cannot start does. `--out` keeps, for each
@@ -40,9 +46,13 @@
  *   {"stepNs": <ns>, "applied": <boolean>, "warmupSamples": <n>, "callsPerSample": <n>,
  *    "warmupMs": <ms>}
  *
- * Each accepted round also keeps
- * `round-NN.json`, and the lines of the rounds set aside move to `rejected/`, as
- * `measure-empty-body-ratio.ts` keeps them. No kept file names an absolute path.
+ * A `loop-warmup` line also holds `"bodyRun"`, the body run's mean and how many timing attempts it
+ * took, the kept one included, `null` when the process failed:
+ *
+ *   {"mean": <ns per call>, "timingAttemptCount": <n>}
+ *
+ * Each accepted round also keeps `round-NN.json`, and the lines of the rounds set aside move to
+ * `rejected/`, as `measure-empty-body-ratio.ts` keeps them. No kept file names an absolute path.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, is the one `count.ts`
  * keeps, with the measure, the runtimes and the bodies. `--table` prints one table alone, without
@@ -52,7 +62,9 @@
  * start, or, once printed, when a process it just measured failed, naming each; `--from` names a
  * kept failed process and still exits 0. The tables are the three of
  * `variant-analysis.ts`, `processes`, `estimates` and `slow-counts`, then `rejected`: each try
- * rejected for its end load and each round lost, with both loads. For `growth`, `steps` and
+ * rejected for its end load and each round lost, with both loads. For `loop-warmup`, `processes` also
+ * gives the mean per call, and `discards` follows `slow-counts`: per body and variant, how many
+ * processes discarded a timing attempt. For `growth`, `steps` and
  * `growth` take the place of `estimates` and `slow-counts`, which a range of factors with no size
  * rule has no use for:
  *
@@ -71,7 +83,7 @@ import {
   type ProcessRuntime,
 } from "../../../src/measure/runtime.js";
 import { medianOf } from "../../../src/run.js";
-import { isCount, property, valueAt } from "../../../src/utils.js";
+import { isCount, isFiniteNumber, property, valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -97,23 +109,13 @@ import {
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
+import type { BodyRun, GrowthWarmup } from "./timing-loop-variants-child.js";
 import { analysisTables, type VariantReading } from "./variant-analysis.js";
-
-/** What a `growth` process's warmup did, as its child wrote it. */
-interface Growth {
-  /** The clock step, in nanoseconds. */
-  readonly stepNs: number;
-  /** Whether the warmup read a sample with no clock change, so its count grew by the factor. */
-  readonly applied: boolean;
-  readonly warmupSamples: number;
-  readonly callsPerSample: number;
-  readonly warmupMs: number;
-}
 
 /** A `growth` process that read: its reading and what its warmup did. */
 interface GrownReading extends VariantReading {
   readonly reading: number;
-  readonly growth: Growth;
+  readonly growth: GrowthWarmup;
 }
 
 /**
@@ -229,6 +231,16 @@ const MEASURES = {
     variants: ["10", "100", "1000"],
     runtimes: PROCESS_RUNTIMES,
   },
+  "loop-warmup": {
+    bodies: ["each", "inlined", "allocating", "walk-objects", "square-roots"],
+    variants: [REPSET, "cold-loop", "collect-after"],
+    runtimes: ["node"],
+  },
+  "per-call-warmup": {
+    bodies: ["sort-numbers", "map-edits"],
+    variants: [REPSET, "samples-only"],
+    runtimes: PROCESS_RUNTIMES,
+  },
 } as const satisfies Record<string, MeasurePlan>;
 
 type MeasureName = keyof typeof MEASURES;
@@ -237,10 +249,18 @@ type MeasureName = keyof typeof MEASURES;
 const GROWTH_HEADER = /^# measure growth:/mu;
 
 /**
- * The tables, in the order they print: the analysis's three, `growth`'s two in place of its last
- * two, then `rejected`.
+ * The tables, in the order they print: the analysis's three, `loop-warmup`'s `discards`, `growth`'s
+ * two in place of the three before them, then `rejected`.
  */
-const TABLES = ["processes", "estimates", "slow-counts", "steps", "growth", "rejected"] as const;
+const TABLES = [
+  "processes",
+  "estimates",
+  "slow-counts",
+  "discards",
+  "steps",
+  "growth",
+  "rejected",
+] as const;
 
 type TableName = (typeof TABLES)[number];
 
@@ -280,10 +300,10 @@ interface KeptLine extends VariantReading {
   readonly runtime: ProcessRuntime;
   readonly error: string | null;
   /** Present on a `growth` line alone, `null` when the process failed. */
-  readonly growth?: Growth | null;
+  readonly growth?: GrowthWarmup | null | undefined;
 }
 
-/** The numbers a `growth` child writes beside `applied`, in {@link Growth}'s order. */
+/** The numbers a `growth` child writes beside `applied`, in {@link GrowthWarmup}'s order. */
 const GROWTH_NUMBERS = ["stepNs", "warmupSamples", "callsPerSample", "warmupMs"] as const;
 
 function isMeasure(name: string): name is MeasureName {
@@ -324,11 +344,11 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
  * @returns The warmup, or `undefined` when `applied` is not a boolean or a number is missing or not
  *   finite.
  */
-function growthOf(value: unknown): Growth | undefined {
+function growthOf(value: unknown): GrowthWarmup | undefined {
   const applied = property(value, "applied");
   const [stepNs, warmupSamples, callsPerSample, warmupMs] = GROWTH_NUMBERS.map((key) => {
     const field = property(value, key);
-    return typeof field === "number" && Number.isFinite(field) ? field : undefined;
+    return isFiniteNumber(field) ? field : undefined;
   });
   if (typeof applied !== "boolean" || stepNs === undefined || warmupSamples === undefined) {
     return undefined;
@@ -338,26 +358,45 @@ function growthOf(value: unknown): Growth | undefined {
 }
 
 /**
+ * Reads what a `loop-warmup` process keeps of its body run.
+ *
+ * @param value - What its child wrote, or the `bodyRun` field of its kept line.
+ * @returns The body run, or `undefined` when the mean is not a finite number or the timing attempts
+ *   are not a whole number of 1 or more.
+ */
+function bodyRunOf(value: unknown): BodyRun | undefined {
+  const mean = property(value, "mean");
+  const timingAttemptCount = property(value, "timingAttemptCount");
+  if (!isFiniteNumber(mean)) return undefined;
+  return isCount(timingAttemptCount, 1) ? { mean, timingAttemptCount } : undefined;
+}
+
+/**
  * Turns what one process left into its kept line.
  *
  * @param variantProcess - The process.
  * @param end - How it ended.
  * @param places - The repository and the directory, each absolute, cut out of an error.
- * @returns The line: the reading, and for `growth` the warmup, when the process exited 0 and wrote
- *   them, otherwise the error it wrote, or how it ended.
+ * @returns The line: the reading, and for `growth` the warmup or for `loop-warmup` the body run, when
+ *   the process exited 0 and wrote them, otherwise the error it wrote, or how it ended.
  */
 function keptLineOf(variantProcess: VariantProcess, end: RunEnd, places: Places): KeptLine {
   const { round, runtime, measure, body, variant, readingPath } = variantProcess;
   const written = writtenAt(readingPath);
   const reading = property(written, "reading");
   const growth = measure === "growth" ? (growthOf(written) ?? null) : undefined;
-  const read =
-    end.status === 0 && typeof reading === "number" && Number.isFinite(reading) && growth !== null;
+  const bodyRun = measure === "loop-warmup" ? (bodyRunOf(written) ?? null) : undefined;
   const line = { round, runtime, body, variant };
-  const grown = growth === undefined ? {} : { growth: read ? growth : null };
-  return read
-    ? { ...line, reading, error: null, ...grown }
-    : { ...line, reading: null, error: errorOf(written, end, places), ...grown };
+  if (end.status === 0 && isFiniteNumber(reading) && growth !== null && bodyRun !== null) {
+    return { ...line, reading, error: null, growth, bodyRun };
+  }
+  return {
+    ...line,
+    reading: null,
+    error: errorOf(written, end, places),
+    growth: growth === undefined ? undefined : null,
+    bodyRun: bodyRun === undefined ? undefined : null,
+  };
 }
 
 /**
@@ -402,8 +441,8 @@ function measureRound(
  * @param name - The name of the file it is in.
  * @returns The line, or `undefined` when it is not JSON, its round is not a whole number of 1 or
  *   more, its runtime, body and variant do not name its file, it holds neither a reading nor an
- *   error alone, or it holds a `growth` field that is neither a warmup with a reading nor `null`
- *   with an error.
+ *   error alone, or it holds a `growth` or `bodyRun` field that is neither what its child wrote, with
+ *   a reading, nor `null`, with an error.
  */
 function keptLineFrom(text: string, name: string): KeptLine | undefined {
   return parsedKeptLine(text, (value) => keptIdentityOf(value, name), keptOutcomeOf);
@@ -431,36 +470,47 @@ function keptIdentityOf(
 }
 
 /**
- * Reads what a kept line holds of its process's end: the reading or the error, and the `growth`.
+ * Reads what a kept line holds of its process's end: the reading or the error, and what its measure
+ * adds.
  *
  * @param value - The parsed line.
- * @returns A reading with a `null` error, or an error with a `null` reading, with the `growth` field
- *   (see {@link keptGrowth}); `undefined` when the line holds neither alone or a bad `growth`.
+ * @returns A reading with a `null` error, or an error with a `null` reading, with the `growth` and
+ *   `bodyRun` the line holds; `undefined` when the line holds neither alone, or a `growth` or
+ *   `bodyRun` that {@link isKeptDetail} refuses.
  */
-function keptOutcomeOf(value: unknown): Pick<KeptLine, "reading" | "error" | "growth"> | undefined {
+function keptOutcomeOf(
+  value: unknown,
+): Pick<KeptLine, "reading" | "error" | "growth" | "bodyRun"> | undefined {
   const reading = property(value, "reading");
   const error = property(value, "error");
+  const growth = property(value, "growth");
+  const bodyRun = property(value, "bodyRun");
   const read = error === null && typeof reading === "number";
-  const grown = keptGrowth(property(value, "growth"), read);
-  if (grown === undefined) return undefined;
-  if (read) return { ...grown, reading, error };
+  if (!isKeptDetail(growth, read, growthOf) || !isKeptDetail(bodyRun, read, bodyRunOf)) {
+    return undefined;
+  }
+  if (read) return { reading, error, growth, bodyRun };
   const failure = failureIn(value, ["reading"]);
-  return failure === undefined ? undefined : { ...grown, reading: null, error: failure };
+  if (failure === undefined) return undefined;
+  return { reading: null, error: failure, growth, bodyRun };
 }
 
 /**
- * Reads a kept line's `growth` field.
+ * Whether a kept line may hold `kept` as what its measure adds: nothing, what the child wrote on a line
+ * that read, or `null` on one that failed.
  *
  * @param kept - The field, `undefined` when the line holds none.
  * @param read - Whether the line holds a reading rather than an error.
- * @returns No field when the line holds none, the warmup on a line that read, `null` on one that
- *   failed, or `undefined` when the field is anything else.
+ * @param detailOf - Reads the field as its child wrote it, `undefined` when it is anything else.
+ * @returns Whether the field fits the line.
  */
-function keptGrowth(kept: unknown, read: boolean): { readonly growth?: Growth | null } | undefined {
-  if (kept === undefined) return {};
-  if (kept === null) return read ? undefined : { growth: null };
-  const growth = growthOf(kept);
-  return read && growth !== undefined ? { growth } : undefined;
+function isKeptDetail<Detail extends object>(
+  kept: unknown,
+  read: boolean,
+  detailOf: (value: unknown) => Detail | undefined,
+): kept is Detail | null | undefined {
+  if (kept === undefined) return true;
+  return read ? detailOf(kept) !== undefined : kept === null;
 }
 
 /**
@@ -499,6 +549,7 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
       processes,
       estimates: () => [],
       "slow-counts": () => [],
+      discards: () => [],
       steps: () => stepsTable(grown),
       growth: () => growthTable(grown),
       rejected,
@@ -508,6 +559,7 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
     processes,
     estimates: () => analysis.estimates,
     "slow-counts": () => analysis.slowCounts,
+    discards: () => analysis.discards,
     steps: () => [],
     growth: () => [],
     rejected,

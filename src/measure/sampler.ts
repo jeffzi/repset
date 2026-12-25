@@ -4,11 +4,13 @@
  * reuse, then the two samplers. Spans are in milliseconds.
  *
  * - `sampleSharedState` warms up to calibrate the calls per sample, then takes timing attempts, each
- *   after a collection, every sample on the caller's single state.
+ *   after a collection, every sample on the caller's single state. When the caller asks for a loop
+ *   warmup, it runs the timing loop itself for that long between the first collection and the first
+ *   attempt, since the warmup before the collection runs a loop of its own and leaves that one cold.
  * - `samplePerCall` is for a body that consumes its state, so every call runs on a fresh one. Each
  *   call builds a state, runs the body once on it between a pair of clock reads, then tears it
  *   down; a sample's span is the sum of its calls' spans, so no setup or teardown lands inside one.
- *   It takes a single timing attempt, so its `collect` runs once.
+ *   It takes a single timing attempt, so its `collect` runs once, and it has no loop warmup.
  *
  * Every function from either sampler down to the body is plain synchronous code: no `try`, `catch`,
  * `finally`, `async` function, generator or Promise encloses the timed calls or the loops around
@@ -39,8 +41,17 @@ export const WARMUP_MIN_MS = 250;
 /** The fewest warmup samples either sampler runs. */
 export const WARMUP_MIN_SAMPLES = 16;
 
-const PER_CALL_WARMUP_MIN_MS = 3000;
-const WARMUP_MAX_SAMPLES = 1000;
+/** The samples a per-call warmup runs before it stops, once its floor of wall time has passed too. */
+const PER_CALL_WARMUP_SAMPLES = 1000;
+
+/** The least wall time, in milliseconds, a per-call warmup of short samples takes unless given one. */
+const PER_CALL_WARMUP_FLOOR_MS = 500;
+
+/** The wall time, in milliseconds, that stops a per-call warmup of long samples before its samples have run. */
+const PER_CALL_WARMUP_LIMIT_MS = 3000;
+
+/** What each round of the loop warmup passes before its count is checked: about 20 ms of samples. */
+const LOOP_WARMUP_ROUND: TimedMinimums = { minTime: 20, minSamples: 1 };
 
 /** The most timing attempts a calibrated count takes before the sampler gives up. */
 const MAX_TIMING_ATTEMPTS = 3;
@@ -63,8 +74,9 @@ export interface Sampling {
   readonly now: () => number;
   readonly resolutionMs: number;
   /**
-   * Runs before every timing attempt, after the last warmup sample: once for a sampler that takes one
-   * run, and again after each run the shared-state sampler discards.
+   * Runs before every timing attempt, once the count is calibrated: once for a sampler that takes one
+   * run, and again after each run the shared-state sampler discards. The shared-state sampler's loop
+   * warmup runs between the first collection and the first attempt.
    */
   readonly collect: () => void;
   /**
@@ -88,19 +100,36 @@ export interface TimedMinimums {
   readonly minSamples: number;
 }
 
-/** What the shared-state sampler is handed beyond the body, its state and its callback. */
+/** What the shared-state sampler is handed beyond the body, its state and its callbacks. */
 export interface SharedStateSampling extends Sampling, TimedMinimums {
   /**
    * What a calibrating count is multiplied by after a sample that read no clock change. Absent or
    * `undefined` takes {@link ZERO_STEP_GROWTH}.
    */
   readonly zeroStepGrowth?: number | undefined;
+  /**
+   * The least time, in milliseconds on the sampler's clock, the body runs in the timing loop after the
+   * first collection and before the first timing attempt, at a calibrated count. Absent, `undefined`
+   * or 0 runs none, and so does a fixed count.
+   */
+  readonly loopWarmupMs?: number | undefined;
+}
+
+/** What the per-call sampler is handed beyond the lifecycle and the holder of the state in flight. */
+export interface PerCallSampling extends Sampling, TimedMinimums {
+  /**
+   * The least wall time, in milliseconds, warmup takes before its samples alone can stop it. Absent
+   * or `undefined` takes {@link PER_CALL_WARMUP_FLOOR_MS}.
+   */
+  readonly warmupFloorMs?: number | undefined;
 }
 
 interface SharedStateOptions<State> extends SharedStateSampling {
   readonly fn: (state: State) => unknown;
   /** The one state every sample runs on; the caller builds and tears it down. */
   readonly state: State;
+  /** Runs right before every timing attempt's first sample, after the collection and any loop warmup. */
+  readonly beforeTiming?: () => void;
   /** Runs after every timing attempt's last sample, before the run is checked. */
   readonly afterTiming?: () => void;
 }
@@ -115,8 +144,9 @@ export interface SamplerResult {
   /** How many timing attempts were taken, the kept one included. */
   readonly timingAttemptCount: number;
   /**
-   * The samples run before the kept run: warmup's, plus every sample of each discarded timing attempt.
-   * A call outside any clock read, such as the per-call sampler's collection run, is not a sample.
+   * The samples run before the kept run: warmup's, the loop warmup's included, plus every sample of
+   * each discarded timing attempt. A call outside any clock read, such as the per-call sampler's
+   * collection run, is not a sample.
    */
   readonly warmupSampleCount: number;
   /**
@@ -408,34 +438,54 @@ function timeSharedStateSamples<State>(
 }
 
 /**
- * Runs one timing attempt: the forced GC, the timed samples, then the after-timing callback.
+ * Runs one timing attempt: the before-timing callback, the timed samples, then the after-timing
+ * callback.
  *
  * @param timed - The clock, the body, and its state.
  * @param count - Calls per sample.
  * @param spans - Preallocated storage for the spans, in milliseconds.
- * @param options - The `collect` callback that runs before the samples, the `afterTiming` callback
- *   that runs after the last sample, before the run is checked (absent means nothing), and the
- *   `minTime` and `minSamples` the run must pass.
+ * @param options - The `beforeTiming` callback that runs before the first sample, the `afterTiming`
+ *   callback that runs after the last one, before the run is checked (either absent means nothing),
+ *   and the `minTime` and `minSamples` the run must pass.
  * @returns How many entries of `spans` were filled, whether the store filled first, and the run's
  *   length.
- * @throws Whatever the body, `collect` or `afterTiming` throws.
+ * @throws Whatever the body, `beforeTiming` or `afterTiming` throws.
  */
 function timingAttempt<State>(
   timed: Timed<State>,
   count: number,
   spans: Float64Array,
-  options: Pick<SharedStateOptions<State>, "collect" | "afterTiming" | "minTime" | "minSamples">,
+  options: Pick<
+    SharedStateOptions<State>,
+    "beforeTiming" | "afterTiming" | "minTime" | "minSamples"
+  >,
 ): TimedAttempt {
-  options.collect();
-  const run = timeSharedStateSamples(timed, count, spans, options);
+  const { minTime, minSamples } = options;
+  options.beforeTiming?.();
+  // An object of the same shape as LOOP_WARMUP_ROUND: V8 discards the loop code the loop warmup
+  // compiled when the attempt hands it an object of another shape, such as `options`.
+  const run = timeSharedStateSamples(timed, count, spans, { minTime, minSamples });
   options.afterTiming?.();
   return run;
 }
 
 /**
+ * Whether the median of a run's samples (the upper median for an even count) spans at least
+ * {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution, counted as warmup counts them.
+ *
+ * @param spans - The run's spans alone, in milliseconds.
+ * @param resolutionMs - The timer resolution, in milliseconds.
+ * @returns `true` when the median sample is long enough, `false` when it falls short.
+ * @throws {RangeError} When `spans` is empty.
+ */
+function medianReachesMinimum(spans: Float64Array, resolutionMs: number): boolean {
+  const median = valueAt(spans.toSorted(), spans.length >> 1);
+  return resolutionsIn(median, resolutionMs) >= MIN_RESOLUTIONS_PER_SAMPLE;
+}
+
+/**
  * Whether a timing attempt keeps its spans: it passed `minTime` and `minSamples` before filling the store,
- * and its median sample (the upper median for an even count) spans at least {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution, counted as
- * warmup counts them.
+ * and its median sample spans at least {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution.
  *
  * @param spans - The sample buffer the run filled from its start.
  * @param run - How many entries the run filled, and whether the store filled first.
@@ -445,22 +495,17 @@ function timingAttempt<State>(
  *   below 1 allows.
  */
 function isKept(spans: Float64Array, run: TimedAttempt, resolutionMs: number): boolean {
-  const { stored, cutShort } = run;
-  if (cutShort) {
-    return false;
-  }
-  const sorted = spans.subarray(0, stored).toSorted();
-  const median = valueAt(sorted, stored >> 1);
-  return resolutionsIn(median, resolutionMs) >= MIN_RESOLUTIONS_PER_SAMPLE;
+  return !run.cutShort && medianReachesMinimum(spans.subarray(0, run.stored), resolutionMs);
 }
 
 /**
- * The count the timing attempt after a discarded one runs: the smallest at which the discarded run's
- * shortest sample would have spanned {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution, and at least one call more than it ran. Samples that
- * read no clock change are left out of the shortest.
+ * The count that follows a run whose samples fell short, a discarded timing attempt or a round of the
+ * loop warmup: the smallest at which that run's shortest sample would have spanned
+ * {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution, and at least one call more than it ran.
+ * Samples that read no clock change are left out of the shortest.
  *
- * @param count - The count the discarded run ran.
- * @param spans - The discarded run's spans, in milliseconds.
+ * @param count - The count the run ran.
+ * @param spans - The run's spans, in milliseconds.
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param growth - What `count` is multiplied by when no sample read a clock change.
  * @returns The next count, or `growth` times `count` when no sample read a clock change.
@@ -484,8 +529,57 @@ function grownCount(
 }
 
 /**
+ * Runs the body in the timing loop, in rounds of {@link LOOP_WARMUP_ROUND}, until the rounds have
+ * lasted `loopWarmupMs`, and grows the count after each round whose median sample falls short.
+ *
+ * The rounds go through `timeSharedStateSamples`, the function the timing attempts run, because the
+ * engine compiles each loop on its own: warming any other leaves the attempts' loop cold. A round
+ * that fills `spans` before its 20 ms are over is a short round, never a reason to grow the count,
+ * since the caller's minimums size `spans` and can make it smaller than a round.
+ *
+ * @param timed - The clock, the body, and its state.
+ * @param count - The calls per sample of the first round.
+ * @param spans - The sample buffer; every round overwrites it from the start.
+ * @param options - The timer resolution, what the count is multiplied by when no sample of a round
+ *   read a clock change, and the least time the rounds last together (0 runs none).
+ * @returns The count the last round left, and the samples the rounds ran.
+ * @throws Whatever the body throws, and CalibrationError when a grown count would pass the cap, before
+ *   any sample runs it.
+ * @throws {RangeError} When a round stores no sample, which an empty `spans` causes.
+ */
+function loopWarmup<State>(
+  timed: Timed<State>,
+  count: number,
+  spans: Float64Array,
+  options: {
+    readonly resolutionMs: number;
+    readonly growth: number;
+    readonly loopWarmupMs: number;
+  },
+): WarmupResult {
+  const { resolutionMs, growth, loopWarmupMs } = options;
+  let callsPerSample = count;
+  let warmupSampleCount = 0;
+  let warmedMs = 0;
+  while (warmedMs < loopWarmupMs) {
+    const round = timeSharedStateSamples(timed, callsPerSample, spans, LOOP_WARMUP_ROUND);
+    const roundSpans = spans.subarray(0, round.stored);
+    warmedMs += round.lengthMs;
+    warmupSampleCount += round.stored;
+    if (!medianReachesMinimum(roundSpans, resolutionMs)) {
+      callsPerSample = grownCount(callsPerSample, roundSpans, resolutionMs, growth);
+    }
+  }
+  return { callsPerSample, warmupSampleCount };
+}
+
+/**
  * Warms the body up, then times samples on the caller's one state in timing attempts, collecting
  * before each.
+ *
+ * At a calibrated count, the first collection is followed by the loop warmup, when `loopWarmupMs` asks
+ * for one: samples run through the timing loop and dropped, which grow the count when they fall short.
+ * A later attempt gets its collection alone, since the attempt before it warmed the loop.
  *
  * A run takes samples until both `minTime`, on the sampler's clock, and `minSamples` have passed, or
  * the sample buffer is full. Unless the count was fixed, a run whose median sample spans under {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution,
@@ -498,29 +592,42 @@ function grownCount(
  * plus `minSamples`. It is allocated before the first collection, so its allocation never lands in a
  * timed sample. Every run refills it from the start.
  *
- * @param options - The body, its state, the forced GC, the callback after each run, `minTime` and
- *   `minSamples`, the clock, and the growth of a calibrating count.
- * @returns The kept run's spans and calls per sample, the timing attempts taken, warmup's samples plus
- *   every discarded run's, and the kept run's length on the sampler's clock.
- * @throws Whatever `fn`, `collect` or `afterTiming` throws; CalibrationError when warmup's or a grown
- *   count would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap; and
+ * @param options - The body, its state, the forced GC, the callbacks around each run, `minTime` and
+ *   `minSamples`, the clock, the growth of a calibrating count, and the loop warmup's length.
+ * @returns The kept run's spans and calls per sample, the timing attempts taken, the samples of both
+ *   warmups plus every discarded run's, and the kept run's length on the sampler's clock.
+ * @throws Whatever `fn`, `collect`, `beforeTiming` or `afterTiming` throws; CalibrationError when
+ *   warmup's or a grown count would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap; and
  *   CalibrationError when the third run is discarded too, naming the count a fourth would need and the
  *   runs taken.
+ * @throws {RangeError} When, at a calibrated count, `minTime` and `minSamples` of 0 leave a run or a
+ *   round of the loop warmup with no sample.
  */
 export function sampleSharedState<State>(options: SharedStateOptions<State>): SamplerResult {
   const { fn, state, callsPerSample, now, resolutionMs } = options;
+  const calibrated = callsPerSample === undefined;
   const growth = options.zeroStepGrowth ?? ZERO_STEP_GROWTH;
   const timed: Timed<State> = { now, fn, state };
   const warmed = sharedStateWarmup(timed, resolutionMs, callsPerSample, growth);
   const spans = sampleBuffer(
     options,
-    callsPerSample === undefined ? calibratedSampleMs(resolutionMs) : warmed.shortestMs,
+    calibrated ? calibratedSampleMs(resolutionMs) : warmed.shortestMs,
   );
   let calls = warmed.callsPerSample;
   let warmupSampleCount = warmed.warmupSampleCount;
   let timingAttemptCount = 1;
+  options.collect();
+  if (calibrated) {
+    const looped = loopWarmup(timed, calls, spans, {
+      resolutionMs,
+      growth,
+      loopWarmupMs: options.loopWarmupMs ?? 0,
+    });
+    calls = looped.callsPerSample;
+    warmupSampleCount += looped.warmupSampleCount;
+  }
   let run = timingAttempt(timed, calls, spans, options);
-  if (callsPerSample === undefined) {
+  if (calibrated) {
     while (!isKept(spans, run, resolutionMs)) {
       calls = grownCount(calls, spans.subarray(0, run.stored), resolutionMs, growth);
       if (timingAttemptCount === MAX_TIMING_ATTEMPTS) {
@@ -529,6 +636,7 @@ export function sampleSharedState<State>(options: SharedStateOptions<State>): Sa
         );
       }
       warmupSampleCount += run.stored;
+      options.collect();
       run = timingAttempt(timed, calls, spans, options);
       timingAttemptCount += 1;
     }
@@ -580,7 +688,7 @@ export function releaseInFlight<State>(inFlight: InFlight<State>): void {
   inFlight.state = undefined;
 }
 
-interface PerCallOptions<State> extends Sampling, TimedMinimums {
+interface PerCallOptions<State> extends PerCallSampling {
   /** Builds the fresh state one body call consumes. */
   readonly setup: () => State;
   /** The benchmark body; every call receives a state built for it alone. */
@@ -619,13 +727,15 @@ function perCallSample<State>(perCall: PerCall<State>, count: number): number {
 }
 
 /**
- * Runs warmup samples until {@link WARMUP_MAX_SAMPLES} have run, or until both
- * {@link PER_CALL_WARMUP_MIN_MS} ms of wall time, every setup and teardown included, and
- * {@link WARMUP_MIN_SAMPLES} samples have passed, calibrating the count unless one was fixed.
+ * Runs warmup samples until both {@link PER_CALL_WARMUP_SAMPLES} samples and `floorMs` of wall time
+ * have passed, or until both {@link PER_CALL_WARMUP_LIMIT_MS} ms of wall time and
+ * {@link WARMUP_MIN_SAMPLES} samples have, whichever comes first, calibrating the count unless one was
+ * fixed. The wall time includes every setup and teardown.
  *
  * @param perCall - The clock, the lifecycle, and the holder of the state in flight.
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
+ * @param floorMs - The least wall time, in milliseconds, before the samples alone can stop warmup.
  * @returns The count warmup ended on, and the samples it ran.
  * @throws Whatever `setup`, `fn` or `teardown` throws, and CalibrationError when the calibrated count
  *   would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap, before any
@@ -635,14 +745,15 @@ function perCallWarmup<State>(
   perCall: PerCall<State>,
   resolutionMs: number,
   fixed: number | undefined,
+  floorMs: number,
 ): WarmupResult {
   const { now } = perCall;
   const progress = startWarmup(resolutionMs, fixed);
   const started = now();
   let elapsedMs = 0;
   while (
-    progress.samples < WARMUP_MAX_SAMPLES &&
-    (progress.samples < WARMUP_MIN_SAMPLES || elapsedMs < PER_CALL_WARMUP_MIN_MS)
+    (progress.samples < PER_CALL_WARMUP_SAMPLES || elapsedMs < floorMs) &&
+    (progress.samples < WARMUP_MIN_SAMPLES || elapsedMs < PER_CALL_WARMUP_LIMIT_MS)
   ) {
     const spanMs = perCallSample(perCall, progress.count);
     elapsedMs = now() - started;
@@ -686,6 +797,9 @@ function timePerCallSamples<State>(
 /**
  * Warms a perCall body up, collects once, then times every sample, each call on a fresh state.
  *
+ * Warmup runs {@link PER_CALL_WARMUP_SAMPLES} samples and at least `warmupFloorMs` of wall time; long
+ * samples stop it sooner, at {@link PER_CALL_WARMUP_LIMIT_MS} ms and {@link WARMUP_MIN_SAMPLES} samples.
+ *
  * The forced GC builds one state, runs the body on it outside any clock read, calls `collect`
  * while it is alive, then tears it down. Timing takes samples until both `minTime`, in wall time
  * with every setup and teardown, and `minSamples` have passed, or the sample buffer is full; a run
@@ -695,7 +809,7 @@ function timePerCallSamples<State>(
  * are ever alive at once.
  *
  * @param options - The lifecycle, the forced GC, the holder of the state in flight, `minTime` and
- *   `minSamples`, and the clock.
+ *   `minSamples`, the clock, and warmup's floor of wall time.
  * @returns The timed spans, the calls per sample, `timingAttemptCount` of 1 (this sampler never
  *   checks a timing attempt or times again), warmup's samples without the forced GC's call, and
  *   the timed run's wall time, every setup and teardown in it included.
@@ -707,7 +821,12 @@ function timePerCallSamples<State>(
 export function samplePerCall<State>(options: PerCallOptions<State>): SamplerResult {
   const { setup, fn, teardown, collect, callsPerSample, now, resolutionMs, inFlight } = options;
   const perCall: PerCall<State> = { now, setup, fn, teardown, inFlight };
-  const warmed = perCallWarmup(perCall, resolutionMs, callsPerSample);
+  const warmed = perCallWarmup(
+    perCall,
+    resolutionMs,
+    callsPerSample,
+    options.warmupFloorMs ?? PER_CALL_WARMUP_FLOOR_MS,
+  );
   const spans = sampleBuffer(options, calibratedSampleMs(resolutionMs));
   const state = setup();
   holdInFlight(inFlight, state);

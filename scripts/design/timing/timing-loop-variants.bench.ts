@@ -9,9 +9,16 @@
 // macOS Node reads. The growth table prints each body's time per call in clock steps, so a body
 // that lands outside its range on another machine shows there.
 //
+// The `loop-warmup` measure adds the timing accuracy check's `each` and `inlined` and the memory
+// timing check's `allocating`. The `per-call-warmup` measure has two bodies that consume their state:
+// `sort-numbers` sorts its array in place, and `map-edits` changes, removes and adds entries of its
+// map.
+//
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
 // one, as a user's child does.
 import { bench } from "../../../dist/index.js";
+import { BODIES, buildState } from "../../timing-checks/accuracy-bodies.js";
+import { allocate, newHolder, scattered, sortValues } from "../../timing-checks/memory-bodies.js";
 import { inputOf, sumRoots } from "../contests/square-roots.js";
 
 /** The objects `walk-objects` sums, enough that its state spans many pages. */
@@ -25,6 +32,13 @@ const UNDER_STEP_VALUES = 1;
 
 /** Values whose square roots take about 20 ns per call, half a 41 ns clock step. */
 const PART_STEP_VALUES = 6;
+
+const SORTED_NUMBERS = 200;
+
+/** A prime larger than the stride of `scattered`, so no two sorted numbers are equal. */
+const SCATTER_MODULUS = 10_007;
+
+const MAP_ENTRIES = 100;
 
 /** One object `walk-objects` reads. */
 interface Walked {
@@ -45,3 +59,27 @@ bench("square-roots", { setup: () => inputOf(MICROSECOND_VALUES), fn: sumRoots }
 bench("under-step", { setup: () => inputOf(UNDER_STEP_VALUES), fn: sumRoots });
 
 bench("part-step", { setup: () => inputOf(PART_STEP_VALUES), fn: sumRoots });
+
+bench("each", { setup: buildState, fn: BODIES.each });
+
+bench("inlined", { setup: buildState, fn: BODIES.inlined });
+
+bench("allocating", { setup: newHolder, fn: allocate });
+
+bench("sort-numbers", {
+  setupPerCall: true,
+  setup: () => scattered(SORTED_NUMBERS, SCATTER_MODULUS),
+  fn: sortValues,
+});
+
+bench("map-edits", {
+  setupPerCall: true,
+  setup: () => new Map(Array.from({ length: MAP_ENTRIES }, (_, key) => [key, key])),
+  fn: (entries) => {
+    for (let key = 0; key < MAP_ENTRIES; key += 2) {
+      entries.set(key, key + 1);
+      entries.delete(key + 1);
+      entries.set(MAP_ENTRIES + key, key);
+    }
+  },
+});

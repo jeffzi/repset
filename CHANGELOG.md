@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Support CSS module imports in benchmark files that run in Chromium.
+
+### Changed
+
+- Warm up `setupPerCall` cases on every runtime, and other cases on Node, for longer before timing
+  them.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

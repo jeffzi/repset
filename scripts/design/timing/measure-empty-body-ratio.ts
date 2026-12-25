@@ -70,7 +70,7 @@ import {
   type RuntimeEntry,
 } from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT, runtimeEntry } from "../../../src/options.js";
-import { isCount, isRecord, property, quotedList } from "../../../src/utils.js";
+import { isCount, isFiniteNumber, isRecord, property, quotedList } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import { CONSOLE_OUTPUT, distinctOption } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
@@ -256,10 +256,7 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
 
 /** Whether `value` is a side: a finite number for every field. */
 function isSide(value: unknown): value is Side {
-  return Object.keys(SIDE_FIELDS).every((field) => {
-    const number = property(value, field);
-    return typeof number === "number" && Number.isFinite(number);
-  });
+  return Object.keys(SIDE_FIELDS).every((field) => isFiniteNumber(property(value, field)));
 }
 
 /** The reading a process wrote, both sides and the clock step; `undefined` when it wrote none. */

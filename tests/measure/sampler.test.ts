@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CalibrationError,
   type InFlight,
   samplePerCall,
   sampleSharedState,
@@ -32,7 +33,10 @@ interface Harness {
   readonly collectsAt: number[];
 }
 
-/** The body's cost per call: `run` is 0 during warmup and the timing attempt's number after. */
+/**
+ * The body's cost per call: `run` counts the collections so far, 0 during warmup and then the timing
+ * attempt's number. A loop warmup follows the first collection, so it reads 1.
+ */
 type CostMs = (sample: number, timed: boolean, run: number) => number;
 
 /**
@@ -78,6 +82,10 @@ interface RunOptions {
   readonly minSamples?: number;
 }
 
+interface SharedStateRunOptions extends RunOptions {
+  readonly loopWarmupMs?: number;
+}
+
 /** A run's sampler minimums, 1000 ms and 64 samples unless given, and its fixed count when given. */
 function samplingOptions(options: RunOptions): {
   readonly minTime: number;
@@ -91,8 +99,12 @@ function samplingOptions(options: RunOptions): {
   };
 }
 
-/** Runs the sampler on a harness with a fresh state, for 1000 ms and 64 samples unless given. */
-function run(fake: Harness, resolutionMs: number, options: RunOptions = {}): SamplerResult {
+/** Runs the sampler on a harness with a fresh state, for 1000 ms and 64 samples and with no loop warmup unless given. */
+function run(
+  fake: Harness,
+  resolutionMs: number,
+  options: SharedStateRunOptions = {},
+): SamplerResult {
   const state: World = { name: "world" };
   return sampleSharedState({
     now: fake.now,
@@ -101,6 +113,7 @@ function run(fake: Harness, resolutionMs: number, options: RunOptions = {}): Sam
     state,
     collect: fake.collect,
     ...samplingOptions(options),
+    loopWarmupMs: options.loopWarmupMs,
   });
 }
 
@@ -189,6 +202,8 @@ function discardedTwice(_sample: number, _timed: boolean, timingRun: number): nu
 function warmupSpanMs(sample: number): number {
   return [0, 30][sample] ?? 50;
 }
+
+const LOOP_WARMUP_MS = 100;
 
 const FIXED_SHORT_RUN: RunOptions = { callsPerSample: 1, minTime: 500, minSamples: 10 };
 
@@ -511,6 +526,102 @@ describe("sampleSharedState", () => {
       });
     });
   });
+
+  describe("when asked to warm up the timing loop", () => {
+    // Warmup takes 250 samples of 1 ms, so the loop warmup's 100 ms end at sample 350.
+    const slowerFromSample350: CostMs = (sample) => (sample < 350 ? 1 : 2);
+
+    it("runs samples for that long after the collection, counted among warmup's", () => {
+      const fake = harness(slowerFromSample350);
+
+      const result = run(fake, FINE_RESOLUTION, { loopWarmupMs: LOOP_WARMUP_MS });
+
+      expect(fake.collectsAt).toStrictEqual([250]);
+      expect(result.warmupSampleCount).toBe(350);
+    });
+
+    it("leaves the loop warmup's samples out of the spans", () => {
+      const fake = harness(slowerFromSample350);
+
+      const result = run(fake, FINE_RESOLUTION, { loopWarmupMs: LOOP_WARMUP_MS });
+
+      expect(new Set(result.spans.subarray(0, result.sampleCount))).toStrictEqual(new Set([2]));
+    });
+
+    describe("when the body gets faster once the loop warmup starts", () => {
+      // Warmup settles on 5 calls of 40 resolutions. A sample then spans 50 resolutions, one in four 40.
+      const fasterInLoop: CostMs = (sample, timed) => {
+        if (!timed) return coarse(40);
+        return coarse(sample % 4 === 0 ? 8 : 10);
+      };
+
+      it("grows the count from the round's shortest sample before the first timing attempt", () => {
+        const fake = harness(fasterInLoop);
+
+        const result = run(fake, COARSE_RESOLUTION, { loopWarmupMs: LOOP_WARMUP_MS });
+
+        expect(result.callsPerSample).toBe(25);
+        expect(result.timingAttemptCount).toBe(1);
+      });
+
+      it("grows the count after the first 20 ms, not at the end of the loop warmup", () => {
+        const fake = harness(fasterInLoop);
+
+        run(fake, COARSE_RESOLUTION, { loopWarmupMs: LOOP_WARMUP_MS });
+
+        const inLoop = fake.sampleCalls.slice(fake.collectsAt[0]);
+        expect(inLoop.indexOf(25)).toBe(7);
+      });
+    });
+
+    it("fails with the cap's error before any timing attempt when a round's grown count passes the cap", () => {
+      const fake = harness((_sample, timed) => (timed ? 0 : 0.25));
+
+      const error = errorOf(() =>
+        run(fake, CAPPED_STEP, { loopWarmupMs: LOOP_WARMUP_MS, minTime: 0, minSamples: 10 }),
+      );
+
+      expect(error).toBeInstanceOf(CalibrationError);
+      expect(error.message).toMatch(/\b1000000\b/);
+      expect(fake.collectsAt).toHaveLength(1);
+    });
+
+    it("lasts as long when each round ends on a full sample buffer", () => {
+      const fake = harness(() => 1);
+
+      const result = run(fake, FINE_RESOLUTION, {
+        loopWarmupMs: LOOP_WARMUP_MS,
+        minTime: 0,
+        minSamples: 1,
+      });
+
+      expect(result.warmupSampleCount).toBe(350);
+    });
+
+    it("warms up only before the first timing attempt when that attempt is discarded", () => {
+      // Warmup takes 21 samples and the loop warmup 8 of 12.5 ms, so the first attempt starts at sample
+      // 29. It fills its 144-sample buffer at 100 resolutions a sample, so it is discarded.
+      const fake = harness((sample, _timed, timingRun) =>
+        coarse(timingRun === 1 && sample >= 29 ? 20 : 40),
+      );
+
+      const result = run(fake, COARSE_RESOLUTION, { loopWarmupMs: LOOP_WARMUP_MS });
+
+      expect(fake.collectsAt).toStrictEqual([21, 173]);
+      expect(result.warmupSampleCount).toBe(173);
+    });
+
+    it("runs no loop warmup at a fixed count", () => {
+      const fake = harness(() => 1);
+
+      const result = run(fake, FINE_RESOLUTION, {
+        loopWarmupMs: LOOP_WARMUP_MS,
+        callsPerSample: 1,
+      });
+
+      expect(result.warmupSampleCount).toBe(fake.collectsAt[0]);
+    });
+  });
 });
 
 interface PerCallCosts {
@@ -579,6 +690,7 @@ function perCallHarness(costs: PerCallCosts): PerCallHarness {
 interface PerCallRunOptions extends RunOptions {
   readonly resolutionMs: number;
   readonly inFlight?: InFlight<RecordedWorld>;
+  readonly warmupFloorMs?: number;
 }
 
 /**
@@ -586,7 +698,8 @@ interface PerCallRunOptions extends RunOptions {
  *
  * @param fake - The harness whose clock and lifecycle the sampler runs.
  * @param options - The timer resolution; `minTime` and `minSamples`, 1000 ms and 64 unless given;
- *   `callsPerSample`, forwarded only when set; and `inFlight`, a fresh holder unless given.
+ *   `callsPerSample`, forwarded only when set; `warmupFloorMs`, the sampler's default unless given;
+ *   and `inFlight`, a fresh holder unless given.
  * @returns What the sampler returned.
  * @throws Whatever the sampler throws.
  */
@@ -599,6 +712,7 @@ function runPerCall(fake: PerCallHarness, options: PerCallRunOptions): SamplerRe
     teardown: fake.teardown,
     collect: fake.collect,
     ...samplingOptions(options),
+    warmupFloorMs: options.warmupFloorMs,
     inFlight: options.inFlight ?? { held: false, state: undefined },
   });
 }
@@ -673,10 +787,18 @@ describe("samplePerCall", () => {
     });
 
     describe("when samples are short", () => {
-      it("stops warmup at 1000 samples", () => {
-        const fake = perCallHarness({ bodyMs: (_sample, timed) => (timed ? 0.25 : 1) });
+      it("runs warmup samples past 1000 until 500 ms of wall time have passed", () => {
+        const fake = perCallHarness({ bodyMs: () => 0.25, buildMs: 0.0625, teardownMs: 0.0625 });
 
         runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
+
+        expect(fake.collectsAt).toStrictEqual([1334]);
+      });
+
+      it("stops warmup at 1000 samples before 500 ms when given a floor of 0", () => {
+        const fake = perCallHarness({ bodyMs: () => 0.25 });
+
+        runPerCall(fake, { resolutionMs: FINE_RESOLUTION, warmupFloorMs: 0 });
 
         expect(fake.collectsAt).toStrictEqual([1000]);
       });

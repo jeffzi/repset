@@ -24,6 +24,8 @@ const ENUM_TS = "export enum Color {\n  Red,\n}\n";
 
 const EMPTY_MODULE = "export {};\n";
 
+const STYLE_CSS = "body { color: red; }\n";
+
 /**
  * How long a test waits for `close` to resolve while a request is still arriving. Node's own timers
  * end such a request's connection, and so let the server close, only after about 5 seconds.
@@ -33,7 +35,13 @@ const CLOSE_WAIT_MS = 1000;
 /** A directory name holding every character a URL path encodes differently from a file path. */
 const AWKWARD_DIR = "a b#c%d'e é";
 
-type Destination = "document" | "empty" | "json" | "script";
+type Destination = "document" | "empty" | "json" | "script" | "style";
+
+/** What a browser requests an import as, by the import's `type` attribute; any other import is a `script`. */
+const TYPED_DESTINATIONS: ReadonlyMap<string, Destination> = new Map([
+  ["json", "json"],
+  ["css", "style"],
+]);
 
 beforeAll(async () => {
   await init();
@@ -62,7 +70,7 @@ async function serveEntry(
   return { dir, entry, server: await serve(entry) };
 }
 
-/** Requests `url` as a browser does for a page (`document`), a module (`script`), a JSON module (`json`) or a `fetch` (`empty`). */
+/** Requests `url` as a browser does for a page (`document`), a module (`script`), a JSON module (`json`), a CSS module (`style`) or a `fetch` (`empty`). */
 async function get(url: string | URL, destination: Destination): Promise<Response> {
   return fetch(url, { headers: { "sec-fetch-dest": destination } });
 }
@@ -95,6 +103,12 @@ function browserTarget(specifier: string, base: string): URL | undefined {
   return target.origin === new URL(base).origin ? target : undefined;
 }
 
+/** What a browser requests an import with these attributes as. */
+function destinationOf(attributes: ReadonlyArray<readonly [string, string]>): Destination {
+  const [, type = ""] = attributes.find(([key]) => key === "type") ?? [];
+  return TYPED_DESTINATIONS.get(type) ?? "script";
+}
+
 /** Loads the module at `url` and each module it imports statically, as a browser does, stopping where the server refuses. */
 async function loadGraph(url: string, destination: Destination = "script"): Promise<void> {
   const response = await get(url, destination);
@@ -104,8 +118,7 @@ async function loadGraph(url: string, destination: Destination = "script"): Prom
     if (entry.type !== "static" && entry.type !== "reexport-star") continue;
     const target = browserTarget(entry.specifier, url);
     if (target === undefined) continue;
-    const json = entry.attributes?.some(([key, value]) => key === "type" && value === "json");
-    await loadGraph(target.href, json === true ? "json" : "script");
+    await loadGraph(target.href, destinationOf(entry.attributes ?? []));
   }
 }
 
@@ -218,11 +231,12 @@ describe("startPageServer", () => {
       expect(specifiers(served)).toStrictEqual([real, real]);
     });
 
-    it("records no failure for a graph that loads, a JSON import with its type included", async () => {
+    it("records no failure for a graph that loads, JSON and CSS imports with their type included", async () => {
       const { entry, server } = await serveEntry({
         "entry.js":
-          'import data from "./data.json" with { type: "json" };\nimport "./typed.ts";\nexport { data };\n',
+          'import data from "./data.json" with { type: "json" };\nimport sheet from "./style.css" with { type: "css" };\nimport "./typed.ts";\nexport { data, sheet };\n',
         "data.json": '{ "apple": 1 }\n',
+        "style.css": STYLE_CSS,
         "typed.ts": "export const count: number = 1;\n",
       });
 
@@ -420,18 +434,40 @@ describe("startPageServer", () => {
       expect(server.failures).toStrictEqual([]);
     });
 
-    it("fails the importer of a file that is not JavaScript before the page asks for that file", async () => {
+    it.each([
+      { form: "another type", code: 'import "./style.css" with { type: "json" };\n' },
+      {
+        form: "its type, then no type",
+        code: 'import "./style.css" with { type: "css" };\nimport "./style.css";\n',
+      },
+    ])(
+      "fails the importer of a .css file imported with $form before the page asks for that file, naming the type",
+      async ({ code }) => {
+        const { dir, entry, server } = await serveEntry({
+          "entry.js": code,
+          "style.css": STYLE_CSS,
+        });
+
+        const response = await get(server.urlOf(entry), "script");
+
+        expect({ status: response.status, failures: server.failures }).toStrictEqual({
+          status: 500,
+          failures: [expect.stringContaining('"css"')],
+        });
+        expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "style.css"), entry)]);
+      },
+    );
+
+    it("fails the importer of a file that is no stylesheet but is imported as one", async () => {
       const { dir, entry, server } = await serveEntry({
-        "entry.js": 'import "./style.css";\n',
-        "style.css": "body { color: red; }\n",
+        "entry.js": 'import "./notes.txt" with { type: "css" };\n',
+        "notes.txt": STYLE_CSS,
       });
 
       const response = await get(server.urlOf(entry), "script");
 
-      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
-        status: 500,
-        failures: [loadOf(join(dir, "style.css"), entry)],
-      });
+      expect(response.status).toBe(500);
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "notes.txt"), entry)]);
     });
 
     it("records a failure naming no importer for a missing benchmark file", async () => {
@@ -485,7 +521,7 @@ describe("startPageServer", () => {
     it("fails a module request for a file that is not JavaScript", async () => {
       const { dir, server } = await serveEntry({
         "entry.js": EMPTY_MODULE,
-        "style.css": "body { color: red; }\n",
+        "style.css": STYLE_CSS,
       });
 
       const response = await get(server.urlOf(join(dir, "style.css")), "script");

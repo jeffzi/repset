@@ -2,7 +2,7 @@
 # report 1: failed results 0
 
 # timer
-report  cell                    a median    equal  distinct  resolution  floor    gap      retried
+report  cell                    a median    equal  distinct  resolution  floor    gap      discarded
 1       node aa-50ns            49.1744 ns  36     27/200    0.488 %     0.609 %  0.000 %  0
 1       node aa-1us             958.333 ns  41     10/200    0.475 %     0.594 %  0.000 %  0
 1       node aa-100us           92584.0 ns  10     26/200    0.044 %     0.055 %  0.022 %  0

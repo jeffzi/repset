@@ -253,6 +253,8 @@ repset serves the benchmark file and each module it imports to the page as they 
 module, with TypeScript types stripped as Node strips them. A file loads in Chromium when:
 
 - every module it imports is an ES (ECMAScript) module: no CommonJS package, no `node:` built-in;
+- it imports a JSON file with `with { type: "json" }`, and a CSS (Cascading Style Sheets) file with
+  `with { type: "css" }`;
 - it imports a TypeScript file by its real name, `./foo.ts`, never `./foo.js`;
 - its TypeScript needs only its types removed: an `enum`, for one, does not load.
 
@@ -267,6 +269,10 @@ To fix it, import the ES module build of a CommonJS package, or replace a `node:
 that runs in a browser. You can also keep the file out of Chromium's runs with a config of its own:
 [Keep files that need the DOM (Document Object Model) apart](#keep-files-that-need-the-dom-apart)
 shows the reverse case.
+
+`import sheet from "./s.css" with { type: "css" }` gives the file's rules as a `CSSStyleSheet`. Node
+cannot import CSS, so keep a benchmark file that imports it in a config that runs Chromium alone, as
+[Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart) shows.
 
 A body can `fetch` any file under the working directory, or under the package directory of the
 benchmark file or of any module it imports. Some edge cases:

@@ -2214,7 +2214,7 @@ check and the memory-timing check.
   noise hits both sides alike, so the gate needs no margin. It fails only when the same metric
   regresses in two compares in a row. It gates 12 time metrics: five on Node, four on Bun, and the
   three calibrated ones in Chromium, on the newest milestone whose exact build both revisions list.
-  On unchanged code across 12 calibration runs, no run failed.
+  On unchanged code, no run of three 12-run calibrations confirmed a regression.
 - **The timing accuracy check** asks whether repset's readings are right at all. It times two 1 µs
   bodies through repset and through a baseline loop at repset's counts, and judges them strictly. A
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a
@@ -2225,16 +2225,16 @@ check and the memory-timing check.
 
 In Chromium, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
 steps by 5 µs, so at one call per sample a 1 µs body reads a median of 0 ns, and a one-call metric
-could never move. Twelve more calibration runs for Chromium drew six CPU models. A Chromium metric's
-median detectable change was 2.3 to 5.1 % per CPU, and the worst single compare could detect 7.4 %.
+could never move. The two calibrations that timed Chromium drew six CPU models. A Chromium metric's
+median detectable change was 0.6 to 6.0 % per CPU, and the worst single compare could detect 9.0 %.
 One first compare read a false regression on Chromium's `inlined8`; the second compare cleared it.
 
-The gate times no `inlined8` on Bun. In 2 of those Chromium calibration runs, once on the head build
-and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read 7.2 to 7.6 ns
-per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves the gate
-with no verdict, so the required job went red on unchanged code. On Bun nothing separates so short a
-body from the empty one (record 11). The gate leaves it out there and keeps it on Node and in
-Chromium.
+The gate times no `inlined8` on Bun. In 2 runs of the first of those two calibrations, once on the
+head build and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read 7.2
+to 7.6 ns per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves
+the gate with no verdict, so the required job went red on unchanged code. On Bun nothing separates
+so short a body from the empty one (record 11). The gate leaves it out there and keeps it on Node
+and in Chromium.
 
 In Chromium, the accuracy check's first run on CI, on an AMD EPYC 7763, passed `each` and failed
 `inlined`. On `each`, repset read 2.65 % above the baseline loop, with p = 0.15. On `inlined`, it
@@ -2266,11 +2266,11 @@ against the baseline's 1147.5 ns, with p = 0.46.
 - A margin on the accuracy check in CI. It followed whichever runner the job drew. The gate replaced
   it.
 
-**Revisit when** Node, Bun or playwright-core is bumped, the gated bodies change, or a runner
-reports a new CPU model: rerun the gate's calibration workflow. Run the accuracy check again when a
-Node or Bun bump changes how its engine compiles the two loop shapes: when the baseline's inline
-loops and a per-sample function read apart there, give that runtime's baseline the per-sample shape
-too.
+**Revisit when** Node, Bun or playwright-core is bumped, the gated bodies, scenarios or sample count
+change, or the gate fails a change that cannot affect timing: rerun the gate's calibration workflow.
+Run the accuracy check again when a Node or Bun bump changes how its engine compiles the two loop
+shapes: when the baseline's inline loops and a per-sample function read apart there, give that
+runtime's baseline the per-sample shape too.
 
 ## The browser page
 

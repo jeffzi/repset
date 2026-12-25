@@ -102,7 +102,7 @@ jobs:
       # not on PyPI: a commit on its main branch, which squash merges do not remove.
       - name: Install gymrat
         run: |
-          uv tool install git+https://github.com/jeffzi/gymrat@9dfa00fac448bf9d6387d21c7f943c5adfbbbe36
+          uv tool install git+https://github.com/jeffzi/gymrat@a004dc139d05d87e73b336f8b1c22f5102a5441e
           uv tool dir --bin >>"$GITHUB_PATH"
 
       # The base is what this run's change landed on: the merge commit's first parent on a pull

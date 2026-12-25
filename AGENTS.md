@@ -88,24 +88,26 @@ fails. Any other change to the report's keys passes the check. A pull request th
 `REPSET_CALLS_PER_SAMPLE` fails nothing, but the base build ignores the new name, so its one-call
 metrics time calibrated counts. No setting overrides the base or the runner.
 
-On unchanged code, 12 CI runs on AMD EPYC 7763, 9V74 and 9V45 runners ran the gate. Two first
-compares read a false regression, on 3 metrics in all; the second compare cleared both, so no run
-failed. At 12 samples a calibrated metric's median detectable change is about 1 to 6% per CPU, and a
-one-call metric's about 5 to 10%. The worst single compare could detect only 9.9% calibrated and
-14.6% one-call, so a one-call slowdown of 10% or more can still pass.
+Three calibrations, of 12 CI runs each, ran the gate on unchanged code; the last two also timed
+Chromium. They drew six CPU models: AMD EPYC 7763, 9V45 and 9V74, and Intel Xeon Platinum 8573C,
+6975P-C and Platinum 8370C. Three first compares read a false regression, on 4 metrics in all, and
+the second compare cleared each one, so no run read `regressed`.
 
-Chromium's three metrics were calibrated by 12 more runs, on AMD EPYC 7763, 9V45 and 9V74 and Intel
-Xeon Platinum 8573C, 6975P-C and Platinum 8370C runners. No run read `regressed`; one first compare
-read a false regression on Chromium's `inlined8`, and the second compare cleared it. A Chromium
-metric's median detectable change is about 2 to 5% per CPU, and the worst single compare could
-detect 7.4%. Bun does not time `inlined8`: its body is too short for repset's optimized-away check
-to tell from an empty one. Neither the gate nor the accuracy check times Chromium at one call per
-sample: a page's clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric
-could never move.
+At 12 samples, a metric's median detectable change per CPU is about 1 to 6% calibrated, on every
+runtime, and about 5 to 10% at one call per sample. A single compare can be far less sensitive. The
+worst could detect only 13.7% calibrated on Node and Bun, 9.0% in Chromium, and 45.0% at one call
+per sample, on Bun's `each`. So a one-call slowdown well above 10% can still pass.
+
+Bun does not time `inlined8`: its body is too short for repset's optimized-away check to tell from
+an empty one. Neither the gate nor the accuracy check times Chromium at one call per sample: a
+page's clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric could never
+move.
 
 The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
 after a Node, Bun or playwright-core bump, after a change to the gated bodies, scenarios or sample
-count, and when a runner reports a CPU model other than those six.
+count, and when the gate fails a change that cannot affect timing. A new CPU model alone is no
+reason to run it: GitHub picks each runner's CPU, so the runs may never draw that model, and the
+gate compares both sides on one machine, with no per-CPU setting.
 
 `task check-timing-accuracy` audits whether repset's readings are right at all: run it alone on a
 quiet machine. CI runs it but never fails on it, since a shared runner's noise can tip it either

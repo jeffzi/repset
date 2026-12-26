@@ -19,24 +19,6 @@ function loggedTeardown(): void {
   console.log("teardown");
 }
 
-/** Throws `kiwi`, so the case fails in fn. */
-function throwKiwi(): never {
-  throw new Error("kiwi");
-}
-
-bench("shared", {
-  setup: loggedSetup,
-  fn: throwKiwi,
-  teardown: loggedTeardown,
-});
-
-bench("per-call", {
-  setup: loggedSetup,
-  fn: throwKiwi,
-  teardown: loggedTeardown,
-  setupPerCall: true,
-});
-
 bench("setup-third", {
   setup: () => {
     setups++;

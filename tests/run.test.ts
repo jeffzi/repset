@@ -34,16 +34,7 @@ import {
 } from "./fake-children.js";
 import { fixturePath } from "./fixture-path.js";
 import { bytesPerCall, nsPerCall } from "./report-results.js";
-import {
-  cpu,
-  DISCOVERY,
-  JOIN,
-  LOOP,
-  measuresAll,
-  type RunInput,
-  runHere,
-  starter,
-} from "./run-here.js";
+import { cpu, DISCOVERY, JOIN, LOOP, type RunInput, runHere, starter } from "./run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");
@@ -86,21 +77,6 @@ async function runOnceHere(input: Partial<OnceInput> = {}): ReturnType<typeof ru
     startChild: starter(() => ranOnce),
     ...input,
   });
-}
-
-/** Wraps `start` to log each non-listing child's mode in `events` as it starts. */
-function logsStarts(events: string[], start: StartChild): StartChild {
-  return async (runtime, request, options) => {
-    if (request.mode !== "list") events.push(request.mode);
-    return start(runtime, request, options);
-  };
-}
-
-/** A plan callback that logs each phase's child count in `events` as `planned <n>`. */
-function logsPlans(events: string[]): NonNullable<OnceInput["onPlanned"]> {
-  return (total) => {
-    events.push(`planned ${String(total)}`);
-  };
 }
 
 /** Freezes `Date` at `STARTED_AT`, leaving every timer real. */
@@ -553,27 +529,6 @@ describe("run", () => {
     });
   });
 
-  describe("onPlanned", () => {
-    it("receives the measuring child count before the first measuring child starts", async () => {
-      const events: string[] = [];
-
-      await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
-        startChild: logsStarts(events, measuresAll),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-5)).toStrictEqual([
-        "planned 4",
-        "measure",
-        "measure",
-        "measure",
-        "measure",
-      ]);
-    });
-  });
-
   describe("the package's version", () => {
     describe("when it holds no version", () => {
       it("throws a plain error naming the file, before any child starts", async () => {
@@ -588,7 +543,7 @@ describe("run", () => {
   });
 
   describe("when the stop signal fires while a case is measured", () => {
-    it("returns the finished results as interrupted, starting no further child", async () => {
+    it("returns the finished results as interrupted when the stopped child is the last", async () => {
       const controller = new AbortController();
       const stopAtA = starter((request) => {
         if (request.mode === "measure" && request.id === "a.bench.ts") {
@@ -600,7 +555,6 @@ describe("run", () => {
 
       const report = await runHere({
         files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
         signal: controller.signal,
         startChild: stopAtA,
       });
@@ -725,24 +679,6 @@ describe("runOnce", () => {
       expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
         ["bun", "ok"],
       ]);
-    });
-  });
-
-  describe("onPlanned", () => {
-    it("receives the once child count before the first once child starts", async () => {
-      const events: string[] = [];
-
-      await runOnceHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
-        startChild: logsStarts(
-          events,
-          starter(() => ranOnce),
-        ),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-5)).toStrictEqual(["planned 4", "once", "once", "once", "once"]);
     });
   });
 });

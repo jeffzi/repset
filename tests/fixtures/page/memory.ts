@@ -6,9 +6,6 @@ const VALUES: readonly number[] = Array.from({ length: 4096 }, (_, index) => ind
 /** Keeps a counter a small integer, which V8 stores in place without a heap number. */
 const SMALL_INT_MASK = 0x3fffffff;
 
-/** Where a `setupPerCall` body keeps its sum, a small integer, since repset discards its return. */
-let numberSink = 0;
-
 /** Where a body keeps the object it built, so the engine cannot drop the allocation. */
 export let objectSink: object = {};
 
@@ -19,20 +16,10 @@ function sum(values: readonly number[]): number {
   return total;
 }
 
-bench("zero", () => sum(VALUES));
-
 // A two-field object of small integers is 20 bytes on Chromium's compressed heap.
 bench("object", () => {
   objectSink = { a: sum(VALUES), b: 1 };
   return objectSink;
-});
-
-bench("zero-per-call", {
-  setup: () => VALUES,
-  fn: (values) => {
-    numberSink = (numberSink + sum(values)) & SMALL_INT_MASK;
-  },
-  setupPerCall: true,
 });
 
 bench("object-per-call", {

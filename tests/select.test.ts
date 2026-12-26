@@ -267,7 +267,7 @@ describe("selectCases", () => {
     );
 
     it("rejects the selection when no file registers a case, before any filter is applied", async () => {
-      const result = select({ startChild: listing({}) });
+      const result = select({ options: { filter: /banana/u }, startChild: listing({}) });
 
       await expect(result).rejects.toBeInstanceOf(ConfigError);
       await expect(result).rejects.not.toThrow(/filter/u);

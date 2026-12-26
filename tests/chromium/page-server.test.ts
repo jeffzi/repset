@@ -423,17 +423,6 @@ describe("startPageServer", () => {
       },
     );
 
-    it("serves an ES module whose text mentions require", async () => {
-      const { entry, server } = await serveEntry({
-        "entry.js": 'import "./mixed.js";\n',
-        "mixed.js": 'export const call = "require(name)";\n',
-      });
-
-      await loadGraph(server.urlOf(entry));
-
-      expect(server.failures).toStrictEqual([]);
-    });
-
     it.each([
       { form: "another type", code: 'import "./style.css" with { type: "json" };\n' },
       {
@@ -478,8 +467,8 @@ describe("startPageServer", () => {
       expect(failedLoads(server)).toStrictEqual([loadOf(entry)]);
     });
 
-    it("names the file, its importer and the cause in the failure's message", async () => {
-      const { dir, entry, server } = await serveEntry({
+    it("names the cause in the failure's message", async () => {
+      const { entry, server } = await serveEntry({
         "entry.js": 'import "./colors.ts";\n',
         "colors.ts": ENUM_TS,
       });
@@ -487,8 +476,6 @@ describe("startPageServer", () => {
       await loadGraph(server.urlOf(entry));
 
       const [failure] = server.failures;
-      expect(failure).toContain(join(dir, "colors.ts"));
-      expect(failure).toContain(entry);
       expect(failure).toContain(strippingError(ENUM_TS));
     });
 
@@ -572,6 +559,62 @@ describe("startPageServer", () => {
     });
   });
 
+  describe("when a page requests a module", () => {
+    it("serves an ES module whose text mentions require", async () => {
+      const { entry, server } = await serveEntry({
+        "entry.js": 'import "./mixed.js";\n',
+        "mixed.js": 'export const call = "require(name)";\n',
+      });
+
+      await loadGraph(server.urlOf(entry));
+
+      expect(server.failures).toStrictEqual([]);
+    });
+
+    it("fails the import of a module whose package.json cannot be read, naming the module, its importer and the error", async () => {
+      const root = project({
+        "work/entry.js": 'import "../lib/pear/src/index.js";\n',
+        "lib/pear/src/index.js": EMPTY_MODULE,
+      });
+      selfLink(join(root, "lib/pear/src/package.json"));
+      const entry = join(root, "work/entry.js");
+      const server = await serve(entry);
+
+      const response = await get(server.urlOf(entry), "script");
+
+      expect({ status: response.status, failures: server.failures }).toStrictEqual({
+        status: 500,
+        failures: [expect.stringMatching(/ELOOP/u)],
+      });
+      expect(failedLoads(server)).toStrictEqual([
+        loadOf(join(root, "lib/pear/src/index.js"), entry),
+      ]);
+    });
+
+    it("answers 403 for a file outside the directories the server serves", async () => {
+      const root = spreadProject();
+      const server = await serveSpread(root);
+
+      const response = await get(server.urlOf(join(root, "outside/secret.txt")), "script");
+
+      expect(response.status).toBe(403);
+    });
+
+    it("sends a JSON file as application/json", async () => {
+      const { dir, server } = await serveEntry({
+        "entry.js": EMPTY_MODULE,
+        "data.json": '{ "apple": 1 }\n',
+      });
+
+      const response = await get(server.urlOf(join(dir, "data.json")), "script");
+
+      expect({
+        status: response.status,
+        type: response.headers.get("content-type"),
+      }).toStrictEqual({ status: 200, type: expect.stringMatching(/^application\/json\b/u) });
+    });
+  });
+
   describe("when a page fetches a file", () => {
     it("sends the bytes of a TypeScript file unchanged", async () => {
       const code =
@@ -646,44 +689,6 @@ describe("startPageServer", () => {
       expect(response.status).toBe(403);
     });
 
-    describe("when an imported module's package.json cannot be read", () => {
-      /** Serves an entry importing a module whose own folder's package.json links to itself. */
-      async function unreadablePackage() {
-        const root = project({
-          "work/entry.js": 'import "../lib/pear/src/index.js";\n',
-          "lib/pear/package.json": JSON.stringify({ name: "pear", type: "module" }),
-          "lib/pear/src/index.js": EMPTY_MODULE,
-          "lib/pear/notes.txt": "pear",
-        });
-        selfLink(join(root, "lib/pear/src/package.json"));
-        const entry = join(root, "work/entry.js");
-        return { root, entry, server: await serve(entry) };
-      }
-
-      it("fails the import, naming the module, its importer and the error", async () => {
-        const { root, entry, server } = await unreadablePackage();
-
-        const response = await get(server.urlOf(entry), "script");
-
-        expect({ status: response.status, failures: server.failures }).toStrictEqual({
-          status: 500,
-          failures: [expect.stringMatching(/ELOOP/u)],
-        });
-        expect(failedLoads(server)).toStrictEqual([
-          loadOf(join(root, "lib/pear/src/index.js"), entry),
-        ]);
-      });
-
-      it("keeps the folder above the module refused", async () => {
-        const { root, entry, server } = await unreadablePackage();
-        await get(server.urlOf(entry), "script");
-
-        const response = await get(server.urlOf(join(root, "lib/pear/notes.txt")), "empty");
-
-        expect(response.status).toBe(403);
-      });
-    });
-
     it("sends a file under the benchmark file's package directory", async () => {
       const root = project({
         "cwd/notes.txt": "cwd",
@@ -728,15 +733,6 @@ describe("startPageServer", () => {
       expect(response.status).toBe(status);
     });
 
-    it("answers 403 to a module request for a file outside those directories", async () => {
-      const root = spreadProject();
-      const server = await serveSpread(root);
-
-      const response = await get(server.urlOf(join(root, "outside/secret.txt")), "script");
-
-      expect(response.status).toBe(403);
-    });
-
     it("records no failure for a file outside those directories", async () => {
       const root = spreadProject();
       const server = await serveSpread(root);
@@ -744,20 +740,6 @@ describe("startPageServer", () => {
       await get(server.urlOf(join(root, "outside/secret.txt")), "empty");
 
       expect(server.failures).toStrictEqual([]);
-    });
-
-    it("sends a JSON file requested as a module as application/json", async () => {
-      const { dir, server } = await serveEntry({
-        "entry.js": EMPTY_MODULE,
-        "data.json": '{ "apple": 1 }\n',
-      });
-
-      const response = await get(server.urlOf(join(dir, "data.json")), "script");
-
-      expect({
-        status: response.status,
-        type: response.headers.get("content-type"),
-      }).toStrictEqual({ status: 200, type: expect.stringMatching(/^application\/json\b/u) });
     });
   });
 

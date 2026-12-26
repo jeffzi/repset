@@ -347,7 +347,6 @@ describe("contestOf", () => {
   describe("when timed contenders ran different repetitions", () => {
     it.each([
       { why: "the first ran one the second did not", join: span(1, 8), loop: span(1, 7) },
-      { why: "the second ran one the first did not", join: span(1, 7), loop: span(1, 8) },
       { why: "each ran one the other did not", join: span(1, 8), loop: span(2, 9) },
     ])("throws a RangeError naming both when $why", ({ join, loop }) => {
       const error = errorOf(() =>

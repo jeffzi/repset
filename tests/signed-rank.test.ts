@@ -72,6 +72,13 @@ const FIXTURE_DIGITS = 12;
 /** Decimal digits to which Holm-adjusted p-values must match. */
 const HOLM_DIGITS = 15;
 
+/** The fixture case called `name`; throws when the fixture holds none. */
+function caseNamed(name: string): FixtureCase {
+  const named = CASES.find((fixture) => fixture.name === name);
+  if (named === undefined) throw new Error(`tests/fixtures/signed-rank.json has no case "${name}"`);
+  return named;
+}
+
 /** Every fixture interval, flattened with its case's name and differences. */
 const INTERVALS = CASES.flatMap((fixture) =>
   fixture.intervals.map((interval) => ({
@@ -111,25 +118,23 @@ describe("signedRankP", () => {
     expect(p).toBe(38 / 128);
   });
 
-  it.each(CASES.filter(({ name }) => name === "untied, n = 54"))(
-    "agrees with scipy on $name",
-    ({ differences, p: expected }) => {
-      const p = signedRankP(differences);
+  it("agrees with scipy on 54 untied differences", () => {
+    const { differences, p: expected } = caseNamed("untied, n = 54");
 
-      expectRelativelyClose(p, expected);
-    },
-  );
+    const p = signedRankP(differences);
+
+    expectRelativelyClose(p, expected);
+  });
 });
 
 describe("hodgesLehmann", () => {
-  it.each(CASES.filter(({ name }) => name === "zeros, n = 12"))(
-    "agrees with the fixture on $name",
-    ({ differences, estimate: expected }) => {
-      const estimate = hodgesLehmann(differences);
+  it("agrees with the fixture on 12 differences, some of them zero", () => {
+    const { differences, estimate: expected } = caseNamed("zeros, n = 12");
 
-      expect(estimate).toBeCloseTo(expected, FIXTURE_DIGITS);
-    },
-  );
+    const estimate = hodgesLehmann(differences);
+
+    expect(estimate).toBeCloseTo(expected, FIXTURE_DIGITS);
+  });
 });
 
 describe("signedRankInterval", () => {

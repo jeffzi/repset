@@ -6,9 +6,9 @@
 // The known sizes are those the suite's memory tests pin (`tests/fixtures/child/memory.ts`): a body
 // that sums a few thousand numbers allocates nothing, a two-field object of small integers is 40
 // bytes on Node's 64-bit heap, and an array created at its final length is a 32-byte header and a
-// 16-byte store header beside 8 bytes per slot. The array is enough garbage per call that, without
-// the forced collection, a collection lands inside a sample (memory record 4); the update step walks
-// state spread over many pages.
+// 16-byte store header beside 8 bytes per slot. The array is far more garbage per call than the
+// small objects; the update step walks state spread over many pages, and allocates enough that,
+// without the forced collection, a collection lands inside a sample after timing (memory record 4).
 import type { Case } from "../../../dist/measure/measure.js";
 
 /** One body of the pass: its name, its case, and its bytes per call, `null` when unknown. */

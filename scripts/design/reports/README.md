@@ -24,8 +24,8 @@ commit.
 ## Machines and load
 
 - **The M2 Max:** Apple M2 Max, Darwin 25.6.0, Node v26.13.1 and Bun 1.4.4, or Node v26.15.0 and Bun
-  1.4.5 for the sets at `62f71c0`. Every set but the runner's was measured there from a git worktree
-  built at its commit.
+  1.4.5 for the sets at `62f71c0` and `1b44363`. Every set but the runner's was measured there from
+  a git checkout built at its commit.
 - **The runner:** a GitHub Actions `ubuntu-latest` runner whose CPU read AMD EPYC 9V45 96-Core
   Processor, Linux 7.0.0-1020-azure, Node v26.13.1 and Bun 1.4.4. The evidence workflow
   (`.github/workflows/design-evidence.yml`) checks the CPU before it measures; a job that drew
@@ -62,6 +62,7 @@ Each set was measured at one commit, on the branch of one pull request:
 | `4f2dd9d` | #41          | `empty-body-ratio-bench-m2`                                                                                                                                                                                          |
 | `3801c25` | #55          | `empty-body-ratio-chromium` and `empty-body-ratio-chromium-confirmation`                                                                                                                                             |
 | `62f71c0` | #59          | `timing-loop-variants-collection`, `timing-loop-variants-order`, `timing-loop-variants-empty`, `timing-loop-variants-loop-warmup`, `timing-loop-variants-per-call-warmup` and `empty-body-ratio-warmup-confirmation` |
+| `1b44363` | #62          | `memory-pass-variants-collection` and `memory-pass-variants-start`                                                                                                                                                   |
 
 "Records" names the records of `docs/design/` that read each set.
 
@@ -139,6 +140,11 @@ These were measured again at `62f71c0`, which holds both:
 - The two M2 Max cells of the empty-body confirmation, as `empty-body-ratio-warmup-confirmation`,
   because both warmups change the body's side of the ratio and not the empty body's.
 
+The memory pass changed after `704a247`, which read `heapUsed`: it now counts allocations with V8's
+sampling heap profiler, and doubles up to its starting calls. `memory-pass-variants-collection` and
+`memory-pass-variants-start` were measured again at `1b44363`, on that pass. The two `memory-spread`
+sets were not, so their figures describe the pass at `704a247`.
+
 The A/A sets' discard and warmup counts, and `timing-loop-variants-growth`, describe the code before
 both warmups. Timing records 4 and 6 say so. The other empty-body sets, the runner's cells included,
 were not measured again: their ratios describe the code before both warmups. A page gets no loop
@@ -183,11 +189,10 @@ under their `rejected/` directories; the others' are kept outside the repository
 
 The decision set's rejected rounds are listed in [its README](empty-body-ratio-decision/README.md).
 
-Three starts ended early without a rejection, and the series continued each with `--resume`:
+Two starts ended early without a rejection, and the series continued each with `--resume`:
 
-- `memory-pass-variants-start`: round 52 did not start, because the one-minute load had not fallen
-  under 2.00 when the quiet wait ran out. Nothing of that round was measured.
-- `timing-loop-variants-per-call-warmup`: round 19 did not start, for the same reason.
+- `timing-loop-variants-per-call-warmup`: round 19 did not start, because the one-minute load had
+  not fallen under 2.00 when the quiet wait ran out. Nothing of that round was measured.
 - `empty-body-ratio-confirmation/m2-load16`: the series was paused during round 142 to free the
   machine. The processes that round had finished are kept outside the repository; they were not
   rejected for their load. The round was measured again in full. Shortly before the pause, a short

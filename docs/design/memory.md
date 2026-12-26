@@ -115,12 +115,14 @@ Before every memory sample, the pass runs a minor collection, then a full one, s
 count.
 
 **Why.** The collection empties the young generation, so a sample meets a collection only when its
-own calls fill it. Without it, the young generation fills sooner, and the pass halves its calls per
-sample on collections it would not have met. In 59 processes per variant, the body that allocates a
-1024-element array per call ended at 16 calls per sample without the collection, in every process,
-with 118 flagged pairs after timing and 118 alone. With the collection, all 59 stayed at 64.
-update-step ended at 2 calls without it and at 32 with it. The bodies that allocate nothing or 40
-bytes held 64 either way.
+own calls fill it. Without it, the young generation still holds what earlier samples allocated and
+fills sooner, so the pass takes fewer calls per sample because of collections it would not have met.
+In 59 processes per variant, update-step, read after timing, ended at 16 calls per sample without
+the collection, in every process. None of them flagged a pair, so the
+[doubling](#5-64-calls-per-sample-with-no-warmup-calls) had already stopped there. With the
+collection, all 59 reached 64. No other row lost calls: run alone, update-step held 64 either way.
+So did the bodies that allocate nothing, 40 bytes or a 1024-element array, both after timing and
+alone.
 
 **Revisit when** a Node major changes the young generation's sizing.
 
@@ -147,18 +149,18 @@ object       after-timing  repset         59         64      64      0         0
 object       after-timing  no-collection  59         64      64      0         0        40.0
 object       alone         repset         59         64      64      0         0        40.0
 object       alone         no-collection  59         64      64      0         0        40.0
-array        after-timing  repset         59         64      64      0         0        8455.1
-array        after-timing  no-collection  59         16      16      59        118      8353.5
-array        alone         repset         59         64      64      0         0        8455.1
-array        alone         no-collection  59         16      16      59        118      8351.5
+array        after-timing  repset         59         64      64      0         0        8338.0
+array        after-timing  no-collection  59         64      64      0         0        8338.0
+array        alone         repset         59         64      64      0         0        8338.0
+array        alone         no-collection  59         64      64      0         0        8338.0
 per-call     after-timing  repset         59         64      64      0         0        40.0
 per-call     after-timing  no-collection  59         64      64      0         0        40.0
 per-call     alone         repset         59         64      64      0         0        40.0
 per-call     alone         no-collection  59         64      64      0         0        40.0
-update-step  after-timing  repset         59         32      32      59        59       65530.5
-update-step  after-timing  no-collection  59         2       2       59        295      65528.0
-update-step  alone         repset         59         32      32      59        59       24.3
-update-step  alone         no-collection  59         2       2       59        295      65528.0
+update-step  after-timing  repset         59         64      64      0         0        65530.8
+update-step  after-timing  no-collection  59         16      16      59        0        65531.0
+update-step  alone         repset         59         64      64      0         0        65530.8
+update-step  alone         no-collection  59         64      64      0         0        65530.8
 ```
 
 <!-- /docs -->
@@ -186,9 +188,9 @@ call from their size, and held at 64.
 
 The sweep leaves the array body's size unknown, so it has no band. After timing it read one value
 per start in all 59 processes, but not the same value at every start: 8344.0 bytes per call at 1 and
-at 4 calls, 8368.0 at 16 and 8455.1 at 64. That is 111.1 bytes per call between starts, 1.33 % of
-the reading, where 0.2 % of it is 16.7 bytes. Which start reads the body's true size is on the list
-of figures [not yet measured](README.md#not-yet-measured).
+at 4 calls, 8368.0 at 16 and 8338.0 at 64. That is 30.0 bytes per call between starts, 0.36 % of the
+reading, where 0.2 % of it is 16.7 bytes. Which start reads the body's true size is on the list of
+figures [not yet measured](README.md#not-yet-measured).
 
 At 64 calls a per-call case also holds at most 64 states at once (see
 [per-call states](#10-per-call-states-are-built-before-the-first-mark)).
@@ -204,9 +206,10 @@ The pass doubles from 1 call instead of sizing its start from the allocations of
 call, because no single call bounds the calls after it. A cold body can allocate little in an early
 call, while V8 replaces its loop midway (see
 [on-stack replacement](README.md#on-stack-replacement)), and then allocate in full in the calls that
-follow. Doubling meets those calls at 1 or 2 calls per sample, where they cost about one call's
-entries. The budget's figure is on the list of figures
-[not yet measured](README.md#not-yet-measured).
+follow. When those are the next calls, doubling meets them at 1 or 2 calls per sample, where they
+cost about one call's entries. A body can also change later. In the sweep, update-step run alone
+read 16.0 bytes per call from starts of 1, 4 and 16, and about 65 530 only from a start of 64. The
+budget's figure is on the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
@@ -257,11 +260,11 @@ object       alone         64     59 of 59            95.05 %  0.0   64      64
 array        after-timing  1      8344.0 to 8344.0    -        -     1       1
 array        after-timing  4      8344.0 to 8344.0    -        -     4       4
 array        after-timing  16     8368.0 to 8368.0    -        -     16      16
-array        after-timing  64     8455.1 to 8455.1    -        -     64      64
-array        alone         1      8344.0 to 9104.0    -        -     1       1
+array        after-timing  64     8338.0 to 8338.0    -        -     64      64
+array        alone         1      8344.0 to 8344.0    -        -     1       1
 array        alone         4      8344.0 to 8344.0    -        -     4       4
 array        alone         16     8344.0 to 8344.0    -        -     16      16
-array        alone         64     8455.1 to 8455.1    -        -     64      64
+array        alone         64     8338.0 to 8338.0    -        -     64      64
 per-call     after-timing  1      59 of 59            95.05 %  0.0   1       1
 per-call     after-timing  4      59 of 59            95.05 %  0.0   4       4
 per-call     after-timing  16     59 of 59            95.05 %  0.0   16      16
@@ -273,11 +276,11 @@ per-call     alone         64     59 of 59            95.05 %  0.0   64      64
 update-step  after-timing  1      65536.0 to 65536.0  -        -     1       1
 update-step  after-timing  4      65532.0 to 65532.0  -        -     4       4
 update-step  after-timing  16     65531.0 to 65531.0  -        -     16      16
-update-step  after-timing  64     65530.5 to 65530.5  -        -     32      32
-update-step  alone         1      16.0 to 65536.0     -        -     1       1
+update-step  after-timing  64     65530.8 to 65530.8  -        -     64      64
+update-step  alone         1      16.0 to 16.0        -        -     1       1
 update-step  alone         4      16.0 to 16.0        -        -     4       4
 update-step  alone         16     16.0 to 16.0        -        -     16      16
-update-step  alone         64     24.3 to 65530.5     -        -     32      32
+update-step  alone         64     65530.5 to 65530.8  -        -     64      64
 ```
 
 <!-- /docs -->

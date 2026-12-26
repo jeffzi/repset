@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { isRecord } from "../utils.js";
+import { property } from "../utils.js";
 
 /** The path prefix of every file URL, which leaves the rest of the server's paths free. */
 const FILES = "/@fs";
@@ -61,7 +61,7 @@ export function servedPath(file: string): string {
 
 /**
  * The real path of `path`, or `path` itself when it cannot be resolved for any reason; the server's
- * own `realpath` of a requested file reports the cause.
+ * own `realpathSync` of a requested file reports the cause.
  */
 export function realOrSelf(path: string): string {
   try {
@@ -102,6 +102,6 @@ export function packageDir(file: string): string {
 
 /** Whether `error` says a path or one of its parents does not exist. */
 export function isMissing(error: unknown): boolean {
-  const code = isRecord(error) ? error["code"] : undefined;
+  const code = property(error, "code");
   return code === "ENOENT" || code === "ENOTDIR";
 }

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { realpath as realpathCallback, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 import type { Import, StaticImport } from "es-module-lexer";
 
-import { nextTurn, thrownMessage } from "../utils.js";
+import { thrownMessage } from "../utils.js";
 import { type ModuleTools, moduleTools } from "./module-tools.js";
 import {
   isMissing,
@@ -20,16 +20,6 @@ import {
   realOrSelf,
   servedPath,
 } from "./served-paths.js";
-
-/**
- * The real path of a file, by the same walk as `realpathSync`. The native `fs/promises` version
- * also expands a Windows short name (`RUNNER~1`), so its paths would never sit under the roots
- * `realpathSync` gave.
- */
-const realpath = promisify(realpathCallback);
-
-/** The most turns `close` waits for the event loop to release the listening handle. */
-const MAX_CLOSE_TURNS = 1000;
 
 const LOOPBACK = "127.0.0.1";
 
@@ -131,11 +121,7 @@ export interface PageServer {
    *   server's file URLs.
    */
   locate(url: string, line: number, column: number): SourceLocation | undefined;
-  /**
-   * Stops the server and ends its open connections. It resolves once the process's count of
-   * listening servers drops, or after `MAX_CLOSE_TURNS` turns of the event loop, which happens when
-   * another server starts listening meanwhile.
-   */
+  /** Stops the server and ends its open connections. */
   close(): Promise<void>;
 }
 
@@ -190,14 +176,6 @@ class LoadError extends Error {
     this.file = file;
     this.importer = importer;
   }
-}
-
-/**
- * The number of TCP server handles the event loop holds; `close` compares it before and after to
- * tell when its own handle is released.
- */
-function listeningServers(): number {
-  return process.getActiveResourcesInfo().filter((resource) => resource === "TCPServerWrap").length;
 }
 
 function hasType(entry: StaticImport, type: string): boolean {
@@ -275,18 +253,13 @@ class Site {
     return `${this.origin}${servedPath(realOrSelf(file))}`;
   }
 
-  private sourceOf(url: string): string | undefined {
-    if (!URL.canParse(url)) return undefined;
-    const parsed = new URL(url);
-    if (parsed.origin !== this.origin) return undefined;
-    const path = pathOf(parsed.pathname);
-    return path === undefined ? undefined : pathToFileURL(path).href;
-  }
-
   locate(url: string, line: number, column: number): SourceLocation | undefined {
-    const source = this.sourceOf(url);
-    if (source === undefined) return undefined;
-    const shifts = this.shifts.get(fileURLToPath(source)) ?? [];
+    const parsed = URL.parse(url);
+    const path = parsed?.origin === this.origin ? pathOf(parsed.pathname) : undefined;
+    if (path === undefined) return undefined;
+    const file = pathToFileURL(path);
+    // The round trip collapses a doubled slash, which a computed import can leave in the URL.
+    const shifts = this.shifts.get(fileURLToPath(file)) ?? [];
     const row = line - 1;
     const col = column - 1;
     let moved = 0;
@@ -295,7 +268,7 @@ class Site {
       // A column inside a rewritten specifier stands for the start of the one written.
       moved += shift.end <= col ? shift.delta : col - shift.start;
     }
-    return { url: source, line, column: column - moved };
+    return { url: file.href, line, column: column - moved };
   }
 
   async respond(request: IncomingMessage): Promise<Answer> {
@@ -310,10 +283,12 @@ class Site {
     return this.file(path);
   }
 
-  private async access(path: string): Promise<Access> {
+  private access(path: string): Access {
     let real: string;
     try {
-      real = await realpath(path);
+      // Not the native variant: it expands a Windows short name (`RUNNER~1`), so its paths would
+      // never sit under the roots, which this one gave.
+      real = realpathSync(path);
     } catch (error) {
       if (isMissing(error)) return { kind: "missing" };
       throw error;
@@ -323,7 +298,7 @@ class Site {
   }
 
   private async file(path: string): Promise<Answer> {
-    const access = await this.access(path);
+    const access = this.access(path);
     if (access.kind !== "found") return empty(access.kind === "missing" ? 404 : 403);
     const type = CONTENT_TYPES[extname(access.real)] ?? "application/octet-stream";
     return { status: 200, type, body: await readFile(access.real) };
@@ -331,10 +306,9 @@ class Site {
 
   private async module(path: string): Promise<Answer> {
     const importer = this.importers.get(path);
-    const known = importer !== undefined;
     let access: Access;
     try {
-      access = known ? { kind: "found", real: path } : await this.access(path);
+      access = importer === undefined ? this.access(path) : { kind: "found", real: path };
     } catch (error) {
       return this.fail(500, new LoadError(path, importer, thrownMessage(error)));
     }
@@ -550,15 +524,9 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
   };
 }
 
-/** Closes `server` and ends its open connections, as `PageServer.close` says. */
+/** Closes `server` and ends its open connections. */
 async function stop(server: Server): Promise<void> {
   const closed = promisify(server.close.bind(server))();
-  const listening = listeningServers();
   server.closeAllConnections();
   await closed;
-  // The close callback runs before the event loop releases the listening handle. On POSIX the
-  // loop releases it in the turn's close phase; on Windows only once the socket's pending
-  // accepts come back cancelled, which can take several turns.
-  for (let turn = 0; turn < MAX_CLOSE_TURNS && listeningServers() >= listening; turn += 1)
-    await nextTurn();
 }

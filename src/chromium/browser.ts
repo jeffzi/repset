@@ -210,12 +210,6 @@ export async function startPage<R extends ChildRequest>(
 const LAUNCH_GRACE_MS = 1000;
 
 /**
- * When each launched browser is gone: Playwright says so once it removed the browser's profile
- * directory, which it also does, in the background, for a browser that died.
- */
-const disconnections = new WeakMap<Browser, Promise<void>>();
-
-/**
  * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds,
  * or after {@link MAX_TIMEOUT} when that sum would pass it, since a longer timer fires after 1 ms.
  *
@@ -227,28 +221,25 @@ const disconnections = new WeakMap<Browser, Promise<void>>();
  */
 async function launch(executable: string, timeout: number): Promise<Browser> {
   const playwright: { chromium: BrowserType } = await import("playwright-core");
-  const browser = await playwright.chromium.launch({
+  return playwright.chromium.launch({
     ...LAUNCH,
     ...(executable === BUILD ? {} : { executablePath: executable }),
     timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
   });
-  disconnections.set(
-    browser,
-    new Promise((resolve) => {
-      browser.once("disconnected", () => {
-        resolve();
-      });
-    }),
-  );
-  return browser;
 }
 
 /** Closes the browser a launch started, once it settled, and waits until it is gone; a launch that failed left none. */
 async function closeLate(launching: Promise<Browser>): Promise<void> {
   const browser = await launching.catch(() => undefined);
-  if (browser === undefined) return;
+  if (browser === undefined || !browser.isConnected()) return;
+  // Playwright says a browser disconnected once it removed its profile directory, which it also
+  // does, in the background, for a browser that died.
+  const gone = Promise.withResolvers<undefined>();
+  browser.once("disconnected", () => {
+    gone.resolve(undefined);
+  });
   await browser.close();
-  await disconnections.get(browser);
+  await gone.promise;
 }
 
 interface PageRun {
@@ -335,25 +326,22 @@ async function profilerStep(session: CDPSession, action: unknown): Promise<numbe
  */
 async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bounded<T>> {
   const { timeout, signal } = options;
-  let timer: NodeJS.Timeout | undefined;
-  let stop: (() => void) | undefined;
-  const cut = new Promise<Bounded<T>>((resolve) => {
-    timer = setTimeout(resolve, timeout, { kind: "timeout", timeout });
-    stop = () => {
-      resolve({ kind: "stopped" });
-    };
-    if (signal?.aborted === true) stop();
-    signal?.addEventListener("abort", stop, { once: true });
-  });
+  const cut = Promise.withResolvers<Bounded<T>>();
+  const timer = setTimeout(cut.resolve, timeout, { kind: "timeout", timeout });
+  const stop = (): void => {
+    cut.resolve({ kind: "stopped" });
+  };
+  if (signal?.aborted === true) stop();
+  signal?.addEventListener("abort", stop, { once: true });
   const settled = work.then(
     (value): Bounded<T> => ({ kind: "done", value }),
     (error: unknown): Bounded<T> => ({ kind: "failed", error }),
   );
   try {
-    return await Promise.race([settled, cut]);
+    return await Promise.race([settled, cut.promise]);
   } finally {
     clearTimeout(timer);
-    if (stop !== undefined) signal?.removeEventListener("abort", stop);
+    signal?.removeEventListener("abort", stop);
   }
 }
 

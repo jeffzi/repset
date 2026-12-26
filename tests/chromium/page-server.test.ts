@@ -337,6 +337,20 @@ describe("startPageServer", () => {
       });
     });
 
+    it("gives the written position for a URL whose path doubles a slash", async () => {
+      const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
+      const url = server.urlOf(entry);
+      const servedAt = positionIn(await moduleText(url), "double(");
+
+      const location = server.locate(
+        url.replace("/entry.js", "//entry.js"),
+        servedAt.line,
+        servedAt.column,
+      );
+
+      expect(location).toMatchObject(positionIn(CODE, "double("));
+    });
+
     it("gives no position for a URL of another origin", async () => {
       const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
       const elsewhere = new URL(server.urlOf(entry));

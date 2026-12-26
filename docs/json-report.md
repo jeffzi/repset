@@ -189,8 +189,9 @@ lists:
 A run that does not measure `time` ignores `contestRepetitionCount` and runs each contest once. The
 `repetitionCount` of each entry in `contests` holds what that contest ran.
 
-When `REPSET_CALLS_PER_SAMPLE` fixes the calls per sample, a process can stop timing before
-`minTime`: it stops when its sample buffer fills.
+A process can stop timing before `minTime`: it stops when its sample buffer fills. That happens when
+`REPSET_CALLS_PER_SAMPLE` fixes the calls per sample, and to a calibrated `setupPerCall` case whose
+samples run shorter than 200 clock steps.
 
 A run on Node and Bun that does not measure `time` measures nothing on Bun: `options.runtimes` lists
 both, and `results` and `contests` hold no Bun entry. Bun must still be installed.

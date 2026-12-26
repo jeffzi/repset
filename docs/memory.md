@@ -20,16 +20,9 @@ in the README.
 
 ## Choose what to measure
 
-`--measure` takes any of `time`, `memory` and `retained`, separated by commas. The table shows the
-columns of what you name, with `memory` then `retained` last:
-
-| Flag                             | What the table shows                             |
-| -------------------------------- | ------------------------------------------------ |
-| `--measure time`, the default    | The timing columns                               |
-| `--measure time,memory`          | The timing columns, then `memory`                |
-| `--measure time,memory,retained` | The timing columns, then `memory` and `retained` |
-| `--measure memory`               | `memory` alone, without timing                   |
-| `--measure retained`             | `retained` alone, without timing                 |
+`--measure` takes any of `time`, `memory` and `retained`, separated by commas, and the default is
+`time` alone. The table shows the columns of what you name: the timing columns first, then `memory`,
+then `retained`.
 
 repset reports the bytes and never judges them against a budget.
 

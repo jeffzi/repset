@@ -34,8 +34,6 @@ node_modules/
 dist
 
 # Vite files
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
 .vite/
 
 # OS files

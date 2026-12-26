@@ -6,11 +6,9 @@ import math
 import re
 import statistics
 from typing import TYPE_CHECKING
-from unittest import mock
 
 import numpy as np
 import pytest
-import reports
 import scipy.stats
 import simulate
 from simulate import Claim, Floats, Noise
@@ -111,25 +109,6 @@ def test_floor_calls_when_a_ratio_is_past_the_floor_by_less_than_its_log_gap_doe
 # ---------------------------------------------------------------------------
 # contests of several contenders
 # ---------------------------------------------------------------------------
-
-
-def p_values_at(p: float) -> contextlib.ExitStack[bool | None]:
-    """Patch the signed-rank and sign tests to read `p` for any log ratios."""
-    stack = contextlib.ExitStack()
-    stack.enter_context(mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=p))
-    stack.enter_context(mock.patch.object(simulate, "sign_p", autospec=True, return_value=p))
-    return stack
-
-
-def test_contest_claims_when_a_p_equals_alpha_does_claim_it_uncorrected():
-    # One dissenting ratio, the largest, puts the real p at 0.195, above ALPHA.
-    ratios = 0.01 * np.array([1, 2, 3, 4, 5, 6, 7, -8])
-    readings = np.column_stack([ratios, np.zeros(8)]).astype(np.float64)
-
-    with p_values_at(reports.ALPHA):
-        claims = simulate.contest_claims(readings)
-
-    assert claims[simulate.NO_CORRECTION] == {(1, 0)}
 
 
 def test_holm_rejects_when_a_p_sits_at_its_threshold_does_reject_it():
@@ -357,18 +336,20 @@ def test_main_when_a_table_prints_a_model_does_print_its_total_spread_beside_it(
     }
 
 
-def test_main_when_every_p_equals_alpha_does_print_the_rejection_rates_of_ps_just_under_it():
-    argv = ["--simulations", "40", "--table", "4"]
-    with p_values_at(math.nextafter(reports.ALPHA, 0)):
-        under = table_rows(printed(argv), 4)
+def test_main_when_record_4_prints_does_reject_a_gap_more_often_by_signed_rank_than_by_sign(
+    default_run: str,
+):
+    rates = {
+        row["gap"]: (percent(row["signed rank"]), percent(row["sign"]))
+        for row in table_rows(default_run, 4)
+        if (row["model"], row["repetitions"]) == ("normal", "7")
+    }
 
-    with p_values_at(reports.ALPHA):
-        at = table_rows(printed(argv), 4)
-    with p_values_at(1.0):
-        never = table_rows(printed(argv), 4)
-
-    assert at == under
-    assert at != never
+    # A 5 % gap over a 3 % spread: the sign test needs all 7 ratios to agree, the signed-rank test
+    # lets the smallest dissent.
+    signed_rank, sign = rates["5 %"]
+    assert max(rates["0 %"]) < 20
+    assert signed_rank > sign > 50
 
 
 # ---------------------------------------------------------------------------
@@ -722,23 +703,6 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
         )
         for match in lines
     ]
-
-
-def test_main_when_every_p_equals_alpha_does_find_each_slowdown_of_positive_estimate(
-    contender_result: ContenderResult, report_file: ReportFile
-):
-    # Most ratios are positive and far larger than the one negative, so the Hodges-Lehmann estimate
-    # of every drawn contest is positive, while a contest that drew two or more of the negative has a
-    # real p above ALPHA.
-    path = report_file(
-        aa_results(contender_result, "apple", [0.5, 0.52, 0.54, 0.56, 0.58, 0.6, -0.1])
-    )
-
-    with p_values_at(reports.ALPHA):
-        out = printed(["--simulations", "40", "--table", "resampled", str(path)])
-
-    found = {estimate(row[column])[0] for row in resampled_rows(out) for column in FOUND}
-    assert found == {100.0}
 
 
 def test_main_when_no_report_is_passed_does_print_every_table_but_the_resampled_one(

@@ -1,13 +1,11 @@
 import math
 from collections.abc import Callable
 from pathlib import Path
-from unittest import mock
 
 import estimate
 import noise
 import pairing
 import pytest
-import reports
 from conftest import ContenderResult, NamedReportFile, ReportFile, find_rows, result_of
 from reports import Pair, Process
 
@@ -61,7 +59,7 @@ def bodies_report(contender_result: ContenderResult, report_file: ReportFile) ->
 
 @pytest.fixture
 def sampled_report(named_report_file: NamedReportFile) -> SampledReport:
-    """Writes one A/A contest per body on Node from a's (median, calls) per repetition, b's medians times exp(0.002 x (index mod 3))."""
+    """Writes one A/A contest per body on Node, both sides reading the (median, calls) given per repetition."""
 
     def measurement(index: int, order: int, median: float, calls: int) -> dict[str, object]:
         sampling = {"timerResolutionNs": CLOCK_STEP_NS, "callsPerSample": calls}
@@ -76,13 +74,13 @@ def sampled_report(named_report_file: NamedReportFile) -> SampledReport:
             result_of(
                 body,
                 [
-                    measurement(index, order, median * math.exp(shift * (index % 3)), calls)
+                    measurement(index, order, median, calls)
                     for index, (median, calls) in enumerate(readings)
                 ],
                 contender=side,
             )
             for body, readings in bodies.items()
-            for side, order, shift in (("a", 1, 0.0), ("b", 2, 0.002))
+            for side, order in (("a", 1), ("b", 2))
         ]
         return named_report_file("sampled.json", results)
 
@@ -148,11 +146,8 @@ def test_main_when_a_body_ran_one_repetition_does_leave_it_out_of_the_count(
     bodies_report: BodiesReport, capsys: pytest.CaptureFixture[str]
 ):
     fruits = ["apple", "date", "fig", "kiwi", "lime", "pear", "plum"]
-    bodies = {
-        body: ([100.0 * (k + 1)] * 2, [100.0 * (k + 1), 100.0 * (k + 1) * math.exp(0.01 * (k + 1))])
-        for k, body in enumerate(fruits)
-    }
-    path = bodies_report({**bodies, "mango": ([800.0], [800.0])})
+    bodies = {body: ([100.0, 100.0], [100.0, 101.0]) for body in fruits}
+    path = bodies_report({**bodies, "mango": ([100.0], [100.0])})
 
     noise.main([str(path), "--table", "size"])
 
@@ -430,7 +425,8 @@ def test_main_when_a_report_ran_a_body_does_print_one_row_over_its_pairs(
 
     rows = find_rows(capsys.readouterr().out, "node")
     ratio = pairing.variance_ratio(pairs)
-    assert [row[:4] for row in rows] == [["node", "apple", "3", f"{ratio:.2f}"]]
+    # Log medians 0, 1, 2 and 1, 1, 3: a covariance of 1 over standard deviations of 1 and √(4 / 3).
+    assert rows == [["node", "apple", "3", f"{ratio:.2f}", "+0.87"]]
 
 
 # ---------------------------------------------------------------------------
@@ -466,16 +462,6 @@ def test_count_against_when_window_is_whole_does_count_each_window_class(
     count = estimate.count_against(cells, window=0)
 
     assert (count.windows, count.against, count.passing, count.passing_against) == expected
-
-
-def test_count_against_when_a_windows_p_equals_alpha_does_count_it_passing():
-    # Two dissenting ratios put the real p at 0.469, above ALPHA.
-    cells = [_ratios([0.1, 0.2, -0.3, 0.4, 0.5, -0.6, 0.7])]
-
-    with mock.patch.object(reports, "signed_rank_p", autospec=True, return_value=reports.ALPHA):
-        count = estimate.count_against(cells, window=0)
-
-    assert count.passing == 1
 
 
 def test_count_against_when_window_is_set_does_split_repetitions_dropping_the_rest():

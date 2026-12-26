@@ -165,7 +165,6 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
                 "time": {"stats": {"median": 9.0}},
                 "memory": None,
             },
-            {"repetition": 2, "orderInRepetition": 3, "time": None, "memory": None},
         ],
     }
     path = report_file(
@@ -188,6 +187,20 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
             Repetition(0, 2): Process(13.0),
         },
     }
+
+
+def test_load_when_a_measurement_has_no_time_does_leave_it_out(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    result = contender_result("apple", "a", [(1, 1, 10.0)])
+    timed = result["measurements"]
+    assert isinstance(timed, list)
+    untimed = {"repetition": 2, "orderInRepetition": 1, "time": None}
+    path = report_file([{**result, "measurements": [*timed, untimed]}])
+
+    cells = reports.load([path])
+
+    assert cells == {Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0)}}
 
 
 def test_load_when_report_was_interrupted_does_raise_naming_the_path(
@@ -347,6 +360,19 @@ def test_build_tables_when_a_table_is_named_does_print_it_alone(
     _run_tables(["--table", "kiwi"])
 
     assert capsys.readouterr().out == "kiwi\n"
+
+
+def test_run_when_the_tables_raise_a_report_error_does_print_it_and_return_2(
+    capsys: pytest.CaptureFixture[str],
+):
+    def refuse(_options: argparse.Namespace) -> list[str]:
+        msg = "banana.json is not a report"
+        raise reports.ReportError(msg)
+
+    code = reports.run(argparse.ArgumentParser(), refuse, [])
+
+    assert code == 2
+    assert "banana.json is not a report" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------

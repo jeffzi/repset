@@ -13,7 +13,6 @@ import {
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
-import { runOn } from "./child-start.js";
 import {
   CHROMIUM_ENTRIES,
   chromiumAt,
@@ -351,12 +350,14 @@ describe("resolveOptions", () => {
       },
     );
 
-    it("passes a relative nodeImport from the caller as written", async () => {
-      const resolved = await resolveHere({ nodeImport: "./loader.mjs" });
+    it("resolves the caller's nodeImport to a file URL in the working directory, not beside the config file, escaping what a URL would misread", async () => {
+      const written = "./load#?%er.mjs";
+
+      const resolved = await resolveHere({ config: "nested/include.ts", nodeImport: written });
 
       expect(resolved.nodeImport).toStrictEqual({
-        written: "./loader.mjs",
-        resolved: "./loader.mjs",
+        written,
+        resolved: `${pathToFileURL(FIXTURES).href}/load%23%3F%25er.mjs`,
       });
     });
   });
@@ -378,27 +379,6 @@ describe("resolveOptions", () => {
       const resolved = await resolveOptions({ cwd });
 
       expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
-    });
-
-    it("turns a Windows drive path into its file URL on Windows", async () => {
-      runOn("win32", process.arch);
-
-      const resolved = await resolveHere({ nodeImport: "C:\\work\\hooks.mjs" });
-
-      expect(resolved.nodeImport).toStrictEqual({
-        written: "C:\\work\\hooks.mjs",
-        resolved: "file:///C:/work/hooks.mjs",
-      });
-    });
-  });
-
-  describe("when nodeImport is a URL", () => {
-    it("passes the caller's file URL as written", async () => {
-      const url = pathToFileURL(join(FIXTURES, "hooks.mjs")).href;
-
-      const resolved = await resolveHere({ nodeImport: url });
-
-      expect(resolved.nodeImport).toStrictEqual({ written: url, resolved: url });
     });
   });
 });

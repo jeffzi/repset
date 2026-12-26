@@ -15,6 +15,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Warm up `setupPerCall` cases on every runtime, and other cases on Node, for longer before timing
   them.
+- **Breaking:** Read a `--node-import` value that is absolute or starts with `./` or `../` as a file
+  path, so that a path holding `#`, `?` or `%` loads. A percent-encoded relative path, or one with a
+  query, no longer loads: pass a `file:` URL instead.
+
+### Fixed
+
+- Report an error thrown with no message by its name, and an error event that carries no error value
+  in Chromium by its message, instead of giving no reason.
+- Exit 2 with an error that names the config file, instead of exiting 13, when Node has nothing left
+  to run and the file's top-level `await` has not settled.
+- Report the error a benchmark file throws after it caught a failed `import()` in Chromium, and name
+  the file and the reason when a JSON import fails there.
+- Keep only the current state of a `setupPerCall` case in memory while Node times it at one call per
+  sample, and leave the state built before timing out of `time.gc`.
+- Fail a case in phase `child`, instead of blaming its `fn` or `setup`, when `minTime` or
+  `minSampleCount` asks for more samples than a process can hold.
 
 ## [0.5.0] - 2026-12-23
 

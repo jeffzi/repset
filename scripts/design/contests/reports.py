@@ -291,12 +291,18 @@ def _median(time: Mapping[str, Any]) -> float:
     return above_zero(time["stats"]["median"], "median")
 
 
+def _cell(result: Mapping[str, Any], contender: str) -> Cell:
+    # Two entries of one runtime differ only by `entry`, which the oldest report sets do not hold.
+    runtime = result["runtime"]
+    return Cell(result["name"], runtime.get("entry", runtime["name"]), contender)
+
+
 def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Repetition, Process]]:
     contender = result["contender"]
     # The TypeScript reader drops a failed contender too; both must count the same contests.
     if contender is None or result.get("status") == "failed":
         return
-    cell = Cell(result["name"], result["runtime"]["name"], contender)
+    cell = _cell(result, contender)
     for measurement in result["measurements"]:
         time = measurement["time"]
         if measurement["repetition"] is None or time is None:
@@ -341,7 +347,7 @@ def _sampled(
     contender = result["contender"]
     if contender is None:
         return
-    cell = Cell(result["name"], result["runtime"]["name"], contender)
+    cell = _cell(result, contender)
     repetitions = cells.get(cell, {})
     for measurement in result["measurements"]:
         process = repetitions.get(Repetition(index, measurement["repetition"]))

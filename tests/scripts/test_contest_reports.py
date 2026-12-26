@@ -302,6 +302,26 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
     }
 
 
+def test_load_when_two_entries_ran_one_runtime_does_keep_their_processes_apart(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    results = [
+        {
+            **contender_result("apple", "a", [(1, 1, median)]),
+            "runtime": {"name": "chromium", "version": "150.0.0.0", "entry": entry},
+        }
+        for entry, median in (("chromium", 10.0), ("chromium@150", 20.0))
+    ]
+    path = report_file(results)
+
+    loaded = reports.load([path])
+
+    assert loaded == {
+        Cell("apple", "chromium", "a"): {Repetition(0, 1): Process(10.0)},
+        Cell("apple", "chromium@150", "a"): {Repetition(0, 1): Process(20.0)},
+    }
+
+
 # ---------------------------------------------------------------------------
 # load_sampling
 # ---------------------------------------------------------------------------

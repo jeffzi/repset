@@ -14,10 +14,10 @@ import {
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
+import type { findRuntime } from "../../src/children.js";
 import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
-import type { FindRuntime } from "../fake-children.js";
 import { requiresRealBunHere } from "../real-bun.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
@@ -173,12 +173,12 @@ function exitingScript(): string {
 }
 
 /** A runtime lookup that finds the runtime at `executable` on its first call and throws on any later one. */
-function lookupOnce(executable: string): FindRuntime {
+function lookupOnce(executable: string): typeof findRuntime {
   let looked = false;
-  return async (runtime) => {
+  return async (entry) => {
     if (looked) throw new Error("looked up twice");
     looked = true;
-    return { runtime: entryRuntime(runtime), executable, version: "1.0.0" };
+    return { entry, runtime: entryRuntime(entry), executable, version: "1.0.0" };
   };
 }
 

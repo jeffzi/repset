@@ -361,16 +361,19 @@ export function onRuntime<T extends Result | Contest>(item: T, runtime: Result["
 export function tableLines(
   results: readonly Result[],
   contests: readonly Contest[] = [],
-  options: Partial<Parameters<typeof formatTable>[2]> = {},
+  {
+    color = false,
+    cpu = "Apple M4",
+    ...options
+  }: { color?: boolean; cpu?: string | null } & Partial<
+    Pick<Report["options"], "measure" | "runtimes">
+  > = {},
 ): string[] {
-  return formatTable(results, contests, {
-    color: false,
-    contested: new Set(),
-    cpu: "Apple M4",
-    measure: ["time"],
-    runtimes: ["node"],
-    ...options,
-  }).split("\n");
+  const report = reportOf(results, { contests });
+  return formatTable(
+    { ...report, host: { ...report.host, cpu }, options: { ...report.options, ...options } },
+    color,
+  ).split("\n");
 }
 
 /** The index of the first line that starts with `id` and a space, or -1 when no row does. */

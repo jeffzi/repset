@@ -28,6 +28,7 @@ import {
   SAMPLING,
 } from "../heap-profile.js";
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
+import { entryMilestone, type RuntimeEntry } from "../measure/runtime.js";
 import { ConfigError, MAX_TIMEOUT } from "../options.js";
 import { OutputTail } from "../output-tail.js";
 import { packageVersion } from "../run.js";
@@ -80,29 +81,32 @@ type Bounded<T> =
 
 /**
  * Finds a Chromium build by launching it once: the build Playwright launches, or the build repset
- * lists for `milestone`, installed under `.cache/puppeteer` in the home directory.
+ * lists for the milestone `entry` names, installed under `.cache/puppeteer` in the home directory.
  *
- * @param milestone - The milestone whose listed build to find, or `undefined` for Playwright's.
+ * @param entry - The Chromium entry to find: `chromium` for Playwright's build, or
+ *   `chromium@<milestone>`.
  * @param options - How long the launch may take, and the stop signal that ends it.
  * @returns The build, as {@link startPage} takes it, and the version the browser reports, or
  *   `undefined` when the stop signal fired first.
  * @throws {@link ConfigError} When the milestone has no build for this system, naming the oldest
  *   milestone that has one, when the build is not installed, naming the command that installs it,
  *   when it does not start, with Playwright's reason, or when the launch runs past `timeout`.
- * @throws Error When repset lists no build for `milestone`, or when the installed package whose
+ * @throws Error When repset lists no build for the milestone, or when the installed package whose
  *   install command a missing build names has no readable version.
  */
 export async function findChromium(
-  milestone: number | undefined,
+  entry: RuntimeEntry,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined> {
   if (options.signal?.aborted === true) return undefined;
+  const milestone = entryMilestone(entry);
   const executable = milestone === undefined ? BUILD : await milestoneBuild(milestone);
   const launching = launch(executable, options.timeout);
   const ended = await bounded(launching, options);
   await closeLate(launching);
-  if (ended.kind === "done")
-    return { runtime: "chromium", executable, version: ended.value.version() };
+  if (ended.kind === "done") {
+    return { entry, runtime: "chromium", executable, version: ended.value.version() };
+  }
   if (ended.kind === "stopped") return undefined;
   if (ended.kind === "timeout") {
     throw new ConfigError(`Chromium did not start within its ${String(ended.timeout)} ms timeout`);

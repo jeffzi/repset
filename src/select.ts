@@ -6,8 +6,10 @@ import { globSync } from "node:fs";
 import { basename, relative, resolve, sep } from "node:path";
 
 import type { ChildError, ListedCase } from "./child-protocol.js";
-import type { findRuntime, FoundRuntime, startChild, StartOptions } from "./children.js";
+import type { FoundRuntime, LookupOptions, startChild, StartOptions } from "./children.js";
+import type { RuntimeEntry } from "./measure/runtime.js";
 import { ConfigError, isFile, type ResolvedOptions } from "./options.js";
+import { valueAt } from "./utils.js";
 
 export interface SelectedCase extends ListedCase {
   /** The benchmark file that registers the case, as an absolute path. */
@@ -27,7 +29,11 @@ export type Selection =
   | { readonly status: "stopped" };
 
 export interface ChildFunctions {
-  readonly findRuntime: typeof findRuntime;
+  /** Finds the runtime of an entry, or `undefined` when the stop signal ended the lookup. */
+  readonly findRuntime: (
+    entry: RuntimeEntry,
+    options: LookupOptions,
+  ) => Promise<FoundRuntime | undefined>;
   readonly startChild: typeof startChild;
 }
 
@@ -218,10 +224,8 @@ export async function selectCases(input: SelectInput): Promise<Selection> {
   );
   const runtimes = looked.filter((runtime) => runtime !== undefined);
   if (runtimes.length < looked.length) return { status: "stopped" };
-  const [first] = runtimes;
-  if (first === undefined) throw new ConfigError("runtimes must name at least one runtime");
 
-  const listed = await listFiles(found, first, input);
+  const listed = await listFiles(found, valueAt(runtimes, 0), input);
   if (listed === undefined) return { status: "stopped" };
   if (listed.length === 0) throw new ConfigError("no benchmark file registers a case");
   checkUniqueIds(listed);

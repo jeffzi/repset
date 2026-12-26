@@ -3,17 +3,11 @@
  * prints what a person or a tool reads, returning the exit code.
  */
 import { resolve } from "node:path";
-import { Writable } from "node:stream";
-import { styleText } from "node:util";
+import { WriteStream } from "node:tty";
 
 import { CommanderError } from "commander";
 
-import {
-  type FoundRuntime,
-  type LookupOptions,
-  findRuntime as realFindRuntime,
-  startChild as realStartChild,
-} from "../children.js";
+import { findRuntime as realFindRuntime, startChild as realStartChild } from "../children.js";
 import type { RuntimeEntry } from "../measure/runtime.js";
 import { ConfigError, resolveOptions } from "../options.js";
 import type { ResultRuntime } from "../report.js";
@@ -103,6 +97,9 @@ const NEW_ISSUE = `${REPOSITORY}/issues/new?body=`;
 /** The longest crash issue link, short enough for browsers and GitHub to open. */
 const MAX_ISSUE_LINK = 6000;
 
+/** The bits per color of a terminal that does not say how many it shows. */
+const TRUE_COLOR = 24;
+
 /** Whether each stream the command prints to shows color. */
 export interface Colors {
   readonly stdout: boolean;
@@ -126,20 +123,15 @@ interface Context extends ChildFunctions {
 /**
  * Whether `output` shows color by `styleText`'s rules: `FORCE_COLOR` decides when set, otherwise a
  * terminal of more than one bit per color does, its color depth already applying `NO_COLOR` and a
- * dumb `TERM`. `styleText` judges only a real stream, so it judges one that reports what `output`
- * does.
+ * dumb `TERM`.
  *
  * @param output - The stream the command prints to.
  * @returns Whether text styled for `output` keeps its escape codes.
  */
 function showsColor(output: Output): boolean {
-  const getColorDepth = output.getColorDepth?.bind(output);
-  const stream = Object.assign(
-    new Writable(),
-    { isTTY: output.isTTY === true },
-    getColorDepth === undefined ? {} : { getColorDepth },
-  );
-  return styleText("red", "x", { stream }) !== "x";
+  // The depth Node reads from the environment alone, whatever the stream is.
+  if (process.env["FORCE_COLOR"] !== undefined) return WriteStream.prototype.getColorDepth() > 1;
+  return output.isTTY === true && (output.getColorDepth?.() ?? TRUE_COLOR) > 1;
 }
 
 /**
@@ -167,7 +159,7 @@ function errorLine(message: string, color: boolean): string {
 
 /** A runtime lookup that keeps each entry it looks up, and how a child's line names its runtime. */
 interface RuntimeNames {
-  readonly findRuntime: typeof realFindRuntime;
+  readonly findRuntime: ChildFunctions["findRuntime"];
   /**
    * Names an entry so the lines of `chromium` and `chromium@160` tell apart.
    *
@@ -178,14 +170,6 @@ interface RuntimeNames {
    * @throws RangeError when the wrapped lookup found no runtime for `entry`.
    */
   readonly nameOf: (entry: RuntimeEntry) => string;
-  /**
-   * Finds the entry a runtime was looked up for.
-   *
-   * @param runtime - A runtime the wrapped lookup returned.
-   * @returns The entry the wrapped lookup returned it for.
-   * @throws RangeError when the wrapped lookup did not return `runtime`.
-   */
-  readonly entryOf: (runtime: FoundRuntime) => RuntimeEntry;
 }
 
 /**
@@ -195,41 +179,19 @@ interface RuntimeNames {
  * @param find - The runtime lookup to wrap.
  * @returns The wrapped lookup, and how a child's line names its runtime.
  */
-function runtimeNames(find: typeof realFindRuntime): RuntimeNames {
-  const looked: { readonly found: FoundRuntime; readonly ran: ResultRuntime }[] = [];
-  function findRuntime(
-    entry: RuntimeEntry,
-    options: LookupOptions & { readonly signal?: undefined },
-  ): Promise<FoundRuntime>;
-  function findRuntime(
-    entry: RuntimeEntry,
-    options: LookupOptions,
-  ): Promise<FoundRuntime | undefined>;
-  async function findRuntime(
-    entry: RuntimeEntry,
-    options: LookupOptions,
-  ): Promise<FoundRuntime | undefined> {
-    const found = await find(entry, options);
-    if (found !== undefined) {
-      looked.push({ found, ran: { name: found.runtime, version: found.version, entry } });
-    }
-    return found;
-  }
+function runtimeNames(find: ChildFunctions["findRuntime"]): RuntimeNames {
+  const ran: ResultRuntime[] = [];
   return {
-    findRuntime,
+    findRuntime: async (entry, options) => {
+      const found = await find(entry, options);
+      if (found !== undefined) ran.push({ name: found.runtime, version: found.version, entry });
+      return found;
+    },
     nameOf: (entry) => {
-      const ran = looked.map((each) => each.ran);
       const own = ran.find((each) => each.entry === entry);
       if (own === undefined) throw new RangeError(`no runtime was looked up for ${entry}`);
       if (!ran.some((other) => other.entry !== entry && other.name === own.name)) return own.name;
       return sharesVersion(own, ran) ? own.entry : `${own.name} ${own.version}`;
-    },
-    entryOf: (runtime) => {
-      const own = looked.find((each) => each.found === runtime);
-      if (own === undefined) {
-        throw new RangeError(`no entry was looked up for ${runtime.runtime} ${runtime.version}`);
-      }
-      return own.ran.entry;
     },
   };
 }
@@ -248,7 +210,7 @@ function announcing(context: Context, names: RuntimeNames): typeof realStartChil
       progress.starting(`listing ${shownPath(cwd, request.file)}`);
     } else {
       const verb = request.mode === "once" ? "running" : "measuring";
-      progress.starting(`${verb} ${request.id} on ${names.nameOf(names.entryOf(runtime))}`);
+      progress.starting(`${verb} ${request.id} on ${names.nameOf(runtime.entry)}`);
     }
     return startChild(runtime, request, options);
   };
@@ -310,7 +272,6 @@ async function measure(command: Command, context: Context): Promise<number> {
       ? undefined
       : { name: output, path: reportTarget(resolve(context.cwd, output), output) };
   const writes = file === undefined ? undefined : reportWrites(file.path, file.name);
-  let contested: ReadonlySet<string> = new Set();
   const report = await run({
     ...command.input,
     ...childInput(context),
@@ -319,22 +280,10 @@ async function measure(command: Command, context: Context): Promise<number> {
       progress.dropped(count);
     },
     ...writes,
-    onSelected: (head, contests) => {
-      contested = new Set(contests.flat().map(({ id }) => id));
-      writes?.onSelected?.(head, contests);
-    },
   });
   progress.stop();
   const tableTo = toStdout ? "stderr" : "stdout";
-  context[tableTo].write(
-    formatTable(report.results, report.contests, {
-      color: context.colors[tableTo],
-      contested,
-      cpu: report.host.cpu,
-      measure: report.options.measure,
-      runtimes: report.options.runtimes,
-    }),
-  );
+  context[tableTo].write(formatTable(report, context.colors[tableTo]));
   if (toStdout) stdout.write(reportText(report));
   let written = true;
   if (file !== undefined) {
@@ -617,8 +566,8 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
       });
     } finally {
       for (const [signal, listener] of listeners) signals.off(signal, listener);
-      // Even on a crash: a write still in flight may yet fail, and its error needs the listener.
-      await stdout.close();
+      // Even on a crash: a write still in flight may yet fail.
+      await stdout.drained();
     }
     const failure = stdout.failure();
     if (failure !== undefined && !closedPipe(failure)) {
@@ -626,9 +575,8 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
       stderr.output.write(errorLine(`cannot write to stdout: ${named}`, colors.stderr));
     }
   } finally {
-    // Closed last: the line naming stdout's failure is stderr's last write. Still listened to, as
-    // the caller writes a crash report to stderr when this throws.
-    await stderr.close(true);
+    // Last, as the line naming stdout's failure is stderr's last write.
+    await stderr.drained();
   }
   return stoppedCode(stop, code);
 }

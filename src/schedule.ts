@@ -5,7 +5,7 @@
 import type { ChildError, ChildRequest } from "./child-protocol.js";
 import type { FoundRuntime, Outcome, StartOptions } from "./children.js";
 import { fewestRepetitions } from "./judge.js";
-import type { Runtime, RuntimeEntry } from "./measure/runtime.js";
+import type { Runtime } from "./measure/runtime.js";
 import { type OptionsInput, resolveOptions, type ResolvedOptions } from "./options.js";
 import { type ChildFunctions, type SelectedCase, selectCases, startOptions } from "./select.js";
 import { pairsOf, valueAt } from "./utils.js";
@@ -38,13 +38,11 @@ export interface OnceInput extends OptionsInput, ChildFunctions {
 type Finished<M extends ChildRequest["mode"]> = Exclude<Outcome<M>, { status: "stopped" }>;
 
 /**
- * One child's outcome, with its case, its group, its runtime and the entry of `runtimes` it ran
- * for, and when it ran within its group: its repetition and its order in it, both from 1 in a
- * contest and `null` for a plain case.
+ * One child's outcome, with its case, its group and its runtime, and when it ran within its group:
+ * its repetition and its order in it, both from 1 in a contest and `null` for a plain case.
  */
 interface Step<M extends ChildRequest["mode"]> {
   readonly runtime: FoundRuntime;
-  readonly entry: RuntimeEntry;
   readonly selected: SelectedCase;
   readonly group: readonly SelectedCase[];
   readonly outcome: Finished<M>;
@@ -70,19 +68,8 @@ export interface StartHandlers<M extends ChildRequest["mode"]> {
   readonly finished: (step: Step<M>) => void;
   /** Receives the number of planned children a failed case will no longer start, when there are some. */
   readonly dropped?: ((count: number) => void) | undefined;
-  /**
-   * Called when a group's last repetition ended on a runtime, with the entry of `runtimes` it ran
-   * for, before the next child starts.
-   */
-  readonly ended?:
-    | ((runtime: FoundRuntime, entry: RuntimeEntry, group: readonly SelectedCase[]) => void)
-    | undefined;
-}
-
-/** A runtime children start on, with the entry of `runtimes` its lookup found it for. */
-interface RuntimeForEntry {
-  readonly found: FoundRuntime;
-  readonly entry: RuntimeEntry;
+  /** Called when a group's last repetition ended on a runtime, before the next child starts. */
+  readonly ended?: ((runtime: FoundRuntime, group: readonly SelectedCase[]) => void) | undefined;
 }
 
 /**
@@ -210,7 +197,7 @@ interface Repetition {
  * Starts one child per case of a repetition, back to back, in its order.
  *
  * @param start - What starting a child takes.
- * @param runtime - The runtime the children run on, with its entry.
+ * @param runtime - The runtime the children run on.
  * @param repetition - The repetition to start.
  * @returns The cases whose child failed, or `undefined` when the stop signal ended the repetition.
  * @throws {@link Error} What `finished`, `dropped` or `onDebugFailure` throws, or what starting a
@@ -218,7 +205,7 @@ interface Repetition {
  */
 async function startRepetition<R extends ChildRequest>(
   start: GroupStart<R>,
-  { found, entry }: RuntimeForEntry,
+  runtime: FoundRuntime,
   repetition: Repetition,
 ): Promise<SelectedCase[] | undefined> {
   const { options, request, handlers, startChild, childOptions, onDebugFailure } = start;
@@ -229,11 +216,10 @@ async function startRepetition<R extends ChildRequest>(
   for (const [index, selected] of repetition.order.entries()) {
     if (childOptions.signal?.aborted === true) return undefined;
     const asked = request(options, selected, inRepetition);
-    const outcome = await startChild(found, asked, childOptions);
+    const outcome = await startChild(runtime, asked, childOptions);
     if (outcome.status === "stopped") return undefined;
     handlers.finished({
-      runtime: found,
-      entry,
+      runtime,
       selected,
       group,
       outcome,
@@ -254,7 +240,7 @@ async function startRepetition<R extends ChildRequest>(
  * later repetition.
  *
  * @param start - What starting a child takes.
- * @param target - The runtime the children run on, with its entry.
+ * @param runtime - The runtime the children run on.
  * @param group - The group's cases, in selection order.
  * @returns Whether the stop signal ended the group: before a child, or by stopping the running one.
  * @throws {@link Error} What `finished`, `dropped` or `onDebugFailure` throws, or what starting a
@@ -262,7 +248,7 @@ async function startRepetition<R extends ChildRequest>(
  */
 async function startGroup<R extends ChildRequest>(
   start: GroupStart<R>,
-  target: RuntimeForEntry,
+  runtime: FoundRuntime,
   group: readonly SelectedCase[],
 ): Promise<boolean> {
   const count = repetitionsOf(group.length, start.options);
@@ -270,7 +256,7 @@ async function startGroup<R extends ChildRequest>(
   for (let number = 1; number <= count; number += 1) {
     const order = isContest(group) ? shuffled(running, start.random) : running;
     const repetition = { group, order, number, remaining: count - number };
-    const failed = await startRepetition(start, target, repetition);
+    const failed = await startRepetition(start, runtime, repetition);
     if (failed === undefined) return true;
     running = running.filter((selected) => !failed.includes(selected));
   }
@@ -308,10 +294,9 @@ export async function startEach<R extends ChildRequest>(
   const options = await resolveOptions(input, signal);
   const selection = await selectCases({ ...input, options, files: input.files ?? [] });
   if (selection.status === "stopped") return { options, interrupted: true };
-  // The selection finds one runtime per entry of `options.runtimes`, in its order.
-  const runtimes = selection.runtimes
-    .map((found, index) => ({ found, entry: valueAt(options.runtimes, index) }))
-    .filter(({ found }) => handlers.startsOn?.(options, found.runtime) ?? true);
+  const runtimes = selection.runtimes.filter(
+    ({ runtime }) => handlers.startsOn?.(options, runtime) ?? true,
+  );
   const groups =
     seed === undefined ? selection.cases.map((selected) => [selected]) : groupsOf(selection.cases);
   const childrenPerRuntime = groups.reduce(
@@ -330,10 +315,10 @@ export async function startEach<R extends ChildRequest>(
     random: seeded(seed ?? 0),
     onDebugFailure: input.onDebugFailure,
   };
-  for (const target of runtimes) {
+  for (const runtime of runtimes) {
     for (const group of groups) {
-      if (await startGroup(start, target, group)) return { options, interrupted: true };
-      handlers.ended?.(target.found, target.entry, group);
+      if (await startGroup(start, runtime, group)) return { options, interrupted: true };
+      handlers.ended?.(runtime, group);
     }
   }
   return { options, interrupted: false };

@@ -9,25 +9,22 @@ import type {
   MeasureRequest,
   OnceRequest,
 } from "../src/child-protocol.js";
-import type {
-  findRuntime,
-  FoundRuntime,
-  Outcome,
-  StartOptions,
-  startChild,
-} from "../src/children.js";
+import type { FoundRuntime, Outcome, StartOptions, startChild } from "../src/children.js";
 import type { Statistics } from "../src/measure/measure.js";
 import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
 import type { Result } from "../src/report.js";
+import type { ChildFunctions } from "../src/select.js";
 
 export type StartChild = typeof startChild;
-export type FindRuntime = typeof findRuntime;
+export type FindRuntime = ChildFunctions["findRuntime"];
 export type Runtime = FoundRuntime["runtime"];
 export type Asked = MeasureRequest | OnceRequest;
 
-/** The runtime the fake lookup finds for `runtime`. */
-export function found(runtime: Runtime): FoundRuntime {
+/** The runtime the fake lookup finds for the entry `entry`. */
+export function found(entry: RuntimeEntry): FoundRuntime {
+  const runtime = entryRuntime(entry);
   return {
+    entry,
     runtime,
     executable: `/bin/${runtime}`,
     version: runtime === "node" ? "24.1.0" : "1.3.2",
@@ -40,7 +37,7 @@ export function runtimeOf(runtime: Runtime): Result["runtime"] {
 }
 
 /** A runtime lookup that finds every runtime entry's runtime, as {@link found} describes it. */
-export const findAny: FindRuntime = async (entry) => found(entryRuntime(entry));
+export const findAny: FindRuntime = async (entry) => found(entry);
 
 /** The version {@link findChromiumBuilds} finds for a Chromium entry: its milestone, or 1 for plain chromium. */
 export function chromiumVersionOf(entry: RuntimeEntry): string {
@@ -52,8 +49,8 @@ export function chromiumVersionOf(entry: RuntimeEntry): string {
 export const findChromiumBuilds: FindRuntime = async (entry) => {
   const runtime = entryRuntime(entry);
   return runtime === "chromium"
-    ? { runtime, executable: `/bin/${entry}`, version: chromiumVersionOf(entry) }
-    : found(runtime);
+    ? { entry, runtime, executable: `/bin/${entry}`, version: chromiumVersionOf(entry) }
+    : found(entry);
 };
 
 /** A measuring child's result that timed its case and read no heap bytes. */

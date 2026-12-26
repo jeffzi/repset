@@ -19,7 +19,6 @@ import {
   type ResultByMode,
 } from "./child-result.js";
 import {
-  entryMilestone,
   entryRuntime,
   type ProcessRuntime,
   type Runtime,
@@ -43,6 +42,8 @@ const CLOSE_GRACE_MS = 250;
 
 /** A runtime children can start on: the executable to spawn and the version it reports. */
 export interface FoundRuntime {
+  /** The entry of `runtimes` it was looked up for. */
+  readonly entry: RuntimeEntry;
   readonly runtime: Runtime;
   /**
    * The executable to spawn; for Chromium, `chromium-headless-shell` for the build Playwright
@@ -133,17 +134,19 @@ export async function findRuntime(
   const runtime = entryRuntime(entry);
   // Checked before PATH: a `chromium` executable found there is never the build repset launches.
   if (runtime === "chromium") {
-    return (await import("./chromium/browser.js")).findChromium(entryMilestone(entry), options);
+    return (await import("./chromium/browser.js")).findChromium(entry, options);
   }
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
     if (version === undefined) throw new Error(`process.versions holds no ${runtime} version`);
-    return checkedRuntime({ runtime, executable: process.execPath, version });
+    return checkedRuntime({ entry, runtime, executable: process.execPath, version });
   }
   const executable = onPath(runtime);
   if (executable === undefined) throw new ConfigError(`no ${runtime} executable on PATH`);
   const version = await probeVersion(executable, options);
-  return version === undefined ? undefined : checkedRuntime({ runtime, executable, version });
+  return version === undefined
+    ? undefined
+    : checkedRuntime({ entry, runtime, executable, version });
 }
 
 /**

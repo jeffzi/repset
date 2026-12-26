@@ -8,6 +8,7 @@ import { expect, vi } from "vitest";
 
 import type { StrictOmit } from "../src/cli/command-line.js";
 import { main } from "../src/cli/command.js";
+import { formatTable } from "../src/cli/table.js";
 import type { Report } from "../src/report.js";
 import {
   failedOutcome,
@@ -18,7 +19,6 @@ import {
   type StartChild,
 } from "./fake-children.js";
 import { parseReport, reportAt } from "./report-file.js";
-import { tableLines } from "./report-results.js";
 import { temporaryProject } from "./temporary-dir.js";
 import { escapedPattern } from "./words-in-order.js";
 
@@ -209,13 +209,9 @@ export async function runWithReport(
   return { ...ended, report: reportAt(join(dir, REPORT_FILE)) };
 }
 
-/** The table the command prints for `report` when no case is contested, colored or plain. */
+/** The table the command prints for `report`, colored or plain. */
 export function tableOf(report: Report, color: boolean): string {
-  return tableLines(report.results, report.contests, {
-    color,
-    cpu: report.host.cpu,
-    runtimes: report.options.runtimes,
-  }).join("\n");
+  return formatTable(report, color);
 }
 
 /** Runs the two workspace files with `--output -`, returning what ended and the report stdout holds. */

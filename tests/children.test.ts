@@ -166,6 +166,7 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
             const found = await findRuntime("bun", LOOKUP);
 
             expect(found).toStrictEqual({
+              entry: "bun",
               runtime: "bun",
               executable: bun,
               version: process.versions.node,
@@ -318,7 +319,12 @@ describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
         const found = await findRuntime("bun", LOOKUP);
 
-        expect(found).toStrictEqual({ runtime: "bun", executable, version: OLDEST_BUN });
+        expect(found).toStrictEqual({
+          entry: "bun",
+          runtime: "bun",
+          executable,
+          version: OLDEST_BUN,
+        });
       });
     });
 

@@ -304,16 +304,8 @@ function checkedNames<T extends string>(
   return checked;
 }
 
-/** Checks one entry of an option that accepts only the names in `accepted`. */
-function oneOf<T extends string>(option: string, accepted: readonly T[]): (entry: unknown) => T {
-  return (entry) => {
-    const name = accepted.find((known) => known === entry);
-    if (name === undefined) {
-      throw invalid(option, `an array of ${quotedList(accepted, "and")}`, entry);
-    }
-    return name;
-  };
-}
+/** What a list of runtime entries may hold, as the errors that refuse one name it. */
+export const RUNTIME_ENTRIES = `${quotedList(RUNTIMES, "and")} or "chromium@<milestone>"`;
 
 /**
  * Reads one runtime entry: a runtime's name, or `chromium@<milestone>`.
@@ -355,11 +347,7 @@ export function runtimeEntry(option: string, entry: unknown): RuntimeEntry | und
 function checkedRuntime(entry: unknown): RuntimeEntry {
   const checked = runtimeEntry("runtimes", entry);
   if (checked === undefined) {
-    throw invalid(
-      "runtimes",
-      `an array of ${quotedList(RUNTIMES, "and")} or "chromium@<milestone>"`,
-      entry,
-    );
+    throw invalid("runtimes", `an array of ${RUNTIME_ENTRIES}`, entry);
   }
   return checked;
 }
@@ -433,7 +421,13 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
     timeout: given(values.timeout, checkedTimeout),
     nodeImport: given(values.nodeImport, (value) => checkedString("nodeImport", value)),
     measure: given(values.measure, (value) =>
-      checkedNames("measure", "measure", value, oneOf("measure", MEASURES)),
+      checkedNames("measure", "measure", value, (entry) => {
+        const name = MEASURES.find((known) => known === entry);
+        if (name === undefined) {
+          throw invalid("measure", `an array of ${quotedList(MEASURES, "and")}`, entry);
+        }
+        return name;
+      }),
     ),
   };
 }

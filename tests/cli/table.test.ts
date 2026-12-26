@@ -153,11 +153,6 @@ function notePattern(
   return new RegExp(`^${keys.join("")}(?!.*${name}/)${advice}.*\\S`, "u");
 }
 
-/** The lines of the table of `results` with no finished contest, `contested` scheduled in a contest. */
-function contestedTableLines(results: readonly Result[], contested: readonly string[]): string[] {
-  return tableLines(results, [], { contested: new Set(contested) });
-}
-
 /** The footer of `lines`: its lines after the last blank line before the closing one. */
 function footerLines(lines: readonly string[]): string[] {
   return lines.slice(lines.lastIndexOf("", -2) + 1, -1);
@@ -487,7 +482,7 @@ describe("formatTable", () => {
         failedContender("concat", "loop", []),
       ];
 
-      const lines = contestedTableLines(results, ["concat/join", "concat/loop", "parse/regex"]);
+      const lines = tableLines(results);
 
       const concat = lines.findIndex((line) => /^concat(?:\s|$)/u.test(line));
       const parse = lines.findIndex((line) => /^parse(?:\s|$)/u.test(line));

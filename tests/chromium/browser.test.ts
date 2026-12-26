@@ -225,6 +225,7 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const found = await findRuntime(TEST_CHROMIUM, { timeout: MAX_TIMEOUT });
 
       expect(found).toStrictEqual({
+        entry: TEST_CHROMIUM,
         runtime: "chromium",
         executable: expect.any(String),
         version: TEST_VERSION,

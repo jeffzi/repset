@@ -14,7 +14,6 @@ import {
   entryRuntime,
   HEAP_READING_RUNTIMES,
   hasHeapReading,
-  type Runtime,
   type RuntimeEntry,
 } from "./measure/runtime.js";
 import { type ByteMeasure, ConfigError, type Measure, type ResolvedOptions } from "./options.js";
@@ -55,13 +54,10 @@ export interface RunInput extends OnceInput {
    */
   readonly onDropped?: ((count: number) => void) | undefined;
   /**
-   * Receives the report with no result once listing has passed, with the cases of each contest
-   * that formed, scheduled the same on every runtime, before the first measuring child starts; what
-   * it throws ends the run with no measuring child started.
+   * Receives the report with no result once listing has passed, before the first measuring child
+   * starts; what it throws ends the run with no measuring child started.
    */
-  readonly onSelected?:
-    | ((report: Report, contests: readonly (readonly SelectedCase[])[]) => void)
-    | undefined;
+  readonly onSelected?: ((report: Report) => void) | undefined;
   /** Lists the host's logical CPUs; `os.cpus` by default. */
   readonly cpus?: (() => readonly { readonly model: string }[]) | undefined;
   /** The calls per sample every measuring child times its case at; absent means each calibrates one. */
@@ -72,10 +68,9 @@ export interface RunInput extends OnceInput {
   readonly drawSeed?: (() => number) | undefined;
 }
 
-/** What every once result holds: the case, and the runtime and entry of `runtimes` it ran for. */
+/** What every once result holds: the case, and the entry of `runtimes` it ran for. */
 interface OnceRan {
   readonly id: string;
-  readonly runtime: Runtime;
   readonly entry: RuntimeEntry;
 }
 
@@ -130,9 +125,9 @@ function resultBase(selected: SelectedCase, runtime: ResultRuntime): ResultBase 
   };
 }
 
-/** The runtime the report records for children that ran on `runtime` for the entry `entry`. */
-function resultRuntime(runtime: FoundRuntime, entry: RuntimeEntry): ResultRuntime {
-  return { name: runtime.runtime, version: runtime.version, entry };
+/** The runtime the report records for children that ran on `found`. */
+function resultRuntime({ runtime, version, entry }: FoundRuntime): ResultRuntime {
+  return { name: runtime, version, entry };
 }
 
 // ---------------------------------------------------------------------------
@@ -268,7 +263,7 @@ function resultHandlers(
   const ran = new Map<SelectedCase, CaseMeasurement[]>();
   const failed = new Map<SelectedCase, FailedResult>();
   return {
-    finished: ({ runtime, entry, selected, group, outcome, repetition, orderInRepetition }) => {
+    finished: ({ runtime, selected, group, outcome, repetition, orderInRepetition }) => {
       const measurements = ran.get(selected) ?? [];
       if (outcome.status === "ok") {
         const { time: measured, memory, retained } = outcome.result;
@@ -283,7 +278,7 @@ function resultHandlers(
       const { phase, message, stack, teardownError } = outcome.error;
       const result = failedResult(
         selected,
-        resultRuntime(runtime, entry),
+        resultRuntime(runtime),
         { phase, message, stack, teardownError, output: outcome.output },
         [
           ...measurements,
@@ -300,8 +295,8 @@ function resultHandlers(
       }
       emit(result);
     },
-    ended: (runtime, entry, group) => {
-      const ranOn = resultRuntime(runtime, entry);
+    ended: (runtime, group) => {
+      const ranOn = resultRuntime(runtime);
       const finished = group.flatMap((selected) => {
         const [first, ...rest] = ran.get(selected) ?? [];
         ran.delete(selected);
@@ -495,7 +490,7 @@ export async function run(input: RunInput): Promise<Report> {
         requireReading(resolved);
         contested = formed.length > 0;
         debug = resolved.debug;
-        input.onSelected?.(reportOf(resolved, false), formed);
+        input.onSelected?.(reportOf(resolved, false));
         input.onPlanned?.(total);
       },
       dropped: input.onDropped,
@@ -534,8 +529,8 @@ export async function runOnce(input: OnceInput): Promise<OnceRun> {
     (_options, selected) => ({ mode: "once", file: selected.path, id: selected.id }),
     {
       passed: (_options, total) => input.onPlanned?.(total),
-      finished: ({ runtime, entry, selected, outcome }) => {
-        const ran: OnceRan = { id: selected.id, runtime: runtime.runtime, entry };
+      finished: ({ runtime: { entry }, selected, outcome }) => {
+        const ran: OnceRan = { id: selected.id, entry };
         if (outcome.status === "ok") {
           results.push({ ...ran, status: "ok" });
         } else {

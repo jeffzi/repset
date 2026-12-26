@@ -32,8 +32,8 @@ import {
   contender,
   failedOutcome,
   failsLoopInRepetitionTwo,
+  findAny,
   findChromiumBuilds,
-  found,
   listingStarter,
   measuredOutcome,
   ranOnce,
@@ -362,7 +362,7 @@ describe("main", () => {
       const { stdout } = await command(
         workspace(),
         ["--once", "--runtime", CHROMIUM_TWICE, ...FILES],
-        { findRuntime: async () => found("chromium") },
+        { findRuntime: findAny },
       );
 
       const namesEntry = linesOf(stdout).map((line) => line.includes(OLDEST_CHROMIUM));

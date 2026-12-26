@@ -55,6 +55,7 @@ const SHARED_VERSION = "160.0.8195.19";
 
 /** A runtime lookup that finds every Chromium entry at {@link SHARED_VERSION}. */
 const findOneBuild: FindRuntime = async (entry) => ({
+  entry,
   runtime: "chromium",
   executable: `/bin/${entry}`,
   version: SHARED_VERSION,
@@ -637,20 +638,18 @@ describe("runOnce", () => {
       results: [
         {
           id: "zeta.bench.ts",
-          runtime: "bun",
           entry: "bun",
           status: "failed",
           error: { phase: "fn", message: "bun zeta.bench.ts once", teardownError: MELON },
         },
-        { id: "a.bench.ts", runtime: "bun", entry: "bun", status: "ok" },
+        { id: "a.bench.ts", entry: "bun", status: "ok" },
         {
           id: "zeta.bench.ts",
-          runtime: "node",
           entry: "node",
           status: "failed",
           error: { phase: "fn", message: "node zeta.bench.ts once", teardownError: null },
         },
-        { id: "a.bench.ts", runtime: "node", entry: "node", status: "ok" },
+        { id: "a.bench.ts", entry: "node", status: "ok" },
       ],
     });
   });
@@ -676,7 +675,7 @@ describe("runOnce", () => {
     it("runs each case once on runtimes with no heap reading", async () => {
       const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
 
-      expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
+      expect(outcome.results.map((result) => [result.entry, result.status])).toStrictEqual([
         ["bun", "ok"],
       ]);
     });

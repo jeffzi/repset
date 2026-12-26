@@ -25,14 +25,6 @@ export interface WatchedOutput extends Output {
    * @returns Whatever the stream returns; the command ignores it.
    */
   on(event: "error", listener: (error: Error) => void): unknown;
-  /**
-   * Stops listening for the error a failed write reports.
-   *
-   * @param event - The `error` event.
-   * @param listener - The listener {@link WatchedOutput.on} added.
-   * @returns Whatever the stream returns; the command ignores it.
-   */
-  off(event: "error", listener: (error: Error) => void): unknown;
 }
 
 /** A stream as the command writes to it, and what it learned of the stream's failure. */
@@ -45,19 +37,17 @@ export interface GuardedOutput {
   /** The first error a write to the stream failed with, or `undefined` when none failed. */
   failure(): Error | undefined;
   /**
-   * Waits for every write made so far, then stops listening for the stream's errors unless one
-   * arrived or `keepListening` is set.
+   * Waits for every write made so far.
    *
-   * @param keepListening - Whether to keep taking the stream's errors, for a stream its caller
-   *   still writes to.
    * @returns Once every write made so far is done.
    */
-  close(keepListening?: boolean): Promise<void>;
+  drained(): Promise<void>;
 }
 
 /**
  * Watches `stream` for a failed write, which Node reports after the write returns: to the
- * write's callback, then as an `error` event.
+ * write's callback, then as an `error` event. It never stops listening: that event can come after
+ * the last write's callback, and an error event with no listener crashes the process.
  *
  * @param stream - A stream the command prints to.
  * @param onFailure - Called once, with the first error a write failed with.
@@ -96,11 +86,6 @@ export function guardOutput(
       },
     },
     failure: () => failure,
-    close: async (keepListening = false) => {
-      await pending;
-      // A failed stream emits its error after the write's callback ran, so the listener stays to
-      // take it: an error event with no listener crashes the process.
-      if (failure === undefined && !keepListening) stream.off("error", fail);
-    },
+    drained: async () => pending,
   };
 }

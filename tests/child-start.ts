@@ -19,6 +19,7 @@ import { temporaryDir } from "./temporary-dir.js";
 export const LOOKUP = { timeout: KILL_AFTER_MS } as const;
 
 export const NODE: FoundRuntime = {
+  entry: "node",
   runtime: "node",
   executable: process.execPath,
   version: process.versions.node,

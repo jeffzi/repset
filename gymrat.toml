@@ -1,7 +1,7 @@
 # The timing gate: `task timing-gate -- <base> <head>` compares two revisions' timings of the gate's
 # bodies, each timed with its own build. The bench command runs inside each revision's checkout and
 # times the head checkout's copy of the bodies, which `TIMING_GATE_HEAD_CHECKOUT` names.
-bench = 'mise exec -- node --import tsx "$TIMING_GATE_HEAD_CHECKOUT/scripts/timing-gate/run.ts"'
+bench = 'mise exec -- node --import tsx "$TIMING_GATE_HEAD_CHECKOUT/scripts/timing-gate-run.ts"'
 # The gate sets `TIMING_GATE_CHROMIUM` to `chromium@<milestone>`, the newest build both revisions
 # list, or to empty when it leaves Chromium out; each revision installs that build from its own list.
 prepare = 'mise exec -- npm ci && mise exec -- task build && if [ -n "$TIMING_GATE_CHROMIUM" ]; then mise exec -- task browser -- "${TIMING_GATE_CHROMIUM#chromium@}"; fi'

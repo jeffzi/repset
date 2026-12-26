@@ -79,7 +79,7 @@ CI runs the three timing tasks in the required `Timing checks` job. The `Timing 
 `.github/workflows/ci.yml` says which base each event compares against. `task check` runs none of
 them.
 
-The head checkout's `scripts/timing-gate/run.ts` drives both revisions' builds, so the base build's
+The head checkout's `scripts/timing-gate-run.ts` drives both revisions' builds, so the base build's
 report gets the head's `isReport`, which reads the `schema` number and the `results` and `contests`
 arrays, and the base build gets the head's flag names and name for `REPSET_CALLS_PER_SAMPLE`. A pull
 request that raises `schema`, renames `results` or `contests`, or renames a flag the gate passes to

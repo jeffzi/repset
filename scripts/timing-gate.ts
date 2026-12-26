@@ -2,10 +2,10 @@
  * The timing gate: compares the base revision's timings with the head's through gymrat, and fails
  * only on a regression a second compare confirms.
  *
- *   node --import tsx scripts/timing-gate/gate.ts <base> <head>
+ *   node --import tsx scripts/timing-gate.ts <base> <head>
  *
  * The head checkout is the checkout this file belongs to: the gate runs from the pull request's
- * checkout, two directories above `scripts/timing-gate/`. gymrat runs there, so it reads that
+ * checkout, whose `scripts/` holds it. gymrat runs there, so it reads that
  * checkout's `gymrat.toml`, and its bench command finds the head's bodies through
  * `TIMING_GATE_HEAD_CHECKOUT`.
  *
@@ -40,11 +40,17 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { isRecord, property, thrownMessage } from "../../src/utils.js";
-import { CHROMIUM_LIST, type ChromiumVersion, parsedChromiumList } from "../chromium-versions.js";
-import { type CommandRun, howRunEnded, throwSpawnError } from "../command-run.js";
-import { signedNumber } from "../percent.js";
-import { CHROMIUM_VAR, type ChildRun, HEAD_CHECKOUT_VAR, spawnChild } from "./run.js";
+import { isRecord, property, thrownMessage } from "../src/utils.js";
+import { CHROMIUM_LIST, type ChromiumVersion, parsedChromiumList } from "./chromium-versions.js";
+import {
+  type ChildRun,
+  type CommandRun,
+  howRunEnded,
+  spawnChild,
+  throwSpawnError,
+} from "./command-run.js";
+import { signedNumber } from "./percent.js";
+import { CHROMIUM_VAR, HEAD_CHECKOUT_VAR } from "./timing-gate-run.js";
 
 /** Runs gymrat with `args`, adding `env`'s variables to the environment it inherits. */
 export type RunGymrat = (
@@ -304,7 +310,7 @@ export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
   try {
     for (const file of KEPT_FILES) input.remove(file);
     if (base === undefined || head === undefined || rest.length > 0) {
-      input.print("usage: gate.ts <base> <head>");
+      input.print("usage: timing-gate.ts <base> <head>");
       return NO_VERDICT;
     }
     const chromium = gateChromium(bareRevision(base), bareRevision(head), input);
@@ -407,7 +413,7 @@ export function documentRemover(outputDir: string | undefined): (file: string) =
 
 if (import.meta.main) {
   const outputDir = process.env[OUTPUT_DIR_VAR];
-  const headCheckout = join(import.meta.dirname, "..", "..");
+  const headCheckout = join(import.meta.dirname, "..");
   process.exitCode = runGate(process.argv.slice(2), {
     // cwd: gymrat reads the head checkout's `gymrat.toml` from its working directory.
     runGymrat: (args, env) =>

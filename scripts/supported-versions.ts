@@ -23,10 +23,9 @@ import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.j
 import { isCount, isRecord, property } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
 import { CHROMIUM_LIST, parsedChromiumList } from "./chromium-versions.js";
-import { howRunEnded } from "./command-run.js";
+import { howRunEnded, spawnChild } from "./command-run.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
 import { parsedJson } from "./read-report.js";
-import { spawnChild } from "./timing-gate/run.js";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
 const ISSUE_TITLE = "repset needs a change for a Node or Bun version";

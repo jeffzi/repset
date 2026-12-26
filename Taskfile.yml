@@ -184,7 +184,7 @@ tasks:
     cmds:
       # Do not add a browser install step here: `prepare` in `gymrat.toml` installs the build per
       # revision.
-      - "{{.MISE}} node --import tsx scripts/timing-gate/gate.ts {{.CLI_ARGS}}"
+      - "{{.MISE}} node --import tsx scripts/timing-gate.ts {{.CLI_ARGS}}"
 
   check-package:
     desc:

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { runFailure, throwSpawnError } from "../../scripts/command-run.js";
+import { runFailure, spawnChild, throwSpawnError } from "../../scripts/command-run.js";
 import { errorOf } from "../error-of.js";
+import { ROOT } from "../fixture-path.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 describe("throwSpawnError", () => {
@@ -78,6 +79,17 @@ describe("runFailure", () => {
       const reason = runFailure("repset", { status: null, signal: "SIGKILL" });
 
       expect(reason).toMatch(wordsInOrder("repset", "SIGKILL"));
+    });
+  });
+});
+
+describe("spawnChild", () => {
+  describe("when the command does not exist", () => {
+    it("throws naming the subject and the command", () => {
+      const start = (): unknown =>
+        spawnChild("the first compare", "missing-command", [], { cwd: ROOT, env: process.env });
+
+      expect(start).toThrow(wordsInOrder("the first compare", "missing-command"));
     });
   });
 });

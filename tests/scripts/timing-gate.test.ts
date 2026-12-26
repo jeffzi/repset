@@ -3,16 +3,17 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { ChildRun } from "../../scripts/command-run.js";
 import type { CountMode } from "../../scripts/timing-checks/accuracy-bodies.js";
+import { CHROMIUM_VAR, gateReport, HEAD_CHECKOUT_VAR } from "../../scripts/timing-gate-run.js";
+import type { GateRun, RunRepset } from "../../scripts/timing-gate-run.js";
 import {
   documentRemover,
   documentSaver,
   revisionFileReader,
   runGate,
-} from "../../scripts/timing-gate/gate.js";
-import type { ReadRevisionFile, RunGymrat } from "../../scripts/timing-gate/gate.js";
-import { CHROMIUM_VAR, gateReport, HEAD_CHECKOUT_VAR } from "../../scripts/timing-gate/run.js";
-import type { ChildRun, GateRun, RunRepset } from "../../scripts/timing-gate/run.js";
+} from "../../scripts/timing-gate.js";
+import type { ReadRevisionFile, RunGymrat } from "../../scripts/timing-gate.js";
 import type { Report, Result } from "../../src/report.js";
 import { chromiumListJson } from "../chromium-versions.js";
 import { git } from "../design-series.js";
@@ -87,7 +88,7 @@ function reportsAllBut(countMode: CountMode, run: ChildRun): RunRepset {
 /** A head checkout holding the gate's bench file and the bodies it imports, each one comment line. */
 function headCheckout(): string {
   return temporaryProject("timing-gate-head-", {
-    "scripts/timing-gate/gate.bench.ts": "// banana gate\n",
+    "scripts/timing-gate.bench.ts": "// banana gate\n",
     "scripts/timing-checks/accuracy-bodies.ts": "// banana bodies\n",
   });
 }
@@ -169,7 +170,7 @@ describe("gateReport", () => {
     });
   });
 
-  describe("when the working directory has no scripts/timing-gate/", () => {
+  describe("when the working directory has no scripts/timing-gate.bench.ts", () => {
     it("runs each count mode on a copy of the head's bench file and bodies inside the working directory", () => {
       const cwd = temporaryDir("timing-gate-base-");
       const seen: unknown[] = [];
@@ -179,7 +180,7 @@ describe("gateReport", () => {
           inside: !isAbsolute(placed) && !placed.startsWith(".."),
           bench: readFileSync(benchFile, "utf8"),
           bodies: readFileSync(
-            join(dirname(benchFile), "../timing-checks/accuracy-bodies.ts"),
+            join(dirname(benchFile), "timing-checks/accuracy-bodies.ts"),
             "utf8",
           ),
         });
@@ -236,7 +237,7 @@ describe("gateReport", () => {
 });
 
 /** The bench command, as the gate runs it inside a revision's checkout. */
-const RUN_SCRIPT = join(ROOT, "scripts/timing-gate/run.ts");
+const RUN_SCRIPT = join(ROOT, "scripts/timing-gate-run.ts");
 
 /** How long the bench command may time every scenario on both runtimes. */
 const BENCH_TIMEOUT_MS = 300_000;

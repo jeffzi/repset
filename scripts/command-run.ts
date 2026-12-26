@@ -3,7 +3,7 @@
  * running a child without blocking the event loop, which the scripts share for every command they
  * run, such as git, oxfmt and repset.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 
 import { howItEnded } from "../src/child-result.js";
 import { property } from "../src/utils.js";
@@ -19,9 +19,13 @@ export interface SpawnEnd extends RunEnd {
   readonly error?: Error | undefined;
 }
 
-/** How a command ended and what it printed to each stream. */
-export interface CommandRun extends RunEnd {
+/** How one child process ended and what it printed on stdout. */
+export interface ChildRun extends RunEnd {
   readonly stdout: string;
+}
+
+/** How a command ended and what it printed to each stream. */
+export interface CommandRun extends ChildRun {
   readonly stderr: string;
 }
 
@@ -79,6 +83,33 @@ export function runFailure(subject: string, end: SpawnEnd): string {
   if (error === undefined) return howRunEnded(subject, end);
   if (overflowed(error)) return `${overflow(subject)}: ${error.message}`;
   return cannotStart(subject, error).message;
+}
+
+/**
+ * Runs `command` in `cwd` with `args`, its stderr going to this process's.
+ *
+ * @param subject - What runs, as a sentence's subject, which the error for a command that cannot
+ *   start names.
+ * @param command - The executable to run.
+ * @param args - The executable's arguments.
+ * @param options - The working directory, and the complete environment the command runs with.
+ * @returns How the run ended and what it printed on stdout.
+ * @throws Error naming `subject` when the command cannot start or prints more than its output
+ *   buffer holds.
+ */
+export function spawnChild(
+  subject: string,
+  command: string,
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+): ChildRun {
+  const run = spawnSync(command, args, {
+    ...options,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  throwSpawnError(subject, run.error);
+  return run;
 }
 
 /**

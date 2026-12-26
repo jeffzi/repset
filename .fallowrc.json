@@ -3,7 +3,6 @@
   "entry": ["src/child.ts", "src/page.ts"],
   "supportEntry": [
     "scripts/*.ts",
-    "scripts/timing-gate/*.ts",
     "scripts/design/contests/*.ts",
     "scripts/design/timing/*.ts",
     "scripts/design/memory/*.ts",
@@ -17,7 +16,7 @@
     "zones": [
       {
         "name": "timing-gate",
-        "patterns": ["scripts/timing-gate/**"]
+        "patterns": ["scripts/timing-gate*.ts"]
       },
       {
         "name": "supported-versions",
@@ -67,7 +66,7 @@
     "rules": [
       {
         "from": "supported-versions",
-        "allow": ["timing-gate", "design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
       },
       {
         "from": "prepare-design-reports",

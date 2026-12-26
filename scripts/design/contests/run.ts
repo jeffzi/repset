@@ -12,8 +12,8 @@
  * name, and the one-minute load at the start. `<name>` is the bench file's name without
  * `.bench.ts`; `NN` counts from 01. Every run gets its own seed. Each start of the series adds a
  * line to the set's header, `<dir>/<name>-set.txt`, naming the commit, the tree and build marks,
- * and the arguments without `--out` and `--resume`. A directory that already holds a report,
- * header or set header of the same name is refused before anything runs, unless `--resume`.
+ * and the arguments, as JSON, without `--out` and `--resume`. A directory that already holds a
+ * report, header or set header of the same name is refused before anything runs, unless `--resume`.
  *
  * `--runs` sets how many accepted runs the series holds (default 1). `--wait-quiet` waits before
  * every run until the one-minute load reads under 2.0 or 20 minutes pass; a run whose wait runs out
@@ -352,7 +352,6 @@ function runLayout(name: string, out: string): SeriesLayout {
     unit: "run",
     series: name,
     setHeader,
-    wrapsArguments: false,
     nameOf: (index) => runName(name, index),
     filesOf: (index) => [`${runName(name, index)}.txt`, `${runName(name, index)}.json`],
     keptIn: () => keptRunsIn(name, out),

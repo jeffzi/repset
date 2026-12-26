@@ -25,9 +25,10 @@
  * `--out` that holds any file is refused.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, names each start's
- * time, commit with its tree and build marks, and arguments, the machine, the runtime versions, how
- * rounds are judged, and, for each try of a round, how its quiet wait ended and its start and end
- * one-minute load. No line of it or of a table is longer than 100 characters.
+ * time, commit with its tree and build marks, and arguments as JSON, all on one line however long,
+ * the machine, the runtime versions, how rounds are judged, and, for each try of a round, how its
+ * quiet wait ended and its start and end one-minute load. No line of a table is longer than 100
+ * characters; a line of the header can be.
  *
  * The tables, in order:
  *

@@ -103,13 +103,15 @@ function writingFor(
   });
 }
 
+/** Picks `body`'s alone `repset` processes. */
+function isAloneRepsetOf(body: string): (process: PassProcess) => boolean {
+  return (process) =>
+    process.body === body && process.timing === "alone" && process.variant === REPSET;
+}
+
 /** Writes `byRound` from round 1 for `body`'s alone `repset` processes, {@link READ_STEADY} for the rest. */
 function readingFor(body: string, byRound: readonly ReadingWritten[]): Behavior {
-  return writingFor(
-    (process) => process.body === body && process.timing === "alone" && process.variant === REPSET,
-    byRound,
-    READ_STEADY,
-  );
+  return writingFor(isAloneRepsetOf(body), byRound, READ_STEADY);
 }
 
 /** Runs the script on a fake runner and `machine`, a quiet clock by default; returns status, lines, errors and processes. */
@@ -349,6 +351,16 @@ describe("runMemoryPassVariants", () => {
       });
     });
 
+    it("prints +0 for a distance of exactly 0", async () => {
+      const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
+
+      const table = tableOf(run.lines, "# reading:");
+      const cells = ["low", "high"].map((column) =>
+        cellAt(table, column, "pairs", "alone", REPSET),
+      );
+      expect(cells).toStrictEqual(["+0", "+0"]);
+    });
+
     it("prints a median wall time of 10 s or more in whole seconds", async () => {
       const run = await variantsRun(
         [...READING, "--rounds", "1"],
@@ -389,21 +401,14 @@ describe("runMemoryPassVariants", () => {
     it("keeps a process whose result lacks what its pass cost as failed", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const { reading, callsPerSample, flaggedPairs } = READ_STEADY;
+      const isPairs = isAloneRepsetOf("pairs");
 
       const measured = await variantsRun(
         [...READING, "--rounds", "1", "--out", out],
-        writingFor(
-          (process) =>
-            process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
-          [{ reading, callsPerSample, flaggedPairs }],
-          READ_STEADY,
-        ),
+        writingFor(isPairs, [{ reading, callsPerSample, flaggedPairs }], READ_STEADY),
       );
 
-      const failed = measured.processes.find(
-        (process) =>
-          process.body === "pairs" && process.timing === "alone" && process.variant === REPSET,
-      );
+      const failed = measured.processes.find(isPairs);
       expect(
         failed === undefined ? undefined : keptLineOf(out, failed, PROCESS_KEYS),
       ).toStrictEqual(

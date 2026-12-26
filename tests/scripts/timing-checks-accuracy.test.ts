@@ -76,19 +76,20 @@ describe("baselineMedian", () => {
       expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, FN_KIWI.phase, FN_KIWI.message));
     });
 
-    it.each<{ ending: string; run: BaselineRun }>([
-      {
-        ending: "an exit 0 with no result line",
-        run: { ...CLEAN_RUN, written: "" },
-      },
-      {
-        ending: "stdout that is not JSON",
-        run: { ...CLEAN_RUN, stdout: "banana\n" },
-      },
-    ])("throws naming the scenario on $ending", ({ run }) => {
+    it("throws naming the scenario on an exit 0 with no result line", () => {
+      const run = { ...CLEAN_RUN, written: "" };
+
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
       expect(error.message).toContain(SCENARIO_NAME);
+    });
+
+    it("throws naming the scenario, that its output is not JSON, and the output", () => {
+      const run = { ...CLEAN_RUN, stdout: "banana\n" };
+
+      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
+
+      expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, "not JSON", "banana"));
     });
   });
 });
@@ -266,6 +267,11 @@ async function checkWith(readers: Readers): Promise<{ status: 0 | 1; printed: st
   return { status, printed };
 }
 
+/** A scenario's name, which each line the check prints for it holds. */
+function scenarioNameOf({ runtime, countMode, body }: Scenario): string {
+  return `${runtime} ${countMode} ${body}`;
+}
+
 /** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
 async function outcomesOn(
   readers: Readers,
@@ -274,7 +280,7 @@ async function outcomesOn(
   const names: string[] = [];
   const naming: Readers = {
     repset: async (scenario) => {
-      const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+      const name = scenarioNameOf(scenario);
       if (!names.includes(name)) names.push(name);
       return readers.repset(scenario);
     },
@@ -409,7 +415,7 @@ describe("runCheck", () => {
       let calls = 0;
       const readers: Readers = {
         repset: async (scenario) => {
-          const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+          const name = scenarioNameOf(scenario);
           if (!names.includes(name)) names.push(name);
           const median = calls++ % 24 < 12 ? firstRepset : confirmationRepset;
           return { ...READING, median };
@@ -437,7 +443,7 @@ describe("runCheck", () => {
       const calls = new Map<string, number>();
       const readers: Readers = {
         repset: async (scenario) => {
-          const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+          const name = scenarioNameOf(scenario);
           if (scenario.countMode === "calibrated" && !calibrated.includes(name))
             calibrated.push(name);
           const call = calls.get(name) ?? 0;

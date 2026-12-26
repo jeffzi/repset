@@ -82,7 +82,7 @@ import { PASS_CALLS } from "../../../dist/measure/memory-pairs.js";
 import { medianOf } from "../../../src/run.js";
 import { valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
-import { percentOf } from "../../percent.js";
+import { percentOf, signedNumber } from "../../percent.js";
 import { choiceOption, CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText, NOT_AVAILABLE } from "../contests/report.js";
@@ -474,14 +474,9 @@ function secondsCell(ms: number): string {
   return seconds < 10 ? seconds.toFixed(1) : seconds.toFixed(0);
 }
 
-/** A reading's signed distance from a body's size, in bytes per call. */
-function distanceCell(distance: number): string {
-  return `${distance > 0 ? "+" : ""}${distance.toFixed(0)}`;
-}
-
 /**
- * A group's distance cells: the lowest and highest reading's distance from the body's size, or for
- * a body of no known size the lowest and highest reading.
+ * A group's distance cells: the lowest and highest reading's signed distance from the body's size,
+ * in bytes per call, or for a body of no known size the lowest and highest reading.
  *
  * @param size - The body's bytes per call, `null` when unknown.
  * @param read - The group's lines whose pass ran.
@@ -492,7 +487,7 @@ function distanceCells(size: number | null, read: readonly ReadLine[]): [string,
   if (readings.length === 0) return [NOT_AVAILABLE, NOT_AVAILABLE];
   const [lowest, highest] = [Math.min(...readings), Math.max(...readings)];
   if (size === null) return [lowest.toFixed(0), highest.toFixed(0)];
-  return [distanceCell(lowest - size), distanceCell(highest - size)];
+  return [signedNumber(lowest - size, 0), signedNumber(highest - size, 0)];
 }
 
 /**

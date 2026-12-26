@@ -337,7 +337,6 @@ function layoutOf<Measurement, Table extends string>(
     unit: "round",
     series: seriesNameOf(script),
     setHeader: HEADER_FILE,
-    wrapsArguments: true,
     nameOf: (round) => `round ${String(round)}`,
     filesOf: (round) => script.filesOf(measurement, round),
     keptIn: () => ({

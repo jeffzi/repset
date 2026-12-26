@@ -178,14 +178,18 @@ export function checkCount(name: string, scenario: Scenario, sampling: SamplingR
  * @param name - What the run read, which the error names first.
  * @param stdout - What the child printed.
  * @returns The median, in nanoseconds per call.
- * @throws Error naming `name` when `stdout` is not JSON or holds no finite numeric median.
+ * @throws Error naming `name`, and quoting `stdout`, when `stdout` is not JSON.
+ * @throws Error naming `name` when `stdout` holds no finite numeric median.
  */
 function printedMedian(name: string, stdout: string): number {
   let printed: unknown;
   try {
     printed = JSON.parse(stdout);
-  } catch {
-    printed = undefined;
+  } catch (error) {
+    throw new Error(
+      `${name}: the baseline child printed output that is not JSON: ${JSON.stringify(stdout)}`,
+      { cause: error },
+    );
   }
   const median = property(printed, "median");
   if (!isFiniteNumber(median)) {
@@ -225,7 +229,8 @@ export function baselineSpawn(body: BodyName, counts: BaselineCounts): BaselineS
  *   signal killed it.
  * @throws Error naming `name` and the case's failure when its result line is a failure, or what
  *   was wrong when the line is not an ok result.
- * @throws Error naming `name` when stdout is not JSON or holds no finite numeric median.
+ * @throws Error naming `name`, and quoting stdout, when stdout is not JSON.
+ * @throws Error naming `name` when stdout holds no finite numeric median.
  */
 export function baselineMedian(name: string, run: BaselineRun, request: OnceRequest): number {
   if (run.status !== 0) {
@@ -365,7 +370,7 @@ function pageBaselineModule(counts: BaselineCounts): string {
  * @param start - Starts the page and reads its outcome.
  * @returns The median the case printed, in nanoseconds per call.
  * @throws Error naming the scenario when the case fails, the page gives no result or runs past its
- *   timeout, or it prints no finite median.
+ *   timeout, or it prints output that is not JSON or holds no finite median.
  * @throws The filesystem error from creating, writing or removing the temporary module.
  * @throws Whatever `start` throws, such as the page server failing to start.
  */

@@ -32,9 +32,12 @@ import { fakeMachine, QUIET } from "../round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
-/** The names in `dir` that are neither a run's file nor the rejected directory. */
-function setFilesIn(dir: string): string[] {
-  return readdirSync(dir).filter((name) => name !== "rejected" && !RUN_FILE_PATTERN.test(name));
+/** The path of the set's header in `out`: what is neither a run's file nor the rejected directory. */
+function setHeaderIn(out: string): string {
+  const header = readdirSync(out).find(
+    (name) => name !== "rejected" && !RUN_FILE_PATTERN.test(name),
+  );
+  return join(out, header ?? "");
 }
 
 /** The files the series in `out` set aside under `rejected/`, sorted; none when it has no such directory. */
@@ -292,7 +295,7 @@ describe("runSeries", () => {
     it("adds one line to the set's header", async () => {
       const root = builtProject();
       const { out, args } = await interruptedSeries(root);
-      const setHeader = join(out, setFilesIn(out)[0] ?? "");
+      const setHeader = setHeaderIn(out);
       const before = lineCount(setHeader);
 
       await resumed(root, args);
@@ -370,7 +373,7 @@ describe("runSeries", () => {
       it("returns 2 naming it before any run, leaving the set's header as it was", async () => {
         const root = builtProject();
         const { out, args } = await interruptedSeries(root);
-        const setHeader = join(out, setFilesIn(out)[0] ?? "");
+        const setHeader = setHeaderIn(out);
         const before = readFileSync(setHeader, "utf8");
         damage(join(out, "banana-01.txt"));
 
@@ -382,6 +385,37 @@ describe("runSeries", () => {
           named: series.stderr.some((text) => text.includes("banana-01")),
           header: readFileSync(setHeader, "utf8"),
         }).toStrictEqual({ status: 2, runs: 0, named: true, header: before });
+      });
+    });
+
+    describe("when an argument holding a space is split into two", () => {
+      it("returns 2 naming both lists of arguments before any run", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root, undefined, ["--filter", "a b"]);
+
+        const series = await resumed(root, [...args.slice(0, -1), "a", "b"]);
+
+        const asked = ["banana.bench.ts", "--runs", "3", "--filter"];
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          named: [
+            [...asked, "a", "b"],
+            [...asked, "a b"],
+          ].map((list) => series.stderr.some((text) => text.includes(JSON.stringify(list)))),
+        }).toStrictEqual({ status: 2, runs: 0, named: [true, true] });
+      });
+    });
+
+    it("accepts the same arguments when one holds the text that introduces them", async () => {
+      const root = builtProject();
+      const { args } = await interruptedSeries(root, undefined, ["--filter", "a, arguments b"]);
+
+      const series = await resumed(root, args);
+
+      expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
+        status: 0,
+        stderr: [],
       });
     });
 
@@ -404,7 +438,7 @@ describe("runSeries", () => {
       it("returns 2 naming the header before any run", async () => {
         const root = builtProject();
         const { out, args } = await interruptedSeries(root);
-        const setHeader = join(out, setFilesIn(out)[0] ?? "");
+        const setHeader = setHeaderIn(out);
         writeFileSync(setHeader, "# banana\n");
 
         const series = await resumed(root, args);

@@ -19,7 +19,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { howRunEnded, type RunEnd } from "../../command-run.js";
 import { type Build, buildMarks, buildOf } from "./build-state.js";
-import { MARKDOWN_WIDTH } from "./command.js";
 
 /** The numbers of the units an output directory keeps, as `--resume` counts them. */
 export interface KeptUnits {
@@ -37,11 +36,6 @@ export interface SeriesLayout {
   readonly series: string;
   /** The set header's file name in the output directory. */
   readonly setHeader: string;
-  /**
-   * Whether each start record gives the arguments, joined by spaces, lines of their own under
-   * {@link MARKDOWN_WIDTH} characters, rather than as JSON at the end of its first line.
-   */
-  readonly wrapsArguments: boolean;
   /** Names unit `index` in the series' messages. */
   readonly nameOf: (index: number) => string;
   /** The file names unit `index` keeps in the output directory; every try that ends writes the first. */
@@ -114,12 +108,6 @@ export const TRIES_PER_RUN = 3;
 
 /** The subdirectory of `--out` that keeps each rejected try's files. */
 export const REJECTED_DIR = "rejected";
-
-/** The start of the first line of a start record's wrapped arguments. */
-const ARGUMENTS_LABEL = "# arguments:";
-
-/** The start of each further line of a start record's wrapped arguments. */
-const ARGUMENTS_CONTINUED = "#  ";
 
 const QUIET_WAIT_MS = 20 * 60 * 1000;
 
@@ -243,100 +231,51 @@ export interface SeriesStart {
 }
 
 /**
- * Lays `words` out after {@link ARGUMENTS_LABEL}, a space before each, starting a line after
- * {@link ARGUMENTS_CONTINUED} before a word that would take a line past {@link MARKDOWN_WIDTH}.
+ * Writes this start's record: its time, the commit with its marks, and the arguments as JSON, which
+ * keeps an argument holding a space apart from two arguments.
  *
- * @param words - The arguments.
- * @returns The lines; a word longer than a line has a line of its own.
- */
-function wrappedArguments(words: readonly string[]): string[] {
-  const lines: string[] = [];
-  let line = ARGUMENTS_LABEL;
-  for (const word of words) {
-    const fresh = line === ARGUMENTS_LABEL || line === ARGUMENTS_CONTINUED;
-    if (!fresh && line.length + 1 + word.length > MARKDOWN_WIDTH) {
-      lines.push(line);
-      line = ARGUMENTS_CONTINUED;
-    }
-    line += ` ${word}`;
-  }
-  lines.push(line);
-  return lines;
-}
-
-/** The arguments as a start record holds them: JSON, or joined by spaces when the layout wraps them. */
-function argumentsText(layout: SeriesLayout, args: readonly string[]): string {
-  return layout.wrapsArguments ? args.join(" ") : JSON.stringify(args);
-}
-
-/**
- * Writes this start's record: its time, the commit with its marks, and the arguments.
- *
- * @param series - The series, whose arguments and layout are read.
+ * @param series - The series, whose arguments are read.
  * @param build - The commit and the state of the tree and the build now.
- * @returns The record's lines, each ending in a line break.
+ * @returns The record's one line, ending in a line break.
  */
 function startRecord(series: SeriesPlan, build: Build): string {
-  const head = `# start ${new Date().toISOString()}: ${buildMarks(build)}`;
-  const lines = series.layout.wrapsArguments
-    ? [head, ...wrappedArguments(series.startArgs)]
-    : [`${head}, arguments ${JSON.stringify(series.startArgs)}`];
-  return `${lines.join("\n")}\n`;
+  const args = JSON.stringify(series.startArgs);
+  return `# start ${new Date().toISOString()}: ${buildMarks(build)}, arguments ${args}\n`;
+}
+
+/** The commit and the arguments, as JSON, of a start record. */
+interface StartRecord {
+  readonly commit: string;
+  readonly args: string;
 }
 
 /**
  * Reads the commit and the arguments of the first start record in a set's header.
  *
- * @param layout - How the record holds its arguments.
  * @param text - The set's header.
- * @returns The commit and the arguments as {@link argumentsText} gives them; `undefined` when the
- *   header holds no start record.
+ * @returns The commit and the arguments; `undefined` when the header holds no start record.
  */
-function firstStartOf(layout: SeriesLayout, text: string): StartRecord | undefined {
-  if (!layout.wrapsArguments) {
-    const first = /^# start .*?: repset (\S+), .*, arguments (.*)$/mu.exec(text);
-    return first === null ? undefined : { commit: first[1] ?? "", args: first[2] ?? "" };
-  }
-  return firstWrappedStartOf(text);
-}
-
-/** The commit and the arguments of a start record a start of a series writes. */
-interface StartRecord {
-  commit: string;
-  args: string;
-}
-
-/** The first start record in `text` whose arguments wrap over lines, `undefined` when none. */
-function firstWrappedStartOf(text: string): StartRecord | undefined {
-  const lines = text.split("\n");
-  const at = lines.findIndex((line) => line.startsWith("# start "));
-  const commit = /^# start .*?: repset (\S+),/u.exec(lines[at] ?? "")?.[1];
-  const label = lines[at + 1];
-  if (commit === undefined || label?.startsWith(ARGUMENTS_LABEL) !== true) return undefined;
-  let args = label.slice(ARGUMENTS_LABEL.length);
-  for (const line of lines.slice(at + 2)) {
-    if (!line.startsWith(`${ARGUMENTS_CONTINUED} `)) break;
-    args += line.slice(ARGUMENTS_CONTINUED.length);
-  }
-  return { commit, args: args.trim() };
+function firstStartOf(text: string): StartRecord | undefined {
+  const first = /^# start .*?: repset (\S+), .*?, arguments (.*)$/mu.exec(text);
+  return first === null ? undefined : { commit: first[1] ?? "", args: first[2] ?? "" };
 }
 
 /**
- * Says why `series` may not continue its output directory, by comparing this start with the first
- * start record of the set's header.
+ * Says why `series` may not continue its output directory: it holds no started series, the arguments
+ * or the commit differ from the first start's, the tree is not clean, or `dist/` is stale.
  *
  * @param series - The series, whose output directory and arguments are read.
  * @param build - The commit and the state of the tree and the build now.
- * @returns The difference, named; `undefined` when the series may continue.
+ * @returns The reason; `undefined` when the series may continue.
  * @throws The filesystem error from reading the set's header.
  */
 function resumeRefusal(series: SeriesPlan, build: Build): string | undefined {
   const { layout } = series;
   const path = setHeaderPath(series);
   if (!existsSync(path)) return `${series.out} holds no started series ${layout.series}`;
-  const first = firstStartOf(layout, readFileSync(path, "utf8"));
+  const first = firstStartOf(readFileSync(path, "utf8"));
   if (first === undefined) return `${path} names no start of the series`;
-  const args = argumentsText(layout, series.startArgs);
+  const args = JSON.stringify(series.startArgs);
   if (args !== first.args) {
     return `the arguments are ${args}; the series started with ${first.args}`;
   }

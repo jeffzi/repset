@@ -133,10 +133,16 @@ export function quotedList(names: readonly string[], conjunction: string): strin
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
 }
 
+/**
+ * The `setTimeout` this module loaded with. A benchmark file loads later and can replace the global
+ * one with a function that never calls back.
+ */
+const loadedSetTimeout = setTimeout;
+
 /** Resolves after one `setTimeout(0)` turn of the event loop, so pending native callbacks have run. */
 export async function nextTurn(): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, 0);
+    loadedSetTimeout(resolve, 0);
   });
 }
 

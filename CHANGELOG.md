@@ -23,6 +23,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Report an error thrown with no message by its name, and an error event that carries no error value
   in Chromium by its message, instead of giving no reason.
+- Keep the phase and message of a case or a file that failed when an uncaught error follows on Node
+  or Bun, instead of reporting that its process wrote no result.
+- Run a benchmark file that replaces `setTimeout`, instead of waiting for its timeout or reporting
+  no result.
 - Exit 2 with an error that names the config file, instead of exiting 13, when Node has nothing left
   to run and the file's top-level `await` has not settled.
 - Report the error a benchmark file throws after it caught a failed `import()` in Chromium, and name

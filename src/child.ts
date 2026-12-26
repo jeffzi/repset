@@ -394,6 +394,10 @@ async function ended(stream: NodeJS.WriteStream, hasClosed: () => boolean): Prom
 /**
  * Answers the request on the command line, writes the result line, and exits.
  *
+ * A failed result is written before the wait for late errors, so an uncaught error that ends the
+ * child during that wait does not lose the failure's own phase and message. Any other result is
+ * written after the wait: a late error ends the child with no result, as it fails a case in a page.
+ *
  * The explicit exit ends the child even when the file left a handle open; it waits for the output
  * streams first, since exiting loses what a piped stream still holds.
  *
@@ -405,9 +409,11 @@ async function main(): Promise<void> {
   const stdoutClosed = closeWatch(process.stdout);
   const stderrClosed = closeWatch(process.stderr);
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
-  // A late error ends the child here, with no result, as it fails a case in a page.
+  const line = `${JSON.stringify(result)}\n`;
+  const hasFailed = result.status === "failed";
+  if (hasFailed) writeSync(RESULT_FD, line);
   await settleAfterAnswer();
-  writeSync(RESULT_FD, `${JSON.stringify(result)}\n`);
+  if (!hasFailed) writeSync(RESULT_FD, line);
   await ended(process.stdout, stdoutClosed);
   await ended(process.stderr, stderrClosed);
   process.exit(0);

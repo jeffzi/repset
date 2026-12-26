@@ -566,6 +566,26 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
+  describe("when the file replaces setTimeout with one that never calls back", () => {
+    it.each([
+      {
+        act: "lists its cases",
+        request: listOf("replaced-timer.ts"),
+        result: { cases: [{ id: "apple" }] },
+      },
+      { act: "runs a case once", request: onceOf("replaced-timer.ts", "apple"), result: {} },
+      {
+        act: "measures a case",
+        request: measureOf("replaced-timer.ts", "apple"),
+        result: { time: { stats: { sampleCount: expect.any(Number) } } },
+      },
+    ])("$act", async ({ request, result }) => {
+      const outcome = await inPage(request);
+
+      expect(outcome).toMatchObject({ status: "ok", result: { status: "ok", ...result } });
+    });
+  });
+
   describe("when the page prints", () => {
     it("keeps what the page logged", async () => {
       const outcome = await inPage(onceOf("loud.ts", "pear"));

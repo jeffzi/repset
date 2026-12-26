@@ -321,8 +321,8 @@ function gymratRuns(...runs: readonly ChildRun[]): {
 
 const CHROMIUM_LIST = "src/chromium-versions.json";
 
-/** The default reader for gate tests that do not exercise the Chromium choice. */
-const NO_CHROMIUM: ReadRevisionFile = () => undefined;
+/** The default reader for gate tests that do not exercise the Chromium choice: every revision lists the same build. */
+const SAME_LIST: ReadRevisionFile = () => listing("152.0.1.0");
 
 /** Runs the gate with `runGymrat`, `save` and what `options` gives, returning its status and what it printed. */
 function runGateWith(
@@ -331,7 +331,7 @@ function runGateWith(
   {
     args = ["main", "feature"],
     remove = () => {},
-    readRevisionFile = NO_CHROMIUM,
+    readRevisionFile = SAME_LIST,
   }: {
     readonly args?: readonly string[];
     readonly remove?: (file: string) => void;
@@ -390,13 +390,14 @@ const STEADY = compared({
   "kiwi#time": { verdict: "improved", change: -3.1 },
 });
 
-/** A revision-file reader serving each revision's Chromium list from `lists`, `undefined` for one it lacks; throws for another file or revision. */
-function listsAt(lists: Readonly<Record<string, string | undefined>>): ReadRevisionFile {
+/** A revision-file reader serving each revision's Chromium list from `lists`; throws for another file or revision. */
+function listsAt(lists: Readonly<Record<string, string>>): ReadRevisionFile {
   return (revision, file) => {
-    if (file !== CHROMIUM_LIST || !Object.hasOwn(lists, revision)) {
+    const list = lists[revision];
+    if (file !== CHROMIUM_LIST || list === undefined) {
       throw new Error(`no ${file} at ${revision} in this fake`);
     }
-    return lists[revision];
+    return list;
   };
 }
 
@@ -429,7 +430,7 @@ function listing(...builds: string[]): string {
 
 /** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds and whose compares end as `runs`. */
 function gateOnLists(
-  lists: Readonly<Record<string, string | undefined>>,
+  lists: Readonly<Record<string, string>>,
   runs?: readonly ChildRun[],
 ): ReturnType<typeof gateReading> {
   return gateReading(listsAt(lists), runs);
@@ -753,39 +754,19 @@ describe("runGate", () => {
     });
   });
 
-  describe("when no Chromium build can be timed", () => {
-    it.each<{
-      when: string;
-      lists: Readonly<Record<string, string | undefined>>;
-      named: readonly string[];
-    }>([
-      {
-        when: "the base lists no Chromium build",
-        lists: { main: undefined, HEAD: listing("152.0.1.0") },
-        named: ["main"],
-      },
-      {
-        when: "the head lists no Chromium build",
-        lists: { main: listing("152.0.1.0"), HEAD: undefined },
-        named: ["HEAD"],
-      },
-      {
-        when: "the two lists share no build",
-        lists: { main: listing("151.0.1.0"), HEAD: listing("152.0.1.0") },
-        named: ["main", "HEAD"],
-      },
-    ])(
-      "compares Node and Bun only, printing so naming the revisions, when $when",
-      ({ lists, named }) => {
-        const { status, printed, chromium } = gateOnLists(lists);
+  describe("when the two lists share no build", () => {
+    it("compares Node and Bun only, printing so naming the revisions", () => {
+      const { status, printed, chromium } = gateOnLists({
+        main: listing("151.0.1.0"),
+        HEAD: listing("152.0.1.0"),
+      });
 
-        expect({ status, chromium, named: wordsInOrder(...named).test(printed) }).toStrictEqual({
-          status: 0,
-          chromium: [""],
-          named: true,
-        });
-      },
-    );
+      expect({
+        status,
+        chromium,
+        named: wordsInOrder("main", "HEAD").test(printed),
+      }).toStrictEqual({ status: 0, chromium: [""], named: true });
+    });
   });
 
   describe("when a revision's Chromium list cannot be read", () => {
@@ -833,24 +814,15 @@ describe("revisionFileReader", () => {
     expect(content).toBe("apple\n");
   });
 
-  describe("when the revision has no such file", () => {
-    it("returns undefined", () => {
-      const read = revisionFileReader(committedRepository());
+  it.each([
+    { when: "the revision has no such file", revision: "HEAD", file: CHROMIUM_LIST },
+    { when: "the revision does not exist", revision: "cherry", file: "banana.txt" },
+  ])("throws naming the revision and the file when $when", ({ revision, file }) => {
+    const read = revisionFileReader(committedRepository());
 
-      const content = read("HEAD", "src/chromium-versions.json");
+    const error = errorOf(() => read(revision, file));
 
-      expect(content).toBeUndefined();
-    });
-  });
-
-  describe("when the revision does not exist", () => {
-    it("throws naming the revision", () => {
-      const read = revisionFileReader(committedRepository());
-
-      const error = errorOf(() => read("cherry", "banana.txt"));
-
-      expect(error.message).toMatch(wordsInOrder("cherry"));
-    });
+    expect(error.message).toMatch(wordsInOrder(revision, file));
   });
 
   describe("when the directory is outside any repository", () => {
@@ -859,17 +831,7 @@ describe("revisionFileReader", () => {
 
       const error = errorOf(() => read("HEAD", "banana.txt"));
 
-      expect(error.message).toMatch(wordsInOrder("git rev-parse"));
-    });
-  });
-
-  describe("when git cannot list the file at a revision it finds", () => {
-    it("throws naming the git command", () => {
-      const read = revisionFileReader(committedRepository());
-
-      const error = errorOf(() => read("HEAD", ":(banana)kiwi"));
-
-      expect(error.message).toMatch(wordsInOrder("git ls-tree"));
+      expect(error.message).toMatch(wordsInOrder("git show"));
     });
   });
 });

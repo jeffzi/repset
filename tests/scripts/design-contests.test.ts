@@ -24,12 +24,15 @@ import {
   WIDE_RATIOS,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
+import { runtimeOf } from "../fake-children.js";
 import { reportFile } from "../report-file.js";
 import {
+  CHROMIUM_150,
   contender,
   contenderOver,
   contest,
   failedContender,
+  onRuntime,
   processesAt,
   reportOf,
 } from "../report-results.js";
@@ -214,6 +217,23 @@ function gapReport(ratios: readonly number[], name = CONTEST): Report {
   });
 }
 
+/** The results and contests of `reports` in one report. */
+function merged(reports: readonly Report[]): Report {
+  return reportOf(
+    reports.flatMap(({ results }) => results),
+    { contests: reports.flatMap(({ contests }) => contests) },
+  );
+}
+
+/** `report` as it would read run on `runtime`. */
+function reportOn(report: Report, runtime: Result["runtime"]): Report {
+  return {
+    ...report,
+    results: report.results.map((result) => onRuntime(result, runtime)),
+    contests: report.contests.map((entry) => onRuntime(entry, runtime)),
+  };
+}
+
 /** The lines `analyzeGaps` prints for `reports`, read from `kiwi-1.json` on. */
 function analyzedGaps(reports: readonly Report[], table?: string): string[] {
   return analyzeGaps(readReports(reports), { paths: [], table });
@@ -389,6 +409,22 @@ describe("analyzeGaps", () => {
       );
 
       expect(printed).toStrictEqual(["1", "0", "0 of 0", "-"]);
+    });
+
+    describe("when a contest ran on two entries of one runtime", () => {
+      it("prints the windows of each entry's own processes", () => {
+        const report = merged([
+          reportOn(gapReport(steadyAt(1.1)), runtimeOf("chromium")),
+          reportOn(gapReport([...steadyAt(1.1), ...steadyAt(1.1)]), CHROMIUM_150),
+        ]);
+
+        const lines = analyzedGaps([report], "floors");
+
+        const windows = ["chromium", "chromium@150"].map((entry) =>
+          cellAt(lines, "windows", `${entry} ${CONTEST}`, "1×"),
+        );
+        expect(windows).toStrictEqual(["1", "2"]);
+      });
     });
 
     describe("when a run's contest judged no pair", () => {

@@ -16,7 +16,7 @@ import {
   signedRankP,
   type TimedResult,
 } from "../../../src/judge.js";
-import type { Contest, Report } from "../../../src/report.js";
+import type { Contest, Report, ResultRuntime } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { repetitionsOf } from "../../../src/schedule.js";
 import { percentOf, signedPercent } from "../../percent.js";
@@ -64,27 +64,42 @@ export interface AnalysisOptions {
   readonly table?: string | undefined;
 }
 
-/** A contest's name on its runtime, as the analysis scripts name its cell. */
+/** A runtime as any report set holds it: the oldest sets have no `entry`. */
+type ReadRuntime = Pick<ResultRuntime, "name"> & Partial<Pick<ResultRuntime, "entry">>;
+
+/**
+ * Names the runtime entry a result or a contest ran on, which tells apart two builds of one runtime,
+ * such as `chromium` and `chromium@150`.
+ *
+ * @param runtime - The runtime of a result or a contest.
+ * @returns The entry, or the runtime's name in a report written before runtimes had an entry.
+ */
+export function runtimeEntryOf(runtime: ReadRuntime): string {
+  return runtime.entry ?? runtime.name;
+}
+
+/** A contest's name on its runtime entry, as the analysis scripts name its cell. */
 export function cellName(contest: Contest): string {
-  return `${contest.runtime.name} ${contest.name}`;
+  return `${runtimeEntryOf(contest.runtime)} ${contest.name}`;
 }
 
 /**
  * Selects the contenders a contest can judge: those that ran ok and timed every measurement.
  *
  * @param report - The report holding the contest's results.
- * @param contest - The contest, on one runtime.
- * @returns The contest's results on its runtime that ran ok and timed every measurement, in run
- *   order.
+ * @param contest - The contest, on one runtime entry.
+ * @returns The contest's results on its runtime entry that ran ok and timed every measurement, in
+ *   run order.
  */
 export function timedContenders(report: Report, contest: Contest): TimedResult[] {
+  const entry = runtimeEntryOf(contest.runtime);
   return report.results.filter(
     (result): result is TimedResult =>
       result.status === "ok" &&
       isTimed(result) &&
       result.name === contest.name &&
       result.contender !== null &&
-      result.runtime.name === contest.runtime.name,
+      runtimeEntryOf(result.runtime) === entry,
   );
 }
 

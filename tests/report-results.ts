@@ -357,6 +357,13 @@ export function onRuntime<T extends Result | Contest>(item: T, runtime: Result["
   return { ...item, runtime };
 }
 
+/** The Chromium build that `--runtime chromium@150` runs, beside the plain `chromium` entry's. */
+export const CHROMIUM_150: Result["runtime"] = {
+  name: "chromium",
+  version: "150.0.0.0",
+  entry: "chromium@150",
+};
+
 /** The lines of the table of `results` and `contests`, for an uncolored run on Node timed on an Apple M4 unless `options` says, the last one empty after the closing newline. */
 export function tableLines(
   results: readonly Result[],

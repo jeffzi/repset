@@ -1,6 +1,7 @@
 /**
  * Reads A/A contest reports, whose contests pit two copies `a` and `b` of one function against each
- * other, and prints five tables, one row per cell (a contest on one runtime) unless said otherwise:
+ * other, and prints five tables, one row per cell (a contest on one runtime entry) unless said
+ * otherwise:
  *
  * - `cells`: the exact interval of the per-repetition log ratio at the joint level over the judged
  *   cells, whether it includes 1×, and the contest's verdict.
@@ -11,16 +12,16 @@
  *   at all, those passing, and the rate among the former.
  * - `floors`: per report and in total, the passing windows whose gap clears each factor's floor.
  * - `position`: the position effect read off `orderInRepetition`, per cell at the joint level, then
- *   pooled over each report's cells on one runtime, at `1 − 0.05` over the number of pooled rows.
+ *   pooled over each report's cells on one runtime entry, at `1 − 0.05` over the number of pooled
+ *   rows.
  *
  *   node --import tsx scripts/design/contests/analyze-aa.ts [--table <name>] <report.json>...
  *
- * The joint family of a report is its own judged cells: its contests, one per body and runtime,
- * less those a contender failed in. A report with no judged cell prints `-` for its level. A window
- * holds the repetitions repset runs for a two-contender contest that measures time and sets no
- * count. The floors table counts the windows whose gap exceeds 1, 1.25, 1.5 and 2 timer
- * resolutions per call; 1.25 is the judge's own floor. `--table` prints the one table it names
- * alone.
+ * The joint family of a report is its own judged cells: its contests, one per body and runtime
+ * entry, less those a contender failed in. A report with no judged cell prints `-` for its level. A
+ * window holds the repetitions repset runs for a two-contender contest that measures time and sets no
+ * count. The floors table counts the windows whose gap exceeds 1, 1.25, 1.5 and 2 timer resolutions
+ * per call; 1.25 is the judge's own floor. `--table` prints the one table it names alone.
  */
 import { basename } from "node:path";
 
@@ -49,6 +50,7 @@ import {
   type ReadReport,
   readWindows,
   runAnalysis,
+  runtimeEntryOf,
   tableNames,
   tableSections,
   timedContender,
@@ -62,12 +64,13 @@ type TableName = (typeof TABLES)[number];
 
 const USAGE = "usage: analyze-aa.ts [--table <name>] <report.json>...";
 
-/** One A/A cell's readings: a two-contender contest on one runtime, both contenders timed. */
+/** One A/A cell's readings: a two-contender contest on one runtime entry, both contenders timed. */
 interface Cell {
   /** The report's place among the reports, from 1. */
   readonly report: number;
+  /** The runtime entry the contest ran on. */
   readonly runtime: string;
-  /** The runtime and the contest's name. */
+  /** The runtime entry and the contest's name. */
   readonly name: string;
   readonly ids: { readonly a: string; readonly b: string };
   readonly a: TimedResult;
@@ -131,7 +134,7 @@ function cellOf(report: Report, contest: Contest, place: number): Omit<Cell, "le
   const processes = timedContenders(report, contest).flatMap((result) => result.measurements);
   return {
     report: place,
-    runtime: contest.runtime.name,
+    runtime: runtimeEntryOf(contest.runtime),
     name: cellName(contest),
     ids,
     a,
@@ -291,7 +294,7 @@ function positionCells(ratios: readonly number[], level: number): string[] {
   ];
 }
 
-/** The position table: each cell's second over first, then each report's runtimes pooled. */
+/** The position table: each cell's second over first, then each report's runtime entries pooled. */
 function positionTable(reports: readonly ReportCells[]): string[] {
   const cells = reports.flatMap((read) => read.cells);
   const pooled = reports.flatMap(({ cells: ofReport }) =>

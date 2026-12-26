@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { analyzeAa } from "../../scripts/design/contests/analyze-aa.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
-import type { Contest, ContestPair, MeasuredResult, Report } from "../../src/report.js";
+import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
 import {
   A,
   B,
@@ -14,14 +14,17 @@ import {
   ratioPercent,
   readReports,
   steadyAt,
+  tableOf,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
 import { runtimeOf } from "../fake-children.js";
 import {
+  CHROMIUM_150,
   contender,
   contenderOver,
   contest,
   failedContender,
+  onRuntime,
   processesAt,
   reportOf,
   type Runtime,
@@ -86,13 +89,21 @@ function cellOf(ratios: readonly number[], options: CellOptions = {}): Cell {
   return { results: [a, b], entry };
 }
 
+/** `cell` as it would read run on `runtime`. */
+function cellOn({ results: [a, b], entry }: Cell, runtime: Result["runtime"]): Cell {
+  return {
+    results: [onRuntime(a, runtime), onRuntime(b, runtime)],
+    entry: onRuntime(entry, runtime),
+  };
+}
+
 /** A report of `cells`, run on the runtimes they name with `seed`. */
 function reportOfCells(cells: readonly Cell[], seed: number | null = null): Report {
   return reportOf(
     cells.flatMap(({ results }) => results),
     {
       contests: cells.map(({ entry }) => entry),
-      runtimes: [...new Set(cells.map(({ entry }) => entry.runtime.name))],
+      runtimes: [...new Set(cells.map(({ entry }) => entry.runtime.entry))],
       seed,
     },
   );
@@ -141,6 +152,59 @@ describe("analyze-aa", () => {
     const [header] = analyzed([report]);
 
     expect(header).toMatch(wordsInOrder("kiwi-1.json", 1234));
+  });
+
+  describe("when a contest ran on two entries of one runtime", () => {
+    const later = AGREEING.map((ratio) => ratio + 0.1);
+    const plain = cellOf(AGREEING, { runtime: "chromium" });
+    const { results, entry: contestEntry } = cellOn(cellOf(later, { base: 200 }), CHROMIUM_150);
+    const discarding = withAttempts(results[0], [2, 2, 1, 1, 1, 1, 1]);
+    const report = reportOfCells([
+      plain,
+      { results: [discarding, results[1]], entry: contestEntry },
+    ]);
+
+    it.each([
+      { entry: "chromium", ratios: AGREEING, median: "100.000 ns", discarded: "0" },
+      { entry: "chromium@150", ratios: later, median: "200.000 ns", discarded: "2" },
+    ])(
+      "prints the cell of $entry from its own processes",
+      ({ entry, ratios, median, discarded }) => {
+        const lines = analyzed([report]);
+
+        const cell = `${entry} ${CONTEST}`;
+        const timer = tableOf(lines, "timer");
+        expect([
+          cellAt(tableOf(lines, "cells"), "b/a", "1", cell),
+          cellAt(timer, "a median", "1", cell),
+          cellAt(timer, "discarded", "1", cell),
+        ]).toStrictEqual([ratioPercent(hodgesLehmann(ratios)), median, discarded]);
+      },
+    );
+
+    it("pools the position ratios of each entry apart", () => {
+      const lines = analyzed([report], { table: "position" });
+
+      const pooled = ["chromium", "chromium@150"].map((entry) =>
+        cellAt(lines, "second/first", "1", entry),
+      );
+      expect(pooled).toStrictEqual([
+        ratioPercent(hodgesLehmann(AGREEING)),
+        ratioPercent(hodgesLehmann(later)),
+      ]);
+    });
+  });
+
+  describe("when a report was written before runtimes had an entry", () => {
+    it("names the cell by the runtime's name", () => {
+      const runtime = runtimeOf("node");
+      Reflect.deleteProperty(runtime, "entry");
+      const report = reportOfCells([cellOn(cellOf(AGREEING), runtime)]);
+
+      const reps = cellOfTable(report, "cells", "reps");
+
+      expect(reps).toBe("7");
+    });
   });
 
   describe("when a contest does not have exactly two contenders", () => {

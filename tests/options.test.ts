@@ -180,7 +180,7 @@ describe("resolveOptions", () => {
       { name: "runtime-unknown.ts", option: "runtimes", shown: "deno" },
       { name: "node-import-number.ts", option: "nodeImport", shown: "5" },
       { name: "debug-string.ts", option: "debug", shown: "yes" },
-      { name: "measure-string.ts", option: "measure", shown: "time" },
+      { name: "measure-string.ts", option: "measure", shown: "banana" },
     ])("rejects $name, naming $option and the value", async ({ name, option, shown }) => {
       const result = resolveHere({ config: name });
 

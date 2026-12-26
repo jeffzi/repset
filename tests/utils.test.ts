@@ -79,7 +79,9 @@ describe("thrownMessage", () => {
         }),
       },
     ])("returns a string instead of throwing for $thrown", ({ value }) => {
-      expect(() => thrownMessage(value)).not.toThrow();
+      const read = thrownMessage(value);
+
+      expect(read).toStrictEqual(expect.any(String));
     });
   });
 

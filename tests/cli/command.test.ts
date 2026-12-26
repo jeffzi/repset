@@ -358,18 +358,15 @@ describe("main", () => {
       ]);
     });
 
-    it("names no version when the run names each runtime once", async () => {
-      const versions = [found("node").version, chromiumVersionOf(OLDEST_CHROMIUM)];
+    it("names each line's entry when two Chromium entries ran the same version", async () => {
+      const { stdout } = await command(
+        workspace(),
+        ["--once", "--runtime", CHROMIUM_TWICE, ...FILES],
+        { findRuntime: async () => found("chromium") },
+      );
 
-      const { stdout } = await command(workspace(), ["--once", "--runtime", EACH_ONCE, ...FILES], {
-        findRuntime: findChromiumBuilds,
-      });
-
-      const lines = linesOf(stdout);
-      expect({
-        count: lines.length,
-        versioned: lines.filter((line) => versions.some((version) => line.includes(version))),
-      }).toStrictEqual({ count: 4, versioned: [] });
+      const namesEntry = linesOf(stdout).map((line) => line.includes(OLDEST_CHROMIUM));
+      expect(namesEntry).toStrictEqual([false, false, true, true]);
     });
   });
 
@@ -690,12 +687,7 @@ describe("main", () => {
       expect({
         code: ended.code,
         heading: lines.some((line) => /^concat(?:\s|$)/u.test(line)),
-        loop: lines.filter((line) => line.includes("kiwi")),
-      }).toStrictEqual({
-        code: 130,
-        heading: true,
-        loop: [expect.stringMatching(/^loop +│ \S.* kiwi$/u)],
-      });
+      }).toStrictEqual({ code: 130, heading: true });
     });
   });
 

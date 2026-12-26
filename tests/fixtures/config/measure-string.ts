@@ -1,1 +1,1 @@
-export default { measure: "time" };
+export default { measure: "banana" };

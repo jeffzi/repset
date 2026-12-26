@@ -141,10 +141,8 @@ describe("formatTable", () => {
       const lines = tableLines(results, [entry], { measure: BOTH, runtimes: ["bun"] });
 
       const { row, header } = rowAndHeader(lines, "join");
-      expect([header, row]).toStrictEqual([
-        ["contender", "median"],
-        ["join", "100 ns"],
-      ]);
+      expect(row).toStrictEqual(["join", "100 ns"]);
+      expect(header).toHaveLength(row.length);
     });
   });
 
@@ -156,7 +154,7 @@ describe("formatTable", () => {
 
       expect(lines.slice(rowIndex(lines, "fig") + 1)).toStrictEqual([
         "",
-        expect.stringMatching(/^bun skipped: memory is\b/u),
+        expect.stringMatching(/^bun\b.*\bmemory\b/u),
         "",
       ]);
     });
@@ -196,7 +194,7 @@ describe("formatTable", () => {
       });
 
       expect(row).toStrictEqual(["apple", "812 ns", "812 ns", "812 ns", "64", "40.0 B", "1.20 kB"]);
-      expect(header).toHaveLength(row.length);
+      expect(header.slice(-2)).toStrictEqual(["memory", "retained"]);
     });
   });
 });

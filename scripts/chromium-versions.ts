@@ -225,7 +225,7 @@ export async function updateChromiumVersions(options: {
  * @throws Error naming the status when the response is not a success.
  * @throws Error from `fetch` or the JSON parser when the request fails or the body is not JSON.
  */
-async function fetchUrl(url: string): Promise<unknown> {
+export async function fetchUrl(url: string): Promise<unknown> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
   const body: unknown = await response.json();

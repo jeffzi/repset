@@ -339,9 +339,9 @@ describe("selectCases", () => {
   });
 
   describe("when a runtime lookup was stopped", () => {
-    it("ends as stopped", async () => {
+    it("ends as stopped, whatever the filter matches", async () => {
       const selection = await select({
-        options: { runtimes: ["node", "bun"] },
+        options: { runtimes: ["node", "bun"], filter: /banana/u },
         findRuntime: stoppedOnBun,
       });
 

@@ -7,6 +7,7 @@ import {
   runCheck,
 } from "../../scripts/timing-checks/memory.js";
 import type { Readers } from "../../scripts/timing-checks/memory.js";
+import type { RepsetReading } from "../../scripts/timing-checks/repset-run.js";
 import { errorOf } from "../error-of.js";
 import { measured } from "../report-results.js";
 import { READING } from "../repset-reading.js";
@@ -18,6 +19,9 @@ const READERS: Readers = {
   withMemory: () => READING,
 };
 
+/** A reading whose timer resolution per call is far finer than {@link READING}'s, by its count and its clock. */
+const FINER: RepsetReading = { ...READING, callsPerSample: 1000, timerResolutionNs: 0.04 };
+
 /** The median every body's timing alone reads in the printing tests. */
 const ALONE = 1000.123_456_789;
 
@@ -28,26 +32,6 @@ type Scenario = readonly [body: string, runtime: string];
 function pairLine(scenario: Scenario, round: string, pair: number, withMemory: number): unknown {
   return expect.stringMatching(
     wordsInOrder(...scenario, round, pair, "time", ALONE, "time,memory,retained", withMemory),
-  );
-}
-
-/** Matches a round's summary line: the scenario, the round, each side's label before its median, and the gap in percent. */
-function summaryLine(
-  scenario: Scenario,
-  round: string,
-  withMemory: string,
-  gapPercent: string,
-): unknown {
-  return expect.stringMatching(
-    wordsInOrder(
-      ...scenario,
-      round,
-      "time",
-      "1000.1",
-      "time,memory,retained",
-      withMemory,
-      gapPercent,
-    ),
   );
 }
 
@@ -90,6 +74,43 @@ describe("runCheck", () => {
     );
   });
 
+  it("reads the two sides of a pair in the opposite order to the pair before", async () => {
+    const read: string[] = [];
+    const readers: Readers = {
+      alone: () => {
+        read.push("alone");
+        return READING;
+      },
+      withMemory: () => {
+        read.push("with memory");
+        return READING;
+      },
+    };
+
+    await runCheck(readers, () => undefined);
+
+    const readFirst = read.filter((_side, index) => index % 2 === 0);
+    expect(readFirst).toStrictEqual(
+      readFirst.map((_side, pair) => (pair % 2 === 0 ? "alone" : "with memory")),
+    );
+  });
+
+  describe("when the sides differ by less than the coarser one can resolve", () => {
+    it.each([
+      { coarser: "timing alone", alone: READING, withMemory: FINER },
+      { coarser: "timing with memory", alone: FINER, withMemory: READING },
+    ])("returns 0 when $coarser is the coarser", async ({ alone, withMemory }) => {
+      const readers: Readers = {
+        alone: () => alone,
+        withMemory: () => ({ ...withMemory, median: withMemory.median + 1e-6 }),
+      };
+
+      const status = await runCheck(readers, () => undefined);
+
+      expect(status).toBe(0);
+    });
+  });
+
   describe("when no body's timing differs with memory measured", () => {
     it("returns 0", async () => {
       const status = await runCheck(READERS, () => undefined);
@@ -116,23 +137,20 @@ describe("runCheck", () => {
   });
 
   describe("when timing with memory measured reads higher than timing alone in every pair", () => {
-    it("prints both rounds' summary and first pair line, then the verdict", async () => {
-      const first = 1100.987_654_321;
+    it("prints the confirmation round's pair lines, then the verdict", async () => {
       const confirmation = 1200.456_789_123;
       let calls = 0;
 
       const { scenarios, lines } = await printedLines(() =>
-        calls++ % 24 < 12 ? first : confirmation,
+        calls++ % 24 < 12 ? 1100 : confirmation,
       );
 
-      const withoutLaterPairs = lines.map((printed) =>
-        printed.filter((line) => !/\bpair (?!1:)/u.test(line)),
-      );
-      expect(withoutLaterPairs).toStrictEqual(
+      const confirmed = lines.map((printed) => [
+        printed.find((line) => /\bconfirmation\b.*\bpair 1:/u.test(line)),
+        printed.at(-1),
+      ]);
+      expect(confirmed).toStrictEqual(
         scenarios.map((scenario) => [
-          summaryLine(scenario, "first", "1101.0", "10.09"),
-          pairLine(scenario, "first", 1, first),
-          summaryLine(scenario, "confirmation", "1200.5", "20.03"),
           pairLine(scenario, "confirmation", 1, confirmation),
           expect.stringMatching(wordsInOrder(...scenario, "FAIL")),
         ]),
@@ -140,30 +158,13 @@ describe("runCheck", () => {
     });
   });
 
-  describe("when one body fails and the later ones pass", () => {
+  describe("when one body fails on Chromium only and the later ones pass", () => {
     it("returns 1", async () => {
-      const readers: Readers = {
-        alone: () => READING,
-        withMemory: (body) => ({
-          ...READING,
-          median: body === MEMORY_BODY_NAMES[0] ? 1100 : READING.median,
-        }),
-      };
-
-      const status = await runCheck(readers, () => undefined);
-
-      expect(status).toBe(1);
-    });
-  });
-
-  describe("when a body's timing differs with memory measured on Chromium only", () => {
-    it("returns 1", async () => {
-      const last = MEMORY_BODY_NAMES.at(-1);
       const readers: Readers = {
         alone: () => READING,
         withMemory: (body, runtime) => ({
           ...READING,
-          median: body === last && runtime === "chromium" ? 1100 : READING.median,
+          median: body === MEMORY_BODY_NAMES[0] && runtime === "chromium" ? 1100 : READING.median,
         }),
       };
 

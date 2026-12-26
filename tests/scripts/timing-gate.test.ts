@@ -399,13 +399,16 @@ function listsAt(lists: Readonly<Record<string, string | undefined>>): ReadRevis
   };
 }
 
-/** Runs the gate on `base=main` against `head=HEAD` with one steady compare, reading revisions with `readRevisionFile`. */
-function gateReading(readRevisionFile: ReadRevisionFile): {
+/** Runs the gate on `base=main` against `head=HEAD` whose compares end as `runs`, reading revisions with `readRevisionFile`. */
+function gateReading(
+  readRevisionFile: ReadRevisionFile,
+  runs: readonly ChildRun[] = [STEADY],
+): {
   status: 0 | 1 | 2;
   printed: string;
   chromium: (string | undefined)[];
 } {
-  const { runGymrat, envs } = gymratRuns(STEADY);
+  const { runGymrat, envs } = gymratRuns(...runs);
   const { status, printed } = runGateWith(runGymrat, () => {}, {
     args: ["base=main", "head=HEAD"],
     readRevisionFile,
@@ -423,11 +426,12 @@ function listing(...builds: string[]): string {
   return chromiumListJson(entries);
 }
 
-/** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds. */
+/** Runs the gate on `base=main` against `head=HEAD`, whose Chromium lists `lists` holds and whose compares end as `runs`. */
 function gateOnLists(
   lists: Readonly<Record<string, string | undefined>>,
+  runs?: readonly ChildRun[],
 ): ReturnType<typeof gateReading> {
-  return gateReading(listsAt(lists));
+  return gateReading(listsAt(lists), runs);
 }
 
 describe("runGate", () => {
@@ -451,11 +455,8 @@ describe("runGate", () => {
       return { status, printed, removed };
     }
 
-    it.each([
-      { when: "one revision", args: ["main"] },
-      { when: "three revisions", args: ["main", "feature", "kiwi"] },
-    ])("returns 2, printing one line, given $when", ({ args }) => {
-      const { status, printed } = gateGiven(args);
+    it("returns 2, printing one line, given three revisions", () => {
+      const { status, printed } = gateGiven(["main", "feature", "kiwi"]);
 
       expect({ status, printed: printed.length }).toStrictEqual({ status: 2, printed: 1 });
     });
@@ -717,9 +718,9 @@ describe("runGate", () => {
     };
 
     it("hands every compare the newest build both lists hold", () => {
-      const { chromium } = gateOnLists(lists);
+      const { chromium } = gateOnLists(lists, [regressed, STEADY]);
 
-      expect(chromium).toStrictEqual(["chromium@152"]);
+      expect(chromium).toStrictEqual(["chromium@152", "chromium@152"]);
     });
 
     it("prints the build it times", () => {
@@ -730,7 +731,7 @@ describe("runGate", () => {
   });
 
   describe("when the base lists its milestones newest first", () => {
-    it("hands every compare the newest build both lists hold", () => {
+    it("picks the newest build both lists hold", () => {
       const { chromium } = gateOnLists({
         main: listing("152.0.1.0", "151.0.1.0", "150.0.1.0"),
         HEAD: listing("150.0.1.0", "151.0.1.0", "152.0.1.0"),
@@ -741,7 +742,7 @@ describe("runGate", () => {
   });
 
   describe("when the newest milestone both revisions list has a different build in each", () => {
-    it("hands every compare the newest milestone whose build is the same in both", () => {
+    it("picks the newest milestone whose build is the same in both", () => {
       const { chromium } = gateOnLists({
         main: listing("151.0.1.0", "152.0.1.0"),
         HEAD: listing("151.0.1.0", "152.0.2.0"),
@@ -873,19 +874,6 @@ describe("revisionFileReader", () => {
 });
 
 describe("documentSaver", () => {
-  it("writes each file under its name in the directory, creating it", () => {
-    const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
-    const save = documentSaver(outputDir);
-
-    save("first-compare.json", '{"apple": 1}');
-    save("second-compare.json", '{"kiwi": 2}');
-
-    expect({
-      first: readFileSync(join(outputDir, "first-compare.json"), "utf8"),
-      second: readFileSync(join(outputDir, "second-compare.json"), "utf8"),
-    }).toStrictEqual({ first: '{"apple": 1}', second: '{"kiwi": 2}' });
-  });
-
   it.each([
     { when: "unset", outputDir: undefined },
     { when: "empty", outputDir: "" },

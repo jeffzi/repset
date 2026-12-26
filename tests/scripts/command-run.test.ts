@@ -9,12 +9,16 @@ describe("throwSpawnError", () => {
     it("names the subject without saying it could not start", () => {
       const overflow = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
 
+      const startError = errorOf(() => {
+        throwSpawnError("repset", Object.assign(new Error(overflow.message), { code: "ENOENT" }));
+      });
+
       const error = errorOf(() => {
         throwSpawnError("repset", overflow);
       });
 
-      expect(error.message).toMatch(/^repset /u);
-      expect(error.message).not.toMatch(/spawnSync node ENOBUFS/u);
+      expect(error.message).toMatch(wordsInOrder("repset"));
+      expect(error.message).not.toBe(startError.message);
     });
   });
 

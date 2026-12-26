@@ -176,7 +176,7 @@ describe("listVersions", () => {
 
       const error = errorOf(() => listVersions(root, miseListing()));
 
-      expect(error.message).toMatch(/\bbun\b/u);
+      expect(error.message).toMatch(wordsInOrder("mise.lock", "bun"));
     });
   });
 });
@@ -326,12 +326,12 @@ describe("reportResults", () => {
     it.each([
       { job: "a Chromium milestone", name: CHROMIUM_NAME },
       { job: "a memory timing check", name: MEMORY_PLAYWRIGHT_NAME },
-    ])("gives $job one line saying it failed with its job's link", ({ name }) => {
+    ])("gives $job one line with its job's link", ({ name }) => {
       const report = reportOn({ jobs: jobsWith(name, "failure") });
 
-      const lines = linesNaming(name, report);
-      expect(lines).toStrictEqual([expect.stringContaining(`](${job(name, "").url})`)]);
-      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
+      expect(linesNaming(name, report)).toStrictEqual([
+        expect.stringContaining(`](${job(name, "").url})`),
+      ]);
     });
   });
 

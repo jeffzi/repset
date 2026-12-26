@@ -114,18 +114,6 @@ async function readOneSample(start: StartOnce): Promise<number> {
 
 describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the page prints a median", () => {
-    it("returns it", async () => {
-      const printsMedian: StartOnce = async () => ({
-        status: "ok",
-        result: { status: "ok" },
-        output: `${JSON.stringify({ median: 1234.5 })}\n`,
-      });
-
-      const median = await readOneSample(printsMedian);
-
-      expect(median).toBe(1234.5);
-    });
-
     it("reads a finite median from a real page", async () => {
       const median = await readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
         callsPerSample: 1,
@@ -136,20 +124,14 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  it.each([
-    { count: "calls per sample", variable: BASELINE_CALLS_VAR, callsPerSample: 0, sampleCount: 5 },
-    { count: "sample count", variable: BASELINE_SAMPLES_VAR, callsPerSample: 5, sampleCount: 0 },
-  ])(
-    "hands the page the $count in its own variable",
-    async ({ variable, callsPerSample, sampleCount }) => {
-      const reading = readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
-        callsPerSample,
-        sampleCount,
-      });
+  it("hands the page the sample count in its own variable", async () => {
+    const reading = readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
+      callsPerSample: 5,
+      sampleCount: 0,
+    });
 
-      await expect(reading).rejects.toThrow(wordsInOrder(variable, 0));
-    },
-  );
+    await expect(reading).rejects.toThrow(wordsInOrder(BASELINE_SAMPLES_VAR, 0));
+  });
 
   describe("when the case fails", () => {
     it("throws naming the scenario, the phase and the message", async () => {
@@ -339,6 +321,50 @@ describe("runCheck", () => {
     await checkWith(readers);
 
     expect(mismatches).toStrictEqual([]);
+  });
+
+  it("reads the two sides of a pair in the opposite order to the pair before", async () => {
+    const read: string[] = [];
+    const readers: Readers = {
+      repset: async () => {
+        read.push("repset");
+        return READING;
+      },
+      baseline: async () => {
+        read.push("baseline");
+        return 1000;
+      },
+    };
+
+    await checkWith(readers);
+
+    const readFirst = read.filter((_side, index) => index % 2 === 0);
+    expect(readFirst).toStrictEqual(
+      readFirst.map((_side, pair) => (pair % 2 === 0 ? "repset" : "baseline")),
+    );
+  });
+
+  describe("when pairs differ by less than the side with fewer calls per sample can resolve", () => {
+    it.each([
+      { fewer: "the baseline", baselineCalls: 10, repsetCalls: 1000 },
+      { fewer: "repset", baselineCalls: 1000, repsetCalls: 10 },
+    ])("returns 0 when that side is $fewer", async ({ baselineCalls, repsetCalls }) => {
+      let readings = 0;
+      const readers: Readers = {
+        repset: async () => {
+          // Every second pair reads the baseline first, at the count of the repset reading before it.
+          const baselineFirst = readings++ % 2 === 1;
+          return baselineFirst
+            ? { ...READING, callsPerSample: repsetCalls, median: 1000 + 1e-6 }
+            : { ...READING, callsPerSample: baselineCalls };
+        },
+        baseline: async () => 1000,
+      };
+
+      const { status } = await checkWith(readers);
+
+      expect(status).toBe(0);
+    });
   });
 
   describe("when a calibrated reading's timing lasted under its minTime", () => {

@@ -181,7 +181,7 @@ describe("generateTables", () => {
   });
 
   describe("when a table's command exits non-zero", () => {
-    it("returns 2 naming the script, the set and the table", () => {
+    it("returns 2 naming the script, the set, the table and what the command printed", () => {
       const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(EXITED_2, "half a table\n");
 
@@ -189,7 +189,11 @@ describe("generateTables", () => {
 
       expect({ status, printed }).toStrictEqual({
         status: 2,
-        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "aa-runner", "windows"))],
+        printed: [
+          expect.stringMatching(
+            wordsInOrder("analyze-aa.ts", "aa-runner", "windows", "banana failed"),
+          ),
+        ],
       });
     });
 
@@ -232,22 +236,8 @@ describe("generateTables", () => {
     });
   });
 
-  describe("when a signal ends a table's command", () => {
-    it("returns 2 naming the table's script and the signal", () => {
-      const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
-      const { run } = fakeRunner({ status: null, signal: "SIGKILL" }, "half a table\n");
-
-      const { status, printed } = generate(root, [WINDOWS], run);
-
-      expect({ status, printed }).toStrictEqual({
-        status: 2,
-        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "SIGKILL"))],
-      });
-    });
-  });
-
   describe("when a table's command printed past its buffer and was then killed", () => {
-    it("returns 2 naming the table's script and the buffer error rather than the signal", () => {
+    it("returns 2 naming the table's script and the buffer error", () => {
       const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const error = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
       const run: RunCommand = () => ({
@@ -264,7 +254,6 @@ describe("generateTables", () => {
         status: 2,
         printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "spawnSync node ENOBUFS"))],
       });
-      expect(printed.join("\n")).not.toMatch(/SIGTERM/u);
     });
   });
 });

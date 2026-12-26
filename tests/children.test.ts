@@ -25,12 +25,13 @@ import {
   stopSoon,
   timed,
 } from "./child-start.js";
+import { chromiumAt, NEWEST_MILESTONE } from "./chromium-versions.js";
 import { expectConfigError } from "./config-error.js";
 import { errorOf } from "./error-of.js";
 import { failedMatching, failureLine, FN_KIWI, measureRequest } from "./fake-children.js";
-import { childFixture, childrenFixture, fixturePath } from "./fixture-path.js";
+import { childFixture, childrenFixture, fixturePath, ROOT } from "./fixture-path.js";
 import { requiresRealBunHere } from "./real-bun.js";
-import { runToEnd } from "./run-to-end.js";
+import { CLI_ENTRY, runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
 import { suiteTemporaryDir, temporaryDir, temporaryProject } from "./temporary-dir.js";
 
@@ -113,7 +114,37 @@ function outOfDescriptors(): unknown {
   return JSON.parse(run.stdout);
 }
 
+/** Runs each case of `three-cases.ts` once on `runtimes`, from the built command on Bun. */
+function onceFromBun(runtimes: string): ReturnType<typeof runToEnd> {
+  return runToEnd(
+    "bun",
+    [CLI_ENTRY, LIST.file, "--once", "--node-import", "tsx", "--runtime", runtimes],
+    { cwd: ROOT },
+  );
+}
+
 describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  describe.runIf(requiresRealBunHere())("when repset itself runs on Bun", () => {
+    it.each(["chromium", chromiumAt(NEWEST_MILESTONE)])(
+      "refuses %s with exit code 2, naming the entry and Node",
+      (entry) => {
+        const { status, stdout, stderr } = onceFromBun(entry);
+
+        expect({ status, stdout, stderr }).toStrictEqual({
+          status: 2,
+          stdout: "",
+          stderr: expect.stringMatching(new RegExp(`${entry}\\b.*\\bNode\\b`, "u")),
+        });
+      },
+    );
+
+    it("runs the cases of Node and Bun", () => {
+      const { status, stderr } = onceFromBun("node,bun");
+
+      expect({ status, stderr }).toMatchObject({ status: 0 });
+    });
+  });
+
   describe("when the runtime is the one the parent runs on", () => {
     it("returns the parent's own executable and version, whatever PATH holds", async () => {
       vi.stubEnv("PATH", FIXTURES);

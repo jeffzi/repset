@@ -221,7 +221,8 @@ repset's exit code tells a script how the run ended:
 ## Run in Chromium
 
 `--runtime chromium` runs each case in a headless Chromium page, in a browser of its own. The table,
-the JSON report, `memory` and `retained` read as they do on Node.
+the JSON report, `memory` and `retained` read as they do on Node. repset itself must run on Node for
+this: under Bun, it refuses `--runtime chromium`.
 
 ### Install the browser
 

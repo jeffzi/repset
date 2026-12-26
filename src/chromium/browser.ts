@@ -88,8 +88,9 @@ type Bounded<T> =
  * @throws {@link ConfigError} When the milestone has no build for this system, naming the oldest
  *   milestone that has one, when the build is not installed, naming the command that installs it,
  *   when it does not start, with Playwright's reason, or when the launch runs past `timeout`.
- * @throws Error When repset lists no build for the milestone, or when the installed package whose
- *   install command a missing build names has no readable version.
+ * @throws Error When repset lists no build for the milestone, when the installed package whose
+ *   install command a missing build names has no readable version, or when the browser cannot be
+ *   closed.
  */
 export async function findChromium(
   entry: RuntimeEntry,
@@ -100,7 +101,7 @@ export async function findChromium(
   const executable = milestone === undefined ? BUILD : await milestoneBuild(milestone);
   const launching = launch(executable, options.timeout);
   const ended = await bounded(launching, options);
-  await closeLate(launching);
+  await closeAfter(ended, launching);
   if (ended.kind === "done") {
     return { entry, runtime: "chromium", executable, version: ended.value.version() };
   }
@@ -176,7 +177,7 @@ function noBuildText(milestone: number, download: string | undefined): string {
  *   `timeout`, or a stop when `signal` fired. Each carries the last bytes the page logged and of the
  *   errors nothing caught in it. An import that failed in `load` carries the page server's reasons
  *   when it could not send a module, and every stack names source files by their `file:` URL.
- * @throws Error When the page server cannot start.
+ * @throws Error When the page server cannot start, or the browser cannot be closed.
  */
 export async function startPage<R extends ChildRequest>(
   executable: string,
@@ -191,10 +192,9 @@ export async function startPage<R extends ChildRequest>(
   try {
     const ended = await bounded(answered({ launching, server, entry, request, tail }), options);
     // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
-    await closeLate(launching);
+    await closeAfter(ended, launching);
     return pageOutcome(ended, request, server, tail.text());
   } finally {
-    await closeLate(launching);
     await server.close();
   }
 }
@@ -223,6 +223,33 @@ async function launch(executable: string, timeout: number): Promise<Browser> {
     ...(executable === BUILD ? {} : { executablePath: executable }),
     timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
   });
+}
+
+/**
+ * How long a stopped call waits for its browser to close, a launch still in flight included. A normal
+ * launch and close take about 0.1 s on an idle laptop, so this leaves a loaded machine 50 times that
+ * to have the browser gone when the call returns. It is not set higher because a person who
+ * presses Ctrl-C while a launch hangs waits all of it.
+ */
+const STOP_GRACE_MS = 5000;
+
+/**
+ * Closes the browser a launch started, once the wait on it ended. After a stop it returns within
+ * {@link STOP_GRACE_MS}: a launch still hanging then is closed in the background if it settles, and
+ * Playwright kills its process when this one exits.
+ *
+ * @param ended - How the wait on the browser ended.
+ * @param launching - The launch.
+ * @throws Error When the browser cannot be closed.
+ */
+async function closeAfter(ended: Bounded<unknown>, launching: Promise<Browser>): Promise<void> {
+  const closing = closeLate(launching);
+  if (ended.kind !== "stopped") {
+    await closing;
+    return;
+  }
+  const closed = await bounded(closing, { timeout: STOP_GRACE_MS });
+  if (closed.kind === "failed") throw closed.error;
 }
 
 /** Closes the browser a launch started, once it settled, and waits until it is gone; a launch that failed left none. */

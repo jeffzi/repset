@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { type ChildProcess, execFile } from "node:child_process";
 import { chmodSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { chromium } from "playwright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { parsedJson } from "../../scripts/read-report.js";
 import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
@@ -42,7 +42,8 @@ import {
   RETAINED_ONLY,
 } from "../fake-children.js";
 import { band } from "../fake-memory-probe.js";
-import { pageFixture, ROOT } from "../fixture-path.js";
+import { fixturePath, pageFixture, ROOT } from "../fixture-path.js";
+import { interceptBrowsers } from "../hung-browser.js";
 import { leftOpenBy } from "../open-resources.js";
 import { parseReport } from "../report-file.js";
 import { type Ended, runCli } from "../run-to-end.js";
@@ -101,8 +102,23 @@ const NO_LINUX_ARM_BUILD = milestonesWithout("linux-arm64").at(-1);
 
 const KILL_BROWSER_AFTER_MS = 1000;
 
-/** How often {@link killBrowserSoon} looks for the headless shell. */
+/** How often {@link killBrowserSoon} and {@link goneSoon} look for a process. */
 const SHELL_POLL_MS = 50;
+
+/**
+ * How soon a call stopped while its browser hangs must return on a slow machine. It is well under
+ * {@link LOOKUP}'s timeout, which a call that waits for the launch to end runs into.
+ */
+const HUNG_STOP_MS = 15_000;
+
+/** The `timeout` of a launch that hangs with no stop, longer than a stopped call waits for its launch. */
+const HUNG_TIMEOUT_MS = 8000;
+
+/** The `--timeout` of a command whose browser hangs, short of the time its test gives the command. */
+const HUNG_RUN_TIMEOUT_MS = 25_000;
+
+/** How long a process may take to disappear once it was killed. */
+const GONE_WITHIN_MS = 5000;
 
 /** The host the page server listens on, which a stack must not name. */
 const SERVER_HOST = "127.0.0.1";
@@ -202,6 +218,48 @@ async function killBrowserSoon(): Promise<void> {
   for (const pid of await headlessShellsOf(process.pid)) killUnlessGone(pid);
 }
 
+/** The browsers this process starts until the test ends, which then kills those still running. */
+function browsersStarted(options: {
+  readonly hang: boolean;
+  readonly onStart?: () => void;
+}): readonly ChildProcess[] {
+  const browsers: ChildProcess[] = [];
+  const restore = interceptBrowsers((browser) => {
+    browsers.push(browser);
+    options.onStart?.();
+  }, options);
+  onTestFinished(() => {
+    restore();
+    for (const browser of browsers) browser.kill("SIGKILL");
+  });
+  return browsers;
+}
+
+/** Whether `browser` has exited, as this process sees it. */
+function hasExited(browser: ChildProcess): boolean {
+  return browser.exitCode !== null || browser.signalCode !== null;
+}
+
+/** Whether the process `pid` is gone within {@link GONE_WITHIN_MS}; one that is not is killed. */
+async function goneSoon(pid: number): Promise<boolean> {
+  for (let waited = 0; waited < GONE_WITHIN_MS; waited += SHELL_POLL_MS) {
+    if (!isRunning(pid)) return true;
+    await delay(SHELL_POLL_MS);
+  }
+  killUnlessGone(pid);
+  return false;
+}
+
+/** Whether the process `pid` exists. */
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    if (property(error, "code") !== "ESRCH") throw error;
+    return false;
+  }
+}
+
 /** Each result of the report `ended` printed as `<id> <status> <runtime name>`. */
 function resultLines(ended: Ended): string[] {
   return parseReport(ended.stdout, "stdout").results.map(
@@ -244,6 +302,19 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const found = findRuntime("chromium", { timeout: 3 });
 
       await expectConfigError(found, [/\b3\b/u]);
+    });
+
+    it("gives a launch that hangs its whole timeout", async () => {
+      await chromiumFound(TEST_CHROMIUM);
+      browsersStarted({ hang: true });
+
+      const [, elapsed] = await timed(async () =>
+        expectConfigError(findRuntime(TEST_CHROMIUM, { timeout: HUNG_TIMEOUT_MS }), [
+          namesWholeNumber(HUNG_TIMEOUT_MS),
+        ]),
+      );
+
+      expect(elapsed).toBeGreaterThanOrEqual(HUNG_TIMEOUT_MS);
     });
   });
 
@@ -319,7 +390,104 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
   });
 });
 
+describe("a stop while the browser launches", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  const launches: {
+    call: string;
+    launch: (signal: AbortSignal) => Promise<unknown>;
+    stopped: unknown;
+  }[] = [
+    {
+      call: "findRuntime",
+      launch: async (signal) => findRuntime(TEST_CHROMIUM, { ...LOOKUP, signal }),
+      stopped: undefined,
+    },
+    {
+      call: "startChild",
+      launch: async (signal) => inPage(onceOf("fruit.ts", "apple"), { signal }),
+      stopped: { status: "stopped", output: "" },
+    },
+  ];
+
+  describe("when the launch hangs", () => {
+    it.each(launches)(
+      "ends $call as stopped long before its timeout, leaving no server",
+      async ({ launch, stopped }) => {
+        await chromiumFound(TEST_CHROMIUM);
+        const controller = new AbortController();
+        browsersStarted({
+          hang: true,
+          onStart: () => {
+            controller.abort();
+          },
+        });
+        let ended: [unknown, number] = ["not ended", Number.NaN];
+
+        const left = await leftOpenBy(async () => {
+          ended = await timed(async () => launch(controller.signal));
+        });
+
+        const [outcome, elapsed] = ended;
+        expect({
+          outcome,
+          servers: left.filter((resource) => resource === "TCPServerWrap"),
+        }).toStrictEqual({ outcome: stopped, servers: [] });
+        expect(elapsed).toBeLessThan(HUNG_STOP_MS);
+      },
+    );
+  });
+
+  describe("when the browser then starts", () => {
+    it.each(launches)(
+      "closes it before $call returns, leaving no server or timer",
+      async ({ launch }) => {
+        await chromiumFound(TEST_CHROMIUM);
+        const controller = new AbortController();
+        const browsers = browsersStarted({
+          hang: false,
+          onStart: () => {
+            controller.abort();
+          },
+        });
+        let exited: boolean[] = [];
+
+        const left = await leftOpenBy(async () => {
+          await launch(controller.signal);
+          exited = browsers.map((browser) => hasExited(browser));
+        });
+
+        expect({ exited, left }).toStrictEqual({ exited: [true], left: [] });
+      },
+    );
+  });
+});
+
 describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  describe("when SIGINT arrives while the browser hangs at launch", () => {
+    it("exits 130 long before the timeout, leaving no browser process", async () => {
+      const preload = pathToFileURL(fixturePath("cli", "stop-hung-launch.ts")).href;
+
+      const [ended, elapsed] = await timed(async () =>
+        runCli(
+          [
+            pageFixture("fruit.ts"),
+            "--runtime",
+            TEST_CHROMIUM,
+            "--timeout",
+            String(HUNG_RUN_TIMEOUT_MS),
+          ],
+          { nodeFlags: ["--import", preload] },
+        ),
+      );
+
+      const pid = Number(/^hung browser (\d+)$/mu.exec(ended.stderr)?.[1]);
+      expect({ code: ended.code, gone: await goneSoon(pid) }).toStrictEqual({
+        code: 130,
+        gone: true,
+      });
+      expect(elapsed).toBeLessThan(HUNG_STOP_MS);
+    });
+  });
+
   describe("when the browser build is missing", () => {
     it("exits 2 before any case runs, naming the Playwright version to install the build with", () => {
       const empty = temporaryDir("repset-browsers-");

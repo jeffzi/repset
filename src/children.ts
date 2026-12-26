@@ -100,9 +100,9 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  * Finds the executable a runtime's children start on, and its version.
  *
  * The runtime the parent runs on is its own executable, with the version from `process.versions`.
- * Bun is looked up by name on `PATH` and probed with `--version`, which is killed at `timeout` or
- * when `signal` fires. Plain `chromium` is the build Playwright launches, and `chromium@<milestone>`
- * the build repset lists for that milestone, each launched once to read its version.
+ * Bun is looked up by name on `PATH` and probed with `--version`. Plain `chromium` is the build
+ * Playwright launches, and `chromium@<milestone>` the build repset lists for that milestone, each
+ * launched once to read its version.
  *
  * @param entry - The runtime entry to find.
  * @param options - How long the version probe or the launch may run, and the stop signal that ends
@@ -113,11 +113,12 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing, or when
  *   the version is older than the oldest supported one, is a newer major while
  *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For Chromium, when
- *   its build is not installed, does not start, or runs past `timeout` while it launches, and for a
- *   milestone, when it has no build for this system.
+ *   this process runs on Bun, when its build is not installed, does not start, or runs past `timeout`
+ *   while it launches, and for a milestone, when it has no build for this system.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on, or,
- *   for Chromium, when repset lists no build for the milestone, or when the installed
- *   `@puppeteer/browsers` or `playwright-core` has no readable version.
+ *   for Chromium, when repset lists no build for the milestone, when the installed
+ *   `@puppeteer/browsers` or `playwright-core` has no readable version, or when the browser cannot
+ *   be closed.
  */
 export function findRuntime(
   entry: RuntimeEntry,
@@ -134,6 +135,11 @@ export async function findRuntime(
   const runtime = entryRuntime(entry);
   // Checked before PATH: a `chromium` executable found there is never the build repset launches.
   if (runtime === "chromium") {
+    if (runningRuntime() === "bun") {
+      throw new ConfigError(
+        `cannot run ${entry} cases while repset itself runs on Bun: run repset on Node`,
+      );
+    }
     return (await import("./chromium/browser.js")).findChromium(entry, options);
   }
   if (runtime === runningRuntime()) {

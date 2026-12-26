@@ -505,18 +505,32 @@ describe("startPageServer", () => {
       expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "common.cjs"), entry)]);
     });
 
-    it("names CommonJS as the cause for a dynamic import of a .cjs file", async () => {
+    it.each([
+      {
+        cause: "CommonJS",
+        name: "common.cjs",
+        content: "module.exports = 1;\n",
+        named: /CommonJS/u,
+      },
+      {
+        cause: "the missing type",
+        name: "data.json",
+        content: '{ "apple": 1 }\n',
+        named: /"json"/u,
+      },
+    ])("names $cause as the cause for a dynamic import of $name", async (row) => {
+      const { name, content, named } = row;
       const { dir, entry, server } = await serveEntry({
-        "entry.js": 'export const loaded = import("./common.cjs");\n',
-        "common.cjs": "module.exports = 1;\n",
+        "entry.js": `export const loaded = import("./${name}");\n`,
+        [name]: content,
       });
       const entryUrl = server.urlOf(entry);
       const specifier = firstSpecifier(await moduleText(entryUrl));
 
       await get(new URL(specifier, entryUrl), "script");
 
-      expect(server.failures).toStrictEqual([expect.stringMatching(/CommonJS/u)]);
-      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "common.cjs"), entry)]);
+      expect(server.failures).toStrictEqual([expect.stringMatching(named)]);
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, name), entry)]);
     });
 
     it("fails a module request for a file that is not JavaScript", async () => {
@@ -555,6 +569,24 @@ describe("startPageServer", () => {
 
       expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "nowhere.js"), entry)]);
     });
+
+    it.each([
+      { type: "json", destination: "json" },
+      { type: "css", destination: "style" },
+    ] as const)(
+      "records a failure naming its importer once the page asks for it as $type",
+      async ({ type, destination }) => {
+        const { dir, entry, server } = await serveEntry({
+          "entry.js": `export const loaded = import("./missing.${type}", { with: { type: "${type}" } });\n`,
+        });
+        const entryUrl = server.urlOf(entry);
+        const specifier = firstSpecifier(await moduleText(entryUrl));
+
+        await get(new URL(specifier, entryUrl), destination);
+
+        expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, `missing.${type}`), entry)]);
+      },
+    );
   });
 
   describe("when a literal dynamic import's URL names no file path", () => {
@@ -614,13 +646,13 @@ describe("startPageServer", () => {
       expect(response.status).toBe(403);
     });
 
-    it("sends a JSON file as application/json", async () => {
+    it("sends a JSON file requested as a JSON module as application/json", async () => {
       const { dir, server } = await serveEntry({
         "entry.js": EMPTY_MODULE,
         "data.json": '{ "apple": 1 }\n',
       });
 
-      const response = await get(server.urlOf(join(dir, "data.json")), "script");
+      const response = await get(server.urlOf(join(dir, "data.json")), "json");
 
       expect({
         status: response.status,

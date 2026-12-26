@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmodSync, readdirSync, readFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
@@ -115,6 +115,12 @@ function onceOf(name: string, id: string): ChildRequest {
 /** A list request on the page fixture `name`. */
 function listOf(name: string): ChildRequest {
   return { mode: "list", file: pageFixture(name) };
+}
+
+/** The URL, line and column a stack gives for the first `marker` in `file`. */
+function placeIn(file: string, marker: string): string {
+  const { line, column } = positionIn(readFileSync(file, "utf8"), marker);
+  return `${pathToFileURL(file).href}:${String(line)}:${String(column)}`;
 }
 
 /** A measure request on the page fixture `name`'s case `id`, short enough for a test. */
@@ -270,7 +276,7 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
 describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the milestone's build is missing", () => {
-    it("throws a ConfigError naming the install command's version, build and directory", async () => {
+    it("throws a ConfigError naming the install command's version, build and quoted directory", async () => {
       const directory = emptyHome();
 
       const found = findRuntime(chromiumAt(OLDEST_MILESTONE), LOOKUP);
@@ -278,7 +284,7 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
       await expectConfigError(found, [
         String(PUPPETEER_BROWSERS_VERSION),
         buildOf(OLDEST_MILESTONE),
-        directory,
+        `"${directory}"`,
       ]);
     });
   });
@@ -384,27 +390,36 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     it("names the source file's file: URL, line and column in a stack", async () => {
-      const file = pageFixture("throws.ts");
-      const { line, column } = positionIn(readFileSync(file, "utf8"), 'new Error("kiwi")');
+      const place = placeIn(pageFixture("throws.ts"), 'new Error("kiwi")');
 
       const outcome = await inPage(onceOf("throws.ts", "kiwi"));
 
       const stack = outcome.status === "failed" ? outcome.error.stack : null;
-      expect(
-        sourceAndServer(stack, `${pathToFileURL(file).href}:${String(line)}:${String(column)}`),
-      ).toStrictEqual({ source: true, server: false });
+      expect(sourceAndServer(stack, place)).toStrictEqual({ source: true, server: false });
+    });
+
+    it("names the source file's file: URL in a stack when its path holds parentheses", async () => {
+      const dir = realpathSync(
+        temporaryProject("repset-page-", { "kiwi (1).js": 'throw new Error("kiwi");\n' }),
+      );
+      const file = join(dir, "kiwi (1).js");
+
+      const outcome = await inPage({ mode: "list", file });
+
+      const stack = outcome.status === "failed" ? outcome.error.stack : null;
+      expect(sourceAndServer(stack, placeIn(file, "new Error"))).toStrictEqual({
+        source: true,
+        server: false,
+      });
     });
 
     it("names the source file in the stack of a teardown that failed after the case", async () => {
-      const file = pageFixture("throws.ts");
-      const { line, column } = positionIn(readFileSync(file, "utf8"), 'new Error("date")');
+      const place = placeIn(pageFixture("throws.ts"), 'new Error("date")');
 
       const outcome = await inPage(onceOf("throws.ts", "pear"));
 
       const stack = outcome.status === "failed" ? outcome.error.teardownError?.stack : null;
-      expect(
-        sourceAndServer(stack, `${pathToFileURL(file).href}:${String(line)}:${String(column)}`),
-      ).toStrictEqual({ source: true, server: false });
+      expect(sourceAndServer(stack, place)).toStrictEqual({ source: true, server: false });
     });
   });
 
@@ -475,6 +490,17 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       expect(outcome).toMatchObject({
         status: "failed",
         error: { phase: "load", message: expect.stringContaining("node:path") },
+      });
+    });
+
+    it("keeps the message and stack of an error the file throws after catching the failed import", async () => {
+      const place = placeIn(pageFixture("caught-import.js"), 'new Error("plum")');
+
+      const outcome = await inPage(listOf("caught-import.js"));
+
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: { phase: "load", message: "plum", stack: expect.stringContaining(place) },
       });
     });
   });

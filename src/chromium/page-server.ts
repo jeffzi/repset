@@ -32,8 +32,11 @@ const TYPESCRIPT: ReadonlySet<string> = new Set([".ts", ".mts"]);
 
 const COMMONJS_EXTENSIONS: ReadonlySet<string> = new Set([".cjs", ".cts"]);
 
-/** The `Sec-Fetch-Dest` values of a module load; anything else, a `fetch` included, gets the file's bytes. */
-const MODULE_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
+/** The `Sec-Fetch-Dest` values of a load that runs JavaScript. */
+const SCRIPT_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
+
+/** The `Sec-Fetch-Dest` values of an import with a `type` attribute, which gets the file's text unchanged. */
+const TYPED_DESTINATIONS: ReadonlySet<string> = new Set(["json", "style"]);
 
 /** Specifiers the browser loads itself, which the server leaves as written. */
 const BROWSER_SCHEMES = /^(?:https?|data|blob):/u;
@@ -60,8 +63,6 @@ const JAVASCRIPT = "text/javascript; charset=utf-8";
 
 const HTML = "text/html; charset=utf-8";
 
-const JSON_TYPE = "application/json";
-
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -69,7 +70,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".jpeg": "image/jpeg",
   ".jpg": "image/jpeg",
   ".js": JAVASCRIPT,
-  ".json": JSON_TYPE,
+  ".json": "application/json",
   ".mjs": JAVASCRIPT,
   ".png": "image/png",
   ".svg": "image/svg+xml",
@@ -182,8 +183,17 @@ function hasType(entry: StaticImport, type: string): boolean {
   return entry.attributes?.some(([key, value]) => key === "type" && value === type) ?? false;
 }
 
-/** Why a browser cannot import a file whose `extension` is neither `.json` nor in `MODULES`. */
+/**
+ * Why a browser cannot import a file as JavaScript.
+ *
+ * @param extension - The file's extension, one not in `MODULES`.
+ * @returns The cause, naming the `type` attribute the import lacks when the file needs one.
+ */
 function refusalCause(extension: string): string {
+  const typed = TYPED_IMPORTS.get(extension);
+  if (typed !== undefined) {
+    return `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`;
+  }
   return COMMONJS_EXTENSIONS.has(extension) ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
 }
 
@@ -201,13 +211,8 @@ function checkStaticTarget(entry: StaticImport, target: string, importer: string
   const extension = extname(target);
   if (MODULES.has(extension)) return;
   const typed = TYPED_IMPORTS.get(extension);
-  if (typed === undefined) throw new LoadError(target, importer, refusalCause(extension));
-  if (hasType(entry, typed.type)) return;
-  throw new LoadError(
-    target,
-    importer,
-    `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`,
-  );
+  if (typed !== undefined && hasType(entry, typed.type)) return;
+  throw new LoadError(target, importer, refusalCause(extension));
 }
 
 /**
@@ -219,6 +224,11 @@ const PAGE: Answer = {
   type: HTML,
   body: '<!doctype html><link rel="icon" href="data:,">',
 };
+
+/** The `Content-Type` of `file`, by its extension. */
+function contentType(file: string): string {
+  return CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
+}
 
 function empty(status: number): Answer {
   return { status, type: TEXT, body: "" };
@@ -278,8 +288,10 @@ class Site {
     const path = pathOf(url);
     if (path === undefined) return empty(404);
     const destination = request.headers["sec-fetch-dest"];
-    if (typeof destination === "string" && MODULE_DESTINATIONS.has(destination))
-      return this.module(path);
+    if (typeof destination === "string") {
+      if (SCRIPT_DESTINATIONS.has(destination)) return this.module(path, "script");
+      if (TYPED_DESTINATIONS.has(destination)) return this.module(path, "typed");
+    }
     return this.file(path);
   }
 
@@ -300,11 +312,19 @@ class Site {
   private async file(path: string): Promise<Answer> {
     const access = this.access(path);
     if (access.kind !== "found") return empty(access.kind === "missing" ? 404 : 403);
-    const type = CONTENT_TYPES[extname(access.real)] ?? "application/octet-stream";
-    return { status: 200, type, body: await readFile(access.real) };
+    return { status: 200, type: contentType(access.real), body: await readFile(access.real) };
   }
 
-  private async module(path: string): Promise<Answer> {
+  /**
+   * Answers a module load, recording a failure when the module cannot be sent.
+   *
+   * @param path - The path the page asked for.
+   * @param kind - `script` for JavaScript, or `typed` for an import with a `type` attribute.
+   * @returns The module: JavaScript the page can run, or the text of a typed import's file. An
+   *   empty answer with an error status when it cannot be sent.
+   * @throws Error When {@link source} throws anything but a {@link LoadError}.
+   */
+  private async module(path: string, kind: "script" | "typed"): Promise<Answer> {
     const importer = this.importers.get(path);
     let access: Access;
     try {
@@ -326,8 +346,8 @@ class Site {
       }
       return this.fail(404, new LoadError(file, importer, "the file does not exist"));
     }
+    if (kind === "typed") return { status: 200, type: contentType(file), body: text };
     const extension = extname(file);
-    if (extension === ".json") return { status: 200, type: JSON_TYPE, body: text };
     if (!MODULES.has(extension)) {
       return this.fail(500, new LoadError(file, importer, refusalCause(extension)));
     }

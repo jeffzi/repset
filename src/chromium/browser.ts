@@ -61,7 +61,10 @@ const DOWNLOAD_PLATFORMS: Readonly<Record<BrowserPlatform, string>> = {
 const MISSING_BUILD = /Executable doesn't exist at (.+)$/mu;
 
 /** A position in a module the page server sent, as a stack names it: the URL, line and column. */
-const SERVED_POSITION = /(https?:\/\/[^\s()]+):(\d+):(\d+)/gu;
+const SERVED_POSITION = /(https?:\/\/\S+):(\d+):(\d+)/gu;
+
+/** The start of Chromium's message for an import that failed because a module could not be fetched. */
+const FAILED_IMPORT = "Failed to fetch dynamically imported module";
 
 type Bounded<T> =
   | { readonly kind: "done"; readonly value: T }
@@ -137,7 +140,7 @@ async function milestoneBuild(milestone: number): Promise<string> {
   if (existsSync(executable)) return executable;
   const version = await installedVersion("@puppeteer/browsers");
   throw new ConfigError(
-    `the build of Chromium ${milestone} is not installed at ${executable}: install it with npx @puppeteer/browsers@${version} install chrome-headless-shell@${listed.build} --path ${directory}`,
+    `the build of Chromium ${milestone} is not installed at ${executable}: install it with npx @puppeteer/browsers@${version} install chrome-headless-shell@${listed.build} --path "${directory}"`,
   );
 }
 
@@ -171,8 +174,8 @@ function noBuildText(milestone: number, download: string | undefined): string {
  * @returns The page's result or its own failure, a failure in phase `child` when the page gave no
  *   result that answers `request`, the browser could not start or died, or the request ran past
  *   `timeout`, or a stop when `signal` fired. Each carries the last bytes the page logged and of the
- *   errors nothing caught in it. A failure in `load` carries the page server's reasons when it
- *   could not send a module, and every stack names source files by their `file:` URL.
+ *   errors nothing caught in it. An import that failed in `load` carries the page server's reasons
+ *   when it could not send a module, and every stack names source files by their `file:` URL.
  * @throws Error When the page server cannot start.
  */
 export async function startPage<R extends ChildRequest>(
@@ -352,8 +355,9 @@ async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bou
  * @param request - The request.
  * @param server - The page server, whose failures and source positions the outcome reads.
  * @param output - The tail of what the page logged.
- * @returns A stop; the page's result; its own failure, with source stacks and, in `load`, the
- *   server's reasons; or a failure in phase `child` saying how the request ended.
+ * @returns A stop; the page's result; its own failure, with source stacks or, for an import that
+ *   failed in `load`, the server's reasons; or a failure in phase `child` saying how the request
+ *   ended.
  */
 function pageOutcome<M extends ChildRequest["mode"]>(
   ended: Bounded<unknown>,
@@ -378,17 +382,18 @@ function pageOutcome<M extends ChildRequest["mode"]>(
 }
 
 /**
- * Names source files in a failure the page answered with: a `load` failure takes the server's
- * reasons when it could not send a module, since the browser's own message names no file.
+ * Names source files in a failure the page answered with: a failed import takes the server's
+ * reasons when it could not send a module, since the browser's own message does not name the source
+ * file. Any other error is the benchmark file's own, even after an import it caught failed.
  *
  * @param error - The failure the page answered with.
  * @param server - The page server, whose failure reasons and source positions are read.
  * @returns The failure with its stacks naming source files, or with the server's reasons as its
- *   message for a `load` failure.
+ *   message for an import that failed in `load`.
  */
 function sourceError(error: ChildError, server: PageServer): ChildError {
   const reasons = server.failures;
-  if (error.phase === "load" && reasons.length > 0) {
+  if (error.phase === "load" && reasons.length > 0 && error.message.startsWith(FAILED_IMPORT)) {
     return { ...error, message: reasons.join("\n"), stack: null };
   }
   const named = (stack: string | null): string | null =>

@@ -269,6 +269,11 @@ function isRunning(pid: number): boolean {
   }
 }
 
+/** Whether the system still runs `browser`, which Windows denies before this process hears of its exit. */
+function stillRuns({ pid }: ChildProcess): boolean {
+  return pid !== undefined && isRunning(pid);
+}
+
 /** Each result of the report `ended` printed as `<id> <status> <runtime name>`. */
 function resultLines(ended: Ended): string[] {
   return parseReport(ended.stdout, "stdout").results.map(
@@ -322,9 +327,9 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
           namesWholeNumber(HUNG_TIMEOUT_MS),
         ]),
       );
-      const exited = browsers.map((browser) => hasExited(browser));
+      const running = browsers.map((browser) => stillRuns(browser));
 
-      expect(exited).toStrictEqual([true]);
+      expect(running).toStrictEqual([false]);
       expect(elapsed).toBeGreaterThanOrEqual(HUNG_TIMEOUT_MS);
     });
   });
@@ -720,11 +725,11 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const browsers = browsersStarted({ hang: true });
 
       const outcome = await inPage(onceOf("fruit.ts", "apple"), { timeout: SHORT_TIMEOUT_MS });
-      const exited = browsers.map((browser) => hasExited(browser));
+      const running = browsers.map((browser) => stillRuns(browser));
 
-      expect({ outcome, exited }).toMatchObject({
+      expect({ outcome, running }).toMatchObject({
         outcome: { status: "failed", error: { phase: "child" } },
-        exited: [true],
+        running: [false],
       });
     });
   });

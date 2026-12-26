@@ -68,6 +68,14 @@ export class CalibrationError extends Error {
   override name = "CalibrationError";
 }
 
+/**
+ * A sample store the runtime cannot allocate, since `minTime` or `minSamples` asks for too many
+ * samples. `measure` tells it from an error the body throws by its class, never its message.
+ */
+export class SampleStoreError extends Error {
+  override name = "SampleStoreError";
+}
+
 /** What every sampler is handed beyond the body: the clock, its resolution, the forced GC, a fixed count. */
 export interface Sampling {
   /** The clock, in milliseconds. */
@@ -178,9 +186,20 @@ function calibratedSampleMs(resolutionMs: number): number {
  * @param minimums - The timed time and sample minimums.
  * @param sampleMs - The span, in milliseconds, each sample is expected to reach.
  * @returns The zeroed store.
+ * @throws SampleStoreError when the runtime cannot allocate that many samples, naming both minimums
+ *   and the samples they ask for, with the runtime's error as cause.
  */
 function sampleBuffer(minimums: TimedMinimums, sampleMs: number): Float64Array {
-  return new Float64Array(Math.ceil(minimums.minTime / sampleMs) + minimums.minSamples);
+  const { minTime, minSamples } = minimums;
+  const capacity = Math.ceil(minTime / sampleMs) + minSamples;
+  try {
+    return new Float64Array(capacity);
+  } catch (error) {
+    throw new SampleStoreError(
+      `a minimum time of ${String(minTime)} ms and a minimum of ${String(minSamples)} samples need room for ${String(capacity)} samples, more than the runtime can allocate`,
+      { cause: error },
+    );
+  }
 }
 
 /**
@@ -598,6 +617,8 @@ function loopWarmup<State>(
  *   warmup's or a grown count would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap; and
  *   CalibrationError when the third run is discarded too, naming the count a fourth would need and the
  *   runs taken.
+ * @throws SampleStoreError when the runtime cannot allocate the sample buffer, before the first
+ *   collection.
  * @throws {RangeError} When, at a calibrated count, `minTime` and `minSamples` of 0 leave a run or a
  *   round of the loop warmup with no sample.
  */
@@ -694,6 +715,8 @@ interface PerCallOptions<State> extends PerCallSampling {
   readonly teardown: (state: State) => void;
   /** Receives the state in flight; no two states are ever alive at once. */
   readonly inFlight: InFlight<State>;
+  /** Runs right before the first timed sample, once the forced GC's state is torn down. */
+  readonly beforeTiming?: () => void;
 }
 
 type PerCall<State> = Pick<PerCallOptions<State>, "now" | "setup" | "fn" | "teardown" | "inFlight">;
@@ -792,31 +815,54 @@ function timePerCallSamples<State>(
 }
 
 /**
+ * Builds one state, runs the body on it outside any clock read, calls `collect` while it is alive,
+ * then tears it down.
+ *
+ * It is a function of its own so that its frame, the last reference to the state, is gone before
+ * timing: a local of {@link samplePerCall} would keep the state reachable through every timed sample.
+ *
+ * @param perCall - The lifecycle, and the holder of the state in flight.
+ * @param collect - The forced GC.
+ * @throws Whatever `setup`, `fn`, `teardown` or `collect` throws, leaving the state in flight in
+ *   `perCall.inFlight`.
+ */
+function collectOnFreshState<State>(perCall: PerCall<State>, collect: () => void): void {
+  const { setup, fn, teardown, inFlight } = perCall;
+  const state = setup();
+  holdInFlight(inFlight, state);
+  fn(state);
+  collect();
+  teardown(state);
+  releaseInFlight(inFlight);
+}
+
+/**
  * Warms a perCall body up, collects once, then times every sample, each call on a fresh state.
  *
  * Warmup runs {@link PER_CALL_WARMUP_SAMPLES} samples and at least `warmupFloorMs` of wall time; long
  * samples stop it sooner, at {@link PER_CALL_WARMUP_LIMIT_MS} ms and {@link WARMUP_MIN_SAMPLES} samples.
  *
- * The forced GC builds one state, runs the body on it outside any clock read, calls `collect`
- * while it is alive, then tears it down. Timing takes samples until both `minTime`, in wall time
- * with every setup and teardown, and `minSamples` have passed, or the sample buffer is full; a run
- * that fills the store is returned as it is. The store holds `minTime` filled with samples of {@link MIN_RESOLUTIONS_PER_SAMPLE}
+ * Before timing, {@link collectOnFreshState} runs the forced GC with one state alive, then tears that
+ * state down. `beforeTiming` runs after that teardown. Timing takes
+ * samples until both `minTime`, in wall time with every setup and teardown, and `minSamples` have
+ * passed, or the sample buffer is full; a run that fills the store is returned as it is. The store holds `minTime` filled with samples of {@link MIN_RESOLUTIONS_PER_SAMPLE}
  * times the resolution, rounded up, plus `minSamples`, whether or not the count was fixed, and is
  * allocated before the forced GC, so its allocation never lands in a timed sample. No two states
- * are ever alive at once.
+ * are ever alive at once, and no torn-down state stays reachable from this function while it times.
  *
- * @param options - The lifecycle, the forced GC, the holder of the state in flight, `minTime` and
- *   `minSamples`, the clock, and warmup's floor of wall time.
+ * @param options - The lifecycle, the forced GC, the callback before timing, the holder of the state
+ *   in flight, `minTime` and `minSamples`, the clock, and warmup's floor of wall time.
  * @returns The timed spans, the calls per sample, `timingAttemptCount` of 1 (this sampler never
  *   checks a timing attempt or times again), warmup's samples without the forced GC's call, and
  *   the timed run's wall time, every setup and teardown in it included.
- * @throws Whatever `setup`, `fn`, `teardown` or `collect` throws, leaving the state built and not
- *   torn down, if any, in `options.inFlight`; and CalibrationError when warmup's calibrated count
+ * @throws Whatever `setup`, `fn`, `teardown`, `collect` or `beforeTiming` throws, leaving the state
+ *   built and not torn down, if any, in `options.inFlight`; SampleStoreError when the runtime cannot
+ *   allocate the sample buffer, before the forced GC; and CalibrationError when warmup's calibrated count
  *   would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap, before any
  *   sample runs it.
  */
 export function samplePerCall<State>(options: PerCallOptions<State>): SamplerResult {
-  const { setup, fn, teardown, collect, callsPerSample, now, resolutionMs, inFlight } = options;
+  const { setup, fn, teardown, callsPerSample, now, resolutionMs, inFlight } = options;
   const perCall: PerCall<State> = { now, setup, fn, teardown, inFlight };
   const warmed = perCallWarmup(
     perCall,
@@ -825,12 +871,8 @@ export function samplePerCall<State>(options: PerCallOptions<State>): SamplerRes
     options.warmupFloorMs ?? PER_CALL_WARMUP_FLOOR_MS,
   );
   const buffer = sampleBuffer(options, calibratedSampleMs(resolutionMs));
-  const state = setup();
-  holdInFlight(inFlight, state);
-  fn(state);
-  collect();
-  teardown(state);
-  releaseInFlight(inFlight);
+  collectOnFreshState(perCall, options.collect);
+  options.beforeTiming?.();
   const { spans, timingMs } = timePerCallSamples(perCall, warmed.callsPerSample, buffer, options);
   return {
     spans,

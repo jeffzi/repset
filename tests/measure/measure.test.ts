@@ -1,3 +1,5 @@
+import { queryObjects } from "node:v8";
+
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
@@ -357,6 +359,16 @@ function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted 
   };
 }
 
+/** Builds a per-call benchmark on a scripted clock, with `globalThis.gc` stubbed by V8's own collector. */
+function perCallOnRealGc(teardown?: () => void): Scripted {
+  const clock = steppedClock();
+  vi.stubGlobal("gc", enabledGc());
+  const fn = (): void => {
+    clock.advance(BODY_MS);
+  };
+  return { benchmark: { kind: "perCall", setup: () => 0, fn, teardown }, now: clock.now };
+}
+
 interface BodyRunOptions {
   readonly loopWarmupMs?: number;
 }
@@ -430,6 +442,34 @@ describe("measure", () => {
       await run(fake);
 
       expect(logged(fake.log, "setup")).toStrictEqual(["setup 0"]);
+    });
+  });
+
+  describe("on a per-call benchmark at one call per sample", () => {
+    it("keeps only the current state reachable while timing", async () => {
+      class State {
+        readonly id = 0;
+      }
+      const clock = steppedClock();
+      let callsSinceCollection = 0;
+      let reachable: unknown;
+      // The body's last collection is the one before timing, so the last count is a timed call's.
+      vi.stubGlobal("gc", () => {
+        callsSinceCollection = 0;
+      });
+      const benchmark: Case<State> = {
+        kind: "perCall",
+        setup: () => new State(),
+        fn: () => {
+          clock.advance(BODY_MS);
+          callsSinceCollection += 1;
+          if (callsSinceCollection === 10) reachable = queryObjects(State, { format: "count" });
+        },
+      };
+
+      await measure(benchmark, { now: clock.now, callsPerSample: 1 });
+
+      expect(reachable).toBe(1);
     });
   });
 
@@ -894,6 +934,21 @@ describe("measure", () => {
     });
   });
 
+  describe("when a minimum asks for more samples than the store can hold", () => {
+    it.each([
+      { kind: "sharedState", minimum: { minSamples: Number.MAX_SAFE_INTEGER } },
+      { kind: "perCall", minimum: { minTime: Number.MAX_SAFE_INTEGER } },
+    ] as const)("fails a $kind run given $minimum in phase child", async ({ kind, minimum }) => {
+      const fake = bench(kind);
+
+      const error = await failure(
+        measure(fake.benchmark, { now: fake.now, callsPerSample: 1, ...minimum }),
+      );
+
+      expect(error.phase).toBe("child");
+    });
+  });
+
   describe("when the runtime offers no collection observer", () => {
     it("reports no collections seen while timing", async () => {
       const fake = bench("sharedState");
@@ -963,19 +1018,20 @@ describe("measure", () => {
     });
 
     it("counts none for a per-call body that allocates nothing, leaving out the forced GC before timing", async () => {
-      const clock = steppedClock();
-      vi.stubGlobal("gc", enabledGc());
-      const benchmark: Case<number> = {
-        kind: "perCall",
-        setup: () => 0,
-        fn: () => {
-          clock.advance(100);
-        },
-      };
+      const { benchmark, now } = perCallOnRealGc();
 
-      const result = await measure(benchmark, { now: clock.now, callsPerSample: 1 });
+      const result = await measure(benchmark, { now, callsPerSample: 1 });
 
       expect(result.gc?.collectionCount).toBe(0);
+    });
+
+    it("leaves out the collection the teardown before timing forces on a per-call run", async () => {
+      const { benchmark, now } = perCallOnRealGc(enabledGc());
+
+      const result = await measure(benchmark, { now, callsPerSample: 1 });
+
+      expect(result.stats.sampleCount).toBe(64);
+      expect(result.gc?.collectionCount).toBe(64);
     });
   });
 });

@@ -29,6 +29,7 @@ import {
   samplePerCall,
   sampleSharedState,
   type SamplerResult,
+  SampleStoreError,
   type Sampling,
   type SharedStateSampling,
 } from "./sampler.js";
@@ -179,15 +180,16 @@ export interface Measurement {
  * Where a case failed: `setup`, `fn` or `teardown` threw, or its first call returned a thenable or
  * a value whose `then` property throws when read; `optimized-away`, the body is too close to the
  * empty body to tell apart; `calibration`, a count passed the cap or a third timing attempt was
- * discarded; `child`, the runtime lacks what measuring needs, or the clock is too coarse to time
- * the empty body at its count.
+ * discarded; `child`, the runtime lacks what measuring needs, the clock is too coarse to time the
+ * empty body at its count, or `minTime` or `minSamples` asks for more samples than the runtime can
+ * store.
  */
 export type Phase = "setup" | "fn" | "teardown" | "optimized-away" | "calibration" | "child";
 
 /**
- * A failure of `measure`: the phase it failed in, and as `cause` the value a callback, the loader or
- * the collector threw, or for `optimized-away` and a missing collector the `Error` `measure`
- * built.
+ * A failure of `measure`: the phase it failed in, and as `cause` the value a callback, the loader,
+ * the collector or the sampler threw, or the `Error` that `measure` built for a failure of its
+ * own.
  */
 export class MeasureError extends Error {
   override name = "MeasureError";
@@ -200,7 +202,8 @@ export class MeasureError extends Error {
 
   /**
    * Builds the error, its message the string form of the cause's own when the cause is an `Error`,
-   * the cause's string form otherwise, or a placeholder for a value that has none.
+   * or of its name when that message is empty, the cause's string form otherwise, or a placeholder
+   * for a value that has none.
    *
    * @param phase - Where the case failed.
    * @param cause - The value that was thrown, or the `Error` built for a failure of `measure`'s own;
@@ -307,6 +310,8 @@ export async function observedBodyRun<State>(
  *   running but `bun:jsc` cannot be loaded, with the loader's value as cause, before anything runs;
  *   and when the forced GC throws, with the collector's value as cause, after every state left
  *   alive is torn down.
+ * @throws MeasureError in phase `child` when `minTime` or `minSamples` asks for more samples than the
+ *   runtime can store, after every state left alive is torn down.
  * @throws MeasureError in phase `child` when the empty body reads 0 ns per call while the body reads
  *   above 0, at a fixed or a calibrated count, since the clock is too coarse to time that many calls
  *   per sample, naming the zero reading, the body's reading and the empty body's count.
@@ -460,14 +465,14 @@ export function collectGarbage(gc: Collector): void {
 /**
  * Keeps a `MeasureError` already raised as it is, and wraps any other thrown value.
  *
- * @param phase - Where the case failed when `error` is neither a `MeasureError` nor a
- *   `CalibrationError`.
+ * @param phase - Where the case failed when `error` is none of `MeasureError`, `CalibrationError`
+ *   and `SampleStoreError`.
  * @param error - The thrown value.
  * @param teardownError - The failure of the cleanup's teardown after `error`, or `null`.
  * @returns `error` itself when it is a `MeasureError` and `teardownError` is `null`, or a copy of
  *   its phase and cause carrying `teardownError`; a `MeasureError` in phase `calibration` when it is
- *   a `CalibrationError`; otherwise a `MeasureError` in `phase`. The wrapped ones have `error` as
- *   cause and carry `teardownError`.
+ *   a `CalibrationError`, or in phase `child` when it is a `SampleStoreError`; otherwise a
+ *   `MeasureError` in `phase`. The wrapped ones have `error` as cause and carry `teardownError`.
  */
 export function failedIn(
   phase: Phase,
@@ -479,11 +484,10 @@ export function failedIn(
       ? error
       : new MeasureError(error.phase, error.cause, teardownError);
   }
-  return new MeasureError(
-    isInstance(error, CalibrationError) ? "calibration" : phase,
-    error,
-    teardownError,
-  );
+  let failedPhase = phase;
+  if (isInstance(error, CalibrationError)) failedPhase = "calibration";
+  else if (isInstance(error, SampleStoreError)) failedPhase = "child";
+  return new MeasureError(failedPhase, error, teardownError);
 }
 
 /**
@@ -543,9 +547,10 @@ export function keep(): void {
  *   throws, and in phase `fn` when the body throws or its first call returns either, after teardown
  *   ran; a teardown error, thenable or `then` read error then is attached to the error as its
  *   `teardownError`.
- * @throws MeasureError in phase `calibration` when `use` throws a `CalibrationError`, in the phase
- *   of any `MeasureError` it throws, otherwise in phase `fn`, after teardown ran; a teardown error,
- *   thenable or `then` read error then is attached to the error as its `teardownError`.
+ * @throws MeasureError in phase `calibration` when `use` throws a `CalibrationError`, in phase
+ *   `child` when it throws a `SampleStoreError`, in the phase of any `MeasureError` it throws,
+ *   otherwise in phase `fn`, after teardown ran; a teardown error, thenable or `then` read error then
+ *   is attached to the error as its `teardownError`.
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
@@ -591,8 +596,9 @@ export function withCaseState<State, Result>(
  *   ran; a teardown error, thenable or `then` read error then is attached to the error as its
  *   `teardownError`.
  * @throws MeasureError in phase `calibration` when the sampler refuses a count or a fourth run, and in
- *   phase `child` when the forced GC throws, after teardown ran; a teardown error, thenable or
- *   `then` read error then is attached to the error as its `teardownError`.
+ *   phase `child` when the forced GC throws or the runtime cannot allocate the sample store, after
+ *   teardown ran; a teardown error, thenable or `then` read error then is attached to the error as its
+ *   `teardownError`.
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
@@ -617,6 +623,33 @@ function measureSharedState<State>(
 }
 
 /**
+ * Runs a per-call benchmark's callbacks once on one state and checks each is synchronous.
+ *
+ * It is a function of its own so that its frame, the last reference to the state, is gone before
+ * sampling: a local of {@link measurePerCall} would keep the state reachable through the whole run.
+ *
+ * @param benchmark - The benchmark whose `setup` and `fn` run.
+ * @param teardown - The teardown to run, in place of the benchmark's own.
+ * @param inFlight - Holds the state from its setup until its teardown returned.
+ * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback returns a thenable or a
+ *   value whose `then` read throws; otherwise whatever a callback throws.
+ */
+function checkFirstCalls<State>(
+  benchmark: Pick<Case<State>, "setup" | "fn">,
+  teardown: (state: State) => unknown,
+  inFlight: InFlight<State>,
+): void {
+  const { setup, fn } = benchmark;
+  const state = setup();
+  holdInFlight(inFlight, state);
+  requireSynchronous(state, "setup");
+  requireSynchronous(fn(state), "fn");
+  const returned: unknown = teardown(state);
+  releaseInFlight(inFlight);
+  requireSynchronous(returned, "teardown");
+}
+
+/**
  * Runs a per-call benchmark: checks the setup, the body and the teardown are synchronous on one
  * built state, then samples it, tearing down the state left alive when anything throws. Only that
  * first call of each is checked: the sampled calls reach the sampler unchanged.
@@ -624,14 +657,15 @@ function measureSharedState<State>(
  * @param benchmark - The benchmark.
  * @param sampling - The clock, its resolution, the forced GC, the fixed count if one was given, the
  *   `minTime` and `minSamples` the timing attempt must pass, and warmup's floor of wall time.
- * @param timing - Receives the start of the timed samples, right after the forced GC, and their end.
+ * @param timing - Receives the start of the timed samples, once the forced GC's state is torn down,
+ *   and their end.
  * @returns What the body's sampler returned.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
  *   call returns a thenable or a value whose `then` read throws, `calibration` when the sampler
- *   refuses a count, and `child` when the forced GC throws, after the state built and not torn
- *   down, if any, is torn down, save one whose teardown threw or returned either; a teardown error,
- *   thenable or `then` read error during that cleanup is attached to the error as its
- *   `teardownError`.
+ *   refuses a count, and `child` when the forced GC throws or the runtime cannot allocate the sample
+ *   store, after the state built and not torn down, if any, is torn down, save one whose teardown
+ *   threw or returned either; a teardown error, thenable or `then` read error during that cleanup is
+ *   attached to the error as its `teardownError`.
  */
 function measurePerCall<State>(
   benchmark: Case<State>,
@@ -654,17 +688,10 @@ function measurePerCall<State>(
         };
   const inFlight: InFlight<State> = { held: false, state: undefined };
   try {
-    const firstState = setup();
-    holdInFlight(inFlight, firstState);
-    requireSynchronous(firstState, "setup");
-    requireSynchronous(fn(firstState), "fn");
-    const returned: unknown = trackedTeardown(firstState);
-    releaseInFlight(inFlight);
-    requireSynchronous(returned, "teardown");
+    checkFirstCalls(benchmark, trackedTeardown, inFlight);
     const run = samplePerCall({
       ...sampling,
-      collect: () => {
-        sampling.collect();
+      beforeTiming: () => {
         timing.startMs = performance.now();
       },
       setup,
@@ -676,7 +703,7 @@ function measurePerCall<State>(
     return run;
   } catch (error) {
     // The phase from the sampler's state when the error reached here, for `failedIn` to fall back
-    // to (it maps the sampler's `CalibrationError` itself): `setup` with no state in flight,
+    // to (it maps the sampler's own error classes itself): `setup` with no state in flight,
     // `teardown` while one was being torn down, and `fn` for the rest.
     let phase: Phase = "fn";
     if (!inFlight.held) phase = "setup";

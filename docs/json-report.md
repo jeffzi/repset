@@ -247,7 +247,8 @@ ends, so a file that a killed command leaves behind reads as partial.
   result. It also covers a runtime that lacks what measuring needs, such as an exposed garbage
   collector, and a clock too coarse for the empty body's calls per sample, whether
   `REPSET_CALLS_PER_SAMPLE` fixed the count or warmup calibrated it: the empty body read 0 ns per
-  call while the body read above 0.
+  call while the body read above 0. A `minTime` or `minSampleCount` that asks for more samples than
+  the process can hold fails in this phase too.
 
 In Chromium, the case runs in a page rather than a process:
 

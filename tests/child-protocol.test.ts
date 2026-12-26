@@ -30,6 +30,15 @@ describe("failedResult", () => {
       });
     });
 
+    it.each([
+      { what: "the name of a cause with no message", cause: new Error(), message: "Error" },
+      { what: "an empty message for an empty string", cause: "", message: "" },
+    ])("reports $what", ({ cause, message }) => {
+      const result = failedResult("child", new MeasureError("fn", cause));
+
+      expect(result.error.message).toBe(message);
+    });
+
     it("encodes its teardown failure as the message and stack of the Error it threw", () => {
       const melon = new Error("melon");
       const thrown = new MeasureError("fn", new Error("lime"), new MeasureError("teardown", melon));

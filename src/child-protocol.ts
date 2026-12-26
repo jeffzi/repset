@@ -117,23 +117,29 @@ export type ChildResult = Listed | Measured | Ran | Failed;
 // Result encoding
 // ---------------------------------------------------------------------------
 
-/** The message and stack of `thrown`, the stack taken from a `MeasureError`'s cause. */
+/**
+ * Encodes a thrown value.
+ *
+ * @param thrown - The thrown value.
+ * @returns The message and stack of `thrown`, or of its cause when it is a `MeasureError`: an empty
+ *   string thrown by a case would otherwise read as the `MeasureError`'s own name.
+ */
 function encodeThrown(thrown: unknown): EncodedThrown {
   const cause: unknown = isInstance(thrown, MeasureError) ? thrown.cause : thrown;
-  return { message: thrownMessage(thrown), stack: errorStack(cause) };
+  return { message: thrownMessage(cause), stack: errorStack(cause) };
 }
 
 /**
  * Encodes a failure as a result.
  *
  * @param phase - Where the work failed; a `MeasureError` carries its own phase instead.
- * @param thrown - The thrown value. For a `MeasureError`, the result takes its phase and message
- *   and the stack of its cause, since its own stack names only repset's frames, and its
+ * @param thrown - The thrown value. For a `MeasureError`, the result takes its phase, the message
+ *   and stack of its cause, since its own stack names only repset's frames, and its
  *   `teardownError` encoded the same way.
- * @returns The failed result: the message is the string form of an `Error`'s own message or of
- *   another value, or a placeholder for a value that has none; the stack `null` unless the cause
- *   is an `Error` whose stack reads as a string; and the teardown error `null` unless a cleanup
- *   teardown threw.
+ * @returns The failed result: the message is the string form of an `Error`'s own message, or of its
+ *   name when that message is empty, or of another value, or a placeholder for a value that has
+ *   none; the stack `null` unless the cause is an `Error` whose stack reads as a string; and the
+ *   teardown error `null` unless a cleanup teardown threw.
  */
 export function failedResult(phase: ChildPhase, thrown: unknown): Failed {
   const isMeasureError = isInstance(thrown, MeasureError);

@@ -53,14 +53,16 @@ export function isCount(value: unknown, least: number): value is number {
  *
  * @param value - The thrown value.
  * @returns The string form of the value's `message` when it is an `Error`, so a `message` that is
- *   not a string still reads as one; otherwise `String(value)`. Either is
- *   `"a value with no string form"` when it throws, as the conversion does for a null-prototype
- *   object, the read does for a `message` getter that throws, and the `Error` check does for a
- *   Proxy whose `getPrototypeOf` trap throws.
+ *   not a string still reads as one, or of its `name` when the message is empty; otherwise
+ *   `String(value)`. Any of them is `"a value with no string form"` when it throws, as the
+ *   conversion does for a null-prototype object, the read does for a `message` getter that throws,
+ *   and the `Error` check does for a Proxy whose `getPrototypeOf` trap throws.
  */
 export function thrownMessage(value: unknown): string {
   try {
-    const text: unknown = value instanceof Error ? value.message : value;
+    if (!(value instanceof Error)) return String(value);
+    const message: unknown = value.message;
+    const text: unknown = message === "" ? value.name : message;
     return String(text);
   } catch {
     return "a value with no string form";

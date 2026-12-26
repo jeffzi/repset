@@ -93,6 +93,14 @@ describe("thrownMessage", () => {
     });
   });
 
+  describe("when the value is an Error with an empty message", () => {
+    it("returns the error's name", () => {
+      const read = thrownMessage(new TypeError());
+
+      expect(read).toBe("TypeError");
+    });
+  });
+
   describe("when the value is an Error whose message is not a string", () => {
     it("returns the string form of the message", () => {
       const error = Object.defineProperty(new Error("cherry"), "message", { value: 42 });

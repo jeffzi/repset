@@ -39,7 +39,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Whether `value` is a number other than `NaN` and the infinities. */
 export function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
+  return Number.isFinite(value);
 }
 
 /** Whether `value` is a safe integer of `least` or more. */

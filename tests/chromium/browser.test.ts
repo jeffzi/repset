@@ -439,15 +439,18 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when a case fails while its memory is read", () => {
-    it("tears down every state it built when a per-call setup throws", async () => {
-      const outcome = await inPage(heapOf("teardown.ts", "setup-third", MEMORY_ONLY));
+    it.each([
+      { phase: "setup", id: "setup-third" },
+      { phase: "fn", id: "fn-third" },
+    ])("tears down every state it built when a per-call $phase throws", async ({ phase, id }) => {
+      const outcome = await inPage(heapOf("teardown.ts", id, MEMORY_ONLY));
 
       const built = countLines(outcome.output, "setup");
       expect(built).toBeGreaterThan(0);
       expect({
         phase: outcome.status === "failed" ? outcome.error.phase : outcome.status,
         torn: countLines(outcome.output, "teardown"),
-      }).toStrictEqual({ phase: "setup", torn: built });
+      }).toStrictEqual({ phase, torn: built });
     });
   });
 

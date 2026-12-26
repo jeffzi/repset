@@ -392,7 +392,7 @@ async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
   };
 
   const { run: bodyRun } = await observedBodyRun(benchmark, sampling, { startMs: 0, endMs: 0 });
-  return callsSinceCollection - bodyRun.sampleCount;
+  return callsSinceCollection - bodyRun.spans.length;
 }
 
 /**
@@ -1009,10 +1009,10 @@ describe("observedBodyRun", () => {
 });
 
 describe("summarize", () => {
-  it("reports per-call nanoseconds with percentiles interpolated between ranks when the spans are stored out of order", () => {
-    const store = Float64Array.from([12, 4, 16, 8]);
+  it("reports per-call nanoseconds with percentiles interpolated between ranks when the spans are out of order", () => {
+    const spans = Float64Array.from([12, 4, 16, 8]);
 
-    const statistics = summarize(store, 4, 4);
+    const statistics = summarize(spans, 4);
 
     expect(statistics).toStrictEqual({
       min: 1_000_000,

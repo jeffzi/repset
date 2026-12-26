@@ -573,10 +573,10 @@ describe("runBuiltProcess on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 });
 
 describe("sideOf", () => {
-  it("reads the stored spans as nanoseconds per call, the standard deviation over n - 1", () => {
-    const spansMs = Float64Array.of(2e-3, 12e-3, 4e-3, 9);
+  it("reads the spans as nanoseconds per call, the standard deviation over n - 1", () => {
+    const spansMs = Float64Array.of(2e-3, 12e-3, 4e-3);
 
-    const { median, mean, sd } = sideOf(spansMs, 3, 2);
+    const { median, mean, sd } = sideOf(spansMs, 2);
 
     expect({ median, mean, sd }).toStrictEqual({
       median: expect.closeTo(2000, 6),

@@ -5,9 +5,7 @@
     "outDir": "dist",
     "noEmit": false,
     "allowImportingTsExtensions": false,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true
+    "declaration": true
   },
   "include": ["src"]
 }

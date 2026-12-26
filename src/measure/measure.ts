@@ -355,7 +355,7 @@ export async function measure<State>(
 
   const { run, gcDuringTiming } = await observedBodyRun(benchmark, bodySampling, timing);
 
-  const stats = summarize(run.spans, run.sampleCount, run.callsPerSample);
+  const stats = summarize(run.spans, run.callsPerSample);
   const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
   return {
     stats,
@@ -402,7 +402,7 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
     // GC's MeasureError and maps the cap's CalibrationError to `calibration`.
     throw failedIn("child", error);
   }
-  const emptyStats = summarize(emptyRun.spans, emptyRun.sampleCount, emptyRun.callsPerSample);
+  const emptyStats = summarize(emptyRun.spans, emptyRun.callsPerSample);
   const calibrated = sampling.callsPerSample === undefined;
   const byMedian = calibrated && (kind === "perCall" || runningRuntime() !== "bun");
   const minRatio =
@@ -510,7 +510,7 @@ export function exposedGc(): Collector {
  * @throws MeasureError in phase `child` when Bun is running but `bun:jsc` cannot be loaded,
  *   with whatever the loader rejected with as cause.
  */
-export async function runtimeNoInline(): Promise<NoInline | undefined> {
+async function runtimeNoInline(): Promise<NoInline | undefined> {
   if (runningRuntime() !== "bun") return undefined;
   try {
     const { noInline } = await import("bun:jsc");
@@ -596,7 +596,7 @@ export function withCaseState<State, Result>(
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
-export function measureSharedState<State>(
+function measureSharedState<State>(
   benchmark: Case<State>,
   sampling: SharedStateSampling,
   timing: TimingWindow,
@@ -633,13 +633,12 @@ export function measureSharedState<State>(
  *   thenable or `then` read error during that cleanup is attached to the error as its
  *   `teardownError`.
  */
-export function measurePerCall<State>(
+function measurePerCall<State>(
   benchmark: Case<State>,
   sampling: PerCallSampling,
   timing: TimingWindow,
 ): SamplerResult {
   const { setup, fn, teardown: caseTeardown } = benchmark;
-  const teardown = caseTeardown ?? keep;
   // Set only while the case's teardown runs: a throw that leaves it set came from the teardown.
   // The wrapper holds no `try` and keeps no reference to the state, and runs outside every body
   // call's pair of clock reads: only the wall time warmup and timing count includes it.
@@ -685,7 +684,9 @@ export function measurePerCall<State>(
     else if (tearingDown) phase = "teardown";
     // A state whose teardown threw is left alone rather than torn down a second time.
     const teardownError =
-      holds(inFlight) && phase !== "teardown" ? tearDownCatching(teardown, inFlight.state) : null;
+      holds(inFlight) && phase !== "teardown"
+        ? tearDownCatching(trackedTeardown, inFlight.state)
+        : null;
     throw failedIn(phase, error, teardownError);
   }
 }
@@ -785,25 +786,16 @@ export function tearDownCatching<State>(
 /**
  * Summarizes a sampler's timed spans as per-call statistics in nanoseconds.
  *
- * The spans may be stored in any order; the store itself is left untouched.
+ * The spans may be in any order; `spansMs` itself is left untouched.
  *
- * @param spansMs - The sampler's sample buffer: each timed sample's span in milliseconds, for
- *   `callsPerSample` body calls. Only its first `stored` slots are read.
- * @param stored - How many spans the sampler stored.
+ * @param spansMs - Each timed sample's span in milliseconds, for `callsPerSample` body calls.
  * @param callsPerSample - How many body calls each span timed.
- * @returns The per-call statistics of the stored spans.
- * @throws RangeError when no span was stored.
+ * @returns The per-call statistics of the spans.
+ * @throws RangeError when `spansMs` is empty.
  */
-export function summarize(
-  spansMs: Float64Array,
-  stored: number,
-  callsPerSample: number,
-): Statistics {
+export function summarize(spansMs: Float64Array, callsPerSample: number): Statistics {
   return statisticsOfSorted(
-    spansMs
-      .subarray(0, stored)
-      .toSorted()
-      .map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS),
+    spansMs.toSorted().map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS),
   );
 }
 

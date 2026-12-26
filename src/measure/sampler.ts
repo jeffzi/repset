@@ -135,10 +135,8 @@ interface SharedStateOptions<State> extends SharedStateSampling {
 }
 
 export interface SamplerResult {
-  /** The kept run's spans, in milliseconds; only the first `sampleCount` entries are filled. */
+  /** The kept run's spans, in milliseconds, one per sample it took. */
   readonly spans: Float64Array;
-  /** How many entries of `spans` are filled. */
-  readonly sampleCount: number;
   /** The count every sample of the kept run ran, or the fixed count when one was given. */
   readonly callsPerSample: number;
   /** How many timing attempts were taken, the kept one included. */
@@ -642,8 +640,7 @@ export function sampleSharedState<State>(options: SharedStateOptions<State>): Sa
     }
   }
   return {
-    spans,
-    sampleCount: run.stored,
+    spans: spans.subarray(0, run.stored),
     callsPerSample: calls,
     timingAttemptCount,
     warmupSampleCount,
@@ -770,8 +767,8 @@ function perCallWarmup<State>(
  * @param count - Calls per sample.
  * @param spans - Preallocated storage for the spans, in milliseconds.
  * @param minimums - The wall time and the samples the run must pass.
- * @returns How many entries of `spans` were filled, and the run's wall time from before its first
- *   sample's first setup to after its last sample's last teardown.
+ * @returns The filled part of `spans`, and the run's wall time from before its first sample's first
+ *   setup to after its last sample's last teardown.
  * @throws Whatever `setup`, `fn` or `teardown` throws.
  */
 function timePerCallSamples<State>(
@@ -779,7 +776,7 @@ function timePerCallSamples<State>(
   count: number,
   spans: Float64Array,
   minimums: TimedMinimums,
-): Pick<SamplerResult, "sampleCount" | "timingMs"> {
+): Pick<SamplerResult, "spans" | "timingMs"> {
   const { now } = perCall;
   const { minTime, minSamples } = minimums;
   const capacity = spans.length;
@@ -791,7 +788,7 @@ function timePerCallSamples<State>(
     elapsedMs = now() - started;
     stored += 1;
   }
-  return { sampleCount: stored, timingMs: elapsedMs };
+  return { spans: spans.subarray(0, stored), timingMs: elapsedMs };
 }
 
 /**
@@ -827,22 +824,16 @@ export function samplePerCall<State>(options: PerCallOptions<State>): SamplerRes
     callsPerSample,
     options.warmupFloorMs ?? PER_CALL_WARMUP_FLOOR_MS,
   );
-  const spans = sampleBuffer(options, calibratedSampleMs(resolutionMs));
+  const buffer = sampleBuffer(options, calibratedSampleMs(resolutionMs));
   const state = setup();
   holdInFlight(inFlight, state);
   fn(state);
   collect();
   teardown(state);
   releaseInFlight(inFlight);
-  const { sampleCount, timingMs } = timePerCallSamples(
-    perCall,
-    warmed.callsPerSample,
-    spans,
-    options,
-  );
+  const { spans, timingMs } = timePerCallSamples(perCall, warmed.callsPerSample, buffer, options);
   return {
     spans,
-    sampleCount,
     callsPerSample: warmed.callsPerSample,
     timingAttemptCount: 1,
     warmupSampleCount: warmed.warmupSampleCount,

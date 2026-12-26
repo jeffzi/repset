@@ -20,13 +20,7 @@ import type { ChildError, ChildRequest } from "../child-protocol.js";
 import { checkResult, howItEnded, isFailed, noResult } from "../child-result.js";
 import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "../children.js";
 import CHROMIUM_VERSIONS from "../chromium-versions.json" with { type: "json" };
-import {
-  functionBytes,
-  isPageProfilerAction,
-  PAGE_PROFILER,
-  RETAINED_SAMPLING,
-  SAMPLING,
-} from "../heap-profile.js";
+import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "../heap-profile.js";
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
 import { entryMilestone, type RuntimeEntry } from "../measure/runtime.js";
 import { ConfigError, MAX_TIMEOUT } from "../options.js";
@@ -303,18 +297,20 @@ async function exposeProfiler(page: Page): Promise<void> {
  *   when its profile holds no tree of nodes naming their function.
  */
 async function profilerStep(session: CDPSession, action: unknown): Promise<number | null> {
-  if (!isPageProfilerAction(action)) {
-    throw new Error(`the heap profiler takes no action ${describe(action)}`);
+  switch (action) {
+    case "allocated":
+      await session.send("HeapProfiler.startSampling", SAMPLING);
+      return null;
+    case "retained":
+      await session.send("HeapProfiler.startSampling", RETAINED_SAMPLING);
+      return null;
+    case "stop": {
+      const { profile } = await session.send("HeapProfiler.stopSampling");
+      return functionBytes(profile, SAMPLE_LOOP);
+    }
+    default:
+      throw new Error(`the heap profiler takes no action ${describe(action)}`);
   }
-  if (action === "stop") {
-    const { profile } = await session.send("HeapProfiler.stopSampling");
-    return functionBytes(profile, SAMPLE_LOOP);
-  }
-  await session.send(
-    "HeapProfiler.startSampling",
-    action === "allocated" ? SAMPLING : RETAINED_SAMPLING,
-  );
-  return null;
 }
 
 /**

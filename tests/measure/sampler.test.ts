@@ -223,7 +223,7 @@ describe("sampleSharedState", () => {
 
         const result = run(fake, FINE_RESOLUTION);
 
-        expect(result.sampleCount).toBe(64);
+        expect(result.spans).toHaveLength(64);
       });
     });
 
@@ -241,7 +241,7 @@ describe("sampleSharedState", () => {
 
         const result = run(fake, FINE_RESOLUTION);
 
-        expect(result.sampleCount).toBe(1334);
+        expect(result.spans).toHaveLength(1334);
       });
     });
   });
@@ -272,7 +272,7 @@ describe("sampleSharedState", () => {
       const result = run(fake, COARSE_RESOLUTION);
 
       const timedCalls = fake.sampleCalls.slice(fake.collectsAt[0]);
-      expect(timedCalls).toHaveLength(result.sampleCount);
+      expect(timedCalls).toHaveLength(result.spans.length);
       expect(new Set(timedCalls)).toStrictEqual(new Set([400]));
       expect(result.callsPerSample).toBe(400);
     });
@@ -342,7 +342,7 @@ describe("sampleSharedState", () => {
 
           const result = run(fake, resolutionMs, FIXED_SHORT_RUN);
 
-          expect(result.sampleCount).toBe(expected);
+          expect(result.spans).toHaveLength(expected);
         },
       );
     });
@@ -416,9 +416,7 @@ describe("sampleSharedState", () => {
 
         const result = run(fake, COARSE_RESOLUTION);
 
-        expect(Array.from(result.spans.subarray(0, result.sampleCount))).toStrictEqual(
-          fake.sampleSpans.slice(fake.collectsAt[1]),
-        );
+        expect(Array.from(result.spans)).toStrictEqual(fake.sampleSpans.slice(fake.collectsAt[1]));
       });
     });
 
@@ -706,9 +704,7 @@ describe("samplePerCall", () => {
 
       const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION, callsPerSample: 3 });
 
-      expect(Array.from(result.spans.subarray(0, result.sampleCount))).toStrictEqual(
-        Array.from({ length: 64 }, () => 300),
-      );
+      expect(Array.from(result.spans)).toStrictEqual(Array.from({ length: 64 }, () => 300));
     });
 
     it("runs each body call on a fresh state, built before it and torn down after it", () => {
@@ -764,7 +760,7 @@ describe("samplePerCall", () => {
 
         const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
 
-        expect(result.sampleCount).toBe(91);
+        expect(result.spans).toHaveLength(91);
       });
     });
 
@@ -794,7 +790,7 @@ describe("samplePerCall", () => {
           minSamples: 10,
         });
 
-        expect(result.sampleCount).toBe(523);
+        expect(result.spans).toHaveLength(523);
       });
     });
   });
@@ -809,7 +805,7 @@ describe("samplePerCall", () => {
       const result = runPerCall(fake, { resolutionMs: COARSE_RESOLUTION });
 
       const timedCalls = fake.sampleCalls.slice(fake.collectsAt[0]);
-      expect(timedCalls).toHaveLength(result.sampleCount);
+      expect(timedCalls).toHaveLength(result.spans.length);
       expect(new Set(timedCalls)).toStrictEqual(new Set([67]));
       expect(result.callsPerSample).toBe(67);
     });

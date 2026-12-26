@@ -114,10 +114,7 @@ export function parseRequest(argument: string): ChildRequest {
 // The memory pass
 // ---------------------------------------------------------------------------
 
-/**
- * What the memory pass reads allocations and retained bytes and detects collections with, and how
- * many bytes a sample may read.
- */
+/** What the memory pass reads, detects and forces collections with, and what bounds its samples. */
 export interface MemoryProbe {
   /** Builds the sample reading; V8's sampling heap profiler when absent. */
   readonly reading?: (() => Promise<SampleReading>) | undefined;
@@ -134,6 +131,13 @@ export interface MemoryProbe {
    * sample and starts at its most calls.
    */
   readonly sampleBytes?: number | undefined;
+  /** The forced collection before each sample, handed the exposed collector; repset's own when absent. */
+  readonly collect?: ((gc: Collector) => void) | undefined;
+  /**
+   * The most calls per sample the pass starts at, before any halving: a whole number of 1 or more;
+   * {@link PASS_CALLS}, repset's own, when absent.
+   */
+  readonly startCalls?: number | undefined;
 }
 
 /** Counts no collection: a retained sample keeps its reading whatever collections land inside it. */
@@ -213,15 +217,6 @@ export async function gcProfilerDetector(): Promise<CollectionDetector> {
   };
 }
 
-interface HeapPassOptions {
-  /** The forced collection before each sample, handed the exposed collector. */
-  readonly collect: (gc: Collector) => void;
-  /** The most calls per sample the pass starts at, before any halving: a whole number of 1 or more. */
-  readonly startCalls: number;
-}
-
-const REPSET_PASS: HeapPassOptions = { collect: collectGarbage, startCalls: PASS_CALLS };
-
 /**
  * Runs the memory pass on a case: builds its readings and detector, then answers each sample
  * request of {@link heapPass} in this process.
@@ -229,9 +224,8 @@ const REPSET_PASS: HeapPassOptions = { collect: collectGarbage, startCalls: PASS
  * @param benchmark - The case to read.
  * @param asked - The blocks to read: the bytes allocated per call, the bytes retained per call, or
  *   both.
- * @param probe - The readings' and the detector's builders, the real ones when absent, and the
- *   bytes one sample may read, repset's own when absent.
- * @param options - The forced collection and the most calls per sample, repset's own when absent.
+ * @param probe - The readings' and the detector's builders, the real ones when absent; the bytes one
+ *   sample may read, the forced collection and the most calls per sample, repset's own when absent.
  * @returns The blocks, `null` for one that was not asked.
  * @throws MeasureError in phase `child` when no collector is exposed, the detector or a reading
  *   cannot be built, or the forced collection, a reading or the detector throws.
@@ -243,7 +237,6 @@ export async function readHeap<State>(
   benchmark: Case<State>,
   asked: HeapAsked,
   probe: MemoryProbe = {},
-  options: HeapPassOptions = REPSET_PASS,
 ): Promise<HeapBlocks> {
   const gc = exposedGc();
   const detector = await builtInChild(probe.detector ?? gcProfilerDetector);
@@ -257,7 +250,7 @@ export async function readHeap<State>(
     }
     const allocated: PassWindow = {
       gc,
-      collect: options.collect,
+      collect: probe.collect ?? collectGarbage,
       reading,
       detector,
       lastBytes: new Float64Array(1),
@@ -268,11 +261,14 @@ export async function readHeap<State>(
         : { ...allocated, reading: retainedReading, detector: UNCOUNTED };
     const steps = heapPass(
       benchmark,
-      (states) => ({
-        allocated: samplerOn(benchmark, states, allocated),
-        retained: retained === null ? null : samplerOn(benchmark, states, retained),
+      (run) => ({
+        allocated: samplerOn(benchmark, run, allocated),
+        retained: retained === null ? null : samplerOn(benchmark, run, retained),
       }),
-      { startCalls: options.startCalls, budget: probe.sampleBytes ?? SAMPLE_BYTES },
+      {
+        startCalls: probe.startCalls ?? PASS_CALLS,
+        budget: probe.sampleBytes ?? SAMPLE_BYTES,
+      },
       asked,
     );
     return takeSamples(steps, allocated);
@@ -332,10 +328,9 @@ async function builtInChild<T>(build: () => Promise<T>): Promise<T> {
  * What answering a request takes in a Node or Bun process. A file is imported by its file URL, so a
  * Windows path loads too.
  *
- * @param probe - The memory pass's sample readings and collection detector, the real ones when
- *   absent.
+ * @param probe - What the memory pass runs with, repset's own when absent.
  * @returns A host that imports a file by its file URL and runs the memory pass in this process with
- *   `probe`'s builders.
+ *   `probe`.
  */
 export function processHost(probe: MemoryProbe = {}): Host {
   return {

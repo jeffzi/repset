@@ -22,7 +22,6 @@ function shortMeasure(file: string, id: string): ChildRequest {
 function stubEventTarget(): void {
   const target = new EventTarget();
   vi.stubGlobal("addEventListener", target.addEventListener.bind(target));
-  vi.stubGlobal("removeEventListener", target.removeEventListener.bind(target));
   vi.stubGlobal("dispatchEvent", target.dispatchEvent.bind(target));
 }
 

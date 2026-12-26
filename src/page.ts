@@ -38,27 +38,23 @@ export async function answerPage(request: ChildRequest, url: string): Promise<Ch
     );
   }
   const uncaught: unknown[] = [];
-  const stopListening = UNCAUGHT_EVENTS.map(([type, field]) =>
+  for (const [type, field] of UNCAUGHT_EVENTS) {
     listen(type, (event) => {
       uncaught.push(property(event, field));
-    }),
-  );
-  try {
-    const result = await answerRequest(request, {
-      importFile: async () => {
-        await import(url);
-      },
-      readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
     });
-    await settleAfterAnswer();
-    if (result.status === "failed" || uncaught.length === 0) return result;
-    return failedResult(
-      "child",
-      `the page reported an error nothing caught: ${thrownMessage(uncaught[0])}`,
-    );
-  } finally {
-    for (const stop of stopListening) stop();
   }
+  const result = await answerRequest(request, {
+    importFile: async () => {
+      await import(url);
+    },
+    readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
+  });
+  await settleAfterAnswer();
+  if (result.status === "failed" || uncaught.length === 0) return result;
+  return failedResult(
+    "child",
+    `the page reported an error nothing caught: ${thrownMessage(uncaught[0])}`,
+  );
 }
 
 /**
@@ -87,21 +83,16 @@ function pageProfiler(): AsyncProfiler {
 }
 
 /**
- * Listens to an event of the page's global object.
+ * Listens to an event of the page's global object until the page closes.
  *
  * @param type - The event's type.
  * @param listener - Called with each event.
- * @returns What stops the listening.
  * @throws TypeError when the global object is not an event target.
  */
-function listen(type: string, listener: (event: unknown) => void): () => void {
+function listen(type: string, listener: (event: unknown) => void): void {
   const add = property(globalThis, "addEventListener");
-  const remove = property(globalThis, "removeEventListener");
-  if (typeof add !== "function" || typeof remove !== "function") {
+  if (typeof add !== "function") {
     throw new TypeError("the page's global object is not an event target");
   }
   Reflect.apply(add, globalThis, [type, listener]);
-  return () => {
-    Reflect.apply(remove, globalThis, [type, listener]);
-  };
 }

@@ -96,8 +96,6 @@ const STATISTIC_KEYS: Readonly<Record<keyof Statistics, true>> = {
   sampleCount: true,
 };
 
-const STATISTICS = Object.keys(STATISTIC_KEYS);
-
 /** Every numeric key of a child's sampling report: a key missing here fails to compile. */
 const SAMPLING_NUMBER_KEYS: Readonly<
   Record<Exclude<keyof SamplingReport, "callsPerSampleFixed">, true>
@@ -109,8 +107,6 @@ const SAMPLING_NUMBER_KEYS: Readonly<
   timingMs: true,
 };
 
-const SAMPLING_NUMBERS = Object.keys(SAMPLING_NUMBER_KEYS);
-
 /** Every key of {@link GcDuringTiming}: a key missing here fails to compile. */
 const GC_NUMBER_KEYS: Readonly<Record<keyof GcDuringTiming, true>> = {
   collectionCount: true,
@@ -119,8 +115,6 @@ const GC_NUMBER_KEYS: Readonly<Record<keyof GcDuringTiming, true>> = {
   nodeMinorCollectionCount: true,
   nodeMajorCollectionCount: true,
 };
-
-const GC_NUMBERS = Object.keys(GC_NUMBER_KEYS);
 
 /**
  * Reads the result line a child wrote on file descriptor {@link RESULT_FD}.
@@ -193,9 +187,12 @@ function toJson(value: unknown): string | undefined {
   return JSON.stringify(value);
 }
 
-/** Whether `value` is an object whose every `keys` field is a number. */
-function hasNumbers(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  return isRecord(value) && keys.every((key) => typeof value[key] === "number");
+/** Whether `value` is an object that holds a number under every key of `keys`. */
+function hasNumbers(
+  value: unknown,
+  keys: Readonly<Record<string, true>>,
+): value is Record<string, unknown> {
+  return isRecord(value) && Object.keys(keys).every((key) => typeof value[key] === "number");
 }
 
 /** Whether `value` holds a string `message` and a `stack` that is a string or `null`. */
@@ -271,44 +268,33 @@ function isMeasuredTime(time: unknown): boolean {
   const { stats, sampling, checks, gc, rawSamples } = time;
   return (
     rawSamples === null &&
-    hasNumbers(stats, STATISTICS) &&
-    hasNumbers(sampling, SAMPLING_NUMBERS) &&
+    hasNumbers(stats, STATISTIC_KEYS) &&
+    hasNumbers(sampling, SAMPLING_NUMBER_KEYS) &&
     typeof sampling["callsPerSampleFixed"] === "boolean" &&
-    hasNumbers(checks, ["ratioToEmptyBody"]) &&
-    (gc === null || hasNumbers(gc, GC_NUMBERS))
-  );
-}
-
-/**
- * Whether `block` is a well-formed `memory` or `retained` block.
- *
- * @param block - The parsed result's `memory` or `retained` field.
- * @param nullStats - Whether its statistics may be `null`: a `memory` block's are when no pair was
- *   clean, a `retained` block's never are.
- * @returns Whether it holds numeric statistics, or `null` ones when `nullStats` allows, its calls per
- *   sample, and no raw samples.
- */
-function isMeasuredBytes(block: unknown, nullStats: boolean): boolean {
-  if (!isRecord(block)) return false;
-  const { stats, sampling, rawSamples } = block;
-  return (
-    rawSamples === null &&
-    ((nullStats && stats === null) || hasNumbers(stats, STATISTICS)) &&
-    hasNumbers(sampling, ["callsPerSample"])
+    hasNumbers(checks, { ratioToEmptyBody: true }) &&
+    (gc === null || hasNumbers(gc, GC_NUMBER_KEYS))
   );
 }
 
 /**
  * Whether `block` is `null`, or a well-formed `memory` or `retained` block when that block was
- * asked.
+ * asked: numeric statistics, its calls per sample, and no raw samples.
  *
  * @param block - The parsed result's `memory` or `retained` field.
  * @param asked - Whether the request asked for that block.
- * @param nullStats - Whether the block's statistics may be `null`.
+ * @param nullStats - Whether the block's statistics may be `null`: a `memory` block's are when no
+ *   pair was clean, a `retained` block's never are.
  * @returns Whether `block` answers the request.
  */
 function answersBytesBlock(block: unknown, asked: boolean, nullStats: boolean): boolean {
-  return block === null || (asked && isMeasuredBytes(block, nullStats));
+  if (block === null) return true;
+  if (!asked || !isRecord(block)) return false;
+  const { stats, sampling, rawSamples } = block;
+  return (
+    rawSamples === null &&
+    ((nullStats && stats === null) || hasNumbers(stats, STATISTIC_KEYS)) &&
+    hasNumbers(sampling, { callsPerSample: true })
+  );
 }
 
 /** Whether `value` is a once child's result: `status` `"ok"` and nothing else. */

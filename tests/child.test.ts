@@ -686,15 +686,10 @@ describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
         held.value = Array<null>(64 * 128).fill(null);
       };
 
-      const { memory } = await readHeap(
-        ARRAY_BODY,
-        MEMORY_ONLY,
-        {},
-        {
-          collect,
-          startCalls: START_CALLS,
-        },
-      );
+      const { memory } = await readHeap(ARRAY_BODY, MEMORY_ONLY, {
+        collect,
+        startCalls: START_CALLS,
+      });
 
       expect(Math.abs((memory?.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
         band(ARRAY_BYTES),

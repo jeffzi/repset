@@ -184,3 +184,13 @@ export function makeDistStale(root: string): void {
 export function changeTrackedFile(root: string): void {
   writeFileSync(join(root, "README.md"), "kiwi and banana\n");
 }
+
+/** Whether a process with `pid` still exists. */
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

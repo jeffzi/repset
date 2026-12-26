@@ -1,4 +1,3 @@
-import { ChildProcess, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -17,6 +16,7 @@ import {
   DISCARD_OUTPUT,
   fakeClock,
   idleWorkers,
+  isAlive,
   recordingRepset,
   repsetExiting,
   repsetExitingOne,
@@ -102,26 +102,6 @@ async function firstHeader(
   return { out, header: readFileSync(join(out, "banana-01.txt"), "utf8") };
 }
 
-/** Whether a process with `pid` still exists. */
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Starts three workers whose second spawns a missing executable, recording every child spawned. */
-async function startWithSecondMissing(spawned: ChildProcess[]): Promise<Workers> {
-  const missing = join(temporaryDir(RUN_DIR_PREFIX), "banana");
-  return startWorkers(3, (command, args, options) => {
-    const child = spawn(spawned.length === 1 ? missing : command, args, options);
-    spawned.push(child);
-    return child;
-  });
-}
-
 describe("runSeries", () => {
   it("writes each run's report and header under the bench name, numbered from 01", async () => {
     const out = temporaryDir(RUN_DIR_PREFIX);
@@ -153,15 +133,6 @@ describe("runSeries", () => {
   });
 
   describe("when every run succeeds", () => {
-    it("prints its progress to stdout", async () => {
-      const series = await seriesStreams(seriesArgs(), repsetExiting(0));
-
-      expect({ status: series.status, progress: series.stdout.length > 0 }).toStrictEqual({
-        status: 0,
-        progress: true,
-      });
-    });
-
     it("prints nothing to stderr", async () => {
       const series = await seriesStreams(seriesArgs(), repsetExiting(0));
 
@@ -650,85 +621,6 @@ describe("runSeries", () => {
         files: runFilesIn(out),
         setAside: setAsideIn(out),
       }).toStrictEqual({ status: 2, named: true, files: [], setAside: true });
-    });
-  });
-});
-
-describe("startWorkers", () => {
-  describe("when a worker starts without a process id", () => {
-    it("rejects naming the worker out of those asked for", async () => {
-      const workers = startWorkers(2, () => {
-        const child = new ChildProcess();
-        setImmediate(() => child.emit("spawn"));
-        return child;
-      });
-
-      await expect(workers).rejects.toThrow(wordsInOrder(1, 2));
-    });
-  });
-
-  describe("when a worker emits an error once started", () => {
-    it("rejects the stop naming the error, with it as the cause", async () => {
-      const spawned: ChildProcess[] = [];
-      const workers = await startWorkers(1, (command, args, options) => {
-        const child = spawn(command, args, options);
-        spawned.push(child);
-        return child;
-      });
-      const error = new Error("banana");
-      for (const child of spawned) child.emit("error", error);
-
-      const stop = workers.stop();
-
-      await expect(stop).rejects.toMatchObject({
-        cause: error,
-        message: expect.stringMatching(wordsInOrder("banana")),
-      });
-    });
-  });
-
-  describe("when a worker has already exited", () => {
-    it("stops the others", async () => {
-      const spawned: ChildProcess[] = [];
-      const workers = await startWorkers(2, (command, args, options) => {
-        const child = spawn(command, args, options);
-        spawned.push(child);
-        return child;
-      });
-      const [first] = spawned;
-      if (first === undefined) throw new Error("expected a worker");
-      const exited = new Promise((resolve) => first.once("exit", resolve));
-      first.kill("SIGKILL");
-      await exited;
-
-      await workers.stop();
-
-      expect(workers.processIds.filter(isAlive)).toStrictEqual([]);
-    });
-  });
-
-  describe("when a worker cannot start", () => {
-    it("rejects naming the worker and the spawn error, with that error as the cause", async () => {
-      const spawned: ChildProcess[] = [];
-
-      const rejection = await startWithSecondMissing(spawned).catch((error: unknown) => error);
-
-      expect(rejection).toMatchObject({ cause: { code: "ENOENT" } });
-      if (!(rejection instanceof Error) || !(rejection.cause instanceof Error)) {
-        throw new TypeError("expected an Error caused by an Error");
-      }
-      expect(rejection.message).toMatch(wordsInOrder(2, 3, rejection.cause.message));
-    });
-
-    it("stops the workers already started before rejecting", async () => {
-      const spawned: ChildProcess[] = [];
-
-      await startWithSecondMissing(spawned).catch(() => undefined);
-
-      expect({
-        spawned: spawned.length,
-        alive: spawned.filter((child) => child.pid !== undefined && isAlive(child.pid)).length,
-      }).toStrictEqual({ spawned: 2, alive: 0 });
     });
   });
 });

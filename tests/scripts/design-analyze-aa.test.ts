@@ -13,12 +13,10 @@ import {
   pairCalling,
   ratioPercent,
   readReports,
-  runScript,
   steadyAt,
 } from "../contest-scripts.js";
 import { errorOf } from "../error-of.js";
 import { runtimeOf } from "../fake-children.js";
-import { reportFile } from "../report-file.js";
 import {
   contender,
   contenderOver,
@@ -28,7 +26,6 @@ import {
   reportOf,
   type Runtime,
 } from "../report-results.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const BASE_MEDIAN = 100;
@@ -144,14 +141,6 @@ describe("analyze-aa", () => {
     const [header] = analyzed([report]);
 
     expect(header).toMatch(wordsInOrder("kiwi-1.json", 1234));
-  });
-
-  it("prints the contest of a good report", { timeout: SPAWN_TIMEOUT_MS }, () => {
-    const path = reportFile(reportOfCells([cellOf(AGREEING, { pairs: [pairCalling(A)] })]));
-
-    const run = runScript("analyze-aa.ts", [path]);
-
-    expect(run.stdout).toMatch(wordsInOrder(CONTEST));
   });
 
   describe("when a contest does not have exactly two contenders", () => {

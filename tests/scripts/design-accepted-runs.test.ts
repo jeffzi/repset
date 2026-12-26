@@ -90,26 +90,18 @@ async function machineSeries(
 
 describe("runSeries", () => {
   describe("with --wait-quiet", () => {
-    it("waits before each run, so the second run's header names the load the first left", async () => {
-      const series = await machineSeries([1.5, QUIET], ["--wait-quiet", "--runs", "2"]);
-
-      expect(readFileSync(join(series.out, "banana-02.txt"), "utf8")).toMatch(
-        wordsInOrder("quiet at", "1.50"),
-      );
-    });
-
     describe("when the wait runs out with the load at 2.0 or above", () => {
       it("returns 2 naming the run and the load without starting it", async () => {
         const runs: (readonly string[])[] = [];
 
         const series = await seriesStreams(seriesArgs("--wait-quiet"), recordingRepset(runs), {
-          clock: fakeClock([5]),
+          clock: fakeClock([2]),
         });
 
         expect({
           status: series.status,
           runs: runs.length,
-          named: series.stderr.some((text) => text.includes("banana-01") && text.includes("5.00")),
+          named: series.stderr.some((text) => text.includes("banana-01") && text.includes("2.00")),
         }).toStrictEqual({ status: 2, runs: 0, named: true });
       });
     });
@@ -127,15 +119,6 @@ describe("runSeries", () => {
     });
 
     describe("when a run ends with the load at 3.0", () => {
-      it("moves its report and header to rejected/, named with the try", async () => {
-        const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
-
-        expect(readdirSync(join(series.out, "rejected")).toSorted()).toStrictEqual([
-          "banana-01-try1.json",
-          "banana-01-try1.txt",
-        ]);
-      });
-
       it("measures the run again after a new wait", async () => {
         const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
 

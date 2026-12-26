@@ -339,7 +339,7 @@ export function analyzeAa(reports: readonly ReadReport[], options: AnalysisOptio
 }
 
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
-   cannot see it. tests/scripts/design-analyze-aa.test.ts runs this script that way. */
+   cannot see it. */
 if (import.meta.main) {
   process.exitCode = runAnalysis("analyze-aa.ts", USAGE, TABLES, analyzeAa);
 }

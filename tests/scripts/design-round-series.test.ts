@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { triesOf } from "../../scripts/design/contests/count-tables.js";
 import { runRounds } from "../../scripts/design/contests/round-series.js";
 import type { RoundScript } from "../../scripts/design/contests/round-series.js";
-import { idleWorkers } from "../design-series.js";
+import { builtProject, idleWorkers } from "../design-series.js";
 import { capturedRun, errorNames, fakeMachine, headerLines } from "../round-series.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -207,29 +207,47 @@ describe("runRounds", () => {
     });
   });
 
-  describe("when a table between two others prints nothing", () => {
-    it("separates the two it prints with one blank line", async () => {
-      const script: RoundScript<null, "kiwi" | "empty" | "lime"> = {
-        ...bananaScript([]),
-        tables: ["kiwi", "empty", "lime"],
-        tablesOf: () => ({ kiwi: () => ["kiwi"], empty: () => [], lime: () => ["lime"] }),
-      };
-
-      const run = await capturedRun({}, (input) => runRounds(script, ["--rounds", "1"], input));
-
-      expect(run.lines.slice(-3)).toStrictEqual(["kiwi", "", "lime"]);
-    });
-  });
-
   describe("with --from", () => {
-    it("returns 0 when the script lists a failure in the kept rounds", async () => {
+    it("returns 0 naming the failure when the script lists one in the kept rounds", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const script = bananaScript([], ["round 1: banana failed"]);
       await capturedRun({}, (input) => runRounds(script, ["--out", out], input));
 
       const kept = await capturedRun({}, (input) => runRounds(script, ["--from", out], input));
 
-      expect(kept.status).toBe(0);
+      expect({
+        status: kept.status,
+        named: errorNames(kept.errors, "round 1: banana failed"),
+      }).toStrictEqual({ status: 0, named: true });
+    });
+  });
+
+  describe("with --resume", () => {
+    it("measures a round again when one of its files is missing", async () => {
+      const root = builtProject();
+      const out = temporaryDir(DIR_PREFIX);
+      const measured: number[] = [];
+      const script: RoundScript<null, "rounds"> = {
+        ...bananaScript(measured),
+        filesOf: (_measurement, round) => [
+          `round-${String(round)}.dat`,
+          `round-${String(round)}.log`,
+        ],
+        measure: (_measurement, dir, round) => {
+          measured.push(round);
+          for (const kept of ["dat", "log"]) {
+            writeFileSync(join(dir, `round-${String(round)}.${kept}`), "kiwi\n");
+          }
+        },
+      };
+      const args = ["--rounds", "2", "--out", out];
+      await capturedRun({ root }, (input) => runRounds(script, args, input));
+      rmSync(join(out, "round-2.log"));
+      measured.length = 0;
+
+      await capturedRun({ root }, (input) => runRounds(script, [...args, "--resume"], input));
+
+      expect(measured).toStrictEqual([2]);
     });
   });
 

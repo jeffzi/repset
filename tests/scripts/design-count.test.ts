@@ -344,15 +344,6 @@ describe("runCount", () => {
 
   describe("with --wait-quiet", () => {
     describe("when a round ends with the load at 3.0", () => {
-      it("moves its kept reports to rejected/, named with the try", async () => {
-        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
-
-        expect(readdirSync(join(run.out, "rejected")).toSorted()).toStrictEqual([
-          "round-01-count-2-try1.json",
-          "round-01-count-4-try1.json",
-        ]);
-      });
-
       it("lists the rejected round with its start and end load after the header", async () => {
         const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 

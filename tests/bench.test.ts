@@ -251,8 +251,8 @@ describe("bench", () => {
   describe("when given a generator function whose body would never run", () => {
     it.each([
       {
-        benchmark: asyncGenerator,
-        why: "a bare async generator",
+        benchmark: generator,
+        why: "a bare generator",
         fragments: ["sort", "never run"],
       },
       { benchmark: { fn: generator }, why: "a generator fn", fragments: ["sort", "fn"] },

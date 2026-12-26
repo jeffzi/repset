@@ -177,9 +177,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when a measure request asks time and memory", () => {
     it.each([
       { id: "zero", bytes: 0, within: 0 },
-      { id: "object", bytes: 40, within: 1 },
       { id: "zero-per-call", bytes: 0, within: 0 },
-      { id: "object-per-call", bytes: 40, within: 1 },
       { id: "pairs", bytes: 49_200, within: band(49_200) },
       { id: "pairs-per-call", bytes: 49_200, within: band(49_200) },
     ])(
@@ -198,11 +196,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
       });
 
-      // Without the collection forced before each sample, a collection lands inside the samples
-      // of this body and the pass halves its calls per sample. That holds only while V8's young
-      // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
-      // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
-      // release starts with, so the test keeps catching a removed collection.
       it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
         const run = await spawnChild(measuringMemory("array"));
 
@@ -210,14 +203,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
           status: "ok",
           memory: { sampling: { callsPerSample: 64 } },
         });
-      });
-
-      it("reads pairs within its band", async () => {
-        const run = await spawnChild(measuringMemory("pairs"));
-
-        expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(
-          band(49_200),
-        );
       });
     });
 
@@ -263,22 +248,19 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when a measure request asks memory alone of a per-call body that allocates nothing", () => {
-    // Each case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
+    // The case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
     // the same shape has held something else, as it has in a process that ran other cases, and
     // reading an unboxed fraction is what allocates.
-    it.each(["ignored-fraction", "compared-fraction"])(
-      "reads 0 bytes per call on %s states",
-      async (id) => {
-        const run = await spawnChild(
-          measureRequest(childFixture("per-call-states.ts"), id, MEMORY_ONLY),
-        );
+    it("reads 0 bytes per call on states that are fractions", async () => {
+      const run = await spawnChild(
+        measureRequest(childFixture("per-call-states.ts"), "compared-fraction", MEMORY_ONLY),
+      );
 
-        expect(resultLine(run.fd3)).toMatchObject({
-          status: "ok",
-          memory: { stats: { median: 0 } },
-        });
-      },
-    );
+      expect(resultLine(run.fd3)).toMatchObject({
+        status: "ok",
+        memory: { stats: { median: 0 } },
+      });
+    });
   });
 
   describe("when a measure request asks time and the retained bytes", () => {

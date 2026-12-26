@@ -35,7 +35,7 @@ import {
   useCallList,
 } from "./fake-memory-probe.js";
 import { childFixture } from "./fixture-path.js";
-import { enabledGc } from "./garbage-collector.js";
+import { enabledGc, loggingCollector } from "./garbage-collector.js";
 import { useFreshRegistry } from "./registry.js";
 import { repeated } from "./repeated.js";
 import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
@@ -276,10 +276,26 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when memory alone is asked", () => {
-      it("calls the body only inside the pass's samples but for one first call", async () => {
+      it("runs a minor, then a full collection right before every sample", async () => {
+        const collections = ["minor", "full"];
+        vi.stubGlobal("gc", loggingCollector(calls()));
+
         await passOn("quiet");
 
+        const log = calls().filter(
+          (entry) => entry === READ || collections.includes(String(entry)),
+        );
+        expect(log).toStrictEqual(
+          repeated([...collections, READ, READ], DOUBLING_CALLS.length + 2 * PAIRS).flat(),
+        );
+      });
+
+      it("calls the body only inside the pass's samples but for one first call", async () => {
+        const result = await passOn("quiet");
+
+        expect(result.status).toBe("ok");
         const log = calls();
+        expect(log).toContain(READ);
         const outside = count(log, " fn") - count(samples(log).flat(), " fn");
         expect(outside).toBeLessThanOrEqual(1);
       });
@@ -287,9 +303,11 @@ describe("the memory pass of a process", () => {
 
     describe("when the case shares one state", () => {
       it("builds the state once, before the first heap reading", async () => {
-        await passOn("quiet");
+        const result = await passOn("quiet");
 
+        expect(result.status).toBe("ok");
         const log = calls();
+        expect(log).toContain(READ);
         const firstRead = log.indexOf(READ);
         expect({
           before: count(log.slice(0, firstRead), " setup"),
@@ -298,9 +316,11 @@ describe("the memory pass of a process", () => {
       });
 
       it("tears the state down once, after the last heap reading", async () => {
-        await passOn("quiet");
+        const result = await passOn("quiet");
 
+        expect(result.status).toBe("ok");
         const log = calls();
+        expect(log).toContain(READ);
         const lastRead = log.lastIndexOf(READ);
         expect({
           before: count(log.slice(0, lastRead), " teardown"),
@@ -494,22 +514,26 @@ describe("the memory pass of a process", () => {
         {
           why: "a teardown after a sample throws",
           options: { teardownThrowsAt: START_CALLS + 6 },
+          phase: "teardown",
         },
         {
           why: "fn throws inside a sample and a cleanup teardown throws",
           // Both inside the 8-call doubling sample, whose states are the 8th to the 15th.
           options: { fnThrowsAt: 10, teardownThrowsAt: 9 },
+          phase: "fn",
         },
         {
           why: "a setup throws inside a sample after others of it were built",
           // Inside the 8-call doubling sample, after its first two states.
           options: { setupThrowsAt: 10 },
+          phase: "setup",
         },
-      ])("tears each state down exactly once when $why", async ({ options }) => {
+      ])("tears each state down exactly once when $why", async ({ options, phase }) => {
         const record = installHook(options);
 
-        await passOn("hooked-per-call");
+        const result = await passOn("hooked-per-call");
 
+        expect(result).toMatchObject({ status: "failed", error: { phase } });
         expect(record.torn.toSorted((a, b) => a - b)).toStrictEqual(
           record.built.toSorted((a, b) => a - b),
         );

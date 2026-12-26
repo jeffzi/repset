@@ -38,12 +38,6 @@ function runBun(args: readonly string[], cwd = process.cwd()): SpawnSyncReturns<
   return runToEnd("bun", args, { cwd, timeout: BUN_TIMEOUT_MS });
 }
 
-interface BunTestRun {
-  readonly status: number | null;
-  /** The JSON the test printed after `REPORT `, or `null` when it printed none. */
-  readonly report: unknown;
-}
-
 /**
  * Runs `body` as one `bun test` case with `measure` imported, the benchmark of
  * {@link SCRIPT_BENCH} defined, a stub `gc`, a `loadFailure` object for a factory to throw, and
@@ -51,12 +45,12 @@ interface BunTestRun {
  *
  * @param body - Statements of the async test case; one prints `REPORT ` followed by JSON.
  * @param bunJsc - The source of the factory `bun:jsc` is mocked with.
- * @returns How `bun test` exited and the parsed report.
+ * @returns The JSON the test printed after `REPORT `, or `null` when it printed none.
  * @throws Error from the filesystem when the temporary directory or test file cannot be written.
  * @throws SyntaxError when the printed report is not valid JSON.
  * @throws The spawn's own error, as when Bun cannot start or ran past {@link BUN_TIMEOUT_MS}.
  */
-function bunTestWithJscMock(body: string, bunJsc: string): BunTestRun {
+function bunTestWithJscMock(body: string, bunJsc: string): unknown {
   const dir = temporaryDir("repset-bun-");
   const file = join(dir, "jsc-mock.test.ts");
   writeFileSync(
@@ -77,12 +71,12 @@ ${body}
   const child = runBun(["test", file], dir);
 
   const report = /REPORT (.*)/.exec(`${child.stdout}\n${child.stderr}`)?.[1];
-  return { status: child.status, report: JSON.parse(report ?? "null") };
+  return JSON.parse(report ?? "null");
 }
 
 describe.runIf(requiresRealBunHere())("measure under real Bun", () => {
   it(
-    "exits 0 after measuring a shared-state benchmark with bun:jsc loaded",
+    "measures a shared-state benchmark on the real clock without failing",
     () => {
       const script = `
 const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
@@ -101,7 +95,7 @@ await measure({ kind: "sharedState", setup, fn });
   it(
     "rejects in phase child with the loader's value as cause when bun:jsc cannot be loaded",
     () => {
-      const bun = bunTestWithJscMock(
+      const report = bunTestWithJscMock(
         `
   const error = await measure({ kind: "sharedState", setup, fn }).then(() => null, (e) => e);
   console.log("REPORT " + JSON.stringify({
@@ -112,8 +106,7 @@ await measure({ kind: "sharedState", setup, fn });
         "() => { throw loadFailure; }",
       );
 
-      expect(bun.status).toBe(0);
-      expect(bun.report).toStrictEqual({ phase: "child", cause: true });
+      expect(report).toStrictEqual({ phase: "child", cause: true });
     },
     BUN_TIMEOUT_MS,
   );

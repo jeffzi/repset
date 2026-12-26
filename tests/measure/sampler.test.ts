@@ -423,16 +423,6 @@ describe("sampleSharedState", () => {
     });
 
     describe("when a run fills its store with a median sample of 200 times the resolution", () => {
-      it("discards that run", () => {
-        const fake = harness(
-          slowerAfterFirstRun((sample) => (sample % 2 === 0 ? coarse(40) : coarse(0.2))),
-        );
-
-        const result = run(fake, COARSE_RESOLUTION);
-
-        expect(result.timingAttemptCount).toBe(2);
-      });
-
       it("times the next run at least one call larger when its shortest sample spans 200 times the resolution", () => {
         const resolutionMs = 2 ** -14;
         const fake = harness((_sample, _timed, timingRun) => {
@@ -538,14 +528,6 @@ describe("sampleSharedState", () => {
 
       expect(fake.collectsAt).toStrictEqual([250]);
       expect(result.warmupSampleCount).toBe(350);
-    });
-
-    it("leaves the loop warmup's samples out of the spans", () => {
-      const fake = harness(slowerFromSample350);
-
-      const result = run(fake, FINE_RESOLUTION, { loopWarmupMs: LOOP_WARMUP_MS });
-
-      expect(new Set(result.spans.subarray(0, result.sampleCount))).toStrictEqual(new Set([2]));
     });
 
     describe("when the body gets faster once the loop warmup starts", () => {

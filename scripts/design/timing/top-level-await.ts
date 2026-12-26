@@ -58,14 +58,8 @@ import {
   unfinishedRun,
 } from "../../timing-checks/repset-run.js";
 import { CONSOLE_OUTPUT } from "../contests/command.js";
-import {
-  halfWidthOf,
-  MARGIN,
-  rejectedTable,
-  roundsForMargin,
-  triesOf,
-} from "../contests/count-tables.js";
-import { NOT_AVAILABLE, percent, pText } from "../contests/report.js";
+import { MARGIN, marginCells, rejectedTable, triesOf } from "../contests/count-tables.js";
+import { intervalAt, NOT_AVAILABLE, percent, pText } from "../contests/report.js";
 import {
   keptReportPath,
   roundName,
@@ -79,7 +73,6 @@ import { checkRounds, DEFAULT_ROUNDS, inRoundOrder, runtimesOf } from "./process
 import {
   type Cell,
   cellsOf,
-  intervalAt,
   pairedLogRatios,
   processesTable,
   type VariantReading,
@@ -280,7 +273,7 @@ function estimatesTable(comparisons: readonly Comparison[]): string[] {
       cell.body,
       cell.runtime,
       percent(hodgesLehmann(logRatios)),
-      ...(interval === undefined ? [NOT_AVAILABLE, NOT_AVAILABLE] : interval.map(percent)),
+      ...(interval?.map(percent) ?? [NOT_AVAILABLE, NOT_AVAILABLE]),
       percentOf(level, 1),
       pText(signedRankP(logRatios)),
       `${String(slower)} of ${String(logRatios.length)}`,
@@ -293,19 +286,13 @@ function estimatesTable(comparisons: readonly Comparison[]): string[] {
 }
 
 function roundsTable(comparisons: readonly Comparison[]): string[] {
-  const rows = comparisons.map(({ cell, logRatios, interval }) => {
-    const halfWidth = interval === undefined ? undefined : halfWidthOf(interval);
-    return [
-      cell.body,
-      cell.runtime,
-      String(logRatios.length),
-      percentOf(MARGIN, 2),
-      halfWidth === undefined ? NOT_AVAILABLE : percentOf(halfWidth, 2),
-      halfWidth === undefined
-        ? NOT_AVAILABLE
-        : String(roundsForMargin(logRatios.length, halfWidth)),
-    ];
-  });
+  const rows = comparisons.map(({ cell, logRatios, interval }) => [
+    cell.body,
+    cell.runtime,
+    String(logRatios.length),
+    percentOf(MARGIN, 2),
+    ...marginCells(logRatios.length, interval),
+  ]);
   return [
     `# rounds each comparison needs for its interval to fit the ${percentOf(MARGIN, 0)} margin`,
     ...aligned(["body", "runtime", "rounds", "margin", "half-width", "needed"], rows),

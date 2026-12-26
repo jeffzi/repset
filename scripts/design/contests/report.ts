@@ -1,8 +1,8 @@
 /**
  * The reading of repset reports that the contest analysis scripts share: each contender's process
  * medians per repetition, the per-repetition log ratios the contest judges, the windows of the
- * default repetition count those ratios are read in, how the scripts print an estimate, and how
- * each script's command line reads its reports and its table.
+ * default repetition count those ratios are read in, the interval of a comparison among several, how
+ * the scripts print an estimate, and how each script's command line reads its reports and its table.
  */
 import { parseArgs } from "node:util";
 
@@ -234,6 +234,24 @@ export function standardDeviation(values: readonly number[]): number {
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   const squares = values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
   return Math.sqrt(squares / (values.length - 1));
+}
+
+/**
+ * The exact signed-rank interval of the log ratios at the level `1 − ALPHA / pairCount`, as the
+ * judge splits `ALPHA` over a contest's pairs.
+ *
+ * @param logRatios - The paired rounds' log ratios.
+ * @param pairCount - How many comparisons share `ALPHA`.
+ * @returns The interval, or `undefined` when the rounds are fewer than the judge's
+ *   `fewestRepetitions` for that many pairs.
+ */
+export function intervalAt(
+  logRatios: readonly number[],
+  pairCount: number,
+): readonly [number, number] | undefined {
+  return logRatios.length >= fewestRepetitions(pairCount)
+    ? signedRankInterval(logRatios, 1 - ALPHA / pairCount)
+    : undefined;
 }
 
 /**

@@ -3,13 +3,13 @@
  * count by count, and the rounds set aside for their end load. The module comment of `count.ts`
  * describes each table.
  */
-import { ALPHA, hodgesLehmann, signedRankInterval, signedRankP } from "../../../src/judge.js";
+import { ALPHA, hodgesLehmann, signedRankP } from "../../../src/judge.js";
 import { medianOf } from "../../../src/run.js";
 import { valueAt } from "../../../src/utils.js";
 import { percentOf } from "../../percent.js";
 import { rightAligned } from "../layout.js";
 import { TRIES_PER_RUN } from "./accepted-runs.js";
-import { percent, pText, standardDeviation } from "./report.js";
+import { intervalAt, NOT_AVAILABLE, percent, pText, standardDeviation } from "./report.js";
 
 export const TABLES = ["counts", "ratios", "rounds", "rejected"] as const;
 
@@ -63,7 +63,8 @@ interface Comparison {
   readonly count: number;
   readonly logRatios: readonly number[];
   readonly estimate: number;
-  readonly interval: readonly [number, number];
+  /** `undefined` when the rounds are too few for an interval at `level`. */
+  readonly interval: readonly [number, number] | undefined;
   readonly level: number;
 }
 
@@ -85,7 +86,7 @@ function byCount(readings: readonly Reading[]): (readonly Reading[])[] {
  * @param groups - Each count's readings in round order, the counts ascending, every count read in
  *   every round.
  * @returns One comparison per count but the largest, ascending.
- * @throws RangeError When the rounds are too few for an interval at the comparisons' level.
+ * @throws RangeError When `groups` is empty, or the largest count has fewer readings than another.
  */
 function comparisonsOf(groups: readonly (readonly Reading[])[]): Comparison[] {
   const largest = valueAt(groups, groups.length - 1);
@@ -99,7 +100,7 @@ function comparisonsOf(groups: readonly (readonly Reading[])[]): Comparison[] {
       count: valueAt(group, 0).count,
       logRatios,
       estimate: hodgesLehmann(logRatios),
-      interval: signedRankInterval(logRatios, level),
+      interval: intervalAt(logRatios, others.length),
       level,
     };
   });
@@ -116,7 +117,9 @@ function countsTable(groups: readonly (readonly Reading[])[]): string[] {
         String(valueAt(group, 0).count),
         String(group.length),
         medianOf(medians).toFixed(2),
-        percentOf(standardDeviation(medians.map((median) => Math.log(median))), 2),
+        medians.length > 1
+          ? percentOf(standardDeviation(medians.map((median) => Math.log(median))), 2)
+          : NOT_AVAILABLE,
         String(new Set(medians).size),
         medianOf(group.map(({ clockSteps }) => clockSteps)).toFixed(1),
       ];
@@ -131,8 +134,7 @@ function ratiosTable(largest: number, comparisons: readonly Comparison[]): strin
     comparisons.map(({ count, logRatios, estimate, interval, level }) => [
       String(count),
       percent(estimate),
-      percent(interval[0]),
-      percent(interval[1]),
+      ...(interval?.map(percent) ?? [NOT_AVAILABLE, NOT_AVAILABLE]),
       percentOf(level, 1),
       pText(signedRankP(logRatios)),
     ]),
@@ -140,7 +142,7 @@ function ratiosTable(largest: number, comparisons: readonly Comparison[]): strin
 }
 
 /** The half-width of an interval of log ratios, read as ratios: half its high less its low. */
-export function halfWidthOf(interval: readonly [number, number]): number {
+function halfWidthOf(interval: readonly [number, number]): number {
   return (Math.exp(interval[1]) - Math.exp(interval[0])) / 2;
 }
 
@@ -152,24 +154,37 @@ export function halfWidthOf(interval: readonly [number, number]): number {
  * @param halfWidth - The half-width they reached, as a ratio.
  * @returns The rounds, at least 1.
  */
-export function roundsForMargin(rounds: number, halfWidth: number): number {
+function roundsForMargin(rounds: number, halfWidth: number): number {
   return Math.max(1, Math.ceil(rounds * (halfWidth / MARGIN) ** 2));
+}
+
+/**
+ * Prints how far a comparison's interval is from fitting {@link MARGIN}.
+ *
+ * @param rounds - The rounds the comparison ran.
+ * @param interval - Its interval of log ratios, or `undefined` when the rounds are too few for one.
+ * @returns The half-width cell, then the cell of the rounds that fit the margin, both
+ *   {@link NOT_AVAILABLE} without an interval.
+ */
+export function marginCells(
+  rounds: number,
+  interval: readonly [number, number] | undefined,
+): string[] {
+  if (interval === undefined) return [NOT_AVAILABLE, NOT_AVAILABLE];
+  const halfWidth = halfWidthOf(interval);
+  return [percentOf(halfWidth, 2), String(roundsForMargin(rounds, halfWidth))];
 }
 
 function roundsTable(comparisons: readonly Comparison[]): string[] {
   return rightAligned(
     `# the rounds each comparison needs for its interval to fit the ${percentOf(MARGIN, 0)} margin`,
     ["count", "rounds run", "margin", "half-width", "rounds for margin"],
-    comparisons.map(({ count, logRatios, interval }) => {
-      const halfWidth = halfWidthOf(interval);
-      return [
-        String(count),
-        String(logRatios.length),
-        percentOf(MARGIN, 2),
-        percentOf(halfWidth, 2),
-        String(roundsForMargin(logRatios.length, halfWidth)),
-      ];
-    }),
+    comparisons.map(({ count, logRatios, interval }) => [
+      String(count),
+      String(logRatios.length),
+      percentOf(MARGIN, 2),
+      ...marginCells(logRatios.length, interval),
+    ]),
   );
 }
 
@@ -238,7 +253,6 @@ export function rejectedTable(accepted: ReadonlySet<number>, tries: readonly Rou
  * @param kept - Every accepted process's reading, every count read in every accepted round, and
  *   every try the header names as judged.
  * @returns Each table's printer by name; one prints no line when it has none.
- * @throws RangeError When the rounds are too few for an interval at the comparisons' level.
  */
 export function tablesOf(kept: KeptComparison): Record<TableName, () => string[]> {
   const groups = byCount(kept.readings);

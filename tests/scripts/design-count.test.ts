@@ -258,6 +258,44 @@ describe("runCount", () => {
     });
   });
 
+  describe.each([
+    { problem: "for any interval", counts: "2,8", rounds: "5", p: "0.125" },
+    { problem: "once the level is split", counts: "1,2,4,6,8", rounds: "7", p: "0.0313" },
+  ])("when the rounds are too few $problem", ({ counts, rounds, p }) => {
+    it("returns 0 and prints n/a for the interval and what follows from it", async () => {
+      const run = await counted(["--counts", counts, "--rounds", rounds], RATIO_READING);
+
+      const [, ratio, low, high, , printedP] = rowAt(run.lines, "2", "+3.03 %") ?? [];
+      expect({
+        status: run.status,
+        errors: run.errors,
+        ratios: [ratio, low, high, printedP],
+        rounds: rowAt(run.lines, "2", rounds, "1.00 %"),
+      }).toStrictEqual({
+        status: 0,
+        errors: [],
+        ratios: ["+3.03 %", "n/a", "n/a", p],
+        rounds: ["2", rounds, "1.00 %", "n/a", "n/a"],
+      });
+    });
+  });
+
+  describe("when one round leaves no spread to compute", () => {
+    it("prints n/a for the spread", async () => {
+      const run = await counted(
+        ["--counts", "2,8", "--rounds", "1", "--table", "counts"],
+        RATIO_READING,
+      );
+
+      const [, processes, , spread] = rowAt(run.lines, "2") ?? [];
+      expect({ status: run.status, processes, spread }).toStrictEqual({
+        status: 0,
+        processes: "1",
+        spread: "n/a",
+      });
+    });
+  });
+
   describe("when a process fails", () => {
     it("returns 2 naming its round and count, running no later process", async () => {
       const run = await counted(

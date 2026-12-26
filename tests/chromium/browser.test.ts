@@ -313,16 +313,18 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       await expectConfigError(found, [/\b3\b/u]);
     });
 
-    it("gives a launch that hangs its whole timeout", async () => {
+    it("gives a launch that hangs its whole timeout, leaving no browser process", async () => {
       await chromiumFound(TEST_CHROMIUM);
-      browsersStarted({ hang: true });
+      const browsers = browsersStarted({ hang: true });
 
       const [, elapsed] = await timed(async () =>
         expectConfigError(findRuntime(TEST_CHROMIUM, { timeout: HUNG_TIMEOUT_MS }), [
           namesWholeNumber(HUNG_TIMEOUT_MS),
         ]),
       );
+      const exited = browsers.map((browser) => hasExited(browser));
 
+      expect(exited).toStrictEqual([true]);
       expect(elapsed).toBeGreaterThanOrEqual(HUNG_TIMEOUT_MS);
     });
   });
@@ -711,6 +713,19 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
         failedMatching("child", expect.stringMatching(NAMES_SHORT_TIMEOUT), expect.any(String)),
       );
       expect(elapsed).toBeLessThan(SHORT_TIMEOUT_MS + RETURN_MARGIN_MS);
+    });
+
+    it("fails a case whose launch hangs in phase child, leaving no browser process", async () => {
+      await chromiumFound(TEST_CHROMIUM);
+      const browsers = browsersStarted({ hang: true });
+
+      const outcome = await inPage(onceOf("fruit.ts", "apple"), { timeout: SHORT_TIMEOUT_MS });
+      const exited = browsers.map((browser) => hasExited(browser));
+
+      expect({ outcome, exited }).toMatchObject({
+        outcome: { status: "failed", error: { phase: "child" } },
+        exited: [true],
+      });
     });
   });
 

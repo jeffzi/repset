@@ -10,6 +10,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
@@ -59,6 +60,9 @@ const DOWNLOAD_PLATFORMS: Readonly<Record<BrowserPlatform, string>> = {
 
 /** Playwright's launch error for a build that is not installed, naming the path it looked at. */
 const MISSING_BUILD = /Executable doesn't exist at (.+)$/mu;
+
+/** The line of Playwright's launch error naming the process it started; an error without one started none. */
+const LAUNCHED_PROCESS = /<launched> pid=(\d+)/u;
 
 /** A position in a module the page server sent, as a stack names it: the URL, line and column. */
 const SERVED_POSITION = /(https?:\/\/\S+):(\d+):(\d+)/gu;
@@ -252,10 +256,23 @@ async function closeAfter(ended: Bounded<unknown>, launching: Promise<Browser>):
   if (closed.kind === "failed") throw closed.error;
 }
 
-/** Closes the browser a launch started, once it settled, and waits until it is gone; a launch that failed left none. */
+/**
+ * Closes the browser a launch started, once the launch settled, and waits until it is gone. A launch
+ * that failed can leave its process running, which is killed and waited on for up to
+ * {@link KILL_WAIT_MS}.
+ *
+ * @param launching - The launch.
+ * @throws Error When the browser cannot be closed.
+ */
 async function closeLate(launching: Promise<Browser>): Promise<void> {
-  const browser = await launching.catch(() => undefined);
-  if (browser === undefined || !browser.isConnected()) return;
+  let browser: Browser;
+  try {
+    browser = await launching;
+  } catch (error) {
+    await killLaunched(error);
+    return;
+  }
+  if (!browser.isConnected()) return;
   // Playwright says a browser disconnected once it removed its profile directory, which it also
   // does, in the background, for a browser that died.
   const gone = Promise.withResolvers<undefined>();
@@ -264,6 +281,46 @@ async function closeLate(launching: Promise<Browser>): Promise<void> {
   });
   await browser.close();
   await gone.promise;
+}
+
+/** How long to wait for a killed browser to be gone, so one the system cannot end does not hang the call. */
+const KILL_WAIT_MS = 5000;
+
+const KILL_POLL_MS = 5;
+
+/**
+ * Kills the process a failed launch started, if any, and waits up to {@link KILL_WAIT_MS} until it is
+ * gone. Playwright reports the failure at once but gives a hung process 30 s to close by itself.
+ *
+ * @param error - What the launch threw.
+ */
+async function killLaunched(error: unknown): Promise<void> {
+  const launched = LAUNCHED_PROCESS.exec(thrownMessage(error));
+  if (launched === null) return;
+  const pid = Number(launched[1]);
+  // Playwright starts the browser as the leader of its own process group, which holds its helpers.
+  // Windows has no process groups.
+  signalled(process.platform === "win32" ? pid : -pid, "SIGKILL");
+  // The process, not its group: macOS refuses to signal a group whose processes have all exited but
+  // are not reaped yet, which would read as gone too early.
+  const deadline = performance.now() + KILL_WAIT_MS;
+  while (signalled(pid, 0) && performance.now() < deadline) await delay(KILL_POLL_MS);
+}
+
+/**
+ * Sends `signal` to a browser this process started.
+ *
+ * @param target - The browser's process id, or its negative for the whole process group.
+ * @param signal - The signal, or 0 to only look whether the target exists.
+ * @returns Whether the target took it; `false` when it has already exited.
+ */
+function signalled(target: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    return process.kill(target, signal);
+  } catch {
+    // The browser runs as this user, so a refusal only ever means there is no process left to signal.
+    return false;
+  }
 }
 
 interface PageRun {

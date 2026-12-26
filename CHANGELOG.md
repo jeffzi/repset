@@ -35,7 +35,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the file and the reason when a JSON import fails there.
 - Keep only the current state of a `setupPerCall` case in memory while Node times it at one call per
   sample, and leave the state built before timing out of `time.gc`.
-- Stop within seconds on Ctrl-C while Chromium hangs at launch, instead of waiting for the timeout.
+- When Chromium hangs at launch, stop within seconds on Ctrl-C, and end the browser when the launch
+  times out instead of leaving it running beside the next case.
 - Exit 2 with an error that says to run repset on Node when it runs Chromium cases under Bun.
 - Fail a case in phase `child`, instead of blaming its `fn` or `setup`, when `minTime` or
   `minSampleCount` asks for more samples than a process can hold.

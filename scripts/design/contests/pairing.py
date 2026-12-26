@@ -83,7 +83,7 @@ def _row(runtime: str, body: str, pairs: Sequence[Pair]) -> list[str]:
 
 
 def _variance_table(options: argparse.Namespace) -> str:
-    pooled = reports.by_runtime(reports.load_pairs(options.reports))
+    pooled = reports.load_pairs(options.reports)
     rows = [
         _row(runtime, body, pairs)
         for runtime, bodies in sorted(pooled.items())

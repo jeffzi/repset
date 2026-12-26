@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countOption, runCommand } from "../../scripts/design/contests/command.js";
+import { choiceOption, countOption, runCommand } from "../../scripts/design/contests/command.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Runs a `banana` command doing `work` on `args`, which it rejects unless empty, recording its output. */
@@ -63,4 +63,18 @@ describe("countOption", () => {
 
     expect(reading).toThrow(wordsInOrder("kiwi", 3, 2));
   });
+});
+
+describe("choiceOption", () => {
+  it.each([
+    { problem: "is none of the names", text: "banana", named: "banana" },
+    { problem: "is absent", text: undefined, named: "none" },
+  ])(
+    "throws naming the option, the names and $named when the value $problem",
+    ({ text, named }) => {
+      const reading = (): string => choiceOption("--kiwi", text, ["apple", "fig"]);
+
+      expect(reading).toThrow(wordsInOrder("kiwi", "apple", "fig", named));
+    },
+  );
 });

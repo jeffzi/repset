@@ -10,7 +10,6 @@ import {
   inRoundOrder,
   keptLinesIn,
   markRound,
-  measureNamed,
   parsedKeptLine,
   runtimesOf,
   setAsideUnaccepted,
@@ -25,11 +24,6 @@ import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-process-rounds-";
-
-/** Whether `name` is the one measure the stand-in script takes. */
-function isFruit(name: string): name is "apple" {
-  return name === "apple";
-}
 
 /** Reads the line's `name` as its identity, `undefined` when it holds no string `name`. */
 function nameOf(value: unknown): { name: string } | undefined {
@@ -109,17 +103,6 @@ describe("keptLinesIn", () => {
 
       expect(lines).toStrictEqual([{ round: 1 }]);
     });
-  });
-});
-
-describe("measureNamed", () => {
-  it.each([
-    { problem: "names no measure of the script", text: "banana", named: "banana" },
-    { problem: "is absent", text: undefined, named: "none" },
-  ])("throws naming --measure and $named when it $problem", ({ text, named }) => {
-    const reading = (): string => measureNamed(text, isFruit, ["apple"]);
-
-    expect(reading).toThrow(wordsInOrder("measure", named));
   });
 });
 

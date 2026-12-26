@@ -91,12 +91,8 @@ class Kind:
     runtime: str | None = None
 
     def covers(self, key: CellKey) -> bool:
-        """Whether the cell `key` names is one this kind places from."""
-        _, runtime, body = key
-        return body.startswith(PER_CALL_PREFIX) != self.shared_state and self.runtime in (
-            None,
-            runtime,
-        )
+        """Whether the body `key` names is one of this kind's."""
+        return key[2].startswith(PER_CALL_PREFIX) != self.shared_state
 
 
 # repset judges shared-state cases by a different statistic on each runtime, so each runtime's cells

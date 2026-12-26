@@ -69,23 +69,17 @@ export interface SeriesPlan {
 
 /**
  * The arguments a resumed start must repeat: `args` without `--resume`, and without each option
- * `startOnly` names together with its value.
+ * `startOnly` names together with its value, given as `--option value` or `--option=value`.
  *
  * @param args - The command's arguments.
  * @param startOnly - The options a resumed start need not repeat, each followed by its value.
- * @param inlineValues - Whether the command also reads an option's value from `--option=value`,
- *   which is then dropped too when `startOnly` names the option.
  * @returns The kept arguments, in order.
  */
-export function startArgsOf(
-  args: readonly string[],
-  startOnly: ReadonlySet<string>,
-  inlineValues: boolean,
-): string[] {
+export function startArgsOf(args: readonly string[], startOnly: ReadonlySet<string>): string[] {
   const kept: string[] = [];
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? "";
-    const inline = inlineValues && startOnly.has(arg.split("=")[0] ?? arg);
+    const inline = startOnly.has(arg.split("=")[0] ?? arg);
     if (startOnly.has(arg)) index++;
     else if (!inline && arg !== "--resume") kept.push(arg);
   }

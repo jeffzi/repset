@@ -32,6 +32,28 @@ export function wrapped(head: string, items: readonly string[], width: number): 
 }
 
 /**
+ * Pads each cell to its column's widest and joins each row's cells two spaces apart.
+ *
+ * @param rows - The rows, one cell per column.
+ * @param pad - Pads a cell to a width.
+ * @returns One line per row.
+ */
+function padded(
+  rows: readonly (readonly string[])[],
+  pad: (cell: string, width: number) => string,
+): string[] {
+  const widths: number[] = [];
+  for (const row of rows) {
+    for (const [column, cell] of row.entries()) {
+      widths[column] = Math.max(widths[column] ?? 0, cell.length);
+    }
+  }
+  return rows.map((row) =>
+    row.map((cell, column) => pad(cell, valueAt(widths, column))).join("  "),
+  );
+}
+
+/**
  * Lays out a table as lines of left-aligned columns, two spaces apart.
  *
  * @param header - The column titles.
@@ -40,27 +62,23 @@ export function wrapped(head: string, items: readonly string[], width: number): 
  *   line's trailing spaces trimmed.
  */
 export function aligned(header: readonly string[], rows: readonly (readonly string[])[]): string[] {
-  const widths = header.map((title, column) =>
-    Math.max(title.length, ...rows.map((row) => (row[column] ?? "").length)),
-  );
-  return [header, ...rows].map((cells) =>
-    cells
-      .map((cell, column) => cell.padEnd(widths[column] ?? 0))
-      .join("  ")
-      .trimEnd(),
+  return padded([header, ...rows], (cell, width) => cell.padEnd(width)).map((line) =>
+    line.trimEnd(),
   );
 }
 
-/** Lines of right-aligned columns two spaces apart, under a title line and a header line. */
+/**
+ * Lays out a titled table as lines of right-aligned columns, two spaces apart.
+ *
+ * @param title - The first line.
+ * @param header - The column titles.
+ * @param rows - The rows, one cell per column.
+ * @returns The title, the header line, then one line per row, each column padded to its widest cell.
+ */
 export function rightAligned(
   title: string,
   header: readonly string[],
   rows: readonly (readonly string[])[],
 ): string[] {
-  const widths = header.map((cell, column) =>
-    Math.max(cell.length, ...rows.map((row) => valueAt(row, column).length)),
-  );
-  const line = (cells: readonly string[]): string =>
-    cells.map((cell, column) => cell.padStart(valueAt(widths, column))).join("  ");
-  return [title, line(header), ...rows.map(line)];
+  return [title, ...padded([header, ...rows], (cell, width) => cell.padStart(width))];
 }

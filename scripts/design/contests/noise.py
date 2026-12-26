@@ -34,19 +34,18 @@ import math
 import statistics
 import sys
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations, permutations
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 import reports
-from reports import Pair, Processes, SampledProcess
+from reports import Pair, Paired, Process, Processes
 from scipy import stats
 
 if TYPE_CHECKING:
     import argparse
-    from pathlib import Path
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 # Scales a median absolute deviation to the standard deviation of a normal distribution.
 ROBUST_SD_PER_MAD = 1.4826
@@ -249,28 +248,30 @@ def one_run_floor(cells: Iterable[Sequence[Pair]]) -> float:
     return float(np.quantile(gaps, FLOOR_QUANTILE))
 
 
-def _settled_counts(processes: Iterable[SampledProcess]) -> dict[int, list[SampledProcess]]:
+def _settled_counts(processes: Iterable[Process]) -> dict[int, list[Process]]:
     """Groups a cell's processes by the calls per sample they settled.
 
     Args:
-        processes: One cell's processes.
+        processes: One cell's processes; those that report no sampling are skipped.
 
     Returns:
         Each count `MIN_PROCESSES` or more processes settled, in increasing order, with its
         processes.
     """
-    counts: defaultdict[int, list[SampledProcess]] = defaultdict(list)
+    counts: defaultdict[int, list[Process]] = defaultdict(list)
     for process in processes:
-        counts[process.calls].append(process)
+        if process.sampling is not None:
+            counts[process.sampling.calls].append(process)
     return {calls: kept for calls, kept in sorted(counts.items()) if len(kept) >= MIN_PROCESSES}
 
 
-def _span(calls: int, processes: Sequence[SampledProcess]) -> float:
+def _span(calls: int, processes: Sequence[Process]) -> float:
     median = statistics.median(process.median for process in processes)
-    return calls * median / statistics.median(process.timer_resolution_ns for process in processes)
+    steps = [process.sampling.timer_resolution_ns for process in processes if process.sampling]
+    return calls * median / statistics.median(steps)
 
 
-def _largest_count_gap(counts: Mapping[int, Sequence[SampledProcess]]) -> float:
+def _largest_count_gap(counts: Mapping[int, Sequence[Process]]) -> float:
     """The largest relative gap between two counts' median readings, over counts of unlike span.
 
     Args:
@@ -292,14 +293,10 @@ def _largest_count_gap(counts: Mapping[int, Sequence[SampledProcess]]) -> float:
     return max(gaps, default=math.nan)
 
 
-type ByRuntime = Mapping[str, Mapping[str, Sequence[Pair]]]
-
-
 @dataclass(frozen=True, slots=True)
 class _Loaded:
-    paths: Sequence[Path]
     cells: Processes
-    paired: ByRuntime
+    paired: Paired
 
 
 def _gaps_table(loaded: _Loaded) -> str:
@@ -406,9 +403,8 @@ def _slow_shape_table(loaded: _Loaded) -> str:
 
 def _settled_table(loaded: _Loaded) -> str:
     rows: list[list[str]] = []
-    sampled = reports.load_sampling(loaded.paths, loaded.cells)
-    for cell in sorted(sampled, key=lambda cell: (cell.runtime, cell.body, cell.contender)):
-        counts = _settled_counts(sampled[cell])
+    for cell in sorted(loaded.cells, key=lambda cell: (cell.runtime, cell.body, cell.contender)):
+        counts = _settled_counts(loaded.cells[cell].values())
         gap = _largest_count_gap(counts)
         rows += [
             [
@@ -462,8 +458,7 @@ TABLES: dict[str, Callable[[_Loaded], str]] = {
 
 def _report(options: argparse.Namespace) -> Iterator[str]:
     cells = reports.load(options.reports)
-    paired = reports.by_runtime(reports.require_pairs(cells, options.reports))
-    loaded = _Loaded(options.reports, cells, paired)
+    loaded = _Loaded(cells, reports.require_pairs(cells, options.reports))
     return reports.build_tables(TABLES, options.table, loaded)
 
 

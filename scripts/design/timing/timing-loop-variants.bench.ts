@@ -19,13 +19,10 @@
 import { bench } from "../../../dist/index.js";
 import { BODIES, buildState } from "../../timing-checks/accuracy-bodies.js";
 import { allocate, newHolder, scattered, sortValues } from "../../timing-checks/memory-bodies.js";
-import { inputOf, sumRoots } from "../contests/square-roots.js";
+import { inputOf, sumRoots, VALUES_1US } from "../contests/square-roots.js";
 
 /** The objects `walk-objects` sums, enough that its state spans many pages. */
 const WALKED_OBJECTS = 4000;
-
-/** The square-root loop's values that take about 1 µs per call. */
-const MICROSECOND_VALUES = 200;
 
 /** Values whose square roots take about 2 ns per call. */
 const UNDER_STEP_VALUES = 1;
@@ -54,7 +51,7 @@ bench("walk-objects", {
   },
 });
 
-bench("square-roots", { setup: () => inputOf(MICROSECOND_VALUES), fn: sumRoots });
+bench("square-roots", { setup: () => inputOf(VALUES_1US), fn: sumRoots });
 
 bench("under-step", { setup: () => inputOf(UNDER_STEP_VALUES), fn: sumRoots });
 

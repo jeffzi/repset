@@ -8,12 +8,9 @@
 // names: a body renamed here must be renamed there.
 import { bench } from "../../../dist/index.js";
 import { BODIES, buildState } from "../../timing-checks/accuracy-bodies.js";
-import { inputOf, sumRoots } from "../contests/square-roots.js";
-
-/** The square-root loop's values that take about 100 µs per call. */
-const HUNDRED_MICROSECOND_VALUES = 20_000;
+import { inputOf, sumRoots, VALUES_100US } from "../contests/square-roots.js";
 
 await new Promise((resolve) => setTimeout(resolve, 1));
 bench("each", { setup: buildState, fn: BODIES.each });
 bench("inlined", { setup: buildState, fn: BODIES.inlined });
-bench("square-roots", { setup: () => inputOf(HUNDRED_MICROSECOND_VALUES), fn: sumRoots });
+bench("square-roots", { setup: () => inputOf(VALUES_100US), fn: sumRoots });

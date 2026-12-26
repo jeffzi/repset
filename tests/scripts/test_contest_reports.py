@@ -322,12 +322,7 @@ def test_load_when_two_entries_ran_one_runtime_does_keep_their_processes_apart(
     }
 
 
-# ---------------------------------------------------------------------------
-# load_sampling
-# ---------------------------------------------------------------------------
-
-
-def test_load_sampling_when_timer_resolution_is_zero_does_raise_naming_the_path(
+def test_load_when_timer_resolution_is_zero_does_raise_naming_the_path(
     contender_result: ContenderResult, report_file: ReportFile
 ):
     result = {
@@ -344,10 +339,9 @@ def test_load_sampling_when_timer_resolution_is_zero_does_raise_naming_the_path(
         ],
     }
     path = report_file([result])
-    cells = reports.load([path])
 
     with pytest.raises(reports.ReportError) as error_info:
-        reports.load_sampling([path], cells)
+        reports.load([path])
 
     assert str(path) in str(error_info.value)
 
@@ -411,7 +405,7 @@ def test_require_pairs_when_one_contender_missed_a_repetition_does_pair_only_sha
 
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
-    assert paired == {("apple", "node"): [Pair(Process(12.0), Process(13.0))]}
+    assert paired == {"node": {"apple": [Pair(Process(12.0), Process(13.0))]}}
 
 
 def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_name_order():
@@ -422,7 +416,7 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
 
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
-    assert paired == {("apple", "node"): [Pair(Process(10.0), Process(11.0))]}
+    assert paired == {"node": {"apple": [Pair(Process(10.0), Process(11.0))]}}
 
 
 # ---------------------------------------------------------------------------

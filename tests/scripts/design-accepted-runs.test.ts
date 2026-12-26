@@ -466,12 +466,11 @@ describe("startArgsOf", () => {
   const START_ONLY = new Set(["--out"]);
 
   it.each([
-    { given: ["--out", "kiwi", "--runs", "2"], inline: false, kept: ["--runs", "2"] },
-    { given: ["--runs", "2", "--resume"], inline: false, kept: ["--runs", "2"] },
-    { given: ["--out=kiwi", "--runs", "2"], inline: true, kept: ["--runs", "2"] },
-    { given: ["--out=kiwi", "--runs", "2"], inline: false, kept: ["--out=kiwi", "--runs", "2"] },
-  ])("keeps $kept of $given when inline values are read is $inline", ({ given, inline, kept }) => {
-    const args = startArgsOf(given, START_ONLY, inline);
+    { given: ["--out", "kiwi", "--runs", "2"], kept: ["--runs", "2"] },
+    { given: ["--runs", "2", "--resume"], kept: ["--runs", "2"] },
+    { given: ["--out=kiwi", "--runs", "2"], kept: ["--runs", "2"] },
+  ])("keeps $kept of $given", ({ given, kept }) => {
+    const args = startArgsOf(given, START_ONLY);
 
     expect(args).toStrictEqual(kept);
   });

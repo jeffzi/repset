@@ -265,17 +265,17 @@ function windowsTable(reports: readonly ReportCells[]): string[] {
   return aligned(["report", "windows", "passable", "pass", "rate"], rows);
 }
 
-/** The floors table: per report and in total, the passing windows clearing each factor's floor. */
-function floorsTable(reports: readonly ReportCells[], factors: readonly number[]): string[] {
+/** The floors table: per report and in total, the passing windows clearing each of {@link FLOOR_FACTORS}. */
+function floorsTable(reports: readonly ReportCells[]): string[] {
   const rows = perReport(reports, (windows) =>
-    factors.map((factor) => {
+    FLOOR_FACTORS.map((factor) => {
       const clearing = windows.filter(([cell, window]) =>
         clearsFloor(window, factor, cell.resolution),
       );
       return String(clearing.length);
     }),
   );
-  return aligned(["report", ...factors.map((factor) => `${factor}×`)], rows);
+  return aligned(["report", ...FLOOR_FACTORS.map((factor) => `${factor}×`)], rows);
 }
 
 /** The position table's columns for `ratios` of second over first at `level`. */
@@ -332,7 +332,7 @@ export function analyzeAa(reports: readonly ReadReport[], options: AnalysisOptio
     cells: () => cellsTable(cells),
     timer: () => timerTable(cells),
     windows: () => windowsTable(read),
-    floors: () => floorsTable(read, FLOOR_FACTORS),
+    floors: () => floorsTable(read),
     position: () => positionTable(read),
   };
   return [...read.flatMap(({ header }) => header), ...tableSections(names, tables)];

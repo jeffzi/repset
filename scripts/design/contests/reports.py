@@ -92,10 +92,19 @@ class ReportError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class Sampling:
+    """The calls per sample a process settled, and its timer resolution in ns."""
+
+    calls: int
+    timer_resolution_ns: float
+
+
+@dataclass(frozen=True, slots=True)
 class Process:
-    """One contender's process of a repetition: its median per call."""
+    """One contender's process of a repetition: its median per call, and any sampling."""
 
     median: float
+    sampling: Sampling | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,17 +137,8 @@ class Repetition:
     number: int
 
 
-@dataclass(frozen=True, slots=True)
-class SampledProcess:
-    """A process's settled calls per sample, per-call median and timer resolution in ns."""
-
-    calls: int
-    median: float
-    timer_resolution_ns: float
-
-
 type Processes = dict[Cell, dict[Repetition, Process]]
-type Paired = dict[tuple[str, str], list[Pair]]
+type Paired = dict[str, dict[str, list[Pair]]]
 
 
 def _not_a_report(path: Path, reason: str | None = None) -> ReportError:
@@ -291,10 +291,14 @@ def _median(time: Mapping[str, Any]) -> float:
     return above_zero(time["stats"]["median"], "median")
 
 
-def _cell(result: Mapping[str, Any], contender: str) -> Cell:
-    # Two entries of one runtime differ only by `entry`, which the oldest report sets do not hold.
-    runtime = result["runtime"]
-    return Cell(result["name"], runtime.get("entry", runtime["name"]), contender)
+def _sampling(time: Mapping[str, Any]) -> Sampling | None:
+    sampling = time.get("sampling")
+    if sampling is None:
+        return None
+    return Sampling(
+        whole(sampling["callsPerSample"], "callsPerSample"),
+        above_zero(sampling["timerResolutionNs"], "timerResolutionNs"),
+    )
 
 
 def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Repetition, Process]]:
@@ -302,7 +306,9 @@ def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Re
     # The TypeScript reader drops a failed contender too; both must count the same contests.
     if contender is None or result.get("status") == "failed":
         return
-    cell = _cell(result, contender)
+    # Two entries of one runtime differ only by `entry`, which the oldest report sets do not hold.
+    runtime = result["runtime"]
+    cell = Cell(result["name"], runtime.get("entry", runtime["name"]), contender)
     for measurement in result["measurements"]:
         time = measurement["time"]
         if measurement["repetition"] is None or time is None:
@@ -310,7 +316,7 @@ def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Re
         yield (
             cell,
             Repetition(index, whole(measurement["repetition"], "repetition")),
-            Process(_median(time)),
+            Process(_median(time), _sampling(time)),
         )
 
 
@@ -328,9 +334,9 @@ def load(paths: Sequence[Path]) -> Processes:
         Per body, runtime and contender, each repetition's process.
 
     Raises:
-        ReportError: A file cannot be read, is not a repset report, holds a median that is not a
-            finite number above 0 or a repetition that is not a whole number, or is the report of an
-            interrupted run.
+        ReportError: A file cannot be read, is not a repset report, holds a median or a timer
+            resolution that is not a finite number above 0, or a repetition or calls per sample that
+            are not a whole number, or is the report of an interrupted run.
     """
     cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
     for index, path in enumerate(paths):
@@ -339,62 +345,6 @@ def load(paths: Sequence[Path]) -> Processes:
                 for cell, repetition, process in _processes(result, index):
                     cells[cell][repetition] = process
     return dict(cells)
-
-
-def _sampled(
-    result: Mapping[str, Any], index: int, cells: Processes
-) -> Iterator[tuple[Cell, SampledProcess]]:
-    contender = result["contender"]
-    if contender is None:
-        return
-    cell = _cell(result, contender)
-    repetitions = cells.get(cell, {})
-    for measurement in result["measurements"]:
-        process = repetitions.get(Repetition(index, measurement["repetition"]))
-        sampling = (measurement["time"] or {}).get("sampling")
-        if process is not None and sampling is not None:
-            yield (
-                cell,
-                SampledProcess(
-                    whole(sampling["callsPerSample"], "callsPerSample"),
-                    process.median,
-                    above_zero(sampling["timerResolutionNs"], "timerResolutionNs"),
-                ),
-            )
-
-
-def load_sampling(paths: Sequence[Path], cells: Processes) -> dict[Cell, list[SampledProcess]]:
-    """Reads the calls per sample and timer resolution of the processes `load` read.
-
-    Processes `cells` left out, and measurements with no `sampling`, are skipped.
-
-    Args:
-        paths: The report files `cells` was loaded from, in the same order.
-        cells: The processes `load` read from `paths`.
-
-    Returns:
-        Per cell, its processes that carry their sampling.
-
-    Raises:
-        ReportError: A file cannot be read, is not a repset report, or is the report of an
-            interrupted run; or a measurement's sampling lacks a field, holds calls per sample that
-            are not a whole number, or a timer resolution that is not a finite number above 0.
-    """
-    sampled: defaultdict[Cell, list[SampledProcess]] = defaultdict(list)
-    for index, path in enumerate(paths):
-        with fields_of(path):
-            for result in read_results(path):
-                for cell, process in _sampled(result, index, cells):
-                    sampled[cell].append(process)
-    return dict(sampled)
-
-
-def by_runtime[T](values: Mapping[tuple[str, str], T]) -> dict[str, dict[str, T]]:
-    """Regroups values keyed by (body, runtime) as runtime, then body."""
-    grouped: dict[str, dict[str, T]] = defaultdict(dict)
-    for (body, runtime), value in values.items():
-        grouped[runtime][body] = value
-    return dict(grouped)
 
 
 def table(title: str, header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
@@ -596,7 +546,7 @@ def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
         paths: The report files they came from, named when no pair is found.
 
     Returns:
-        Per (body, runtime), the pairs in repetition order; a body with no shared repetition, or
+        Per runtime and body, the pairs in repetition order; a body with no shared repetition, or
         with other than two contenders, is left out.
 
     Raises:
@@ -605,21 +555,21 @@ def require_pairs(cells: Processes, paths: Sequence[Path]) -> Paired:
     contenders: defaultdict[tuple[str, str], list[str]] = defaultdict(list)
     for cell in sorted(cells):
         contenders[cell.body, cell.runtime].append(cell.contender)
-    paired: Paired = {}
+    paired: defaultdict[str, dict[str, list[Pair]]] = defaultdict(dict)
     for (body, runtime), names in contenders.items():
         if len(names) != PAIR:
             continue
         a, b = (cells[Cell(body, runtime, name)] for name in names)
         shared = sorted(a.keys() & b.keys())
         if shared:
-            paired[body, runtime] = [Pair(a[r], b[r]) for r in shared]
+            paired[runtime][body] = [Pair(a[r], b[r]) for r in shared]
     if not paired:
         msg = (
             "no repetition holds both contenders of a two-contender body in"
             f" {', '.join(map(str, paths))}"
         )
         raise ReportError(msg)
-    return paired
+    return dict(paired)
 
 
 def load_pairs(paths: Sequence[Path]) -> Paired:
@@ -629,12 +579,11 @@ def load_pairs(paths: Sequence[Path]) -> Paired:
         paths: The report files, as `load` takes them.
 
     Returns:
-        Per (body, runtime), the pairs in repetition order.
+        Per runtime and body, the pairs in repetition order.
 
     Raises:
-        ReportError: A file cannot be read, is not a repset report, holds a median that is not a
-            finite number above 0 or a repetition that is not a whole number, or is the report of an
-            interrupted run; or no repetition holds both contenders of a two-contender body.
+        ReportError: `load` rejects a file, or no repetition holds both contenders of a
+            two-contender body.
     """
     return require_pairs(load(paths), paths)
 

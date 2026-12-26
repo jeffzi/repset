@@ -83,7 +83,7 @@ import { medianOf } from "../../../src/run.js";
 import { valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import { percentOf } from "../../percent.js";
-import { CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
+import { choiceOption, CONSOLE_OUTPUT, MARKDOWN_WIDTH } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText, NOT_AVAILABLE } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
@@ -97,7 +97,6 @@ import {
   failuresIn,
   inRoundOrder,
   keepRound,
-  measureNamed,
   type Places,
   ROUND_FILE,
   roundMarkerFile,
@@ -107,7 +106,6 @@ import {
 import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
 import {
   failedOutcome,
-  isMeasure,
   type KeptIdentity,
   type KeptLine,
   keptFile,
@@ -220,7 +218,7 @@ function processName({ round, body, timing, variant }: Omit<KeptIdentity, "measu
  *   number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  const measure = measureNamed(valueOf("measure"), isMeasure, MEASURE_NAMES);
+  const measure = choiceOption("--measure", valueOf("measure"), MEASURE_NAMES);
   const rounds = valueOf("rounds") ?? DEFAULT_PASS_ROUNDS;
   checkRounds(rounds);
   return { measure, rounds: Number(rounds) };

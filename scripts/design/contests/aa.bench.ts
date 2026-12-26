@@ -15,14 +15,10 @@ import {
   scatteredValues,
   sortValues,
 } from "../../timing-checks/memory-bodies.js";
-import { inputOf } from "./square-roots.js";
-
-const TINY = 16;
-const MEDIUM = 200;
-const LARGE = 20_000;
+import { inputOf, VALUES_100US, VALUES_1US, VALUES_50NS } from "./square-roots.js";
 
 bench("aa-50ns", {
-  setup: () => inputOf(TINY),
+  setup: () => inputOf(VALUES_50NS),
   fn: {
     a: (values) => {
       let sum = 0;
@@ -38,7 +34,7 @@ bench("aa-50ns", {
 });
 
 bench("aa-1us", {
-  setup: () => inputOf(MEDIUM),
+  setup: () => inputOf(VALUES_1US),
   fn: {
     a: (values) => {
       let sum = 0;
@@ -54,7 +50,7 @@ bench("aa-1us", {
 });
 
 bench("aa-100us", {
-  setup: () => inputOf(LARGE),
+  setup: () => inputOf(VALUES_100US),
   fn: {
     a: (values) => {
       let sum = 0;

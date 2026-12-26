@@ -54,11 +54,10 @@
  */
 import { join } from "node:path";
 
-import type { ProcessRuntime } from "../../../src/measure/runtime.js";
-import { quotedList } from "../../../src/utils.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
 import { type RunEnd, spawnedChild } from "../../command-run.js";
 import { repsetArgs, repsetEnv, repsetReading } from "../../timing-checks/repset-run.js";
-import { CONSOLE_OUTPUT, countOption, distinctOption, processRuntimeOption } from "./command.js";
+import { choiceOption, CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import {
   type KeptComparison,
   type Reading,
@@ -89,8 +88,6 @@ const BENCH_FILE = join("scripts", "design", "contests", "count.bench.ts");
 
 /** The cases of `count.bench.ts`, the first the default. */
 const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as const;
-
-const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
 /**
  * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the
@@ -148,11 +145,8 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const countsText = valueOf("counts") ?? "2,4";
   const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
   if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
-  const runtime = processRuntimeOption("--runtime", valueOf("runtime") ?? "node");
-  const caseName = valueOf("case") ?? CASES[0];
-  if (!CASE_NAMES.has(caseName)) {
-    throw new Error(`--case needs ${quotedList(CASES, "or")}, got ${caseName}`);
-  }
+  const runtime = choiceOption("--runtime", valueOf("runtime") ?? "node", PROCESS_RUNTIMES);
+  const caseName = choiceOption("--case", valueOf("case") ?? CASES[0], CASES);
   return { counts: counts.toSorted((left, right) => left - right), runtime, caseName };
 }
 

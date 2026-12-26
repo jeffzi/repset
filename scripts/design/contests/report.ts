@@ -21,7 +21,7 @@ import { medianOf } from "../../../src/run.js";
 import { repetitionsOf } from "../../../src/schedule.js";
 import { percentOf, signedPercent } from "../../percent.js";
 import { readReport } from "../../read-report.js";
-import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
+import { choiceOption, CONSOLE_OUTPUT, runCommand } from "./command.js";
 
 /**
  * The fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
@@ -180,7 +180,7 @@ export function analysisOptions(
     options: { table: { type: "string" } },
   });
   const { table } = parsed.values;
-  if (table !== undefined) tableOption(table, tables);
+  if (table !== undefined) choiceOption("--table", table, tables);
   if (parsed.positionals.length === 0) throw new Error("no report named");
   return { paths: parsed.positionals, table };
 }
@@ -197,7 +197,7 @@ export function tableNames<Name extends string>(
   names: readonly Name[],
   table: string | undefined,
 ): readonly Name[] {
-  return table === undefined ? names : [tableOption(table, names)];
+  return table === undefined ? names : [choiceOption("--table", table, names)];
 }
 
 /**

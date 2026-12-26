@@ -207,7 +207,7 @@ function parseSeries(args: readonly string[]): SeriesArgs {
     keepGoing: flags.has("--keep-going"),
     resume: flags.has("--resume"),
     repsetArgs,
-    startArgs: startArgsOf(args, START_ONLY_OPTIONS, false),
+    startArgs: startArgsOf(args, START_ONLY_OPTIONS),
   };
 }
 

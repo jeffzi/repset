@@ -132,19 +132,23 @@ export interface Readings {
   readonly retained?: number;
 }
 
-/** An outcome measuring what `request` asks, at the medians `readings` gives (4656 ns, 40 B and 16 B by default). */
+/** The raw samples a fake block lists when its request asks for them, out of order. */
+export const RAW_SAMPLES: readonly number[] = [3, 1, 2];
+
+/** An outcome measuring what `request` asks, listing {@link RAW_SAMPLES} when it asks for them, at the medians `readings` gives (4656 ns, 40 B and 16 B by default). */
 export function answered(
   request: Asked,
   { time = 4656, memory = 40, retained = 16 }: Readings = {},
 ): Outcome {
   if (request.mode !== "measure") return ranOnce;
+  const rawSamples = request.rawSamples ? RAW_SAMPLES : null;
   return {
     status: "ok",
     result: {
       status: "ok",
-      time: request.time ? measured(time).time : null,
-      memory: request.memory ? memoryOf(memory) : null,
-      retained: request.retained ? retainedOf(retained) : null,
+      time: request.time ? { ...measured(time).time, rawSamples } : null,
+      memory: request.memory ? { ...memoryOf(memory), rawSamples } : null,
+      retained: request.retained ? { ...retainedOf(retained), rawSamples } : null,
     },
     output: "",
   };
@@ -236,13 +240,13 @@ export const MEMORY_AND_RETAINED: MeasureKinds = { time: false, memory: true, re
 /** A measure request's kinds when it asks for time and retained bytes. */
 export const TIME_AND_RETAINED: MeasureKinds = { time: true, memory: false, retained: true };
 
-/** A short measure request for the case `id` of `file`, asking for `kinds`. */
+/** A short measure request for the case `id` of `file`, asking for `kinds` and no raw samples. */
 export function measureRequest(
   file: string,
   id: string,
   kinds: MeasureKinds = TIME_ONLY,
 ): MeasureRequest {
-  return { mode: "measure", file, id, minTime: 5, minSamples: 8, ...kinds };
+  return { mode: "measure", file, id, minTime: 5, minSamples: 8, rawSamples: false, ...kinds };
 }
 
 /** An answer that measures every request, and fails `concat/loop`'s second call in phase `fn` with `kiwi`. */

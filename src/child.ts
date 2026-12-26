@@ -66,8 +66,8 @@ function field(request: object, name: string, type: "string" | "number" | "boole
  * Parses the child's request argument, before anything loads.
  *
  * @param argument - The request as JSON: `mode` and an absolute `file` always, `id` for `measure`
- *   and `once`, `minTime`, `minSamples`, `time`, `memory` and `retained` for `measure`, and optionally
- *   `callsPerSample` for `measure`.
+ *   and `once`, `minTime`, `minSamples`, `time`, `memory`, `retained` and `rawSamples` for
+ *   `measure`, and optionally `callsPerSample` for `measure`.
  * @returns The request, holding only the fields its mode reads.
  * @throws SyntaxError when `argument` is not JSON.
  * @throws TypeError when the request is not an object, names an unknown mode, lacks a field its
@@ -102,6 +102,7 @@ export function parseRequest(argument: string): ChildRequest {
         time: field(request, "time", "boolean"),
         memory: field(request, "memory", "boolean"),
         retained: field(request, "retained", "boolean"),
+        rawSamples: field(request, "rawSamples", "boolean"),
       };
     default:
       throw new TypeError(

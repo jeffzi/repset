@@ -31,6 +31,8 @@ export interface MeasureRequest {
   readonly memory: boolean;
   /** Whether to read the heap bytes per call the case keeps alive, after timing when `time` is set too. */
   readonly retained: boolean;
+  /** Whether each block lists the samples behind its statistics. */
+  readonly rawSamples: boolean;
 }
 
 /** Runs one case of a benchmark file once, with no timing. */
@@ -75,7 +77,8 @@ export interface Listed {
 
 /** A measurement's `time` block: the report's timing fields the child knows. */
 export interface MeasuredTime extends Measurement {
-  readonly rawSamples: null;
+  /** Every timed sample, in nanoseconds per call and in the order taken, or `null` when not asked. */
+  readonly rawSamples: readonly number[] | null;
 }
 
 /**
@@ -86,7 +89,11 @@ export interface MeasuredBytes {
   /** The per-call statistics of the kept readings, or `null` when no pair was clean. */
   readonly stats: Statistics | null;
   readonly sampling: { readonly callsPerSample: number };
-  readonly rawSamples: null;
+  /**
+   * Every kept reading, in bytes per call and in the order taken, none when no pair was clean; `null`
+   * when not asked.
+   */
+  readonly rawSamples: readonly number[] | null;
 }
 
 /** A measurement's `retained` block, whose statistics are never `null`: no retained reading is dropped. */

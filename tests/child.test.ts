@@ -36,6 +36,7 @@ import {
 } from "./fake-memory-probe.js";
 import { childFixture } from "./fixture-path.js";
 import { enabledGc, loggingCollector } from "./garbage-collector.js";
+import { steppedClock } from "./measure/stepped-clock.js";
 import { useFreshRegistry } from "./registry.js";
 import { repeated } from "./repeated.js";
 import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
@@ -56,7 +57,7 @@ useFreshRegistry();
 describe("parseRequest", () => {
   describe("when the request is complete", () => {
     const unfixed = { ...MEASURE_REQUEST, callsPerSample: undefined };
-    const fixed = { ...MEASURE_REQUEST, callsPerSample: 200 };
+    const fixed = { ...MEASURE_REQUEST, callsPerSample: 200, rawSamples: true };
     it.each([
       {
         why: "a list request",
@@ -69,7 +70,11 @@ describe("parseRequest", () => {
         expected: { mode: "once", file: FILE, id: "alpha" },
       },
       { why: "a measure request", request: MEASURE_REQUEST, expected: unfixed },
-      { why: "a measure request with its calls per sample", request: fixed, expected: fixed },
+      {
+        why: "a measure request with its calls per sample, asking raw samples",
+        request: fixed,
+        expected: fixed,
+      },
     ])("returns $why", ({ request, expected }) => {
       const parsed = parseRequest(JSON.stringify(request));
 
@@ -249,6 +254,41 @@ async function passOn(
   kinds: MeasureKinds = MEMORY_ONLY,
 ): Promise<ChildResult> {
   return answerRequest(measureRequest(LIFECYCLE, id, kinds), processHost(probe));
+}
+
+/** Runs the memory pass {@link passOn} runs, asking for raw samples too. */
+async function rawPassOn(
+  id: string,
+  probe: MemoryProbe,
+  kinds: MeasureKinds = MEMORY_ONLY,
+): Promise<ChildResult> {
+  const request = { ...measureRequest(LIFECYCLE, id, kinds), rawSamples: true };
+  return answerRequest(request, processHost(probe));
+}
+
+/** The body calls the scripted timing test asks for: no 8 costs in a row are in rising or falling order. */
+const TIMED_SAMPLES = 8;
+
+/**
+ * Puts the process on a scripted clock that the `hooked-per-call` case's body moves by a different
+ * cost each call.
+ *
+ * @returns The live list of each body call's cost, in milliseconds.
+ */
+function scriptedCosts(): readonly number[] {
+  const clock = steppedClock();
+  const costs: number[] = [];
+  vi.spyOn(performance, "now").mockImplementation(clock.now);
+  Reflect.set(globalThis, HOOK, (callback: string) => {
+    if (callback !== "fn") {
+      clock.advance(0);
+      return;
+    }
+    const cost = 100 + ((costs.length * 3) % 5);
+    costs.push(cost);
+    clock.advance(cost);
+  });
+  return costs;
 }
 
 describe("the memory pass of a process", () => {
@@ -638,6 +678,89 @@ describe("the memory pass of a process", () => {
         samples: samples(log).length,
         retainedSamples: samples(log, RETAINED_READ).length,
       }).toStrictEqual({ samples: DOUBLING_CALLS.length, retainedSamples: 4 * PAIRS });
+    });
+  });
+});
+
+describe("a measure request asking raw samples", { timeout: MEASURE_TIMEOUT_MS }, () => {
+  beforeEach(() => {
+    vi.stubGlobal("gc", () => undefined);
+  });
+
+  describe("when time is asked", () => {
+    it("lists the nanoseconds per call of every timed sample in the order taken", async () => {
+      const costs = scriptedCosts();
+      const request = {
+        ...measureRequest(LIFECYCLE, "hooked-per-call"),
+        minSamples: TIMED_SAMPLES,
+        callsPerSample: 1,
+        rawSamples: true,
+      };
+
+      const result = await answerRequest(request, processHost(cleanProbe()));
+
+      expect(result).toMatchObject({
+        status: "ok",
+        time: {
+          stats: { min: 100_000_000, max: 104_000_000, sampleCount: TIMED_SAMPLES },
+          rawSamples: costs.slice(-TIMED_SAMPLES).map((cost) => cost * 1_000_000),
+        },
+      });
+    });
+  });
+
+  describe("when memory is asked", () => {
+    it.each([
+      {
+        why: "every pair's bytes per call in the order taken",
+        probe: {
+          reading: fakeReading(fakeHeap(10, (emptyIndex) => emptyIndex * START_CALLS)),
+          detector: fakeDetector(),
+        },
+        rawSamples: Array.from({ length: PAIRS }, (_, index) => 10 - index),
+      },
+      {
+        why: "only the pairs kept when a collection lands inside later ones at one call",
+        probe: {
+          reading: fakeReading(fakeHeap(40)),
+          detector: fakeDetector((bodyCalls, nth) =>
+            bodyCalls > 1 ? nth === FIRST_PAIR : nth >= FIRST_PAIR + 5,
+          ),
+        },
+        rawSamples: repeated(40, 5),
+      },
+      {
+        why: "nothing when no pair is clean",
+        probe: { reading: fakeReading(fakeHeap(40)), detector: fakeDetector(() => true) },
+        rawSamples: [],
+      },
+    ])("lists $why", async ({ probe, rawSamples }) => {
+      const result = await rawPassOn("quiet", probe);
+
+      expect(result).toMatchObject({ status: "ok", memory: { rawSamples } });
+    });
+  });
+
+  describe("when retained bytes are asked", () => {
+    it("lists every reading's bytes per call in the order taken", async () => {
+      let doubledSamples = 0;
+      // Each reading's larger body sample keeps one byte per call less than the reading before it.
+      const falling = (sampleCalls: number, empty: boolean): number => {
+        const bytes = fortyPerCall(sampleCalls, empty);
+        if (empty || sampleCalls !== START_CALLS) return bytes;
+        return bytes - (START_CALLS / 2) * doubledSamples++;
+      };
+
+      const result = await rawPassOn(
+        "quiet",
+        { ...retainedProbe(), retainedReading: retainedByCalls(falling) },
+        RETAINED_ONLY,
+      );
+
+      expect(result).toMatchObject({
+        status: "ok",
+        retained: { rawSamples: Array.from({ length: PAIRS }, (_, index) => 40 - index) },
+      });
     });
   });
 });

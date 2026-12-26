@@ -9,8 +9,7 @@
  * What depends on the runtime is decided here too, since the samplers read none: on Node alone, the
  * body of a shared-state case at a calibrated count gets a loop warmup.
  *
- * The module reads no Node builtin, so it loads in a browser page; `bun:jsc` is imported only
- * under Bun.
+ * The module reads no Node builtin, so it loads in a browser page.
  *
  * Why each rule and constant here is what it is, and when to measure it again:
  * `docs/design/timing.md`.
@@ -19,7 +18,7 @@
 import { isInstance, quantile, thrownMessage } from "../utils.js";
 import { type GcDuringTiming, observeCollections, type TimingWindow } from "./collections.js";
 import { empty, type EmptyResult, type Lifecycle, sampleEmpty } from "./empty-run.js";
-import { runningRuntime } from "./runtime.js";
+import { keepFromInlining, runningRuntime } from "./runtime.js";
 import {
   CalibrationError,
   holdInFlight,
@@ -102,9 +101,6 @@ const NODE_LOOP_WARMUP_MS = 100;
 // Types and errors
 // ---------------------------------------------------------------------------
 
-/** Keeps the engine from inlining `fn` into its callers, as Bun's `bun:jsc` `noInline` does. */
-type NoInline = typeof import("bun:jsc").noInline;
-
 /**
  * A benchmark: how to build its state, the body to time, and how to release the state.
  *
@@ -134,6 +130,8 @@ interface MeasureOptions {
    * validated: the caller passes an integer of 1 or more.
    */
   readonly minSamples?: number | undefined;
+  /** Whether to return the body's timed spans beside their statistics; absent means no. */
+  readonly rawSamples?: boolean | undefined;
 }
 
 /** Per-call statistics of the timed samples in nanoseconds, named as the report prints them. */
@@ -174,6 +172,12 @@ export interface Measurement {
   readonly checks: { readonly ratioToEmptyBody: number };
   /** The collections seen during timing, or `null` where the runtime delivers no `gc` entries. */
   readonly gc: GcDuringTiming | null;
+}
+
+/** What {@link measure} returns: the measurement, with the spans behind it when they were asked. */
+export interface MeasurementWithSpans extends Measurement {
+  /** Each timed sample's span, in milliseconds and in the order taken; absent when not asked. */
+  readonly spans?: Float64Array;
 }
 
 /**
@@ -249,9 +253,11 @@ export function performanceNow(): number {
  */
 export async function readiedCollector<State>(benchmark: Case<State>): Promise<Collector> {
   const gc = exposedGc();
-  const noInline = await runtimeNoInline();
-  noInline?.(benchmark.fn);
-  noInline?.(empty);
+  try {
+    await keepFromInlining(benchmark.fn, empty);
+  } catch (error) {
+    throw new MeasureError("child", error);
+  }
   return gc;
 }
 
@@ -300,12 +306,13 @@ export async function observedBodyRun<State>(
  * body: timing record 12 read one body 3.26 % and 3.46 % slower.
  *
  * @param benchmark - The benchmark to measure.
- * @param options - A fixed count, a clock to read, and the `minTime` and
- *   `minSamples` the body's timing attempts must pass, {@link DEFAULT_MIN_TIME} and
- *   {@link DEFAULT_MIN_SAMPLES} when absent; the empty body always takes the fixed count of timed
- *   samples {@link sampleEmpty} runs.
+ * @param options - A fixed count, a clock to read, the `minTime` and `minSamples` the body's timing
+ *   attempts must pass, {@link DEFAULT_MIN_TIME} and {@link DEFAULT_MIN_SAMPLES} when absent, and
+ *   whether to return the timed spans; the empty body always takes the fixed count of timed samples
+ *   {@link sampleEmpty} runs.
  * @returns The measurement in the report's shape: the body's per-call statistics in nanoseconds,
- *   how they were taken, its ratio to the empty body and the collections seen during timing.
+ *   how they were taken, its ratio to the empty body and the collections seen during timing; and
+ *   the spans the statistics were computed from, when asked.
  * @throws MeasureError in phase `child` when no garbage collector is exposed, or when Bun is
  *   running but `bun:jsc` cannot be loaded, with the loader's value as cause, before anything runs;
  *   and when the forced GC throws, with the collector's value as cause, after every state left
@@ -337,7 +344,7 @@ export async function observedBodyRun<State>(
 export async function measure<State>(
   benchmark: Case<State>,
   options: MeasureOptions = {},
-): Promise<Measurement> {
+): Promise<MeasurementWithSpans> {
   const gc = await readiedCollector(benchmark);
 
   const now = options.now ?? performanceNow;
@@ -362,7 +369,7 @@ export async function measure<State>(
 
   const stats = summarize(run.spans, run.callsPerSample);
   const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
-  return {
+  const measurement: Measurement = {
     stats,
     sampling: {
       timerResolutionNs: resolutionMs * NS_PER_MS,
@@ -375,6 +382,7 @@ export async function measure<State>(
     checks: { ratioToEmptyBody },
     gc: gcDuringTiming ?? null,
   };
+  return options.rawSamples === true ? { ...measurement, spans: run.spans } : measurement;
 }
 
 /**
@@ -505,23 +513,6 @@ export function exposedGc(): Collector {
     );
   }
   return gc;
-}
-
-/**
- * Loads the running runtime's `noInline`, importing `bun:jsc` only under Bun.
- *
- * @returns Bun's `noInline`, or `undefined` on any other runtime.
- * @throws MeasureError in phase `child` when Bun is running but `bun:jsc` cannot be loaded,
- *   with whatever the loader rejected with as cause.
- */
-async function runtimeNoInline(): Promise<NoInline | undefined> {
-  if (runningRuntime() !== "bun") return undefined;
-  try {
-    const { noInline } = await import("bun:jsc");
-    return noInline;
-  } catch (error) {
-    throw new MeasureError("child", error);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -813,17 +804,25 @@ export function tearDownCatching<State>(
 /**
  * Summarizes a sampler's timed spans as per-call statistics in nanoseconds.
  *
- * The spans may be in any order; `spansMs` itself is left untouched.
- *
- * @param spansMs - Each timed sample's span in milliseconds, for `callsPerSample` body calls.
+ * @param spansMs - Each timed sample's span in milliseconds, for `callsPerSample` body calls, in any
+ *   order; the array itself is left untouched.
  * @param callsPerSample - How many body calls each span timed.
  * @returns The per-call statistics of the spans.
  * @throws RangeError when `spansMs` is empty.
  */
 export function summarize(spansMs: Float64Array, callsPerSample: number): Statistics {
-  return statisticsOfSorted(
-    spansMs.toSorted().map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS),
-  );
+  return statisticsOfSorted(perCallNs(spansMs.toSorted(), callsPerSample));
+}
+
+/**
+ * Converts a sampler's timed spans to nanoseconds per call.
+ *
+ * @param spansMs - Each timed sample's span in milliseconds, for `callsPerSample` body calls.
+ * @param callsPerSample - How many body calls each span timed.
+ * @returns The nanoseconds per call of each span, in the order of `spansMs`.
+ */
+export function perCallNs(spansMs: Float64Array, callsPerSample: number): Float64Array {
+  return spansMs.map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS);
 }
 
 /**

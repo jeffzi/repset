@@ -27,6 +27,7 @@ import {
   measuredOutcome,
   memoryOf,
   ranOnce,
+  RAW_SAMPLES,
   retainedOf,
   type StartChild,
   startsNoChild,
@@ -265,6 +266,24 @@ describe("run", () => {
       });
 
       expect(report.results.map((result) => result.error?.message)).toStrictEqual(["7 9", "7 9"]);
+    });
+  });
+
+  describe("when rawSamples is true", () => {
+    it("asks each measuring child for its samples, keeping the lists and recording the option", async () => {
+      const report = await runHere({
+        rawSamples: true,
+        measure: ["time", "memory", "retained"],
+        startChild: answersAsked,
+      });
+
+      expect({
+        option: report.options.rawSamples,
+        lists: report.results
+          .flatMap(({ measurements }) => measurements)
+          .map(({ time, memory, retained }) => [time, memory, retained])
+          .map((blocks) => blocks.map((block) => block?.rawSamples)),
+      }).toStrictEqual({ option: true, lists: [[RAW_SAMPLES, RAW_SAMPLES, RAW_SAMPLES]] });
     });
   });
 

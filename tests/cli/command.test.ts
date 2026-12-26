@@ -28,6 +28,7 @@ import {
   workspace,
 } from "../command-harness.js";
 import {
+  answered,
   chromiumVersionOf,
   contender,
   failedOutcome,
@@ -90,8 +91,8 @@ describe("main", () => {
     clearShellEnv();
   });
 
-  describe("when files with runtimes, a filter, run limits, debug, a loader, measures and an output are given", () => {
-    it("hands the positional files, --runtime, --filter, --min-time, --min-sample-count, --contest-repetition-count, -d, --timeout, --node-import, --measure and --output to the run", async () => {
+  describe("when files with runtimes, a filter, run limits, debug, raw samples, a loader, measures and an output are given", () => {
+    it("hands the positional files, --runtime, --filter, --min-time, --min-sample-count, --contest-repetition-count, -d, --raw-samples, --timeout, --node-import, --measure and --output to the run", async () => {
       const dir = workspace();
 
       const { code } = await command(dir, [
@@ -107,6 +108,7 @@ describe("main", () => {
         "--contest-repetition-count",
         "3",
         "-d",
+        "--raw-samples",
         "--timeout",
         "1234",
         "--node-import",
@@ -125,6 +127,7 @@ describe("main", () => {
         minSampleCount,
         contestRepetitionCount,
         debug,
+        rawSamples,
         timeout,
         nodeImport,
         measure,
@@ -139,6 +142,7 @@ describe("main", () => {
           minSampleCount,
           contestRepetitionCount,
           debug,
+          rawSamples,
           timeout,
           nodeImport,
           measure,
@@ -153,6 +157,7 @@ describe("main", () => {
           minSampleCount: 8,
           contestRepetitionCount: 3,
           debug: true,
+          rawSamples: true,
           timeout: 1234,
           nodeImport: "tsx",
           measure: ["memory", "time"],
@@ -178,6 +183,25 @@ describe("main", () => {
       });
 
       expect(seen.map(holdsFailure)).toStrictEqual([{ stack: true, output: true }]);
+    });
+  });
+
+  describe("when raw samples are on", () => {
+    it("keeps the config file's true when no flag is given", async () => {
+      const { report } = await runWithReport(["--config", configFixture("raw-samples-on.ts")]);
+
+      expect(report.options.rawSamples).toBe(true);
+    });
+
+    it("prints the table it prints without them", async () => {
+      const startChild = starter((request) => answered(request));
+      const args = ["--measure", "time,memory,retained", ...FILES];
+      const without = await command(workspace(), args, { startChild });
+
+      const { stdout } = await command(workspace(), ["--raw-samples", ...args], { startChild });
+
+      expect(stdout).toContain("sort/fast");
+      expect(stdout).toBe(without.stdout);
     });
   });
 

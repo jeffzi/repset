@@ -45,6 +45,11 @@ export interface Config {
    * measurement's `gc` in the report, where it is `null` otherwise; off by default.
    */
   readonly debug?: boolean | undefined;
+  /**
+   * Lists every sample behind each measurement's statistics in the report, where `rawSamples` is
+   * `null` otherwise; off by default.
+   */
+  readonly rawSamples?: boolean | undefined;
   /** The longest one child may run, in milliseconds; a child that passes it fails its case. */
   readonly timeout?: number | undefined;
   /** A module Node children import first, such as a TypeScript loader. Bun children ignore it. */
@@ -106,6 +111,7 @@ export interface ResolvedOptions {
   /** `undefined` leaves the count of repetitions to each contest's size. */
   readonly contestRepetitionCount?: number | undefined;
   readonly debug: boolean;
+  readonly rawSamples: boolean;
   readonly timeout: number;
   readonly nodeImport: NodeImport | undefined;
   readonly filter: RegExp | undefined;
@@ -430,6 +436,7 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
       checkedPositiveInteger("contestRepetitionCount", value),
     ),
     debug: given(values.debug, (value) => checkedBoolean("debug", value)),
+    rawSamples: given(values.rawSamples, (value) => checkedBoolean("rawSamples", value)),
     timeout: given(values.timeout, checkedTimeout),
     nodeImport: given(values.nodeImport, (value) => checkedString("nodeImport", value)),
     measure: given(values.measure, (value) =>
@@ -504,6 +511,7 @@ export async function resolveOptions(
     minSampleCount: merged("minSampleCount") ?? DEFAULT_MIN_SAMPLES,
     contestRepetitionCount: merged("contestRepetitionCount"),
     debug: merged("debug") ?? false,
+    rawSamples: merged("rawSamples") ?? false,
     timeout: merged("timeout") ?? DEFAULT_TIMEOUT,
     nodeImport:
       nodeImportFrom(caller.nodeImport, options.cwd) ??

@@ -13,6 +13,7 @@ import {
   TIME_AND_RETAINED,
   TIME_ONLY,
 } from "./fake-children.js";
+import { repeated } from "./repeated.js";
 
 /** A list request; `readResult` reads only its mode. */
 const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };
@@ -20,9 +21,9 @@ const LIST: ChildRequest = { mode: "list", file: "fruit.bench.ts" };
 /** A once request; `readResult` reads only its mode. */
 const ONCE: ChildRequest = { mode: "once", file: "fruit.bench.ts", id: "apple" };
 
-/** A measure request asking for `asked`. */
-function measuring(asked: MeasureKinds = TIME_ONLY): MeasureRequest {
-  return measureRequest("fruit.bench.ts", "apple", asked);
+/** A measure request asking for `asked`, and for raw samples when `rawSamples` is true. */
+function measuring(asked: MeasureKinds = TIME_ONLY, rawSamples = false): MeasureRequest {
+  return { ...measureRequest("fruit.bench.ts", "apple", asked), rawSamples };
 }
 
 /** Listed cases as the parent accepts them: `contender` is `null` for a plain benchmark and the key for a contender. */
@@ -50,8 +51,8 @@ const NODE_GC = {
   nodeMajorCollectionCount: 1,
 } as const;
 
-/** A `time` block, complete in every field, with the given `gc`. */
-function timeBlock(gc: object | null): object {
+/** A `time` block of 8 samples, complete in every field, with the given `gc` and `rawSamples`. */
+function timeBlock(gc: object | null, rawSamples: readonly unknown[] | null = null): object {
   return {
     stats: { min: 1, p25: 1, median: 1, p75: 1, p99: 1, max: 1, mean: 1, sampleCount: 8 },
     sampling: {
@@ -64,7 +65,7 @@ function timeBlock(gc: object | null): object {
     },
     checks: { ratioToEmptyBody: 1 },
     gc,
-    rawSamples: null,
+    rawSamples,
   };
 }
 
@@ -80,10 +81,16 @@ const MEMORY_STATS = {
   sampleCount: 21,
 } as const;
 
-/** A `memory` block, complete in every field, with the given `stats`. */
-function bytesBlock(stats: object | null): object {
-  return { stats, sampling: { callsPerSample: 64 }, rawSamples: null };
+/** A `memory` block, complete in every field, with the given `stats` and `rawSamples`. */
+function bytesBlock(stats: object | null, rawSamples: readonly unknown[] | null = null): object {
+  return { stats, sampling: { callsPerSample: 64 }, rawSamples };
 }
+
+/** The 8 samples behind the statistics of {@link timeBlock}. */
+const TIME_SAMPLES = repeated(1, 8);
+
+/** The 21 samples behind {@link MEMORY_STATS}. */
+const BYTES_SAMPLES = repeated(40, MEMORY_STATS.sampleCount);
 
 /** The result line of a measurement with the given `status` and fields. */
 function measuredLine(status: string, fields: object): string {
@@ -159,6 +166,27 @@ describe("readResult", () => {
       },
     ])("returns a measurement with $why", ({ fields, asked }) => {
       const result = readResult(measuredLine("ok", fields), measuring(asked));
+
+      expect(result).toStrictEqual({ status: "ok", ...fields });
+    });
+
+    it.each([
+      {
+        why: "every sample of its time and retained blocks",
+        fields: {
+          time: timeBlock(null, TIME_SAMPLES),
+          memory: null,
+          retained: bytesBlock(MEMORY_STATS, BYTES_SAMPLES),
+        },
+        asked: TIME_AND_RETAINED,
+      },
+      {
+        why: "an empty list in a memory block whose statistics are null",
+        fields: { time: null, memory: bytesBlock(null, []), retained: null },
+        asked: MEMORY_ONLY,
+      },
+    ])("returns a measurement with $why for a request asking raw samples", ({ fields, asked }) => {
+      const result = readResult(measuredLine("ok", fields), measuring(asked, true));
 
       expect(result).toStrictEqual({ status: "ok", ...fields });
     });
@@ -244,6 +272,11 @@ describe("readResult", () => {
         asked: MEMORY_ONLY,
       },
       {
+        why: "a time block holding raw samples",
+        fields: { time: timeBlock(null, TIME_SAMPLES), memory: null, retained: null },
+        asked: TIME_ONLY,
+      },
+      {
         why: "a memory block with no calls per sample",
         fields: {
           time: null,
@@ -273,6 +306,42 @@ describe("readResult", () => {
       },
     ])("returns what is wrong for $why", ({ fields, asked }) => {
       const result = readResult(measuredLine("ok", fields), measuring(asked));
+
+      expect(result).toStrictEqual(expect.any(String));
+    });
+
+    it.each([
+      {
+        why: "a time block with no list",
+        fields: { time: timeBlock(null), memory: null, retained: null },
+        asked: TIME_ONLY,
+      },
+      {
+        why: "a time block listing fewer samples than its statistics count",
+        fields: { time: timeBlock(null, TIME_SAMPLES.slice(1)), memory: null, retained: null },
+        asked: TIME_ONLY,
+      },
+      {
+        why: "a time block listing a null",
+        fields: {
+          time: timeBlock(null, [...TIME_SAMPLES.slice(1), null]),
+          memory: null,
+          retained: null,
+        },
+        asked: TIME_ONLY,
+      },
+      {
+        why: "a memory block with no list",
+        fields: { time: null, memory: bytesBlock(MEMORY_STATS), retained: null },
+        asked: MEMORY_ONLY,
+      },
+      {
+        why: "a memory block listing samples beside null statistics",
+        fields: { time: null, memory: bytesBlock(null, BYTES_SAMPLES), retained: null },
+        asked: MEMORY_ONLY,
+      },
+    ])("returns what is wrong for $why when raw samples are asked", ({ fields, asked }) => {
+      const result = readResult(measuredLine("ok", fields), measuring(asked, true));
 
       expect(result).toStrictEqual(expect.any(String));
     });

@@ -63,3 +63,19 @@ export function runningRuntime(): Runtime {
   const versions = property(property(globalThis, "process"), "versions");
   return typeof property(versions, "node") === "string" ? "node" : "chromium";
 }
+
+/**
+ * Keeps the engine from inlining functions into their callers, on the one runtime that offers a way
+ * to: `bun:jsc` is imported only under Bun, so this module still loads elsewhere.
+ *
+ * @param functions - The functions to keep as calls of their own; left as they are off Bun.
+ * @returns A promise that resolves once the engine was told.
+ * @throws The loader's value when Bun is running but `bun:jsc` cannot be loaded.
+ */
+export async function keepFromInlining(
+  ...functions: readonly ((...args: never[]) => unknown)[]
+): Promise<void> {
+  if (runningRuntime() !== "bun") return;
+  const { noInline } = await import("bun:jsc");
+  for (const each of functions) noInline(each);
+}

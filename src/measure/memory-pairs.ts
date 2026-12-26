@@ -93,11 +93,22 @@ export interface PassLimits {
   readonly budget: number;
 }
 
-/** Which of the memory pass's blocks a request asks for. */
-export type HeapAsked = Pick<MeasureRequest, "memory" | "retained">;
+/** Which of the memory pass's blocks a request asks for, and whether they list their readings. */
+export type HeapAsked = Pick<MeasureRequest, "memory" | "retained"> &
+  Partial<Pick<MeasureRequest, "rawSamples">>;
 
 /** The memory pass's blocks of the report's measurement entry, `null` for one that was not asked. */
 export type HeapBlocks = Pick<Measured, "memory" | "retained">;
+
+/**
+ * A block as its samples end, listing no reading: a list built then would allocate before the
+ * pass's later heap readings.
+ */
+interface TakenBlock<Block extends MeasuredBytes> {
+  readonly block: Omit<Block, "rawSamples">;
+  /** The readings behind the block's statistics, in the order taken, or `null` when not asked. */
+  readonly readings: Float64Array | null;
+}
 
 /**
  * Runs the heap pass on a case: checks that its callbacks are synchronous, takes the doubling
@@ -111,8 +122,8 @@ export type HeapBlocks = Pick<Measured, "memory" | "retained">;
  * @param samplersOn - Builds the host's samplers on the case's states, before the first sample. A
  *   shared-state case's one state is in its run by then; a per-call case's run is empty.
  * @param limits - What bounds the calls the doubling reaches.
- * @param asked - Whether to take the pairs; the retained readings are taken whenever the host's
- *   samplers read retained bytes.
+ * @param asked - Whether to take the pairs, and whether the blocks list their readings; the retained
+ *   readings are taken whenever the host's samplers read retained bytes.
  * @yields Each sample request of the pass.
  * @returns The blocks, `null` for one that was not taken.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
@@ -163,10 +174,11 @@ function buildSharedState<State>({ setup, fn }: Case<State>, run: PassRun<State>
 /**
  * Takes the doubling samples, then the pairs when asked, starting at the calls the doubling allows,
  * then the retained readings at half those calls, at least one, when the host reads retained bytes.
+ * The blocks' lists of readings are built once the last sample is taken.
  *
  * @param samplers - The host's samplers.
  * @param limits - What bounds the doubling.
- * @param asked - Whether to take the pairs.
+ * @param asked - Whether to take the pairs, and whether the blocks list their readings.
  * @yields Each sample's request.
  * @returns The blocks, `null` for one that was not taken.
  * @throws What a sample throws.
@@ -176,11 +188,20 @@ function* passSteps<Sampler>(
   limits: PassLimits,
   asked: HeapAsked,
 ): SampleSteps<Sampler, HeapBlocks> {
+  const listed = asked.rawSamples ?? false;
   const pairCalls = yield* doubledCalls(allocated, limits);
+  const pairs = asked.memory ? yield* takePairs(allocated, pairCalls, listed) : null;
+  const kept =
+    retained === null ? null : yield* takeRetained(retained, halvedCalls(pairCalls), listed);
   return {
-    memory: asked.memory ? yield* takePairs(allocated, pairCalls) : null,
-    retained: retained === null ? null : yield* takeRetained(retained, halvedCalls(pairCalls)),
+    memory: pairs === null ? null : { ...pairs.block, rawSamples: listOf(pairs.readings) },
+    retained: kept === null ? null : { ...kept.block, rawSamples: listOf(kept.readings) },
   };
+}
+
+/** The readings as the report lists them, `null` when not asked. */
+function listOf(readings: Float64Array | null): number[] | null {
+  return readings === null ? null : Array.from(readings);
 }
 
 /**
@@ -226,14 +247,16 @@ function halvedCalls(calls: number): number {
  *
  * @param sampler - Takes the case's samples with the retained reading.
  * @param calls - The calls per sample of the smaller count: a whole number of 1 or more.
+ * @param listed - Whether to keep the readings beside the block.
  * @yields Each retained sample's request.
- * @returns The `retained` block of the readings, in bytes per call.
+ * @returns The `retained` block of the readings, in bytes per call, and the readings when `listed`.
  * @throws What a sample throws.
  */
 function* takeRetained<Sampler>(
   sampler: Sampler,
   calls: number,
-): SampleSteps<Sampler, MeasuredRetained> {
+  listed: boolean,
+): SampleSteps<Sampler, TakenBlock<MeasuredRetained>> {
   const readings = new Float64Array(PASS_PAIRS);
   for (let index = 0; index < PASS_PAIRS; index++) {
     const atCalls = yield* pairedDifference(sampler, calls);
@@ -241,9 +264,11 @@ function* takeRetained<Sampler>(
     readings[index] = (atTwiceCalls.bytes - atCalls.bytes) / calls;
   }
   return {
-    stats: statisticsOfSorted(readings.toSorted()),
-    sampling: { callsPerSample: calls },
-    rawSamples: null,
+    block: {
+      stats: statisticsOfSorted(readings.toSorted()),
+      sampling: { callsPerSample: calls },
+    },
+    readings: listed ? readings : null,
   };
 }
 
@@ -272,14 +297,17 @@ function* pairedDifference<Sampler>(
  *
  * @param sampler - Takes the case's samples.
  * @param startCalls - The calls per sample the first pair takes.
+ * @param listed - Whether to keep the pairs' readings beside the block.
  * @yields Each pair's body sample request, then its empty sample request.
- * @returns The `memory` block of the pairs kept at the final calls per sample.
+ * @returns The `memory` block of the pairs kept at the final calls per sample, and their readings
+ *   when `listed`.
  * @throws What a sample throws.
  */
 function* takePairs<Sampler>(
   sampler: Sampler,
   startCalls: number,
-): SampleSteps<Sampler, MeasuredBytes> {
+  listed: boolean,
+): SampleSteps<Sampler, TakenBlock<MeasuredBytes>> {
   const differences = new Float64Array(PASS_PAIRS);
   let calls = startCalls;
   let kept = 0;
@@ -298,10 +326,13 @@ function* takePairs<Sampler>(
       break;
     }
   }
+  const readings = differences.subarray(0, kept);
   return {
-    stats: kept === 0 ? null : statisticsOfSorted(differences.subarray(0, kept).toSorted()),
-    sampling: { callsPerSample: calls },
-    rawSamples: null,
+    block: {
+      stats: kept === 0 ? null : statisticsOfSorted(readings.toSorted()),
+      sampling: { callsPerSample: calls },
+    },
+    readings: listed ? readings : null,
   };
 }
 

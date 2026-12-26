@@ -517,6 +517,7 @@ export default defineConfig({
 | `timeout`                | `--timeout`                  | integer, 1 to 2147483647                                      | Milliseconds one process may run before its case fails                                                                                             | `600000`                         |
 | `nodeImport`             | `--node-import`              | `string`                                                      | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun and Chromium ignore it | none                             |
 | `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]`                        | What to measure of each case: any of `time`, `memory` and `retained`                                                                               | `["time"]`                       |
+| `rawSamples`             | `--raw-samples`              | `boolean`                                                     | Put every sample in the JSON report, which grows by one number per sample and process                                                              | `false`                          |
 | `debug`                  | `-d`, `--debug`              | `boolean`                                                     | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                            | `false`                          |
 
 A case can stop before `minTime`, when its sample buffer fills. That happens to a case whose count
@@ -532,7 +533,9 @@ to stderr. The report holds the readings behind the table, and more:
 
 - `results[]` has one entry per case and runtime. Its `status` is `"ok"` or `"failed"`, and its
   `time.median` is in nanoseconds per call.
-- `results[].measurements[]` has one entry per process, with its full statistics.
+- `results[].measurements[]` has one entry per process, with its full statistics. With
+  `--raw-samples`, it also lists every sample behind them, which can add over a megabyte per
+  process.
 - `contests[]` has one entry per contest and runtime, with each contender's `rank` and `ratio` and a
   verdict per pair, with the ratio's confidence interval as two bounds.
 

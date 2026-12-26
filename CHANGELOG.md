@@ -10,6 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Support CSS module imports in benchmark files that run in Chromium.
+- Add the `--raw-samples` flag and the `rawSamples` config option, which put every sample behind the
+  statistics in the JSON report's `rawSamples` lists.
 
 ### Changed
 

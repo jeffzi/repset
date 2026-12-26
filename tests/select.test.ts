@@ -26,6 +26,7 @@ function optionsWith(overrides: Partial<ResolvedOptions> = {}): ResolvedOptions 
     minTime: 1000,
     minSampleCount: 64,
     debug: false,
+    rawSamples: false,
     timeout: 600_000,
     nodeImport: undefined,
     filter: undefined,

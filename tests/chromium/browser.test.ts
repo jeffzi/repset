@@ -144,6 +144,15 @@ function measureOf(name: string, id: string): ChildRequest {
   return { ...measureRequest(pageFixture(name), id), minTime: 20, minSamples: 8 };
 }
 
+/** The samples the raw samples test asks for: their list takes several megabytes. */
+const MANY_SAMPLES = 200_000;
+
+/**
+ * The calls per sample of the raw samples test. A page's clock steps 5 µs, and the empty body is
+ * timed over a few dozen samples only: at this count they last long enough for the clock to see them.
+ */
+const SHORT_BODY_CALLS = 2000;
+
 /** A request reading the page fixture `name`'s case `id` for `kinds`. */
 function heapOf(name: string, id: string, kinds: MeasureKinds): MeasureRequest {
   return measureRequest(pageFixture(name), id, kinds);
@@ -588,6 +597,23 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const stack = outcome.status === "failed" ? outcome.error.teardownError?.stack : null;
       expect(sourceAndServer(stack, place)).toStrictEqual({ source: true, server: false });
+    });
+  });
+
+  describe("when raw samples are asked", () => {
+    it("returns a list of several megabytes whole", async () => {
+      const outcome = await inPage({
+        ...measureRequest(pageFixture("short-body.ts"), "apple"),
+        minTime: 0,
+        minSamples: MANY_SAMPLES,
+        callsPerSample: SHORT_BODY_CALLS,
+        rawSamples: true,
+      });
+
+      const time = outcome.status === "ok" ? outcome.result.time : null;
+      expect(outcome).toMatchObject({ status: "ok" });
+      expect(time?.stats.sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
+      expect(time?.rawSamples).toHaveLength(time?.stats.sampleCount ?? 0);
     });
   });
 

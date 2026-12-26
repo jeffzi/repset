@@ -8,6 +8,7 @@ export default {
   minSampleCount: 1,
   contestRepetitionCount: 1,
   debug: true,
+  rawSamples: true,
   timeout: MAX_TIMER_DELAY_MS,
   nodeImport: "tsx",
   measure: ["memory", "time"],

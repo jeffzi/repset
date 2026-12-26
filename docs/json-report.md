@@ -184,7 +184,7 @@ lists:
 | `seed`                   | The seed of the repetition orders, or `null` when the run held no contest                     |
 | `timeout`                | Milliseconds one process may run before its case fails                                        |
 | `nodeImport`             | The module Node loads first, as written, or `null` when none was set                          |
-| `rawSamples`             | Always `false`                                                                                |
+| `rawSamples`             | Whether the `rawSamples` option was on                                                        |
 
 A run that does not measure `time` ignores `contestRepetitionCount` and runs each contest once. The
 `repetitionCount` of each entry in `contests` holds what that contest ran.
@@ -273,8 +273,8 @@ its own `time`, `memory` and `retained`.
 | `time.sampling`                | How the process took its samples, described below                                                                     |
 | `time.checks.ratioToEmptyBody` | The body's time per call divided by an empty function's                                                               |
 | `time.gc`                      | The garbage collections seen while timing, described below                                                            |
-| `time.rawSamples`              | Always `null`                                                                                                         |
-| `memory`, `retained`           | The bytes per call the process read: `stats`, `sampling.callsPerSample`, and `rawSamples`, always `null`              |
+| `time.rawSamples`              | The timed samples behind `time.stats`, described below                                                                |
+| `memory`, `retained`           | The bytes per call the process read: `stats`, `sampling.callsPerSample` and `rawSamples`                              |
 
 `time.sampling` holds:
 
@@ -303,6 +303,10 @@ its own `time`, `memory` and `retained`.
 - `time.gc` is `null` on Bun and in Chromium, and on Node unless the `debug` option is on.
 - `memory.stats` and `retained.stats` hold the same statistics as `time.stats`, in bytes per call.
   `memory.stats` is `null` when no pair of samples was clean.
+- `rawSamples` is `null` unless the `rawSamples` option is on. It then lists every reading behind
+  the same block's `stats`, in the same unit and in the order repset took them; a `memory` block
+  whose `stats` is `null` has an empty list. The option adds one number per sample and process to
+  the report, which can be over a megabyte for each process.
 - `time` is `null` when not measured. The entry of a process that failed has `null` for `time`,
   `memory` and `retained`.
 - `memory` and `retained` are each `null` when not measured, on Bun, and in a contender's

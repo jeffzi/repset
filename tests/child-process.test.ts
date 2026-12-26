@@ -148,6 +148,9 @@ function memoryCalls(result: unknown): unknown {
   return property(property(property(result, "memory"), "sampling"), "callsPerSample");
 }
 
+/** The samples the raw samples test asks for: their list takes several megabytes. */
+const MANY_SAMPLES = 200_000;
+
 /** The JSON of the one newline-terminated line `fd3` holds; throws when it holds anything else. */
 function resultLine(fd3: string): unknown {
   const line = /^([^\n]*)\n$/.exec(fd3)?.[1];
@@ -340,6 +343,30 @@ describe.each(RUNTIMES)(
 
         expect(resultLine(run.fd3)).toMatchObject({ status: "ok", ...result });
       });
+    });
+  },
+);
+
+describe.each(RUNTIMES)(
+  "the child started on $runtime.name, asked for raw samples",
+  { timeout: SPAWN_TIMEOUT_MS },
+  ({ runtime, installed }) => {
+    // One call per sample: the body's few microseconds keep the whole run near a second.
+    it.runIf(installed)("sends a list of several megabytes whole", async () => {
+      const request = {
+        ...measureRequest(childFixture("memory.ts"), "zero"),
+        minTime: 0,
+        minSamples: MANY_SAMPLES,
+        callsPerSample: 1,
+        rawSamples: true,
+      };
+
+      const run = await spawnChild(request, runtime);
+
+      const time = property(resultLine(run.fd3), "time");
+      const sampleCount = property(property(time, "stats"), "sampleCount");
+      expect(sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
+      expect(property(time, "rawSamples")).toHaveLength(Number(sampleCount));
     });
   },
 );

@@ -34,7 +34,8 @@ export interface ReportOptions {
   readonly timeout: number;
   /** The module Node children import first, as the config file or the caller wrote it. */
   readonly nodeImport: string | null;
-  readonly rawSamples: false;
+  /** Whether each measurement lists the samples behind its statistics. */
+  readonly rawSamples: boolean;
 }
 
 /** The host the run measured on. */

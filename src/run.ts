@@ -370,14 +370,14 @@ function reportOptions(
     seed,
     timeout: options.timeout,
     nodeImport: options.nodeImport?.written ?? null,
-    rawSamples: false,
+    rawSamples: options.rawSamples,
   };
 }
 
 /**
  * Builds the request of one measuring child.
  *
- * @param resolved - The resolved options, whose run limits and `measure` it reads.
+ * @param resolved - The resolved options, whose run limits, `measure` and `rawSamples` it reads.
  * @param selected - The case the child measures.
  * @param repetition - The child's repetition, `null` for a plain case.
  * @param callsPerSample - The calls per sample to fix, none when `undefined`.
@@ -401,6 +401,7 @@ function measureRequest(
     time: resolved.measure.includes("time"),
     memory: readsHeap && resolved.measure.includes("memory"),
     retained: readsHeap && resolved.measure.includes("retained"),
+    rawSamples: resolved.rawSamples,
   };
 }
 

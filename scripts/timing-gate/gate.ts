@@ -99,14 +99,6 @@ const REVISION_NOT_FOUND = 1;
 /** A gating metric's change, in percent of the base median; `null` when it has no finite value. */
 type Regressions = ReadonlyMap<string, number | null>;
 
-/** What a compare document says of one metric's single candidate. */
-interface Judged {
-  /** Whether the metric gates and its candidate regressed. */
-  readonly regressed: boolean;
-  /** The change, in percent of the base median; `null` when it has no finite value. */
-  readonly change: number | null;
-}
-
 /**
  * The error for a compare that tripped its gate without printing a compare document.
  *
@@ -145,22 +137,6 @@ function compareMetrics(name: string, run: ChildRun): Record<string, unknown> {
 }
 
 /**
- * Reads one metric's entry of a compare document.
- *
- * @param entry - The entry, keyed by the metric's name in the document's `metrics`.
- * @returns What it says of its first candidate, or `undefined` when the entry holds no candidate
- *   with a numeric or null `delta_pct`.
- */
-function judgedMetric(entry: unknown): Judged | undefined {
-  const candidate = property(property(entry, "candidates"), 0);
-  const change = property(candidate, "delta_pct");
-  if (typeof change !== "number" && change !== null) return undefined;
-  const regressed =
-    property(entry, "gating") === true && property(candidate, "verdict") === "regressed";
-  return { regressed, change };
-}
-
-/**
  * Reads the gating metrics that regressed from a compare that tripped its gate.
  *
  * @param name - The compare, as a sentence's subject, which every error names.
@@ -173,9 +149,12 @@ function judgedMetric(entry: unknown): Judged | undefined {
 function regressions(name: string, run: ChildRun): Regressions {
   const found = new Map<string, number | null>();
   for (const [metric, entry] of Object.entries(compareMetrics(name, run))) {
-    const judged = judgedMetric(entry);
-    if (judged === undefined) throw notADocument(name);
-    if (judged.regressed) found.set(metric, judged.change);
+    const candidate = property(property(entry, "candidates"), 0);
+    const change = property(candidate, "delta_pct");
+    if (typeof change !== "number" && change !== null) throw notADocument(name);
+    if (property(entry, "gating") === true && property(candidate, "verdict") === "regressed") {
+      found.set(metric, change);
+    }
   }
   return found;
 }

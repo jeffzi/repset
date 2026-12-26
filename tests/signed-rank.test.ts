@@ -14,13 +14,13 @@ interface FixtureInterval {
   readonly high: number;
 }
 
-/** One fixture case: its differences beside the exact p and the Walsh-average estimate and intervals. */
+/** One fixture case: its differences beside the exact p and the Walsh-average estimate and interval. */
 interface FixtureCase {
   readonly name: string;
   readonly differences: readonly number[];
   readonly p: number;
   readonly estimate: number;
-  readonly intervals: readonly FixtureInterval[];
+  readonly interval: FixtureInterval;
 }
 
 /** Whether `value` is a number. */
@@ -50,7 +50,7 @@ function isCase(value: unknown): value is FixtureCase {
     differences: isNumbers,
     p: isNumber,
     estimate: isNumber,
-    intervals: (field) => Array.isArray(field) && field.every(isInterval),
+    interval: isInterval,
   });
 }
 
@@ -78,15 +78,6 @@ function caseNamed(name: string): FixtureCase {
   if (named === undefined) throw new Error(`tests/fixtures/signed-rank.json has no case "${name}"`);
   return named;
 }
-
-/** Every fixture interval, flattened with its case's name and differences. */
-const INTERVALS = CASES.flatMap((fixture) =>
-  fixture.intervals.map((interval) => ({
-    ...interval,
-    name: fixture.name,
-    differences: fixture.differences,
-  })),
-);
 
 /** Asserts `actual` lies within a relative 1e-10 of `expected`. */
 function expectRelativelyClose(actual: number, expected: number): void {
@@ -147,9 +138,9 @@ describe("signedRankInterval", () => {
     });
   });
 
-  it.each(INTERVALS.filter(({ name }) => name !== "ties, n = 10" && name !== "untied, n = 54"))(
-    "agrees with the fixture on $name at level $level",
-    ({ differences, level, low, high }) => {
+  it.each(CASES.filter(({ name }) => name !== "ties, n = 10" && name !== "untied, n = 54"))(
+    "agrees with the fixture on $name at level $interval.level",
+    ({ differences, interval: { level, low, high } }) => {
       const interval = signedRankInterval(differences, level);
 
       expect(interval).toStrictEqual([

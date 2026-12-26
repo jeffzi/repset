@@ -57,12 +57,12 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, parse } from "node:path";
 
-import { firstFailedResult, type Report } from "../../../src/report.js";
+import type { Report } from "../../../src/report.js";
 import { canRead } from "../../../src/run.js";
 import { thrownMessage } from "../../../src/utils.js";
 import { type CommandRun, howRunEnded, type RunEnd, runEndOf } from "../../command-run.js";
 import { readReport } from "../../read-report.js";
-import { CLI, repsetEnv, TS_LOADER } from "../../timing-checks/repset-run.js";
+import { CLI, firstFailedResult, repsetEnv, TS_LOADER } from "../../timing-checks/repset-run.js";
 import {
   type KeptUnits,
   loadText,

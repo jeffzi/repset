@@ -54,13 +54,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { OnceRequest } from "../../../src/child-protocol.js";
-import {
-  type FoundRuntime,
-  type Outcome,
-  startChild,
-  type StartOptions,
-} from "../../../src/children.js";
+import { type FoundRuntime, type Outcome, startChild } from "../../../src/children.js";
 import {
   entryRuntime,
   isProcessRuntime,
@@ -72,6 +66,7 @@ import {
 import { DEFAULT_TIMEOUT, runtimeEntry } from "../../../src/options.js";
 import { isCount, isFiniteNumber, isRecord, property, quotedList } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
+import type { StartOnce } from "../../timing-checks/accuracy.js";
 import { CONSOLE_OUTPUT, distinctOption } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
@@ -115,13 +110,6 @@ const CHILD_ENTRY = fileURLToPath(new URL("empty-body-ratio-child.ts", import.me
 const PAGE_ENTRY = fileURLToPath(new URL("../../../dist/page.js", import.meta.url));
 
 const PAGE_MODULE = new URL("empty-body-ratio-page.ts", import.meta.url).href;
-
-/** Starts a page on a Chromium build with a `once` request, and reads its outcome. */
-type StartPage = (
-  chromium: FoundRuntime,
-  request: OnceRequest,
-  options: StartOptions,
-) => Promise<Outcome<"once">>;
 
 /** The module a page loads as its `once` request's file, written beside the reading file. */
 const PAGE_MODULE_FILE = "reading.js";
@@ -477,7 +465,7 @@ function pageReading(outcome: Outcome<"once">): object {
 async function runInPage(
   chromium: FoundRuntime,
   ratioProcess: RatioProcess,
-  start: StartPage,
+  start: StartOnce,
 ): Promise<RunEnd> {
   // Beside the reading file, under `--out`, so an error that names the module loses its path.
   const file = join(dirname(ratioProcess.readingPath), PAGE_MODULE_FILE);
@@ -515,7 +503,7 @@ async function runInPage(
  */
 export async function runBuiltProcess(
   ratioProcess: RatioProcess,
-  start: StartPage = startChild,
+  start: StartOnce = startChild,
 ): Promise<RunEnd> {
   const { round, runtime, body, readingPath } = ratioProcess;
   if (isProcessRuntime(runtime)) {

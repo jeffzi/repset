@@ -33,9 +33,9 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { OUTPUT_STDOUT } from "../../src/cli/command-line.js";
-import { isReport, type Report } from "../../src/report.js";
+import type { Report } from "../../src/report.js";
 import { howRunEnded, type RunEnd, throwSpawnError } from "../command-run.js";
-import { parsedJson } from "../read-report.js";
+import { isReport, parsedJson } from "../read-report.js";
 import type { CountMode } from "../timing-checks/accuracy-bodies.js";
 import { repsetArgs, repsetEnv } from "../timing-checks/repset-run.js";
 

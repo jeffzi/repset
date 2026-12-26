@@ -11,11 +11,10 @@ import { join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { gzipSync } from "node:zlib";
 
-import { isReport } from "../src/report.js";
 import { REPORTS_DIR } from "./check-coverage-fresh.js";
 import { type CommandRun, howRunEnded, throwSpawnError } from "./command-run.js";
 import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
-import { fileText, parsedJson } from "./read-report.js";
+import { fileText, isReport, parsedJson } from "./read-report.js";
 
 const ROOT = join(import.meta.dirname, "..");
 

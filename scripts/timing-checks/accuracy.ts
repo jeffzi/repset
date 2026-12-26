@@ -396,28 +396,6 @@ export async function readChromiumBaseline(
   }
 }
 
-/**
- * Runs `scenario`'s baseline case once on its runtime: in a page on Chromium, otherwise in a child
- * process.
- *
- * @param runtimes - Each runtime as repset's own lookup finds it.
- * @param scenario - The scenario to read.
- * @param counts - The calls per sample and sample count to run at.
- * @returns The median the case printed, in nanoseconds per call.
- * @throws Error naming the scenario when the baseline cannot be trusted (see {@link readBaseline}
- *   and {@link readChromiumBaseline}).
- * @throws The filesystem error from the Chromium baseline's temporary module.
- */
-async function readBaselineOn(
-  runtimes: FoundRuntimes,
-  scenario: Scenario,
-  counts: BaselineCounts,
-): Promise<number> {
-  return scenario.runtime === "chromium"
-    ? await readChromiumBaseline(runtimes.chromium, scenario, counts)
-    : readBaseline(runtimes[scenario.runtime].executable, scenario, counts);
-}
-
 // ---------------------------------------------------------------------------
 // Rounds
 // ---------------------------------------------------------------------------
@@ -583,7 +561,11 @@ if (import.meta.main) {
   process.exitCode = await runCheck(
     {
       repset: (scenario) => Promise.resolve(readRepset(scenario)),
-      baseline: (scenario, counts) => readBaselineOn(runtimes, scenario, counts),
+      // `readBaseline` throws synchronously: `async` turns that into the rejection a reader gives.
+      baseline: async (scenario, counts) =>
+        scenario.runtime === "chromium"
+          ? await readChromiumBaseline(runtimes.chromium, scenario, counts)
+          : readBaseline(runtimes[scenario.runtime].executable, scenario, counts),
     },
     console.log,
   );

@@ -94,19 +94,22 @@ async function fetched(url: string, fetchJson: FetchJson): Promise<unknown> {
 }
 
 /**
- * Reads when each milestone's first stable release started serving.
+ * Finds the milestone that was Chrome's newest stable release a year before `today`.
  *
  * @param history - The body of {@link RELEASES_URL}.
- * @returns Each milestone's earliest start time, in milliseconds since the epoch.
- * @throws Error naming {@link RELEASES_URL} when it lists no release, or a release without a version
- *   or a start time.
+ * @param today - The day the list is computed on.
+ * @returns The milestone.
+ * @throws Error naming {@link RELEASES_URL} when it lists no release that old, or a release without a
+ *   version or a start time.
  */
-function firstStableReleases(history: unknown): Map<number, number> {
+function oldestMilestone(history: unknown, today: Date): number {
+  const yearAgo = new Date(today);
+  yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
   const releases = property(history, "releases");
   if (!Array.isArray(releases) || releases.length === 0) {
     throw new Error(`${RELEASES_URL} lists no release`);
   }
-  const first = new Map<number, number>();
+  const released: number[] = [];
   for (const release of releases) {
     const milestone = milestoneOf(property(release, "version"));
     const start = property(property(release, "serving"), "startTime");
@@ -114,25 +117,8 @@ function firstStableReleases(history: unknown): Map<number, number> {
     if (milestone === undefined || Number.isNaN(time)) {
       throw new Error(`${RELEASES_URL} lists a release without a version or a start time`);
     }
-    first.set(milestone, Math.min(time, first.get(milestone) ?? time));
+    if (time <= yearAgo.getTime()) released.push(milestone);
   }
-  return first;
-}
-
-/**
- * Finds the milestone that was Chrome's newest stable release a year before `today`.
- *
- * @param history - The body of {@link RELEASES_URL}.
- * @param today - The day the list is computed on.
- * @returns The milestone.
- * @throws Error naming {@link RELEASES_URL} when it cannot be read, or lists no release that old.
- */
-function oldestMilestone(history: unknown, today: Date): number {
-  const yearAgo = new Date(today);
-  yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
-  const released = [...firstStableReleases(history)]
-    .filter(([, time]) => time <= yearAgo.getTime())
-    .map(([milestone]) => milestone);
   if (released.length === 0) {
     throw new Error(`${RELEASES_URL} lists no release before ${yearAgo.toISOString()}`);
   }

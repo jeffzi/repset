@@ -412,33 +412,28 @@ counts, how exact it is, what it costs, and how it works with `setupPerCall` and
 ## Compare functions in a contest
 
 To find which of several functions is faster, pass `fn` a record instead of a function. Each entry
-is a contender, whose case id is the benchmark's name, a `/` and the contender's key: `concat/loop`
-and `concat/join`. A key is one segment of a name, so it holds no `/`. The contenders share `setup`,
+is a contender, whose case id is the benchmark's name, a `/` and the contender's key: `sum/loop` and
+`sum/reduce`. A key is one segment of a name, so it holds no `/`. The contenders share `setup`,
 `teardown` and `setupPerCall`, so they time the same work on the same state.
 
 <!-- docs CODE
-  src="./docs/snippets/concat.bench.ts"
-  header="// benchmarks/concat.bench.ts"
+  src="./docs/snippets/sum.bench.ts"
+  header="// benchmarks/sum.bench.ts"
 -->
 
 ```ts
-// benchmarks/concat.bench.ts
+// benchmarks/sum.bench.ts
 import { bench } from "repset";
 
-/** `count` short words, the same in every process, as each process runs `setup` on its own. */
-function words(count: number): string[] {
-  return Array.from({ length: count }, (_, index) => `word${String(index % 100)}`);
-}
-
-bench("concat", {
-  setup: () => words(1000),
+bench("sum", {
+  setup: () => Array.from({ length: 1000 }, (_, index) => index % 100),
   fn: {
-    loop: (list) => {
-      let text = "";
-      for (const word of list) text += word;
-      return text;
+    loop: (numbers) => {
+      let total = 0;
+      for (const value of numbers) total += value;
+      return total;
     },
-    join: (list) => list.join(""),
+    reduce: (numbers) => numbers.reduce((total, value) => total + value, 0),
   },
 });
 ```
@@ -457,12 +452,12 @@ not add false verdicts:
 ```text
 node 26.15.0 · Apple M2 Max
 
-concat · 7 repetitions
-──────────┬──────┬────────────┬─────────
-contender │ rank │ ratio      │  median
-──────────┼──────┼────────────┼─────────
-loop      │    1 │ 1.00×      │ 2.55 µs
-join      │    2 │ 3.31× ±1 % │ 8.46 µs
+sum · 7 repetitions
+──────────┬──────┬────────────┬────────
+contender │ rank │ ratio      │ median
+──────────┼──────┼────────────┼────────
+reduce    │    1 │ 1.00×      │ 409 ns
+loop      │    2 │ 1.16× ±1 % │ 472 ns
 ```
 
 - **Rank** is 1 plus the number of contenders proven faster. Two contenders are tied when the

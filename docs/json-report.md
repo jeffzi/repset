@@ -9,27 +9,27 @@ always present, with `null` where a value does not apply.
 - [Contests](#contests)
 
 The report below is a run of the README's
-[`concat` contest](../README.md#compare-functions-in-a-contest) that measured `time` alone, cut to
-one result holding one measurement: `results` leaves out `concat/join`, which `contests` still
-holds. Every number is the run's. The run came from an unreleased build after release 0.4.0, which
-still reports its version as `0.4.0`.
+[`sum` contest](../README.md#compare-functions-in-a-contest) that measured `time` alone, cut to one
+result holding one measurement: `results` leaves out `sum/reduce`, which `contests` still holds.
+Every number is the run's. The run came from an unreleased build after release 0.5.0, which still
+reports its version as `0.5.0`.
 
 ```json
 {
   "schema": 1,
-  "repset": "0.4.0",
-  "startedAt": "2026-12-12T09:15:53.397Z",
+  "repset": "0.5.0",
+  "startedAt": "2026-12-26T14:00:34.855Z",
   "interrupted": false,
   "options": {
     "runtimes": ["node"],
     "measure": ["time"],
-    "files": ["docs/snippets/concat.bench.ts"],
+    "files": ["docs/snippets/sum.bench.ts"],
     "filter": null,
     "minTime": 1000,
     "minSampleCount": 64,
     "contestRepetitionCount": null,
     "debug": false,
-    "seed": 1401246951,
+    "seed": 1038244323,
     "timeout": 600000,
     "nodeImport": null,
     "rawSamples": false
@@ -42,11 +42,11 @@ still reports its version as `0.4.0`.
   },
   "results": [
     {
-      "id": "concat/loop",
-      "name": "concat",
+      "id": "sum/loop",
+      "name": "sum",
       "contender": "loop",
       "params": {},
-      "file": "docs/snippets/concat.bench.ts",
+      "file": "docs/snippets/sum.bench.ts",
       "runtime": {
         "name": "node",
         "version": "26.15.0",
@@ -57,36 +57,36 @@ still reports its version as `0.4.0`.
       "error": null,
       "time": {
         "unit": "ns/call",
-        "median": 2583.250000000703,
-        "resolution": 10.249999998990234
+        "median": 472.22222221737155,
+        "resolution": 2.277777777553385
       },
       "memory": null,
       "retained": null,
       "measurements": [
         {
           "repetition": 1,
-          "orderInRepetition": 1,
+          "orderInRepetition": 2,
           "time": {
             "stats": {
-              "min": 2364.4999999987704,
-              "p25": 2499.9999999977263,
-              "median": 2572.9999999839492,
-              "p75": 2656.250000001137,
-              "p99": 5593.749999976296,
-              "max": 41395.99999999177,
-              "mean": 2806.84888085024,
-              "sampleCount": 88594
+              "min": 465.2777777715124,
+              "p25": 469.8888888899293,
+              "median": 472.22222221737155,
+              "p75": 472.22222222368754,
+              "p99": 613.4444444493662,
+              "max": 2192.111111109322,
+              "mean": 478.0645821723739,
+              "sampleCount": 115461
             },
             "sampling": {
               "timerResolutionNs": 40.999999995960934,
-              "callsPerSample": 4,
+              "callsPerSample": 18,
               "callsPerSampleFixed": false,
-              "warmupSampleCount": 20921,
+              "warmupSampleCount": 39841,
               "timingAttemptCount": 1,
-              "timingMs": 1000.052125
+              "timingMs": 1000.0654999999999
             },
             "checks": {
-              "ratioToEmptyBody": 6166.1944998736735
+              "ratioToEmptyBody": 1178.0598394186873
             },
             "gc": null,
             "rawSamples": null
@@ -99,7 +99,7 @@ still reports its version as `0.4.0`.
   ],
   "contests": [
     {
-      "name": "concat",
+      "name": "sum",
       "params": {},
       "runtime": {
         "name": "node",
@@ -109,11 +109,11 @@ still reports its version as `0.4.0`.
       "repetitionCount": 7,
       "contenders": [
         {
-          "id": "concat/loop",
+          "id": "sum/reduce",
           "time": {
             "unit": "ns/call",
-            "median": 2583.250000000703,
-            "resolution": 10.249999998990234
+            "median": 408.7619047584754,
+            "resolution": 1.952380952188616
           },
           "memory": null,
           "retained": null,
@@ -121,27 +121,27 @@ still reports its version as `0.4.0`.
           "rank": 1
         },
         {
-          "id": "concat/join",
+          "id": "sum/loop",
           "time": {
             "unit": "ns/call",
-            "median": 8520.999999973355,
-            "resolution": 20.499999997980467
+            "median": 472.22222221737155,
+            "resolution": 2.277777777553385
           },
           "memory": null,
           "retained": null,
-          "ratio": 3.2984782164317474,
+          "ratio": 1.155250077665559,
           "rank": 2
         }
       ],
       "pairs": [
         {
-          "a": "concat/loop",
-          "b": "concat/join",
-          "ratio": 3.2984782164317474,
-          "interval": [3.281179750066026, 3.305024710583241],
+          "a": "sum/reduce",
+          "b": "sum/loop",
+          "ratio": 1.155250077665559,
+          "interval": [1.1497584540724042, 1.1553173744360543],
           "p": 0.015625,
           "pAdjusted": 0.015625,
-          "faster": "concat/loop",
+          "faster": "sum/reduce",
           "tie": null
         }
       ]

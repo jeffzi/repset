@@ -228,7 +228,7 @@ export async function orderReading(runs: Runs, variant: string): Promise<Written
  * @returns The reading and the warmup.
  * @throws MeasureError from the body run, as `measure` throws it.
  */
-async function growthReading(runs: Runs, factor: number): Promise<Written> {
+export async function growthReading(runs: Runs, factor: number): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
   const clock = firstReadsClock();
   let lastCollectMs = Number.NaN;

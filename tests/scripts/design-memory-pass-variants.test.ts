@@ -14,14 +14,18 @@ import {
 import { budgetsAround } from "../../scripts/design/memory/sample-budgets.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
+import { builtProject } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
   errorNames,
+  errorsWithPaths,
   keptLineOf,
   keptLinesIn,
   type Machine,
   processAt,
   processesOf,
+  loadedRun,
+  pathsError,
   processRun,
   thirdThrows,
   writingEnd,
@@ -143,6 +147,20 @@ describe("runMemoryPassVariants", () => {
       });
     });
 
+    it("runs a body's variants in reverse order in an even round", async () => {
+      const run = await variantsRun(COLLECTION_ROUNDS);
+
+      const [odd, even] = [1, 2].map((round) =>
+        processesOf(run.processes, round)
+          .filter(({ body, timing }) => body === "array" && timing === "alone")
+          .map(({ variant }) => variant),
+      );
+      expect({ odd, even }).toStrictEqual({
+        odd: [REPSET, NO_COLLECTION],
+        even: [NO_COLLECTION, REPSET],
+      });
+    });
+
     it("prints the processes, the calls they ended at, those under 64, the flagged pairs and the median bytes", async () => {
       const run = await variantsRun(
         ["--measure", "collection", "--rounds", "3"],
@@ -154,7 +172,7 @@ describe("runMemoryPassVariants", () => {
           [
             { reading: 8200, callsPerSample: 64, flaggedPairs: 0 },
             { reading: 8300, callsPerSample: 16, flaggedPairs: 3 },
-            { reading: 8250, callsPerSample: 32, flaggedPairs: 1 },
+            { reading: 8210, callsPerSample: 32, flaggedPairs: 1 },
           ],
         ),
       );
@@ -163,7 +181,7 @@ describe("runMemoryPassVariants", () => {
       const cells = ["processes", "lowest", "median", "under 64", "flagged", "bytes"].map(
         (column) => Number(cellAt(table, column, "array", "alone", NO_COLLECTION)),
       );
-      expect(cells).toStrictEqual([3, 16, 32, 2, 4, 8250]);
+      expect(cells).toStrictEqual([3, 16, 32, 2, 4, 8210]);
     });
 
     it("prints for a group with a failed process only the processes whose pass ran", async () => {
@@ -248,10 +266,13 @@ describe("runMemoryPassVariants", () => {
   });
 
   describe("--measure reading", () => {
-    it("starts some of its processes with a 1 MiB semi-space", async () => {
+    it("starts both readings' 1m variants, and no other, with a 1 MiB semi-space", async () => {
       const run = await variantsRun([...READING, "--rounds", "1"], READ_MEASURED);
 
-      expect(run.processes.some((process) => process.flags.includes(SEMI_SPACE_FLAG))).toBe(true);
+      const flagged = run.processes.filter(({ flags }) => flags.includes(SEMI_SPACE_FLAG));
+      expect(new Set(flagged.map(({ variant }) => variant))).toStrictEqual(
+        new Set([`${HEAP_USED} 1m`, `${REPSET} 1m`]),
+      );
     });
 
     it("runs the sample byte budgets on one body only", async () => {
@@ -299,7 +320,7 @@ describe("runMemoryPassVariants", () => {
             reading: 49_250,
             startCalls: 10,
             callsPerSample: 10,
-            wallMs: 200,
+            wallMs: 120,
             peakResidentBytes: 60 * MIB,
           },
         ]),
@@ -323,7 +344,7 @@ describe("runMemoryPassVariants", () => {
         highest: "+200",
         started: [10],
         ended: [5, 10],
-        wall: "0.2",
+        wall: "0.1",
         peak: 70,
       });
     });
@@ -456,6 +477,36 @@ describe("runMemoryPassVariants", () => {
     );
   });
 
+  describe("when every try of every round ends at a high load", () => {
+    it("moves every line under rejected/", async () => {
+      const run = await loadedRun(
+        { endLoads: [5], perRound: BODIES.length * TIMINGS.length * 2, prefix: DIR_PREFIX },
+        (out, machine) =>
+          variantsRun([...COLLECTION_ROUNDS, "--wait-quiet", "--out", out], MEASURED, machine),
+      );
+
+      expect({
+        kept: keptLinesIn(run.out).length,
+        rejected: keptLinesIn(join(run.out, "rejected")).length,
+      }).toStrictEqual({ kept: 0, rejected: run.processes.length });
+    });
+  });
+
+  describe("when a body's error names absolute paths", () => {
+    it("keeps no absolute path in its line", async () => {
+      const root = builtProject();
+      const out = temporaryDir(DIR_PREFIX);
+
+      await variantsRun(
+        [...COLLECTION_ROUNDS, "--out", out],
+        (process, call) => (call === 3 ? pathsError(root, process) : MEASURED(process, call)),
+        { root },
+      );
+
+      expect(errorsWithPaths(out, root)).toStrictEqual({ errors: 1, absolute: [] });
+    });
+  });
+
   describe("when a process exits 1 after its body threw", () => {
     it("keeps its line with the body's error and no reading", async () => {
       const out = temporaryDir(DIR_PREFIX);
@@ -552,7 +603,7 @@ describe("runBuiltProcess", () => {
           Number(startCalls) >= Number(calls) &&
           Number(startCalls) <= 64,
         wallMs: Number(wallMs) > 0,
-        peak: Number(peak) > 0,
+        peak: Number(peak) > 10 * MIB && Number(peak) < 10_000 * MIB,
       }).toStrictEqual({
         end: { status: 0, signal: null },
         reading: true,

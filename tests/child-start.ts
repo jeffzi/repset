@@ -1,4 +1,6 @@
-import { onTestFinished } from "vitest";
+import { join } from "node:path";
+
+import { onTestFinished, vi } from "vitest";
 
 import { startChild as startBuiltChild } from "../dist/children.js";
 import type { ChildRequest } from "../src/child-protocol.js";
@@ -11,6 +13,7 @@ import {
 } from "../src/children.js";
 import { namesWholeNumber } from "./config-error.js";
 import { KILL_AFTER_MS } from "./spawn-limits.js";
+import { temporaryDir } from "./temporary-dir.js";
 
 /** How a runtime lookup is bounded when its probe must not be killed. */
 export const LOOKUP = { timeout: KILL_AFTER_MS } as const;
@@ -79,6 +82,14 @@ export function runOn(platform: NodeJS.Platform, arch: NodeJS.Architecture): voi
     if (saved.platform !== undefined) Object.defineProperty(process, "platform", saved.platform);
     if (saved.arch !== undefined) Object.defineProperty(process, "arch", saved.arch);
   });
+}
+
+/** Points the home directory at a fresh empty directory, returning where repset installs builds under it. */
+export function emptyHome(): string {
+  const home = temporaryDir("repset-home-");
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  return join(home, ".cache", "puppeteer");
 }
 
 const found = new Map<string, FoundRuntime>();

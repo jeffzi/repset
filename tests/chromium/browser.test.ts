@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { chromium } from "playwright-core";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { parsedJson } from "../../scripts/read-report.js";
 import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
@@ -15,6 +15,7 @@ import { MAX_TIMEOUT } from "../../src/options.js";
 import { property } from "../../src/utils.js";
 import {
   chromiumFound,
+  emptyHome,
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
   runOn,
@@ -200,14 +201,6 @@ function resultLines(ended: Ended): string[] {
   return parseReport(ended.stdout, "stdout").results.map(
     ({ id, status, runtime }) => `${id} ${status} ${runtime.name}`,
   );
-}
-
-/** Points the home directory at a fresh empty directory, returning where repset installs builds under it. */
-function emptyHome(): string {
-  const home = temporaryDir("repset-home-");
-  vi.stubEnv("HOME", home);
-  vi.stubEnv("USERPROFILE", home);
-  return join(home, ".cache", "puppeteer");
 }
 
 /** A browsers directory whose headless shell is a script printing `banana` on stderr and exiting 1. */

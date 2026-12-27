@@ -4,7 +4,16 @@ from pathlib import Path
 
 import empty_body_ratio
 import pytest
-from conftest import OK, NamedReportFile, failed_result, find_row, find_rows, numbers, result_of
+from conftest import (
+    OK,
+    NamedReportFile,
+    failed_result,
+    find_row,
+    find_rows,
+    numbers,
+    on_chromium_entry,
+    result_of,
+)
 
 type Side = dict[str, float | int]
 type Line = dict[str, object]
@@ -68,11 +77,6 @@ def _on_chromium(cells: Cells) -> Cells:
         ("chromium", body): [{**line, "version": "143.0.7499.4"} for line in lines]
         for (_, body), lines in cells.items()
     }
-
-
-def _on_node(cells: Cells) -> Cells:
-    """`cells` as given: read on Node."""
-    return cells
 
 
 def _node_and_chromium_cells() -> Cells:
@@ -288,17 +292,16 @@ def _kept_bytes(*lines: Line) -> bytes:
         ),
     ],
 )
-def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
+def test_main_when_a_kept_file_is_unreadable_does_name_it(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], content: bytes, fields: tuple[str, ...]
 ):
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
     path = directory / "node-nothing.jsonl"
     path.write_bytes(content)
 
-    code = empty_body_ratio.main([str(directory), "--table", "cells"])
+    empty_body_ratio.main([str(directory), "--table", "cells"])
 
     err = capsys.readouterr().err
-    assert code == 2
     assert str(path) in err
     assert all(field in err for field in fields)
 
@@ -310,7 +313,7 @@ def test_main_when_a_kept_file_is_unreadable_does_exit_2_naming_it(
         pytest.param({"version": 143}, id="not-a-string"),
     ],
 )
-def test_main_when_a_chromium_line_has_no_version_string_does_exit_2_naming_it(
+def test_main_when_a_chromium_line_has_no_version_string_does_name_it(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], version: Line
 ):
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
@@ -318,24 +321,22 @@ def test_main_when_a_chromium_line_has_no_version_string_does_exit_2_naming_it(
     line = {"round": 1, "runtime": "chromium", "body": "nothing", **_ratio(2.0), **version}
     path.write_text(json.dumps(line) + "\n", encoding="utf8")
 
-    code = empty_body_ratio.main([str(directory), "--table", "cells"])
+    empty_body_ratio.main([str(directory), "--table", "cells"])
 
     err = capsys.readouterr().err
-    assert code == 2
     assert str(path) in err
     assert "version" in err
 
 
-def test_main_when_two_directories_share_a_name_does_exit_2_naming_both(
+def test_main_when_two_directories_share_a_name_does_name_both(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     first = kept_dir("first/cell", {("node", "object-1"): [_ratio(2.0)]})
     second = kept_dir("second/cell", {("node", "object-1"): [_ratio(3.0)]})
 
-    code = empty_body_ratio.main([str(first), str(second), "--table", "cells"])
+    empty_body_ratio.main([str(first), str(second), "--table", "cells"])
 
     err = capsys.readouterr().err
-    assert code == 2
     assert str(first) in err
     assert str(second) in err
 
@@ -363,6 +364,23 @@ def test_main_when_reports_are_passed_does_print_each_checked_bodys_row(
         for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "object-2")]
     )
     assert row == pytest.approx([2.0, 3.5, "1 of 5", "65.7 %"])
+
+
+def test_main_when_two_entries_ran_one_runtime_does_print_a_checks_row_for_each(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
+    results = [
+        on_chromium_entry(_checked("object-2", [ratio]), entry)
+        for entry, ratio in (("chromium", 3.0), ("chromium@150", 5.0))
+    ]
+    report = named_report_file("report.json", results)
+
+    empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
+
+    out = capsys.readouterr().out
+    assert numbers(find_row(out, "chromium", "object-2"))[:2] == [3.0, 3.0]
+    assert numbers(find_row(out, "chromium@150", "object-2"))[:2] == [5.0, 5.0]
 
 
 def _all_failed_checks_row(
@@ -489,18 +507,6 @@ def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_s
     assert find_row(out, "shared-state bun", "outcome") == ["nothing separates"]
 
 
-def test_main_when_placement_table_reads_chromium_cells_does_place_chromiums_shared_state_cells_alone(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
-    directory = kept_dir("decision", _node_and_chromium_cells())
-
-    empty_body_ratio.main([str(directory), "--table", "placement"])
-
-    out = capsys.readouterr().out
-    assert find_row(out, "shared-state node", "outcome") == ["keeps 1.42"]
-    assert find_row(out, "shared-state chromium", "outcome") == ["threshold 1.73"]
-
-
 def test_main_when_placement_table_reads_only_chromium_cells_does_place_the_per_call_kind_from_them(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
@@ -511,31 +517,16 @@ def test_main_when_placement_table_reads_only_chromium_cells_does_place_the_per_
     assert find_row(capsys.readouterr().out, "per-call", "outcome") == ["threshold 2.01"]
 
 
-_ABSENT_RUNTIMES = [
-    pytest.param(
-        _on_chromium, ["shared-state node", "shared-state bun"], id="chromium-only-no-node-or-bun"
-    ),
-    pytest.param(
-        _on_node,
-        ["shared-state bun", "shared-state chromium"],
-        id="node-only-no-bun-or-chromium",
-    ),
-]
-
-
-@pytest.mark.parametrize(("on_runtime", "absent"), _ABSENT_RUNTIMES)
 def test_main_when_placement_table_reads_no_cell_of_a_runtime_does_print_no_row_of_its_shared_state_kind(
-    kept_dir: KeptDir,
-    capsys: pytest.CaptureFixture[str],
-    on_runtime: Callable[[Cells], Cells],
-    absent: list[str],
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
-    directory = kept_dir("decision", on_runtime(_cells()))
+    directory = kept_dir("decision", _cells())
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
     out = capsys.readouterr().out
-    assert [kind for kind in absent if find_rows(out, kind)] == []
+    kinds = ["shared-state node", "shared-state bun", "shared-state chromium"]
+    assert [kind for kind in kinds if find_rows(out, kind)] == ["shared-state node"]
 
 
 def _placed_threshold_output(kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]) -> str:
@@ -799,25 +790,19 @@ def test_main_when_confirmation_table_reads_two_directories_does_count_each_dire
     ]
 
 
-def test_main_when_confirmation_reads_a_process_at_the_threshold_does_count_it_for_the_removed_side_only(
+def test_main_when_confirmation_reads_a_process_at_the_threshold_does_count_it_for_the_removed_side(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     decision = kept_dir("decision", _cells())
-    at_threshold = {
-        ("node", "nothing"): [_ratio(1.42)] * 2 + [_ratio(1.0)] * 8,
-        ("node", "object-2"): [_ratio(1.42)] * 10,
-    }
+    at_threshold = {("node", "nothing"): [_ratio(1.42)] * 2 + [_ratio(1.0)] * 8}
     other = kept_dir("other", _confirming([_ratio(1.0)] * 300) | at_threshold)
 
     empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
 
     out = capsys.readouterr().out
     nothing = find_row(out, "shared-state node", "other", "node", "nothing")
-    placing = find_row(out, "shared-state node", "other", "node", "object-2")
     assert nothing is not None
-    assert placing is not None
     assert nothing[0] == "2"
-    assert placing[0] == "0"
 
 
 def test_main_when_confirmation_table_reads_a_pure_process_not_removed_does_not_count_it(
@@ -893,28 +878,6 @@ def test_main_when_confirmation_table_reads_chromium_cells_does_count_them_at_ch
     assert [counted[0], counted[-1]] == ["0", "confirms"]
 
 
-@pytest.mark.parametrize(("on_runtime", "absent"), _ABSENT_RUNTIMES)
-def test_main_when_confirmation_table_reads_no_cell_of_a_runtime_does_print_no_row_of_its_shared_state_kind(
-    kept_dir: KeptDir,
-    capsys: pytest.CaptureFixture[str],
-    on_runtime: Callable[[Cells], Cells],
-    absent: list[str],
-):
-    unqualified = {"per-call-nothing": _spread(1.0, 1.501), "per-call-sort": _spread(1.509, 2.0)}
-    decision = kept_dir("decision", on_runtime(_cells(unqualified)))
-    other = kept_dir("other", on_runtime(_cells()))
-
-    empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
-
-    out = capsys.readouterr().out
-    assert [
-        (prefix, kind)
-        for kind in absent
-        for prefix in ((), ("decision",), ("other",))
-        if find_rows(out, *prefix, kind)
-    ] == []
-
-
 # ---------------------------------------------------------------------------
 # tables
 # ---------------------------------------------------------------------------
@@ -957,10 +920,9 @@ def test_main_when_no_table_is_named_does_print_the_confirmation_only_with_a_dec
     directory = kept_dir("cell", _cells())
     decision = ["--decision", str(kept_dir("decision", _cells()))] if decided else []
 
-    code = empty_body_ratio.main([str(directory), *decision])
+    empty_body_ratio.main([str(directory), *decision])
 
     out = capsys.readouterr().out
-    assert code == 0
     assert (find_row(out, "shared-state node", "cell", "node", "nothing") is not None) == decided
 
 

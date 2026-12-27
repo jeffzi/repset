@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   captured,
@@ -29,6 +29,7 @@ describe("main", () => {
     it.each<{
       readonly why: string;
       readonly args: readonly string[];
+      readonly forceColor?: string;
       readonly io: () => CommandIo;
       readonly table: "colored" | "plain";
     }>([
@@ -56,7 +57,22 @@ describe("main", () => {
         io: () => ({ stdout: captured(), stderr: terminal() }),
         table: "plain",
       },
-    ])("prints the $table table on $why", async ({ args, io, table }) => {
+      {
+        why: "a stdout that is not a terminal under FORCE_COLOR=1",
+        args: [],
+        forceColor: "1",
+        io: () => ({ stdout: captured() }),
+        table: "colored",
+      },
+      {
+        why: "a terminal stdout under FORCE_COLOR=0",
+        args: [],
+        forceColor: "0",
+        io: () => ({ stdout: terminal() }),
+        table: "plain",
+      },
+    ])("prints the $table table on $why", async ({ args, forceColor, io, table }) => {
+      vi.stubEnv("FORCE_COLOR", forceColor);
       const color = table === "colored";
 
       const ended = await runWithReport(args, { startChild: failsParse, ...io() });
@@ -80,8 +96,19 @@ describe("main", () => {
       }).toStrictEqual({ results: 2, tableEnd: true });
     });
 
-    it("prints a plain error line when --no-color comes after a group of short flags that holds its own value", async () => {
-      const { code, stderr } = await command(workspace(), ["-od", "--no-color", "--banana"], {
+    it.each([
+      {
+        why: "after a group of short flags that holds its own value",
+        args: ["-od", "--no-color", "--banana"],
+        named: "banana",
+      },
+      {
+        why: "before a value flag missing its value",
+        args: ["--no-color", "--filter"],
+        named: "filter",
+      },
+    ])("prints a plain error line when --no-color comes $why", async ({ args, named }) => {
+      const { code, stderr } = await command(workspace(), args, {
         startChild: startsNoChild,
         stderr: terminal(),
       });
@@ -89,7 +116,7 @@ describe("main", () => {
       expect({ code, styled: styled(stderr), stderr }).toStrictEqual({
         code: 2,
         styled: false,
-        stderr: naming("banana"),
+        stderr: naming(named),
       });
     });
 

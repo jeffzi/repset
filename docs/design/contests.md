@@ -2020,12 +2020,12 @@ its calibrated 172. Bun's read +4.24 % at 9 calls and +0.37 % at its calibrated 
 case, the calibrated count read within 0.24 % of 4 times it on Node. On Bun it read +0.00 %, with an
 interval reaching +1.40 %, so a shift under 1.40 % is not ruled out there.
 
-Halving a count moved a reading by less than 1 %, even below 200 clock steps. `count.ts` ran the
-per-call case and the 1 µs shared-state case at 2 and at 4 calls per sample, 12 rounds each. Those
-samples spanned 46.8 to 122.0 clock steps, apart from Node's per-call case at 4 calls, 232.7. At 95
-%, the ratio of 2 to 4 calls lay within 1 % of 1× on each: Node's per-call case −0.65 % to +0.66 %,
-Bun's +0.00 % to +0.83 %, and the 1 µs case −0.52 % to +0.54 % on Node and −0.00 % to +0.00 % on
-Bun.
+On the per-call case and the 1 µs shared-state case, 2 calls per sample instead of 4 moved a reading
+by less than 1 %, even below 200 clock steps. `count.ts` ran both cases at each count, 12 rounds
+each. Those samples spanned 46.8 to 122.0 clock steps, apart from Node's per-call case at 4 calls,
+232.7. At 95 %, the ratio of 2 to 4 calls lay within 1 % of 1× on each: Node's per-call case −0.65 %
+to +0.66 %, Bun's +0.00 % to +0.83 %, and the 1 µs case −0.52 % to +0.54 % on Node and −0.00 % to
++0.00 % on Bun.
 
 **Tried instead.** A count frozen from the first repetition.
 

@@ -148,9 +148,9 @@ function firstReadsClock(): { readonly now: () => number; readonly reads: Float6
   };
 }
 
-/** The median time per call, in nanoseconds, of a run's stored samples. */
-function medianOf(run: Pick<SamplerResult, "spans" | "sampleCount" | "callsPerSample">): number {
-  return summarize(run.spans, run.sampleCount, run.callsPerSample).median;
+/** The median time per call, in nanoseconds, of a run's samples. */
+function medianOf(run: Pick<SamplerResult, "spans" | "callsPerSample">): number {
+  return summarize(run.spans, run.callsPerSample).median;
 }
 
 /**
@@ -228,7 +228,7 @@ export async function orderReading(runs: Runs, variant: string): Promise<Written
  * @returns The reading and the warmup.
  * @throws MeasureError from the body run, as `measure` throws it.
  */
-async function growthReading(runs: Runs, factor: number): Promise<Written> {
+export async function growthReading(runs: Runs, factor: number): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
   const clock = firstReadsClock();
   let lastCollectMs = Number.NaN;
@@ -359,7 +359,7 @@ function loopWarmupRun(runs: Runs, variant: string): Promise<SamplerResult> {
  */
 export async function loopWarmupReading(runs: Runs, variant: string): Promise<Written> {
   const run = await loopWarmupRun(runs, variant);
-  const { median, mean } = summarize(run.spans, run.sampleCount, run.callsPerSample);
+  const { median, mean } = summarize(run.spans, run.callsPerSample);
   return { reading: median, mean, timingAttemptCount: run.timingAttemptCount };
 }
 

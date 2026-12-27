@@ -23,12 +23,12 @@
  * A side with no reading prints `n/a` for what it cannot give, as does an interval over too few
  * paired rounds for its level.
  *
- * `top-level-await.ts` prints this module's processes table and builds its own comparisons from
- * the cells, paired log ratios and intervals here.
+ * `top-level-await.ts` shares the processes table, the cells and the paired log ratios: a change to
+ * the table's columns or to how rounds pair changes its output too.
  */
-import { ALPHA, fewestRepetitions, hodgesLehmann, signedRankInterval } from "../../../src/judge.js";
+import { ALPHA, hodgesLehmann } from "../../../src/judge.js";
 import { valueAt } from "../../../src/utils.js";
-import { medianText, NOT_AVAILABLE, percent, pText } from "../contests/report.js";
+import { intervalAt, medianText, NOT_AVAILABLE, percent, pText } from "../contests/report.js";
 import { binomialMasses } from "../contests/share-bound.js";
 import { aligned } from "../layout.js";
 import { MOST_ROUNDS } from "./process-rounds.js";
@@ -302,24 +302,6 @@ export function pairedLogRatios(
       ? []
       : [Math.log(reading / base)];
   });
-}
-
-/**
- * The exact signed-rank interval of the log ratios at the level `1 − ALPHA / pairCount`, as the
- * judge splits `ALPHA` over a contest's pairs.
- *
- * @param logRatios - The paired rounds' log ratios.
- * @param pairCount - How many comparisons share `ALPHA`.
- * @returns The interval, or `undefined` when the rounds are fewer than the judge's
- *   `fewestRepetitions` for that many pairs.
- */
-export function intervalAt(
-  logRatios: readonly number[],
-  pairCount: number,
-): readonly [number, number] | undefined {
-  return logRatios.length >= fewestRepetitions(pairCount)
-    ? signedRankInterval(logRatios, 1 - ALPHA / pairCount)
-    : undefined;
 }
 
 /** One comparison: a variant other than repset's in one cell, out of `comparisons` printed. */

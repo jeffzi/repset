@@ -15,7 +15,12 @@ function useEveryDescriptor(): void {
 
 useEveryDescriptor();
 const ended = await startChild(
-  { runtime: "node", executable: process.execPath, version: process.versions.node },
+  {
+    entry: "node",
+    runtime: "node",
+    executable: process.execPath,
+    version: process.versions.node,
+  },
   { mode: "once", file: "apple.ts", id: "apple" },
   { timeout: 30_000, nodeImport: undefined },
 );

@@ -1,8 +1,5 @@
 import { bench } from "../../../src/bench.js";
 
-/** Ignores the state and allocates nothing. */
-const ignore = (): void => undefined;
-
 /** Compares the state, so the engine must read it, and allocates nothing. */
 function compare(state: number): void {
   if (state <= 0) throw new Error("lemon");
@@ -10,8 +7,6 @@ function compare(state: number): void {
 
 /** The last state the `compared-fraction` setup returned. */
 let fraction = 0.5;
-
-bench("ignored-fraction", { setupPerCall: true, setup: () => 0.5, fn: ignore });
 
 bench("compared-fraction", {
   setupPerCall: true,

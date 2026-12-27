@@ -5,7 +5,7 @@
  */
 
 import { statSync } from "node:fs";
-import { dirname, join, posix, resolve, win32 } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import CHROMIUM_VERSIONS from "./chromium-versions.json" with { type: "json" };
@@ -45,6 +45,11 @@ export interface Config {
    * measurement's `gc` in the report, where it is `null` otherwise; off by default.
    */
   readonly debug?: boolean | undefined;
+  /**
+   * Lists every sample behind each measurement's statistics in the report, where `rawSamples` is
+   * `null` otherwise; off by default.
+   */
+  readonly rawSamples?: boolean | undefined;
   /** The longest one child may run, in milliseconds; a child that passes it fails its case. */
   readonly timeout?: number | undefined;
   /** A module Node children import first, such as a TypeScript loader. Bun children ignore it. */
@@ -106,6 +111,7 @@ export interface ResolvedOptions {
   /** `undefined` leaves the count of repetitions to each contest's size. */
   readonly contestRepetitionCount?: number | undefined;
   readonly debug: boolean;
+  readonly rawSamples: boolean;
   readonly timeout: number;
   readonly nodeImport: NodeImport | undefined;
   readonly filter: RegExp | undefined;
@@ -190,27 +196,38 @@ function isPlainObject(value: unknown): value is Readonly<Record<string, unknown
 }
 
 /**
- * Waits for `loading` unless `signal` fires first. An import cannot be cancelled, so a load that was
- * given up goes on, and its end is ignored.
+ * Waits for `loading` until `signal` fires or Node runs out of work, whichever comes first. An
+ * import cannot be cancelled, so a load that was given up goes on, and its end is ignored.
+ *
+ * Node emits `beforeExit` when nothing is left that could settle the load, so a load that is only
+ * slow is never given up. Bun keeps waiting on such a load, until `signal` fires.
  *
  * @param loading - The load to wait for.
- * @param signal - The stop signal, or `undefined` to wait however long `loading` takes.
+ * @param signal - The stop signal, or `undefined` when nothing stops the load.
  * @returns What `loading` resolves to.
  * @throws What `loading` rejects with, or the signal's reason when it fires first.
+ * @throws {Error} When Node has nothing left to run and `loading` has not settled.
  */
-async function unlessStopped<T>(loading: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return loading;
-  const stopped = Promise.withResolvers<never>();
+async function loadedOrGivenUp<T>(
+  loading: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  const givenUp = Promise.withResolvers<never>();
   const stop = (): void => {
-    stopped.reject(signal.reason);
+    givenUp.reject(signal?.reason);
   };
-  signal.addEventListener("abort", stop);
-  if (signal.aborted) stop();
+  const stall = (): void => {
+    givenUp.reject(new Error("a top-level await in it, or in a module it imports, never settles"));
+  };
+  signal?.addEventListener("abort", stop);
+  process.on("beforeExit", stall);
+  if (signal?.aborted === true) stop();
   try {
     // Racing subscribes to both promises at once, so neither one's later rejection is unhandled.
-    return await Promise.race([stopped.promise, loading]);
+    return await Promise.race([givenUp.promise, loading]);
   } finally {
-    signal.removeEventListener("abort", stop);
+    signal?.removeEventListener("abort", stop);
+    process.off("beforeExit", stall);
   }
 }
 
@@ -220,8 +237,9 @@ async function unlessStopped<T>(loading: Promise<T>, signal: AbortSignal | undef
  * @param file - The config file, as an absolute path.
  * @param signal - Gives the load up when it fires.
  * @returns The options the file sets, each one known but its value unchecked.
- * @throws {@link ConfigError} When the file fails to import, has no plain-object default export, has
- *   a default export whose values cannot be read, or sets an unknown key.
+ * @throws {@link ConfigError} When the file fails to import, has not loaded when Node runs out of work,
+ *   has no plain-object default export, has a default export whose values cannot be read, or sets
+ *   an unknown key.
  * @throws The signal's reason when it fires before the import ends.
  */
 async function loadConfig(
@@ -231,7 +249,7 @@ async function loadConfig(
   let namespace: unknown;
   try {
     // A file URL, unlike a path, imports a Windows path or a name holding `#` or `?`.
-    namespace = await unlessStopped(import(pathToFileURL(file).href), signal);
+    namespace = await loadedOrGivenUp(import(pathToFileURL(file).href), signal);
   } catch (error) {
     // A stopped load is not a broken config file, so it gets no `ConfigError`.
     signal?.throwIfAborted();
@@ -304,16 +322,8 @@ function checkedNames<T extends string>(
   return checked;
 }
 
-/** Checks one entry of an option that accepts only the names in `accepted`. */
-function oneOf<T extends string>(option: string, accepted: readonly T[]): (entry: unknown) => T {
-  return (entry) => {
-    const name = accepted.find((known) => known === entry);
-    if (name === undefined) {
-      throw invalid(option, `an array of ${quotedList(accepted, "and")}`, entry);
-    }
-    return name;
-  };
-}
+/** What a list of runtime entries may hold, as the errors that refuse one name it. */
+export const RUNTIME_ENTRIES = `${quotedList(RUNTIMES, "and")} or "chromium@<milestone>"`;
 
 /**
  * Reads one runtime entry: a runtime's name, or `chromium@<milestone>`.
@@ -355,11 +365,7 @@ export function runtimeEntry(option: string, entry: unknown): RuntimeEntry | und
 function checkedRuntime(entry: unknown): RuntimeEntry {
   const checked = runtimeEntry("runtimes", entry);
   if (checked === undefined) {
-    throw invalid(
-      "runtimes",
-      `an array of ${quotedList(RUNTIMES, "and")} or "chromium@<milestone>"`,
-      entry,
-    );
+    throw invalid("runtimes", `an array of ${RUNTIME_ENTRIES}`, entry);
   }
   return checked;
 }
@@ -430,10 +436,17 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
       checkedPositiveInteger("contestRepetitionCount", value),
     ),
     debug: given(values.debug, (value) => checkedBoolean("debug", value)),
+    rawSamples: given(values.rawSamples, (value) => checkedBoolean("rawSamples", value)),
     timeout: given(values.timeout, checkedTimeout),
     nodeImport: given(values.nodeImport, (value) => checkedString("nodeImport", value)),
     measure: given(values.measure, (value) =>
-      checkedNames("measure", "measure", value, oneOf("measure", MEASURES)),
+      checkedNames("measure", "measure", value, (entry) => {
+        const name = MEASURES.find((known) => known === entry);
+        if (name === undefined) {
+          throw invalid("measure", `an array of ${quotedList(MEASURES, "and")}`, entry);
+        }
+        return name;
+      }),
     ),
   };
 }
@@ -442,29 +455,22 @@ function checkedConfig(values: Readonly<Partial<Record<OptionName, unknown>>>): 
 // Resolution
 // ---------------------------------------------------------------------------
 
-// Node's `--import` parses its argument as a URL: a bare path breaks on `#`, `?` or `%` in a
-// directory name, and on a Windows drive letter. The platform is read on each call, not through
-// `node:path`'s default export, which is bound to the platform once at load.
-function absoluteImportUrl(value: string): string | undefined {
-  const windows = process.platform === "win32";
-  const absolute = windows ? win32.isAbsolute(value) : posix.isAbsolute(value);
-  return absolute ? pathToFileURL(value, { windows }).href : undefined;
+/**
+ * Turns a path into what Node's `--import` accepts. Node parses that argument as a URL, so a bare path
+ * breaks on `#`, `?` or `%`, and on a Windows drive letter.
+ *
+ * @param value - The module, as written.
+ * @param base - The directory a relative path is resolved against.
+ * @returns The file URL of a value that starts with `./` or `../` or is absolute; any other value
+ *   unchanged.
+ */
+function importSpecifier(value: string, base: string): string {
+  const isPath = value.startsWith("./") || value.startsWith("../") || isAbsolute(value);
+  return isPath ? pathToFileURL(resolve(base, value)).href : value;
 }
 
-function resolvedNodeImport(
-  caller: string | undefined,
-  fromFile: string | undefined,
-  file: string | undefined,
-): NodeImport | undefined {
-  if (caller !== undefined) {
-    return { written: caller, resolved: absoluteImportUrl(caller) ?? caller };
-  }
-  if (fromFile === undefined || file === undefined) return undefined;
-  const relative = fromFile.startsWith("./") || fromFile.startsWith("../");
-  const resolved = relative
-    ? pathToFileURL(resolve(dirname(file), fromFile)).href
-    : (absoluteImportUrl(fromFile) ?? fromFile);
-  return { written: fromFile, resolved };
+function nodeImportFrom(written: string | undefined, base: string): NodeImport | undefined {
+  return written === undefined ? undefined : { written, resolved: importSpecifier(written, base) };
 }
 
 /**
@@ -474,16 +480,18 @@ function resolvedNodeImport(
  * With no config named, `options.cwd` is searched for `repset.config.ts`, `.mts`, `.js` and
  * `.mjs`. Each value is checked whether the config file or the caller gave it, and a key holding
  * `undefined` counts as absent. `include` is relative to the config file's directory, or to
- * `options.cwd` when no config file was read. A `nodeImport` from the config file that starts
- * `./` or `../` becomes the file URL of that path beside the config file. An absolute `nodeImport`
- * path, from either place, becomes its file URL; Windows path rules judge it on Windows.
+ * `options.cwd` when no config file was read. A `nodeImport` that starts `./` or `../`, or is an
+ * absolute path, becomes a file URL: a relative one is resolved against the config file's directory
+ * when the config file gives it, and against `options.cwd` when the caller does. Any other
+ * `nodeImport` is kept as written.
  *
  * @param options - The caller's options, the config to read and the working directory.
  * @param signal - Gives up loading the config file when it fires; none by default.
  * @returns The checked and merged options.
  * @throws {@link ConfigError} When the config file is missing, ambiguous, cannot be read though its
- *   path exists, fails to import, has no plain-object default export, has a default export whose
- *   values cannot be read, or sets an unknown key, or when any value is invalid.
+ *   path exists, fails to import, has not loaded when Node runs out of work, has no plain-object
+ *   default export, has a default export whose values cannot be read, or sets an unknown key, or
+ *   when any value is invalid.
  * @throws The signal's reason when it fires before the config file is loaded.
  */
 export async function resolveOptions(
@@ -493,17 +501,21 @@ export async function resolveOptions(
   const file = configPath(options);
   const fromFile: Config = file === undefined ? {} : checkedConfig(await loadConfig(file, signal));
   const caller = checkedConfig(options);
+  const includeBase = file === undefined ? options.cwd : dirname(file);
   const merged = <K extends OptionName>(key: K): Config[K] => caller[key] ?? fromFile[key];
   return {
     include: merged("include") ?? DEFAULT_INCLUDE,
-    includeBase: file === undefined ? options.cwd : dirname(file),
+    includeBase,
     runtimes: merged("runtimes") ?? DEFAULT_RUNTIMES,
     minTime: merged("minTime") ?? DEFAULT_MIN_TIME,
     minSampleCount: merged("minSampleCount") ?? DEFAULT_MIN_SAMPLES,
     contestRepetitionCount: merged("contestRepetitionCount"),
     debug: merged("debug") ?? false,
+    rawSamples: merged("rawSamples") ?? false,
     timeout: merged("timeout") ?? DEFAULT_TIMEOUT,
-    nodeImport: resolvedNodeImport(caller.nodeImport, fromFile.nodeImport, file),
+    nodeImport:
+      nodeImportFrom(caller.nodeImport, options.cwd) ??
+      nodeImportFrom(fromFile.nodeImport, includeBase),
     filter: given(options.filter, checkedFilter),
     measure: merged("measure") ?? DEFAULT_MEASURE,
   };

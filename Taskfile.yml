@@ -136,14 +136,9 @@ tasks:
     # sources skips an unchanged run only locally: its checksums live in the untracked .task/, so CI
     # regenerates every table whatever this list holds.
     sources:
-      - scripts/design-tables.ts
+      - scripts/**/*.ts
       - scripts/design/**/*
-      - scripts/timing-checks/accuracy*.ts
-      - scripts/timing-checks/round-lines.ts
-      - scripts/timing-checks/verdict.ts
-      - scripts/timing-checks/memory-bodies.ts
-      - scripts/read-report.ts
-      - src/**/*.ts
+      - src/**/*
       - package-lock.json
       - mise.lock
       - uv.lock
@@ -189,7 +184,7 @@ tasks:
     cmds:
       # Do not add a browser install step here: `prepare` in `gymrat.toml` installs the build per
       # revision.
-      - "{{.MISE}} node --import tsx scripts/timing-gate/gate.ts {{.CLI_ARGS}}"
+      - "{{.MISE}} node --import tsx scripts/timing-gate.ts {{.CLI_ARGS}}"
 
   check-package:
     desc:

@@ -1,19 +1,6 @@
-import type { SpawnSyncReturns } from "node:child_process";
-
 import type { ReadReport } from "../scripts/design/contests/report.js";
 import { signedPercent } from "../scripts/percent.js";
 import type { ContestPair, Report } from "../src/report.js";
-import { ROOT } from "./fixture-path.js";
-import { runToEnd } from "./run-to-end.js";
-
-/** Runs the contest script `script` with `args` from the repository root. */
-export function runScript(script: string, args: readonly string[]): SpawnSyncReturns<string> {
-  return runToEnd(
-    process.execPath,
-    ["--import", "tsx", `scripts/design/contests/${script}`, ...args],
-    { cwd: ROOT },
-  );
-}
 
 /** The contest the shared fixtures name. */
 export const CONTEST = "apple";

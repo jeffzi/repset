@@ -188,8 +188,10 @@ To rank functions, put them in a single bench call: bench("name", { fn: { a, b }
 
 repset measures each plain case once, in its own process. Another process of the same code can read
 several percent apart, so a small gap between two rows proves nothing. To rank functions, put them
-in [a contest](#compare-functions-in-a-contest), which repeats each one in fresh processes. A
-verdict between two revisions of your code takes a comparison tool.
+in [a contest](#compare-functions-in-a-contest), which repeats each one in fresh processes. A prefix
+that plain cases share, such as `sort/`, does not make them a contest. The table ends in the line
+about ranking when a run times two or more plain cases. A verdict between two revisions of your code
+takes a comparison tool.
 
 Common options:
 
@@ -219,7 +221,8 @@ repset's exit code tells a script how the run ended:
 ## Run in Chromium
 
 `--runtime chromium` runs each case in a headless Chromium page, in a browser of its own. The table,
-the JSON report, `memory` and `retained` read as they do on Node.
+the JSON report, `memory` and `retained` read as they do on Node. repset itself must run on Node for
+this: under Bun, it refuses `--runtime chromium`.
 
 ### Install the browser
 
@@ -274,8 +277,9 @@ shows the reverse case.
 cannot import CSS, so keep a benchmark file that imports it in a config that runs Chromium alone, as
 [Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart) shows.
 
-A body can `fetch` any file under the working directory, or under the package directory of the
-benchmark file or of any module it imports. Some edge cases:
+A file can `fetch`, with `await`, in its top-level code before it calls `bench()`. A body cannot:
+one that returns a promise fails its case. `fetch` reads any file under the working directory, or
+under the package directory of the benchmark file or of any module it imports. Some edge cases:
 
 - An import of a path, a package or a `#` subpath counts, and so does a dynamic import written with
   a quoted string, even one that never ran.
@@ -408,33 +412,28 @@ counts, how exact it is, what it costs, and how it works with `setupPerCall` and
 ## Compare functions in a contest
 
 To find which of several functions is faster, pass `fn` a record instead of a function. Each entry
-is a contender, whose case id is the benchmark's name, a `/` and the contender's key: `concat/loop`
-and `concat/join`. A key is one segment of a name, so it holds no `/`. The contenders share `setup`,
+is a contender, whose case id is the benchmark's name, a `/` and the contender's key: `sum/loop` and
+`sum/reduce`. A key is one segment of a name, so it holds no `/`. The contenders share `setup`,
 `teardown` and `setupPerCall`, so they time the same work on the same state.
 
 <!-- docs CODE
-  src="./docs/snippets/concat.bench.ts"
-  header="// benchmarks/concat.bench.ts"
+  src="./docs/snippets/sum.bench.ts"
+  header="// benchmarks/sum.bench.ts"
 -->
 
 ```ts
-// benchmarks/concat.bench.ts
+// benchmarks/sum.bench.ts
 import { bench } from "repset";
 
-/** `count` short words, the same in every process, as each process runs `setup` on its own. */
-function words(count: number): string[] {
-  return Array.from({ length: count }, (_, index) => `word${String(index % 100)}`);
-}
-
-bench("concat", {
-  setup: () => words(1000),
+bench("sum", {
+  setup: () => Array.from({ length: 1000 }, (_, index) => index % 100),
   fn: {
-    loop: (list) => {
-      let text = "";
-      for (const word of list) text += word;
-      return text;
+    loop: (numbers) => {
+      let total = 0;
+      for (const value of numbers) total += value;
+      return total;
     },
-    join: (list) => list.join(""),
+    reduce: (numbers) => numbers.reduce((total, value) => total + value, 0),
   },
 });
 ```
@@ -453,12 +452,12 @@ not add false verdicts:
 ```text
 node 26.15.0 · Apple M2 Max
 
-concat · 7 repetitions
-──────────┬──────┬────────────┬─────────
-contender │ rank │ ratio      │  median
-──────────┼──────┼────────────┼─────────
-loop      │    1 │ 1.00×      │ 2.55 µs
-join      │    2 │ 3.31× ±1 % │ 8.46 µs
+sum · 7 repetitions
+──────────┬──────┬────────────┬────────
+contender │ rank │ ratio      │ median
+──────────┼──────┼────────────┼────────
+reduce    │    1 │ 1.00×      │ 409 ns
+loop      │    2 │ 1.16× ±1 % │ 472 ns
 ```
 
 - **Rank** is 1 plus the number of contenders proven faster. Two contenders are tied when the
@@ -487,10 +486,6 @@ repetitions, and about 7 seconds at 800.
 Each process runs `setup` on its own, so `setup` must build the same state every time: random data
 needs a fixed seed.
 
-repset judges only contests. Two plain cases under one prefix, such as `sort/copy` and
-`sort/in-place`, each run once with no verdict between them. When a run times two or more plain
-cases, the table ends in a line that shows how to rank functions with a contest.
-
 ## Configure a project
 
 repset reads `repset.config.ts` (or `.mts`, `.js`, `.mjs`) from the directory it starts in, or the
@@ -517,10 +512,12 @@ export default defineConfig({
 | `timeout`                | `--timeout`                  | integer, 1 to 2147483647                                      | Milliseconds one process may run before its case fails                                                                                             | `600000`                         |
 | `nodeImport`             | `--node-import`              | `string`                                                      | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun and Chromium ignore it | none                             |
 | `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]`                        | What to measure of each case: any of `time`, `memory` and `retained`                                                                               | `["time"]`                       |
+| `rawSamples`             | `--raw-samples`              | `boolean`                                                     | Put every sample in the JSON report, which grows by one number per sample and process                                                              | `false`                          |
 | `debug`                  | `-d`, `--debug`              | `boolean`                                                     | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                            | `false`                          |
 
-At a count fixed by `REPSET_CALLS_PER_SAMPLE`, a case can stop before `minTime`, when its sample
-buffer fills.
+A case can stop before `minTime`, when its sample buffer fills. That happens to a case whose count
+`REPSET_CALLS_PER_SAMPLE` fixes, and to a calibrated `setupPerCall` case whose samples run shorter
+than 200 clock steps.
 
 A flag on the command line overrides the file: `npx repset --runtime node` runs Node alone.
 
@@ -531,12 +528,11 @@ to stderr. The report holds the readings behind the table, and more:
 
 - `results[]` has one entry per case and runtime. Its `status` is `"ok"` or `"failed"`, and its
   `time.median` is in nanoseconds per call.
-- `results[].measurements[]` has one entry per process, with its full statistics.
+- `results[].measurements[]` has one entry per process, with its full statistics. With
+  `--raw-samples`, it also lists every sample behind them, which can add over a megabyte per
+  process.
 - `contests[]` has one entry per contest and runtime, with each contender's `rank` and `ratio` and a
   verdict per pair, with the ratio's confidence interval as two bounds.
-
-A run that does not measure `time` measures nothing on Bun, so `results` and `contests` hold no Bun
-entry. Bun must still be installed when `runtimes` lists it.
 
 Every key is always present, with `null` where a value does not apply, so a script checks `schema`
 rather than each key. The keys changed after 0.3.0, and `runtime.entry` appeared after 0.4.0, while

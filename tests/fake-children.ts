@@ -9,25 +9,22 @@ import type {
   MeasureRequest,
   OnceRequest,
 } from "../src/child-protocol.js";
-import type {
-  findRuntime,
-  FoundRuntime,
-  Outcome,
-  StartOptions,
-  startChild,
-} from "../src/children.js";
+import type { FoundRuntime, Outcome, StartOptions, startChild } from "../src/children.js";
 import type { Statistics } from "../src/measure/measure.js";
 import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
 import type { Result } from "../src/report.js";
+import type { ChildFunctions } from "../src/select.js";
 
 export type StartChild = typeof startChild;
-export type FindRuntime = typeof findRuntime;
+export type FindRuntime = ChildFunctions["findRuntime"];
 export type Runtime = FoundRuntime["runtime"];
 export type Asked = MeasureRequest | OnceRequest;
 
-/** The runtime the fake lookup finds for `runtime`. */
-export function found(runtime: Runtime): FoundRuntime {
+/** The runtime the fake lookup finds for the entry `entry`. */
+export function found(entry: RuntimeEntry): FoundRuntime {
+  const runtime = entryRuntime(entry);
   return {
+    entry,
     runtime,
     executable: `/bin/${runtime}`,
     version: runtime === "node" ? "24.1.0" : "1.3.2",
@@ -40,7 +37,7 @@ export function runtimeOf(runtime: Runtime): Result["runtime"] {
 }
 
 /** A runtime lookup that finds every runtime entry's runtime, as {@link found} describes it. */
-export const findAny: FindRuntime = async (entry) => found(entryRuntime(entry));
+export const findAny: FindRuntime = async (entry) => found(entry);
 
 /** The version {@link findChromiumBuilds} finds for a Chromium entry: its milestone, or 1 for plain chromium. */
 export function chromiumVersionOf(entry: RuntimeEntry): string {
@@ -52,8 +49,8 @@ export function chromiumVersionOf(entry: RuntimeEntry): string {
 export const findChromiumBuilds: FindRuntime = async (entry) => {
   const runtime = entryRuntime(entry);
   return runtime === "chromium"
-    ? { runtime, executable: `/bin/${entry}`, version: chromiumVersionOf(entry) }
-    : found(runtime);
+    ? { entry, runtime, executable: `/bin/${entry}`, version: chromiumVersionOf(entry) }
+    : found(entry);
 };
 
 /** A measuring child's result that timed its case and read no heap bytes. */
@@ -135,19 +132,23 @@ export interface Readings {
   readonly retained?: number;
 }
 
-/** An outcome measuring what `request` asks, at the medians `readings` gives (4656 ns, 40 B and 16 B by default). */
+/** The raw samples a fake block lists when its request asks for them, out of order. */
+export const RAW_SAMPLES: readonly number[] = [3, 1, 2];
+
+/** An outcome measuring what `request` asks, listing {@link RAW_SAMPLES} when it asks for them, at the medians `readings` gives (4656 ns, 40 B and 16 B by default). */
 export function answered(
   request: Asked,
   { time = 4656, memory = 40, retained = 16 }: Readings = {},
 ): Outcome {
   if (request.mode !== "measure") return ranOnce;
+  const rawSamples = request.rawSamples ? RAW_SAMPLES : null;
   return {
     status: "ok",
     result: {
       status: "ok",
-      time: request.time ? measured(time).time : null,
-      memory: request.memory ? memoryOf(memory) : null,
-      retained: request.retained ? retainedOf(retained) : null,
+      time: request.time ? { ...measured(time).time, rawSamples } : null,
+      memory: request.memory ? { ...memoryOf(memory), rawSamples } : null,
+      retained: request.retained ? { ...retainedOf(retained), rawSamples } : null,
     },
     output: "",
   };
@@ -239,13 +240,13 @@ export const MEMORY_AND_RETAINED: MeasureKinds = { time: false, memory: true, re
 /** A measure request's kinds when it asks for time and retained bytes. */
 export const TIME_AND_RETAINED: MeasureKinds = { time: true, memory: false, retained: true };
 
-/** A short measure request for the case `id` of `file`, asking for `kinds`. */
+/** A short measure request for the case `id` of `file`, asking for `kinds` and no raw samples. */
 export function measureRequest(
   file: string,
   id: string,
   kinds: MeasureKinds = TIME_ONLY,
 ): MeasureRequest {
-  return { mode: "measure", file, id, minTime: 5, minSamples: 8, ...kinds };
+  return { mode: "measure", file, id, minTime: 5, minSamples: 8, rawSamples: false, ...kinds };
 }
 
 /** An answer that measures every request, and fails `concat/loop`'s second call in phase `fn` with `kiwi`. */

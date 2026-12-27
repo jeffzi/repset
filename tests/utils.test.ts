@@ -79,7 +79,9 @@ describe("thrownMessage", () => {
         }),
       },
     ])("returns a string instead of throwing for $thrown", ({ value }) => {
-      expect(() => thrownMessage(value)).not.toThrow();
+      const read = thrownMessage(value);
+
+      expect(read).toStrictEqual(expect.any(String));
     });
   });
 
@@ -88,6 +90,14 @@ describe("thrownMessage", () => {
       const read = thrownMessage("plum");
 
       expect(read).toBe("plum");
+    });
+  });
+
+  describe("when the value is an Error with an empty message", () => {
+    it("returns the error's name", () => {
+      const read = thrownMessage(new TypeError());
+
+      expect(read).toBe("TypeError");
     });
   });
 

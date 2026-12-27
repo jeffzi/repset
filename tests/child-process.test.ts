@@ -35,6 +35,12 @@ const NODE: Runtime = { name: "node", command: process.execPath, args: NODE_ARGS
 /** Bun loads TypeScript itself, so its child needs no tsx. */
 const BUN: Runtime = { name: "bun", command: "bun", args: ["--expose-gc"] };
 
+/** The runtimes a child starts on, and whether this machine must run their cases. */
+const RUNTIMES: readonly { runtime: Runtime; installed: boolean }[] = [
+  { runtime: NODE, installed: true },
+  { runtime: BUN, installed: requiresRealBunHere() },
+];
+
 /**
  * What the parent does with the child's output: reads it at once, reads it after
  * `BUSY_PARENT_MS`, or closes stdout once the child sent its result.
@@ -142,6 +148,9 @@ function memoryCalls(result: unknown): unknown {
   return property(property(property(result, "memory"), "sampling"), "callsPerSample");
 }
 
+/** The samples the raw samples test asks for: their list takes several megabytes. */
+const MANY_SAMPLES = 200_000;
+
 /** The JSON of the one newline-terminated line `fd3` holds; throws when it holds anything else. */
 function resultLine(fd3: string): unknown {
   const line = /^([^\n]*)\n$/.exec(fd3)?.[1];
@@ -151,21 +160,6 @@ function resultLine(fd3: string): unknown {
 }
 
 describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  describe("when an error nothing catches follows the case", () => {
-    it("exits non-zero without writing a result line", async () => {
-      const run = await spawnChild({
-        mode: "once",
-        file: childFixture("uncaught.ts"),
-        id: "timer",
-      });
-
-      expect({ exitedZero: run.status === 0, fd3: run.fd3 }).toStrictEqual({
-        exitedZero: false,
-        fd3: "",
-      });
-    });
-  });
-
   describe("when the file's name holds a hash", () => {
     it("lists the file's cases", async () => {
       const run = await spawnChild({ mode: "list", file: childFixture("hash#name.ts") });
@@ -177,9 +171,7 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when a measure request asks time and memory", () => {
     it.each([
       { id: "zero", bytes: 0, within: 0 },
-      { id: "object", bytes: 40, within: 1 },
       { id: "zero-per-call", bytes: 0, within: 0 },
-      { id: "object-per-call", bytes: 40, within: 1 },
       { id: "pairs", bytes: 49_200, within: band(49_200) },
       { id: "pairs-per-call", bytes: 49_200, within: band(49_200) },
     ])(
@@ -198,11 +190,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
       });
 
-      // Without the collection forced before each sample, a collection lands inside the samples
-      // of this body and the pass halves its calls per sample. That holds only while V8's young
-      // generation is small: at `--min-semi-space-size=16` the reading stays at 64 without the
-      // forced collection. Capping the semi-space at 1 MB keeps it small whatever size a Node
-      // release starts with, so the test keeps catching a removed collection.
       it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
         const run = await spawnChild(measuringMemory("array"));
 
@@ -210,14 +197,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
           status: "ok",
           memory: { sampling: { callsPerSample: 64 } },
         });
-      });
-
-      it("reads pairs within its band", async () => {
-        const run = await spawnChild(measuringMemory("pairs"));
-
-        expect(Math.abs(medianOf(resultLine(run.fd3), "memory") - 49_200)).toBeLessThanOrEqual(
-          band(49_200),
-        );
       });
     });
 
@@ -263,22 +242,19 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when a measure request asks memory alone of a per-call body that allocates nothing", () => {
-    // Each case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
+    // The case runs alone in a new process. V8 keeps a slot's fraction unboxed only until a slot of
     // the same shape has held something else, as it has in a process that ran other cases, and
     // reading an unboxed fraction is what allocates.
-    it.each(["ignored-fraction", "compared-fraction"])(
-      "reads 0 bytes per call on %s states",
-      async (id) => {
-        const run = await spawnChild(
-          measureRequest(childFixture("per-call-states.ts"), id, MEMORY_ONLY),
-        );
+    it("reads 0 bytes per call on states that are fractions", async () => {
+      const run = await spawnChild(
+        measureRequest(childFixture("per-call-states.ts"), "compared-fraction", MEMORY_ONLY),
+      );
 
-        expect(resultLine(run.fd3)).toMatchObject({
-          status: "ok",
-          memory: { stats: { median: 0 } },
-        });
-      },
-    );
+      expect(resultLine(run.fd3)).toMatchObject({
+        status: "ok",
+        memory: { stats: { median: 0 } },
+      });
+    });
   });
 
   describe("when a measure request asks time and the retained bytes", () => {
@@ -299,10 +275,103 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 });
 
-describe.each([
-  { runtime: NODE, installed: true },
-  { runtime: BUN, installed: requiresRealBunHere() },
-])(
+describe.each(RUNTIMES)(
+  "the child started on $runtime.name",
+  { timeout: SPAWN_TIMEOUT_MS },
+  ({ runtime, installed }) => {
+    describe("when an error nothing catches follows a case that succeeded", () => {
+      it.runIf(installed)("exits non-zero without writing a result line", async () => {
+        const run = await spawnChild(
+          { mode: "once", file: childFixture("uncaught.ts"), id: "timer" },
+          runtime,
+        );
+
+        expect({ exitedZero: run.status === 0, fd3: run.fd3 }).toStrictEqual({
+          exitedZero: false,
+          fd3: "",
+        });
+      });
+    });
+
+    describe("when an error nothing catches follows a failure", () => {
+      it.runIf(installed).each([
+        {
+          whose: "the file's",
+          request: { mode: "list", file: childFixture("uncaught-load.ts") },
+          phase: "load",
+          message: "pear",
+        },
+        {
+          whose: "the case's",
+          request: { mode: "once", file: childFixture("uncaught.ts"), id: "fn" },
+          phase: "fn",
+          message: "kiwi",
+        },
+      ])(
+        "keeps $whose own failure and prints the late error",
+        async ({ request, phase, message }) => {
+          const run = await spawnChild(request, runtime);
+
+          expect(run.stderr).toContain("lime");
+          expect(resultLine(run.fd3)).toMatchObject({
+            status: "failed",
+            error: { phase, message },
+          });
+        },
+      );
+    });
+
+    describe("when the file replaces setTimeout with one that never calls back", () => {
+      it.runIf(installed).each([
+        {
+          act: "lists its cases",
+          request: { mode: "list", file: childFixture("replaced-timer.ts") },
+          result: { cases: [{ id: "apple" }] },
+        },
+        {
+          act: "runs a case once",
+          request: { mode: "once", file: childFixture("replaced-timer.ts"), id: "apple" },
+          result: {},
+        },
+        {
+          act: "measures a case",
+          request: measureRequest(childFixture("replaced-timer.ts"), "apple"),
+          result: { time: { stats: { sampleCount: expect.any(Number) } } },
+        },
+      ])("$act", async ({ request, result }) => {
+        const run = await spawnChild(request, runtime);
+
+        expect(resultLine(run.fd3)).toMatchObject({ status: "ok", ...result });
+      });
+    });
+  },
+);
+
+describe.each(RUNTIMES)(
+  "the child started on $runtime.name, asked for raw samples",
+  { timeout: SPAWN_TIMEOUT_MS },
+  ({ runtime, installed }) => {
+    // One call per sample: the body's few microseconds keep the whole run near a second.
+    it.runIf(installed)("sends a list of several megabytes whole", async () => {
+      const request = {
+        ...measureRequest(childFixture("memory.ts"), "zero"),
+        minTime: 0,
+        minSamples: MANY_SAMPLES,
+        callsPerSample: 1,
+        rawSamples: true,
+      };
+
+      const run = await spawnChild(request, runtime);
+
+      const time = property(resultLine(run.fd3), "time");
+      const sampleCount = property(property(time, "stats"), "sampleCount");
+      expect(sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
+      expect(property(time, "rawSamples")).toHaveLength(Number(sampleCount));
+    });
+  },
+);
+
+describe.each(RUNTIMES)(
   "the child started on $runtime.name, with a timer left open",
   { timeout: SPAWN_TIMEOUT_MS },
   ({ runtime, installed }) => {

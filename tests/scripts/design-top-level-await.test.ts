@@ -18,6 +18,7 @@ import {
   filesUnder,
   type Machine,
   processAt,
+  processesOf,
   processRun,
 } from "../round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
@@ -65,19 +66,15 @@ const RATIO_READING: Reading = (round, file) => {
 const FAILURE = { body: "inlined", phase: "fn", message: "kiwi" } as const;
 
 /**
- * The report one process writes, each body reading `reading` times its scale, the `FAILURE` body
- * failed when `bodyFailed`.
+ * The report one process writes, each body's median `reading` times its scale and its mean twice
+ * that, the `FAILURE` body failed when `bodyFailed`.
  */
 function reportText(process: AwaitProcess, reading: Reading, bodyFailed = false): string {
-  const results = BODIES.map((body) =>
-    bodyFailed && body === FAILURE.body
-      ? failed(body, FAILURE.phase, FAILURE.message)
-      : measured(
-          body,
-          process.runtime,
-          flatStats(BODY_SCALES[body] * reading(process.round, process.file)),
-        ),
-  );
+  const results = BODIES.map((body) => {
+    if (bodyFailed && body === FAILURE.body) return failed(body, FAILURE.phase, FAILURE.message);
+    const median = BODY_SCALES[body] * reading(process.round, process.file);
+    return measured(body, process.runtime, { ...flatStats(median), mean: 2 * median });
+  });
   return JSON.stringify(reportOf(results, { runtimes: [process.runtime] }));
 }
 
@@ -137,6 +134,19 @@ describe("runTopLevelAwait", () => {
         ),
       ),
     );
+  });
+
+  it("runs the waiting file first in every other round", async () => {
+    const run = await compared(["--rounds", "3", ...NODE]);
+
+    const files = [1, 2, 3].map((round) =>
+      processesOf(run.processes, round).map(({ file }) => file),
+    );
+    expect(files).toStrictEqual([
+      ["plain", "waiting"],
+      ["waiting", "plain"],
+      ["plain", "waiting"],
+    ]);
   });
 
   describe("the processes table", () => {
@@ -282,11 +292,6 @@ describe("runTopLevelAwait", () => {
           lost: "every waiting report of a runtime",
           removed: /-node-waiting\.json$/u,
           named: /\bround-01-node-waiting\.json\b/u,
-        },
-        {
-          lost: "one round's waiting report",
-          removed: /^round-03-node-waiting\.json$/u,
-          named: /\bround-03-node-waiting\.json\b/u,
         },
         {
           lost: "one round's two reports of a runtime other rounds ran on",

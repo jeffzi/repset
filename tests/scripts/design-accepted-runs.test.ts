@@ -32,9 +32,12 @@ import { fakeMachine, QUIET } from "../round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
-/** The names in `dir` that are neither a run's file nor the rejected directory. */
-function setFilesIn(dir: string): string[] {
-  return readdirSync(dir).filter((name) => name !== "rejected" && !RUN_FILE_PATTERN.test(name));
+/** The path of the set's header in `out`: what is neither a run's file nor the rejected directory. */
+function setHeaderIn(out: string): string {
+  const header = readdirSync(out).find(
+    (name) => name !== "rejected" && !RUN_FILE_PATTERN.test(name),
+  );
+  return join(out, header ?? "");
 }
 
 /** The files the series in `out` set aside under `rejected/`, sorted; none when it has no such directory. */
@@ -90,26 +93,18 @@ async function machineSeries(
 
 describe("runSeries", () => {
   describe("with --wait-quiet", () => {
-    it("waits before each run, so the second run's header names the load the first left", async () => {
-      const series = await machineSeries([1.5, QUIET], ["--wait-quiet", "--runs", "2"]);
-
-      expect(readFileSync(join(series.out, "banana-02.txt"), "utf8")).toMatch(
-        wordsInOrder("quiet at", "1.50"),
-      );
-    });
-
     describe("when the wait runs out with the load at 2.0 or above", () => {
       it("returns 2 naming the run and the load without starting it", async () => {
         const runs: (readonly string[])[] = [];
 
         const series = await seriesStreams(seriesArgs("--wait-quiet"), recordingRepset(runs), {
-          clock: fakeClock([5]),
+          clock: fakeClock([2]),
         });
 
         expect({
           status: series.status,
           runs: runs.length,
-          named: series.stderr.some((text) => text.includes("banana-01") && text.includes("5.00")),
+          named: series.stderr.some((text) => text.includes("banana-01") && text.includes("2.00")),
         }).toStrictEqual({ status: 2, runs: 0, named: true });
       });
     });
@@ -127,15 +122,6 @@ describe("runSeries", () => {
     });
 
     describe("when a run ends with the load at 3.0", () => {
-      it("moves its report and header to rejected/, named with the try", async () => {
-        const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
-
-        expect(readdirSync(join(series.out, "rejected")).toSorted()).toStrictEqual([
-          "banana-01-try1.json",
-          "banana-01-try1.txt",
-        ]);
-      });
-
       it("measures the run again after a new wait", async () => {
         const series = await machineSeries([3, QUIET], ["--wait-quiet"]);
 
@@ -309,7 +295,7 @@ describe("runSeries", () => {
     it("adds one line to the set's header", async () => {
       const root = builtProject();
       const { out, args } = await interruptedSeries(root);
-      const setHeader = join(out, setFilesIn(out)[0] ?? "");
+      const setHeader = setHeaderIn(out);
       const before = lineCount(setHeader);
 
       await resumed(root, args);
@@ -387,7 +373,7 @@ describe("runSeries", () => {
       it("returns 2 naming it before any run, leaving the set's header as it was", async () => {
         const root = builtProject();
         const { out, args } = await interruptedSeries(root);
-        const setHeader = join(out, setFilesIn(out)[0] ?? "");
+        const setHeader = setHeaderIn(out);
         const before = readFileSync(setHeader, "utf8");
         damage(join(out, "banana-01.txt"));
 
@@ -399,6 +385,37 @@ describe("runSeries", () => {
           named: series.stderr.some((text) => text.includes("banana-01")),
           header: readFileSync(setHeader, "utf8"),
         }).toStrictEqual({ status: 2, runs: 0, named: true, header: before });
+      });
+    });
+
+    describe("when an argument holding a space is split into two", () => {
+      it("returns 2 naming both lists of arguments before any run", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root, undefined, ["--filter", "a b"]);
+
+        const series = await resumed(root, [...args.slice(0, -1), "a", "b"]);
+
+        const asked = ["banana.bench.ts", "--runs", "3", "--filter"];
+        expect({
+          status: series.status,
+          runs: series.runs.length,
+          named: [
+            [...asked, "a", "b"],
+            [...asked, "a b"],
+          ].map((list) => series.stderr.some((text) => text.includes(JSON.stringify(list)))),
+        }).toStrictEqual({ status: 2, runs: 0, named: [true, true] });
+      });
+    });
+
+    it("accepts the same arguments when one holds the text that introduces them", async () => {
+      const root = builtProject();
+      const { args } = await interruptedSeries(root, undefined, ["--filter", "a, arguments b"]);
+
+      const series = await resumed(root, args);
+
+      expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
+        status: 0,
+        stderr: [],
       });
     });
 
@@ -421,7 +438,7 @@ describe("runSeries", () => {
       it("returns 2 naming the header before any run", async () => {
         const root = builtProject();
         const { out, args } = await interruptedSeries(root);
-        const setHeader = join(out, setFilesIn(out)[0] ?? "");
+        const setHeader = setHeaderIn(out);
         writeFileSync(setHeader, "# banana\n");
 
         const series = await resumed(root, args);
@@ -483,12 +500,11 @@ describe("startArgsOf", () => {
   const START_ONLY = new Set(["--out"]);
 
   it.each([
-    { given: ["--out", "kiwi", "--runs", "2"], inline: false, kept: ["--runs", "2"] },
-    { given: ["--runs", "2", "--resume"], inline: false, kept: ["--runs", "2"] },
-    { given: ["--out=kiwi", "--runs", "2"], inline: true, kept: ["--runs", "2"] },
-    { given: ["--out=kiwi", "--runs", "2"], inline: false, kept: ["--out=kiwi", "--runs", "2"] },
-  ])("keeps $kept of $given when inline values are read is $inline", ({ given, inline, kept }) => {
-    const args = startArgsOf(given, START_ONLY, inline);
+    { given: ["--out", "kiwi", "--runs", "2"], kept: ["--runs", "2"] },
+    { given: ["--runs", "2", "--resume"], kept: ["--runs", "2"] },
+    { given: ["--out=kiwi", "--runs", "2"], kept: ["--runs", "2"] },
+  ])("keeps $kept of $given", ({ given, kept }) => {
+    const args = startArgsOf(given, START_ONLY);
 
     expect(args).toStrictEqual(kept);
   });

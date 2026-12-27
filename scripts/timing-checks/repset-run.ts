@@ -9,12 +9,7 @@ import { join } from "node:path";
 
 import { CALLS_PER_SAMPLE } from "../../src/cli/command-line.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import {
-  type FailedResult,
-  firstFailedResult,
-  type MeasuredResult,
-  type Report,
-} from "../../src/report.js";
+import type { FailedResult, MeasuredResult, Report } from "../../src/report.js";
 import { howRunEnded, type RunEnd, throwSpawnError } from "../command-run.js";
 import { readReport } from "../read-report.js";
 
@@ -33,6 +28,16 @@ export interface RepsetReading {
 export const CLI = join("dist", "cli.js");
 export const TS_LOADER = "tsx";
 const TEMP_DIR_PREFIX = "repset-run-";
+
+/**
+ * Finds the first failed result of a report.
+ *
+ * @param report - The report whose results are searched, in order.
+ * @returns The first result whose status is `failed`, or `undefined` when none failed.
+ */
+export function firstFailedResult(report: Report): FailedResult | undefined {
+  return report.results.find((result): result is FailedResult => result.status === "failed");
+}
 
 /**
  * Reads the failed result a run that exited 1 left in its report.
@@ -81,27 +86,6 @@ export function unfinishedRun(name: string, end: RunEnd, reportPath: string): st
 }
 
 /**
- * Reads the report one run of the repset command wrote, and its one result.
- *
- * @param name - The scenario's name.
- * @param reportPath - The file the command wrote its report to.
- * @returns The report and the one result it holds.
- * @throws Error naming the scenario when the report is missing, unreadable or not a report holding
- *   exactly one result.
- */
-function onlyResult(
-  name: string,
-  reportPath: string,
-): { readonly report: Report; readonly result: Report["results"][number] } {
-  const report = readReport(name, reportPath);
-  const [result, ...others] = report.results;
-  if (result === undefined || others.length > 0) {
-    throw new Error(`${name}: ${reportPath} holds ${String(report.results.length)} results, not 1`);
-  }
-  return { report, result };
-}
-
-/**
  * Turns one run of the repset command into a reading, refusing one the check cannot trust.
  *
  * @param name - What the run read, which every error names.
@@ -125,7 +109,11 @@ export function repsetReading(
   check: (result: MeasuredResult, sampling: SamplingReport) => void,
 ): RepsetReading {
   if (end.status !== 0) throw new Error(unfinishedRun(name, end, reportPath));
-  const { report, result } = onlyResult(name, reportPath);
+  const report = readReport(name, reportPath);
+  const [result, ...others] = report.results;
+  if (result === undefined || others.length > 0) {
+    throw new Error(`${name}: ${reportPath} holds ${String(report.results.length)} results, not 1`);
+  }
   if (result.status === "failed") throw new Error(caseFailure(name, result));
   const { time } = result.measurements[0];
   if (time === null) throw new Error(`${name}: repset's report holds no time`);

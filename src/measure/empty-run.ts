@@ -25,12 +25,12 @@ export function empty(): void {
   // Times the sampling loop alone.
 }
 
-export type EmptyResult = Pick<SamplerResult, "spans" | "sampleCount" | "callsPerSample">;
+export type EmptyResult = Pick<SamplerResult, "spans" | "callsPerSample">;
 
 /** How a benchmark builds the state its body runs on: one shared by every call, or one per call. */
 export type Lifecycle = "sharedState" | "perCall";
 
-export interface EmptyOptions extends Sampling {
+interface EmptyOptions extends Sampling {
   /** `sharedState` times batched calls between one pair of clock reads; `perCall` sums per-call spans. */
   readonly kind: Lifecycle;
 }
@@ -115,5 +115,5 @@ export function sampleEmpty(options: EmptyOptions): EmptyResult {
   for (let stored = 0; stored < spans.length; stored++) {
     spans[stored] = span(timed, count);
   }
-  return { spans, sampleCount: spans.length, callsPerSample: count };
+  return { spans, callsPerSample: count };
 }

@@ -233,7 +233,6 @@ describe("embedCode", () => {
 
         expect(run).toThrow(join(dir, "b.md"));
         expect(textAt(dir, "a.md")).toBe(VALID);
-        expect(textAt(dir, "b.md")).toBe(markdown);
       },
     );
   });

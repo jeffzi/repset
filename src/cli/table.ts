@@ -5,18 +5,14 @@
  */
 import type { ChildError } from "../child-protocol.js";
 import { contestOf, hasZeroMedian } from "../judge.js";
-import {
-  HEAP_READING_RUNTIMES,
-  hasHeapReading,
-  RUNTIME_NAMES,
-  type RuntimeEntry,
-} from "../measure/runtime.js";
+import { HEAP_READING_RUNTIMES, hasHeapReading, RUNTIME_NAMES } from "../measure/runtime.js";
 import { BYTE_MEASURES, type ByteMeasure, type Measure } from "../options.js";
 import type {
   Contest,
   ContestPair,
   FailedResult,
   MeasuredResult,
+  Report,
   Result,
   ResultRuntime,
 } from "../report.js";
@@ -64,33 +60,10 @@ const SOME_ZERO_MEDIAN_FOOTER =
 const NONE_FINISHED_FOOTER =
   "No contest was judged: a verdict needs two contenders that finished, and each of these contests had fewer.";
 
-const TOO_FEW_FINISHED = "fewer than two contenders finished";
-
 /** A run of consecutive plain cases, or one contest's results, within a runtime's section. */
 interface Block {
   readonly contest: Contest | null;
   readonly results: Result[];
-}
-
-/** What shapes the table beside the results. */
-interface TableOptions {
-  /** Whether the stream the table goes to shows color. */
-  readonly color: boolean;
-  /**
-   * The case ids of the contenders scheduled in a contest: a contender's result that no finished
-   * contest lists shows in its stopped contest's sub-table when its id is among them, and as a plain
-   * case otherwise.
-   */
-  readonly contested: ReadonlySet<string>;
-  /** The host's CPU model, or `null` when the host names none. */
-  readonly cpu: string | null;
-  /**
-   * What the run measured: without time, the time columns and the lines on contest verdicts are
-   * absent; each measured row ends in a column per byte measure, memory then retained.
-   */
-  readonly measure: readonly Measure[];
-  /** The runtimes the run was asked for, those it skipped included. */
-  readonly runtimes: readonly RuntimeEntry[];
 }
 
 // ---------------------------------------------------------------------------
@@ -145,14 +118,9 @@ function formatTime(ns: number): string {
  */
 function timeCells(result: MeasuredResult): string[] {
   const { time } = result.measurements[0];
-  if (time === null || result.time === null) return [];
-  const { stats } = time;
-  return [
-    formatTime(result.time.median),
-    formatTime(stats.p25),
-    formatTime(stats.p75),
-    String(stats.sampleCount),
-  ];
+  if (time === null) return [];
+  const { p25, p75, sampleCount } = time.stats;
+  return [...medianCells(result), formatTime(p25), formatTime(p75), String(sampleCount)];
 }
 
 /**
@@ -493,7 +461,7 @@ function zeroMedianKeys(results: readonly Result[]): string[] {
  */
 function verdictLines(contest: Contest, results: readonly Result[], repetitions: string): string[] {
   if (contest.pairs.length > 0) return tieLines(contest, results);
-  if (!twoFinished(contest)) return [`not judged: ${TOO_FEW_FINISHED}`];
+  if (!twoFinished(contest)) return ["not judged: fewer than two contenders finished"];
   const zeroMedian = zeroMedianKeys(results);
   const reason =
     zeroMedian.length > 0 ? `median of 0 in a process of ${zeroMedian.join(", ")}` : repetitions;
@@ -577,8 +545,9 @@ export function sharesVersion(own: ResultRuntime, ran: readonly ResultRuntime[])
  *
  * @param blocks - The section's blocks, in run order.
  * @param ran - The runtime of every section's entry, this one's among them.
- * @param options - The table's options: with color, the title shows bold, the CPU, the note and the
- *   column headers dim, and each failure in red.
+ * @param report - The report, whose host and options it reads.
+ * @param color - Whether to show the title bold, the CPU, the note and the column headers dim, and
+ *   each failure in red.
  * @returns Its heading: the runtime, or the entry when another entry ran the same runtime at the
  *   same version, then its version and the host's CPU; a note on the byte measures the run asked
  *   for when the runtime has no heap reading, whose tables then have no byte column; then each
@@ -589,7 +558,8 @@ export function sharesVersion(own: ResultRuntime, ran: readonly ResultRuntime[])
 function sectionLines(
   blocks: readonly Block[],
   ran: readonly ResultRuntime[],
-  { color, cpu, measure }: Pick<TableOptions, "color" | "cpu" | "measure">,
+  { host: { cpu }, options: { measure } }: Report,
+  color: boolean,
 ): string[] {
   const { runtime } = valueAt(valueAt(blocks, 0).results, 0);
   const title = `${sharesVersion(runtime, ran) ? runtime.entry : runtime.name} ${runtime.version}`;
@@ -635,15 +605,13 @@ function contestFooter(blocks: readonly Block[]): string[] {
  * The lines after the last table.
  *
  * @param blocks - The blocks of every runtime's section.
- * @param options - What the run measured, and the runtimes it was asked for.
+ * @param options - The report's options: what the run measured, and the runtimes it was asked for,
+ *   those it skipped included.
  * @returns With time, why no contest was judged, then how to get functions ranked when two different
  *   plain cases ran, failed ones included; without time, a line per runtime skipped for having no
  *   heap reading.
  */
-function footerLines(
-  blocks: readonly Block[],
-  { measure, runtimes }: Pick<TableOptions, "measure" | "runtimes">,
-): string[] {
+function footerLines(blocks: readonly Block[], { measure, runtimes }: Report["options"]): string[] {
   if (!measure.includes("time")) {
     const note = heapOnlyText(byteMeasuresOf(measure));
     return runtimes
@@ -662,17 +630,15 @@ function footerLines(
  *
  * @param results - The runtime's results, in run order.
  * @param finished - The entries of the contests that finished on the runtime.
- * @param scheduled - The case ids of the contenders scheduled in a contest.
  * @returns An entry per stopped contest, not judged, listing its failed contenders, its repetition
  *   count the last repetition one of them reached.
  */
-function stoppedContests(
-  results: readonly Result[],
-  finished: readonly Contest[],
-  scheduled: ReadonlySet<string>,
-): Contest[] {
+function stoppedContests(results: readonly Result[], finished: readonly Contest[]): Contest[] {
   const entered = new Set(finished.flatMap(({ contenders }) => contenders.map(({ id }) => id)));
-  const stopped = results.filter(({ id }) => scheduled.has(id) && !entered.has(id));
+  // Only a contest runs its cases in repetitions: a contender selected alone is a plain case.
+  const stopped = results.filter(
+    ({ id, measurements }) => measurements[0].repetition !== null && !entered.has(id),
+  );
   const byBenchmark = Map.groupBy(stopped, contestKey);
   return [...byBenchmark.values()].map((contenders) =>
     contestOf([valueAt(contenders, 0), ...contenders.slice(1)]),
@@ -683,23 +649,19 @@ function stoppedContests(
  * Formats the table of a run's results, one section per runtime entry that has a result, in run
  * order.
  *
- * @param results - The results that finished, in run order.
- * @param contests - The contests that finished; their contenders' results show in a sub-table each.
- * @param options - What shapes the table beside the results; with color, the footer's lines show dim.
+ * @param report - The report of the run.
+ * @param color - Whether the stream the table goes to shows color.
  * @returns The table, then the footer after a blank line when it has anything to say, ending in a
  *   newline, or the empty string when there is no result.
  * @throws RangeError when a judged contest lists no contender.
  */
-export function formatTable(
-  results: readonly Result[],
-  contests: readonly Contest[],
-  options: TableOptions,
-): string {
+export function formatTable(report: Report, color: boolean): string {
+  const { results, contests } = report;
   if (results.length === 0) return "";
   const byEntry = Map.groupBy(results, (result) => result.runtime.entry);
   const sections = [...byEntry].map(([entry, section]) => {
     const finished = contests.filter((contest) => contest.runtime.entry === entry);
-    const stopped = stoppedContests(section, finished, options.contested);
+    const stopped = stoppedContests(section, finished);
     const contestById = new Map(
       [...finished, ...stopped].flatMap((contest) =>
         contest.contenders.map(({ id }) => [id, contest] as const),
@@ -707,10 +669,12 @@ export function formatTable(
     );
     return blocksOf(section, contestById);
   });
-  const footer = footerLines(sections.flat(), options);
+  const footer = footerLines(sections.flat(), report.options);
   const ran = [...byEntry.values()].map((section) => valueAt(section, 0).runtime);
-  const sectionTexts = sections.map((blocks) => sectionLines(blocks, ran, options).join("\n"));
-  const footerBlock = footer.map((line) => paint("dim", line, options.color)).join("\n");
+  const sectionTexts = sections.map((blocks) =>
+    sectionLines(blocks, ran, report, color).join("\n"),
+  );
+  const footerBlock = footer.map((line) => paint("dim", line, color)).join("\n");
   const parts = footer.length > 0 ? [...sectionTexts, footerBlock] : sectionTexts;
   return `${parts.join("\n\n")}\n`;
 }

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { realpath as realpathCallback, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 import type { Import, StaticImport } from "es-module-lexer";
 
-import { nextTurn, thrownMessage } from "../utils.js";
+import { thrownMessage } from "../utils.js";
 import { type ModuleTools, moduleTools } from "./module-tools.js";
 import {
   isMissing,
@@ -20,16 +20,6 @@ import {
   realOrSelf,
   servedPath,
 } from "./served-paths.js";
-
-/**
- * The real path of a file, by the same walk as `realpathSync`. The native `fs/promises` version
- * also expands a Windows short name (`RUNNER~1`), so its paths would never sit under the roots
- * `realpathSync` gave.
- */
-const realpath = promisify(realpathCallback);
-
-/** The most turns `close` waits for the event loop to release the listening handle. */
-const MAX_CLOSE_TURNS = 1000;
 
 const LOOPBACK = "127.0.0.1";
 
@@ -42,8 +32,11 @@ const TYPESCRIPT: ReadonlySet<string> = new Set([".ts", ".mts"]);
 
 const COMMONJS_EXTENSIONS: ReadonlySet<string> = new Set([".cjs", ".cts"]);
 
-/** The `Sec-Fetch-Dest` values of a module load; anything else, a `fetch` included, gets the file's bytes. */
-const MODULE_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
+/** The `Sec-Fetch-Dest` values of a load that runs JavaScript. */
+const SCRIPT_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
+
+/** The `Sec-Fetch-Dest` values of an import with a `type` attribute, which gets the file's text unchanged. */
+const TYPED_DESTINATIONS: ReadonlySet<string> = new Set(["json", "style"]);
 
 /** Specifiers the browser loads itself, which the server leaves as written. */
 const BROWSER_SCHEMES = /^(?:https?|data|blob):/u;
@@ -70,8 +63,6 @@ const JAVASCRIPT = "text/javascript; charset=utf-8";
 
 const HTML = "text/html; charset=utf-8";
 
-const JSON_TYPE = "application/json";
-
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".gif": "image/gif",
@@ -79,7 +70,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".jpeg": "image/jpeg",
   ".jpg": "image/jpeg",
   ".js": JAVASCRIPT,
-  ".json": JSON_TYPE,
+  ".json": "application/json",
   ".mjs": JAVASCRIPT,
   ".png": "image/png",
   ".svg": "image/svg+xml",
@@ -131,11 +122,7 @@ export interface PageServer {
    *   server's file URLs.
    */
   locate(url: string, line: number, column: number): SourceLocation | undefined;
-  /**
-   * Stops the server and ends its open connections. It resolves once the process's count of
-   * listening servers drops, or after `MAX_CLOSE_TURNS` turns of the event loop, which happens when
-   * another server starts listening meanwhile.
-   */
+  /** Stops the server and ends its open connections. */
   close(): Promise<void>;
 }
 
@@ -192,20 +179,21 @@ class LoadError extends Error {
   }
 }
 
-/**
- * The number of TCP server handles the event loop holds; `close` compares it before and after to
- * tell when its own handle is released.
- */
-function listeningServers(): number {
-  return process.getActiveResourcesInfo().filter((resource) => resource === "TCPServerWrap").length;
-}
-
 function hasType(entry: StaticImport, type: string): boolean {
   return entry.attributes?.some(([key, value]) => key === "type" && value === type) ?? false;
 }
 
-/** Why a browser cannot import a file whose `extension` is neither `.json` nor in `MODULES`. */
+/**
+ * Why a browser cannot import a file as JavaScript.
+ *
+ * @param extension - The file's extension, one not in `MODULES`.
+ * @returns The cause, naming the `type` attribute the import lacks when the file needs one.
+ */
 function refusalCause(extension: string): string {
+  const typed = TYPED_IMPORTS.get(extension);
+  if (typed !== undefined) {
+    return `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`;
+  }
   return COMMONJS_EXTENSIONS.has(extension) ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
 }
 
@@ -223,13 +211,8 @@ function checkStaticTarget(entry: StaticImport, target: string, importer: string
   const extension = extname(target);
   if (MODULES.has(extension)) return;
   const typed = TYPED_IMPORTS.get(extension);
-  if (typed === undefined) throw new LoadError(target, importer, refusalCause(extension));
-  if (hasType(entry, typed.type)) return;
-  throw new LoadError(
-    target,
-    importer,
-    `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`,
-  );
+  if (typed !== undefined && hasType(entry, typed.type)) return;
+  throw new LoadError(target, importer, refusalCause(extension));
 }
 
 /**
@@ -241,6 +224,11 @@ const PAGE: Answer = {
   type: HTML,
   body: '<!doctype html><link rel="icon" href="data:,">',
 };
+
+/** The `Content-Type` of `file`, by its extension. */
+function contentType(file: string): string {
+  return CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
+}
 
 function empty(status: number): Answer {
   return { status, type: TEXT, body: "" };
@@ -275,18 +263,13 @@ class Site {
     return `${this.origin}${servedPath(realOrSelf(file))}`;
   }
 
-  private sourceOf(url: string): string | undefined {
-    if (!URL.canParse(url)) return undefined;
-    const parsed = new URL(url);
-    if (parsed.origin !== this.origin) return undefined;
-    const path = pathOf(parsed.pathname);
-    return path === undefined ? undefined : pathToFileURL(path).href;
-  }
-
   locate(url: string, line: number, column: number): SourceLocation | undefined {
-    const source = this.sourceOf(url);
-    if (source === undefined) return undefined;
-    const shifts = this.shifts.get(fileURLToPath(source)) ?? [];
+    const parsed = URL.parse(url);
+    const path = parsed?.origin === this.origin ? pathOf(parsed.pathname) : undefined;
+    if (path === undefined) return undefined;
+    const file = pathToFileURL(path);
+    // The round trip collapses a doubled slash, which a computed import can leave in the URL.
+    const shifts = this.shifts.get(fileURLToPath(file)) ?? [];
     const row = line - 1;
     const col = column - 1;
     let moved = 0;
@@ -295,7 +278,7 @@ class Site {
       // A column inside a rewritten specifier stands for the start of the one written.
       moved += shift.end <= col ? shift.delta : col - shift.start;
     }
-    return { url: source, line, column: column - moved };
+    return { url: file.href, line, column: column - moved };
   }
 
   async respond(request: IncomingMessage): Promise<Answer> {
@@ -305,15 +288,19 @@ class Site {
     const path = pathOf(url);
     if (path === undefined) return empty(404);
     const destination = request.headers["sec-fetch-dest"];
-    if (typeof destination === "string" && MODULE_DESTINATIONS.has(destination))
-      return this.module(path);
+    if (typeof destination === "string") {
+      if (SCRIPT_DESTINATIONS.has(destination)) return this.module(path, "script");
+      if (TYPED_DESTINATIONS.has(destination)) return this.module(path, "typed");
+    }
     return this.file(path);
   }
 
-  private async access(path: string): Promise<Access> {
+  private access(path: string): Access {
     let real: string;
     try {
-      real = await realpath(path);
+      // Not the native variant: it expands a Windows short name (`RUNNER~1`), so its paths would
+      // never sit under the roots, which this one gave.
+      real = realpathSync(path);
     } catch (error) {
       if (isMissing(error)) return { kind: "missing" };
       throw error;
@@ -323,18 +310,25 @@ class Site {
   }
 
   private async file(path: string): Promise<Answer> {
-    const access = await this.access(path);
+    const access = this.access(path);
     if (access.kind !== "found") return empty(access.kind === "missing" ? 404 : 403);
-    const type = CONTENT_TYPES[extname(access.real)] ?? "application/octet-stream";
-    return { status: 200, type, body: await readFile(access.real) };
+    return { status: 200, type: contentType(access.real), body: await readFile(access.real) };
   }
 
-  private async module(path: string): Promise<Answer> {
+  /**
+   * Answers a module load, recording a failure when the module cannot be sent.
+   *
+   * @param path - The path the page asked for.
+   * @param kind - `script` for JavaScript, or `typed` for an import with a `type` attribute.
+   * @returns The module: JavaScript the page can run, or the text of a typed import's file. An
+   *   empty answer with an error status when it cannot be sent.
+   * @throws Error When {@link source} throws anything but a {@link LoadError}.
+   */
+  private async module(path: string, kind: "script" | "typed"): Promise<Answer> {
     const importer = this.importers.get(path);
-    const known = importer !== undefined;
     let access: Access;
     try {
-      access = known ? { kind: "found", real: path } : await this.access(path);
+      access = importer === undefined ? this.access(path) : { kind: "found", real: path };
     } catch (error) {
       return this.fail(500, new LoadError(path, importer, thrownMessage(error)));
     }
@@ -352,8 +346,8 @@ class Site {
       }
       return this.fail(404, new LoadError(file, importer, "the file does not exist"));
     }
+    if (kind === "typed") return { status: 200, type: contentType(file), body: text };
     const extension = extname(file);
-    if (extension === ".json") return { status: 200, type: JSON_TYPE, body: text };
     if (!MODULES.has(extension)) {
       return this.fail(500, new LoadError(file, importer, refusalCause(extension)));
     }
@@ -550,15 +544,9 @@ export async function startPageServer(options: PageServerOptions): Promise<PageS
   };
 }
 
-/** Closes `server` and ends its open connections, as `PageServer.close` says. */
+/** Closes `server` and ends its open connections. */
 async function stop(server: Server): Promise<void> {
   const closed = promisify(server.close.bind(server))();
-  const listening = listeningServers();
   server.closeAllConnections();
   await closed;
-  // The close callback runs before the event loop releases the listening handle. On POSIX the
-  // loop releases it in the turn's close phase; on Windows only once the socket's pending
-  // accepts come back cancelled, which can take several turns.
-  for (let turn = 0; turn < MAX_CLOSE_TURNS && listeningServers() >= listening; turn += 1)
-    await nextTurn();
 }

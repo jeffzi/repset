@@ -14,7 +14,7 @@ export function enabledGc(): () => void {
 }
 
 /** A collector that logs into `collections` each call as `minor` or `full`. */
-export function loggingCollector(collections: string[]): NodeJS.GCFunction {
+export function loggingCollector(collections: unknown[]): NodeJS.GCFunction {
   return (options?: NodeJS.GCOptions | boolean) => {
     collections.push(property(options, "type") === "minor" ? "minor" : "full");
     return Promise.resolve();

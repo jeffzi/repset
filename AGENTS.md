@@ -54,12 +54,13 @@ this file. It is gitignored for personal, machine-specific preferences and never
   installs; when the two lists share none, Chromium is left out. All 12 time metrics gate, at 12
   samples (`gymrat.toml`). Without `-x`, Task replaces every failing status with its own 201. The
   gate exits 0 when no regression is confirmed, 1 only when the same metric regresses in two
-  compares in a row, and 2 when it gives no verdict: gymrat failed, a document could not be saved,
-  an earlier run's could not be removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names
-  a directory to keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in
-  `verdict.txt`; a run first removes those files of an earlier run. gymrat is not in `mise.toml` or
-  on PyPI: install it with `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>`
-  is the one the `Install gymrat` step of `.github/workflows/ci.yml` pins.
+  compares in a row, and 2 when it gives no verdict: gymrat failed, a revision is unknown or has no
+  `src/chromium-versions.json`, a document could not be saved, an earlier run's could not be
+  removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a directory to keep each
+  compare's JSON document in, and the verdict, `pass` or `regressed`, in `verdict.txt`; a run first
+  removes those files of an earlier run. gymrat is not in `mise.toml` or on PyPI: install it with
+  `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
+  `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
   (`dist/child.js`) as a case of the same bench file, and in Chromium on Playwright's build, through
@@ -79,7 +80,7 @@ CI runs the three timing tasks in the required `Timing checks` job. The `Timing 
 `.github/workflows/ci.yml` says which base each event compares against. `task check` runs none of
 them.
 
-The head checkout's `scripts/timing-gate/run.ts` drives both revisions' builds, so the base build's
+The head checkout's `scripts/timing-gate-run.ts` drives both revisions' builds, so the base build's
 report gets the head's `isReport`, which reads the `schema` number and the `results` and `contests`
 arrays, and the base build gets the head's flag names and name for `REPSET_CALLS_PER_SAMPLE`. A pull
 request that raises `schema`, renames `results` or `contests`, or renames a flag the gate passes to

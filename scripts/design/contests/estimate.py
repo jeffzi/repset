@@ -94,7 +94,7 @@ def count_against(cells: Iterable[Sequence[Pair]], window: int = WINDOW) -> Coun
 
 
 def _disagreement_table(options: argparse.Namespace) -> str:
-    paired = reports.by_runtime(reports.load_pairs(options.reports))
+    paired = reports.load_pairs(options.reports)
     counts = {
         runtime: count_against(bodies.values(), options.window)
         for runtime, bodies in sorted(paired.items())

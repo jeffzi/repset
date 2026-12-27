@@ -38,7 +38,7 @@ import {
 } from "./accepted-runs.js";
 import { buildLine, machineLine } from "./build-state.js";
 import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
-import { checkQuietOptions, type CONSOLE_OUTPUT, countOption, tableOption } from "./command.js";
+import { checkQuietOptions, choiceOption, type CONSOLE_OUTPUT, countOption } from "./command.js";
 import { triesOf } from "./count-tables.js";
 
 /** The header's file name in the directory that keeps the rounds. */
@@ -200,7 +200,7 @@ function roundsOf(
   const rounds = countOption("--rounds", stringOf(valueOf("rounds")) ?? defaultRounds);
   const load = countOption("--load", stringOf(valueOf("load")) ?? "0", 0);
   checkQuietOptions(waitQuiet, load);
-  const startArgs = startArgsOf(args, START_ONLY_OPTIONS, true);
+  const startArgs = startArgsOf(args, START_ONLY_OPTIONS);
   return { rounds, load, out, waitQuiet, resume, startArgs };
 }
 
@@ -227,7 +227,8 @@ function parsed<Measurement, Table extends string>(
   const { values } = parseArgs({ args: [...args], options: { ...own, ...ROUND_OPTIONS } });
   const valueOf = (option: string): unknown => property(values, option);
   const tableText = stringOf(values.table);
-  const table = tableText === undefined ? undefined : tableOption(tableText, script.tables);
+  const table =
+    tableText === undefined ? undefined : choiceOption("--table", tableText, script.tables);
   const from = stringOf(values.from);
   if (from === undefined) {
     const measurement = script.measurementOf((option) => stringOf(valueOf(option)));
@@ -336,7 +337,6 @@ function layoutOf<Measurement, Table extends string>(
     unit: "round",
     series: seriesNameOf(script),
     setHeader: HEADER_FILE,
-    wrapsArguments: true,
     nameOf: (round) => `round ${String(round)}`,
     filesOf: (round) => script.filesOf(measurement, round),
     keptIn: () => ({
@@ -439,16 +439,11 @@ async function measuredInto<Measurement, Table extends string>(
     return await runUnderLoad(
       { series, start, load: rounds.load, workOf },
       { clock, root },
-      { startWorkers: input.startWorkers ?? startWorkers, ...signalsOf(input) },
+      { startWorkers: input.startWorkers ?? startWorkers, signals: input.signals },
     );
   } finally {
     script.settle?.(dir);
   }
-}
-
-/** The signal source `input` names, as an optional field; none when it names none. */
-function signalsOf(input: RoundsInput): Pick<LoadInput, "signals"> {
-  return input.signals === undefined ? {} : { signals: input.signals };
 }
 
 /**

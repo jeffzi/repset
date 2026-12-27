@@ -20,16 +20,29 @@ import { parse } from "smol-toml";
 
 import type { ProcessRuntime } from "../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS, versionStanding } from "../src/supported-versions.js";
-import { isCount, isRecord, property } from "../src/utils.js";
+import { isCount, isRecord, property, thrownMessage } from "../src/utils.js";
 import { LOCKFILE } from "./check-mise-lock.js";
-import { CHROMIUM_LIST, parsedChromiumList } from "./chromium-versions.js";
-import { howRunEnded } from "./command-run.js";
-import { CONSOLE_OUTPUT, runCommand } from "./design/contests/command.js";
+import {
+  CHROMIUM_LIST,
+  type FetchJson,
+  fetchUrl,
+  parsedChromiumList,
+} from "./chromium-versions.js";
+import { howRunEnded, spawnChild } from "./command-run.js";
+import { CONSOLE_OUTPUT } from "./design/contests/command.js";
 import { parsedJson } from "./read-report.js";
-import { spawnChild } from "./timing-gate/run.js";
 
 /** The title by which a later run finds the issue this one opened: a new title orphans an open issue. */
 const ISSUE_TITLE = "repset needs a change for a Node or Bun version";
+
+/** Node's index of its release candidates, which mise does not list. */
+const RC_INDEX = "https://nodejs.org/download/rc/index.json";
+
+/** The name the index gives the build the weekly workflow's runners need. */
+const RUNNER_BUILD = "linux-x64";
+
+/** Orders versions of the same runtime, comparing each run of digits as a number. */
+const VERSION_ORDER = new Intl.Collator("en", { numeric: true });
 
 const USAGE = `usage: supported-versions.ts list
        supported-versions.ts report --plan <list's output, or ""> --update-result <job result>
@@ -46,6 +59,8 @@ interface TestedVersion {
   readonly bun: string;
   /** Whether the pair holds a major repset does not support yet. */
   readonly allowNewerMajor: boolean;
+  /** Whether Node comes from its release-candidate downloads, which mise needs a mirror for. */
+  readonly releaseCandidate: boolean;
 }
 
 /** One Chromium milestone to run the browser tests on. */
@@ -93,6 +108,13 @@ interface Release {
   readonly version: string;
   readonly major: number;
   readonly stable: boolean;
+}
+
+/** A prerelease of the next Node major. */
+interface Prerelease {
+  readonly version: string;
+  /** Whether it comes from Node's release-candidate index rather than mise's listing. */
+  readonly releaseCandidate: boolean;
 }
 
 /**
@@ -146,8 +168,72 @@ function pinnedVersion(lock: unknown, runtime: ProcessRuntime): string {
   return version;
 }
 
-function testedVersion(node: string, bun: string, allowNewerMajor: boolean): TestedVersion {
-  return { name: `Node ${node}, Bun ${bun}`, node, bun, allowNewerMajor };
+function isIndexEntry(value: unknown): value is { version: string; files: unknown[] } {
+  return isRecord(value) && typeof value["version"] === "string" && Array.isArray(value["files"]);
+}
+
+/**
+ * Lists the Node release candidates the workflow's runners can install.
+ *
+ * @param fetchJson - Fetches Node's release-candidate index.
+ * @returns The version of each candidate with a Linux x64 build, without its leading `v`.
+ * @throws Error naming the index, with any failure as its cause, when it cannot be fetched or is not
+ *   a list of versions with their builds.
+ */
+async function releaseCandidates(fetchJson: FetchJson): Promise<string[]> {
+  let index: unknown;
+  try {
+    index = await fetchJson(RC_INDEX);
+  } catch (error) {
+    throw new Error(`cannot fetch ${RC_INDEX}: ${thrownMessage(error)}`, { cause: error });
+  }
+  if (!Array.isArray(index) || !index.every(isIndexEntry)) {
+    throw new Error(`${RC_INDEX} is not a list of versions with their files`);
+  }
+  return index
+    .filter(({ files }) => files.includes(RUNNER_BUILD))
+    .map(({ version }) => version.replace(/^v/u, ""));
+}
+
+/**
+ * Finds the newest prerelease of the Node major after the newest supported one.
+ *
+ * @param releases - The Node releases mise lists.
+ * @param candidates - The versions of Node's release candidates.
+ * @returns The newest of both by version, or `undefined` when that major has no prerelease.
+ */
+function nextPrerelease(
+  releases: readonly Release[],
+  candidates: readonly string[],
+): Prerelease | undefined {
+  const next = SUPPORTED_VERSIONS.node.newestMajor + 1;
+  const prereleases: Prerelease[] = [
+    ...releases
+      .filter(({ major, stable }) => !stable && major === next)
+      .map(({ version }) => ({ version, releaseCandidate: false })),
+    ...candidates
+      .filter((version) => version.startsWith(`${String(next)}.`))
+      .map((version) => ({ version, releaseCandidate: true })),
+  ];
+  return prereleases.toSorted((a, b) => VERSION_ORDER.compare(a.version, b.version)).at(-1);
+}
+
+/**
+ * Builds the entry of one Node and Bun pair.
+ *
+ * @param node - The Node version.
+ * @param bun - The Bun version.
+ * @param prerelease - The prerelease `node` names, or `undefined` when it is a stable release.
+ * @returns The entry, which lets a newer major run only for a prerelease.
+ */
+function testedVersion(node: string, bun: string, prerelease?: Prerelease): TestedVersion {
+  return {
+    name: `Node ${node}, Bun ${bun}`,
+    node,
+    bun,
+    allowNewerMajor: prerelease !== undefined,
+    releaseCandidate: prerelease?.releaseCandidate ?? false,
+  };
 }
 
 /**
@@ -183,32 +269,40 @@ function memoryTimingBuilds(chromium: readonly TestedMilestone[]): TestedMemoryT
  *
  * @param root - The project's root, whose `mise.lock` pins the newest supported versions.
  * @param run - Runs mise.
+ * @param fetchJson - Fetches Node's release-candidate index.
  * @returns The oldest supported pair, the pinned pair, then the newest prerelease of the next Node
- *   major with the pinned Bun when there is one; each Chromium milestone `src/chromium-versions.json`
- *   lists; the oldest of them and Playwright's build for the memory timing check; and the new
- *   majors.
+ *   major, from mise's listing or that index, with the pinned Bun when there is one; each Chromium
+ *   milestone `src/chromium-versions.json` lists; the oldest of them and Playwright's build for the
+ *   memory timing check; and the new majors.
  * @throws Error naming the command when mise cannot start, prints more than the output buffer holds,
  *   fails, or lists no release.
+ * @throws Error naming the release-candidate index when it cannot be fetched or read.
  * @throws Error naming `mise.lock` and the runtime when the lock pins no version of it.
  * @throws Error from the filesystem or the TOML parser when `mise.lock` cannot be read.
  * @throws Error naming `src/chromium-versions.json` when it is not a list of milestones, or from the
  *   filesystem when it cannot be read.
  */
-export function listVersions(root: string, run: RunCommand = spawnChild): Plan {
+export async function listVersions(
+  root: string,
+  run: RunCommand = spawnChild,
+  fetchJson: FetchJson = fetchUrl,
+): Promise<Plan> {
   const lock = parse(readFileSync(join(root, LOCKFILE), "utf8"));
   const node = pinnedVersion(lock, "node");
   const bun = pinnedVersion(lock, "bun");
   const nodeReleases = releasesOf("node", root, run);
   const bunReleases = releasesOf("bun", root, run);
+  const next = nextPrerelease(nodeReleases, await releaseCandidates(fetchJson));
 
-  const { oldest, newestMajor } = SUPPORTED_VERSIONS.node;
-  const next = nodeReleases.findLast(({ major, stable }) => !stable && major === newestMajor + 1);
   const chromium = testedMilestones(root);
   return {
     versions: [
-      testedVersion(oldest.join("."), SUPPORTED_VERSIONS.bun.oldest.join("."), false),
-      testedVersion(node, bun, false),
-      ...(next === undefined ? [] : [testedVersion(next.version, bun, true)]),
+      testedVersion(
+        SUPPORTED_VERSIONS.node.oldest.join("."),
+        SUPPORTED_VERSIONS.bun.oldest.join("."),
+      ),
+      testedVersion(node, bun),
+      ...(next === undefined ? [] : [testedVersion(next.version, bun, next)]),
     ],
     chromium,
     memoryTiming: memoryTimingBuilds(chromium),
@@ -220,7 +314,7 @@ function isTestedVersion(value: unknown): value is TestedVersion {
   return (
     isRecord(value) &&
     ["name", "node", "bun"].every((key) => typeof value[key] === "string") &&
-    typeof value["allowNewerMajor"] === "boolean"
+    ["allowNewerMajor", "releaseCandidate"].every((key) => typeof value[key] === "boolean")
   );
 }
 
@@ -418,7 +512,7 @@ export function reportResults(flags: ReportFlags): Report {
  * @throws TypeError from `parseArgs` on an unknown flag or a flag without its value.
  * @throws Error naming what is wrong with the command, its arguments or a missing flag.
  */
-function requestedWork([command, ...args]: readonly string[]): () => Plan | Report {
+function requestedWork([command, ...args]: readonly string[]): () => Promise<Plan> | Report {
   if (command === "report") {
     const flags = reportFlags(args);
     return () => reportResults(flags);
@@ -436,22 +530,31 @@ function requestedWork([command, ...args]: readonly string[]): () => Plan | Repo
  * @returns 0 once the line is printed, or 2 after printing the error, followed by the usage when the
  *   arguments are not valid.
  */
-export function runScript(
+export async function runScript(
   args: readonly string[],
-  output: Parameters<typeof runCommand>[2],
-): 0 | 2 {
-  return runCommand(
-    {
-      name: "supported-versions",
-      usage: USAGE,
-      parse: requestedWork,
-      work: (compute) => [JSON.stringify(compute())],
-    },
-    args,
-    output,
-  );
+  output: typeof CONSOLE_OUTPUT,
+): Promise<0 | 2> {
+  const fail = (error: unknown): 2 => {
+    output.error(`supported-versions: ${thrownMessage(error)}`);
+    return 2;
+  };
+
+  let compute: ReturnType<typeof requestedWork>;
+  try {
+    compute = requestedWork(args);
+  } catch (error) {
+    const status = fail(error);
+    output.error(USAGE);
+    return status;
+  }
+  try {
+    output.line(JSON.stringify(await compute()));
+    return 0;
+  } catch (error) {
+    return fail(error);
+  }
 }
 
 if (import.meta.main) {
-  process.exitCode = runScript(process.argv.slice(2), CONSOLE_OUTPUT);
+  process.exitCode = await runScript(process.argv.slice(2), CONSOLE_OUTPUT);
 }

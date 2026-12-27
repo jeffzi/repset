@@ -1,6 +1,14 @@
 import calibration
 import pytest
-from conftest import OK, NamedReportFile, failed_result, find_row, numbers, result_of
+from conftest import (
+    OK,
+    NamedReportFile,
+    failed_result,
+    find_row,
+    numbers,
+    on_chromium_entry,
+    result_of,
+)
 
 type Measurement = dict[str, object]
 type Result = dict[str, object]
@@ -67,6 +75,22 @@ def test_main_when_reports_hold_a_bodys_processes_does_print_its_figures_per_run
     )
 
 
+def test_main_when_two_entries_ran_one_runtime_does_print_a_row_for_each(
+    named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    results = [
+        on_chromium_entry(_ok("object-1", _timed(2.0, calls, 40.0, 10, 1000.0)), entry)
+        for entry, calls in (("chromium", 1000), ("chromium@150", 500))
+    ]
+    report = named_report_file("report.json", results)
+
+    calibration.main([str(report)])
+
+    out = capsys.readouterr().out
+    assert numbers(find_row(out, "chromium", "object-1"))[:2] == [1, 1000]
+    assert numbers(find_row(out, "chromium@150", "object-1"))[:2] == [1, 500]
+
+
 def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
     named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
 ):
@@ -80,8 +104,8 @@ def test_main_when_every_process_of_a_body_failed_does_print_its_row_as_na(
     assert numbers(find_row(capsys.readouterr().out, "node", "counter")) == [0, *["n/a"] * 6]
 
 
-def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2(
-    named_report_file: NamedReportFile,
+def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2_naming_it(
+    named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
 ):
     measurement = _timed(2.0, 1000, 40.0, 10, 1000.0)
     time = measurement["time"]
@@ -92,3 +116,4 @@ def test_main_when_a_report_holds_an_unreadable_sampling_field_does_exit_2(
     code = calibration.main([str(report)])
 
     assert code == 2
+    assert "timingMs" in capsys.readouterr().err

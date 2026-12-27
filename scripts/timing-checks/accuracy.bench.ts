@@ -131,7 +131,7 @@ function pageSpans(
  */
 function printMedian(spans: Float64Array, calls: number, state: State): void {
   globalThis.benchSink = positionSum(state);
-  const { median } = summarize(spans, spans.length, calls);
+  const { median } = summarize(spans, calls);
   process.stdout.write(`${JSON.stringify({ median })}\n`);
 }
 

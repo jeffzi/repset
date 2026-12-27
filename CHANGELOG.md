@@ -10,11 +10,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Support CSS module imports in benchmark files that run in Chromium.
+- Add the `--raw-samples` flag and the `rawSamples` config option, which put every sample behind the
+  statistics in the JSON report's `rawSamples` lists.
 
 ### Changed
 
 - Warm up `setupPerCall` cases on every runtime, and other cases on Node, for longer before timing
   them.
+- **Breaking:** Read a `--node-import` value that is absolute or starts with `./` or `../` as a file
+  path, so that a path holding `#`, `?` or `%` loads. A percent-encoded relative path, or one with a
+  query, no longer loads: pass a `file:` URL instead.
+
+### Fixed
+
+- Report an error thrown with no message by its name, and an error event that carries no error value
+  in Chromium by its message, instead of giving no reason.
+- Keep the phase and message of a case or a file that failed when an uncaught error follows on Node
+  or Bun, instead of reporting that its process wrote no result.
+- Run a benchmark file that replaces `setTimeout`, instead of waiting for its timeout or reporting
+  no result.
+- Exit 2 with an error that names the config file, instead of exiting 13, when Node has nothing left
+  to run and the file's top-level `await` has not settled.
+- Report the error a benchmark file throws after it caught a failed `import()` in Chromium, and name
+  the file and the reason when a JSON import fails there.
+- Keep only the current state of a `setupPerCall` case in memory while Node times it at one call per
+  sample, and leave the state built before timing out of `time.gc`.
+- When Chromium hangs at launch, stop within seconds on Ctrl-C, and end the browser when the launch
+  times out instead of leaving it running beside the next case.
+- Exit 2 with an error that says to run repset on Node when it runs Chromium cases under Bun.
+- Fail a case in phase `child`, instead of blaming its `fn` or `setup`, when `minTime` or
+  `minSampleCount` asks for more samples than a process can hold.
 
 ## [0.5.0] - 2026-12-23
 

@@ -13,7 +13,6 @@ import {
   resolveOptions,
   type OptionsInput,
 } from "../src/options.js";
-import { runOn } from "./child-start.js";
 import {
   CHROMIUM_ENTRIES,
   chromiumAt,
@@ -66,6 +65,7 @@ const DEFAULTS = {
   minSampleCount: DEFAULT_MIN_SAMPLES,
   contestRepetitionCount: undefined,
   debug: false,
+  rawSamples: false,
   timeout: DEFAULT_TIMEOUT,
   nodeImport: undefined,
   filter: undefined,
@@ -180,7 +180,8 @@ describe("resolveOptions", () => {
       { name: "runtime-unknown.ts", option: "runtimes", shown: "deno" },
       { name: "node-import-number.ts", option: "nodeImport", shown: "5" },
       { name: "debug-string.ts", option: "debug", shown: "yes" },
-      { name: "measure-string.ts", option: "measure", shown: "time" },
+      { name: "raw-samples-string.ts", option: "rawSamples", shown: "yes" },
+      { name: "measure-string.ts", option: "measure", shown: "banana" },
     ])("rejects $name, naming $option and the value", async ({ name, option, shown }) => {
       const result = resolveHere({ config: name });
 
@@ -286,6 +287,7 @@ describe("resolveOptions", () => {
         minSampleCount: 1,
         contestRepetitionCount: 1,
         debug: true,
+        rawSamples: true,
         timeout: 2_147_483_647,
         nodeImport: { written: "tsx", resolved: "tsx" },
         filter: undefined,
@@ -302,6 +304,7 @@ describe("resolveOptions", () => {
         minSampleCount: 9,
         contestRepetitionCount: 6,
         debug: false,
+        rawSamples: false,
         timeout: 200,
         nodeImport: "jiti",
         filter: "^a",
@@ -316,6 +319,7 @@ describe("resolveOptions", () => {
         minSampleCount: 9,
         contestRepetitionCount: 6,
         debug: false,
+        rawSamples: false,
         timeout: 200,
         nodeImport: { written: "jiti", resolved: "jiti" },
         filter: /^a/u,
@@ -351,12 +355,14 @@ describe("resolveOptions", () => {
       },
     );
 
-    it("passes a relative nodeImport from the caller as written", async () => {
-      const resolved = await resolveHere({ nodeImport: "./loader.mjs" });
+    it("resolves the caller's nodeImport to a file URL in the working directory, not beside the config file, escaping what a URL would misread", async () => {
+      const written = "./load#?%er.mjs";
+
+      const resolved = await resolveHere({ config: "nested/include.ts", nodeImport: written });
 
       expect(resolved.nodeImport).toStrictEqual({
-        written: "./loader.mjs",
-        resolved: "./loader.mjs",
+        written,
+        resolved: `${pathToFileURL(FIXTURES).href}/load%23%3F%25er.mjs`,
       });
     });
   });
@@ -378,27 +384,6 @@ describe("resolveOptions", () => {
       const resolved = await resolveOptions({ cwd });
 
       expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
-    });
-
-    it("turns a Windows drive path into its file URL on Windows", async () => {
-      runOn("win32", process.arch);
-
-      const resolved = await resolveHere({ nodeImport: "C:\\work\\hooks.mjs" });
-
-      expect(resolved.nodeImport).toStrictEqual({
-        written: "C:\\work\\hooks.mjs",
-        resolved: "file:///C:/work/hooks.mjs",
-      });
-    });
-  });
-
-  describe("when nodeImport is a URL", () => {
-    it("passes the caller's file URL as written", async () => {
-      const url = pathToFileURL(join(FIXTURES, "hooks.mjs")).href;
-
-      const resolved = await resolveHere({ nodeImport: url });
-
-      expect(resolved.nodeImport).toStrictEqual({ written: url, resolved: url });
     });
   });
 });

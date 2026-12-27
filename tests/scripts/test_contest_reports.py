@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 import reports
+from conftest import on_chromium_entry
 from reports import Cell, Pair, Process, Repetition
 
 if TYPE_CHECKING:
@@ -165,7 +166,6 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
                 "time": {"stats": {"median": 9.0}},
                 "memory": None,
             },
-            {"repetition": 2, "orderInRepetition": 3, "time": None, "memory": None},
         ],
     }
     path = report_file(
@@ -188,6 +188,20 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
             Repetition(0, 2): Process(13.0),
         },
     }
+
+
+def test_load_when_a_measurement_has_no_time_does_leave_it_out(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    result = contender_result("apple", "a", [(1, 1, 10.0)])
+    timed = result["measurements"]
+    assert isinstance(timed, list)
+    untimed = {"repetition": 2, "orderInRepetition": 1, "time": None}
+    path = report_file([{**result, "measurements": [*timed, untimed]}])
+
+    cells = reports.load([path])
+
+    assert cells == {Cell("apple", "node", "a"): {Repetition(0, 1): Process(10.0)}}
 
 
 def test_load_when_report_was_interrupted_does_raise_naming_the_path(
@@ -289,12 +303,24 @@ def test_load_when_two_reports_share_a_repetition_number_does_keep_their_repetit
     }
 
 
-# ---------------------------------------------------------------------------
-# load_sampling
-# ---------------------------------------------------------------------------
+def test_load_when_two_entries_ran_one_runtime_does_keep_their_processes_apart(
+    contender_result: ContenderResult, report_file: ReportFile
+):
+    results = [
+        on_chromium_entry(contender_result("apple", "a", [(1, 1, median)]), entry)
+        for entry, median in (("chromium", 10.0), ("chromium@150", 20.0))
+    ]
+    path = report_file(results)
+
+    loaded = reports.load([path])
+
+    assert loaded == {
+        Cell("apple", "chromium", "a"): {Repetition(0, 1): Process(10.0)},
+        Cell("apple", "chromium@150", "a"): {Repetition(0, 1): Process(20.0)},
+    }
 
 
-def test_load_sampling_when_timer_resolution_is_zero_does_raise_naming_the_path(
+def test_load_when_timer_resolution_is_zero_does_raise_naming_the_path(
     contender_result: ContenderResult, report_file: ReportFile
 ):
     result = {
@@ -311,10 +337,9 @@ def test_load_sampling_when_timer_resolution_is_zero_does_raise_naming_the_path(
         ],
     }
     path = report_file([result])
-    cells = reports.load([path])
 
     with pytest.raises(reports.ReportError) as error_info:
-        reports.load_sampling([path], cells)
+        reports.load([path])
 
     assert str(path) in str(error_info.value)
 
@@ -349,6 +374,19 @@ def test_build_tables_when_a_table_is_named_does_print_it_alone(
     assert capsys.readouterr().out == "kiwi\n"
 
 
+def test_run_when_the_tables_raise_a_report_error_does_print_it_and_return_2(
+    capsys: pytest.CaptureFixture[str],
+):
+    def refuse(_options: argparse.Namespace) -> list[str]:
+        msg = "banana.json is not a report"
+        raise reports.ReportError(msg)
+
+    code = reports.run(argparse.ArgumentParser(), refuse, [])
+
+    assert code == 2
+    assert "banana.json is not a report" in capsys.readouterr().err
+
+
 # ---------------------------------------------------------------------------
 # require_pairs
 # ---------------------------------------------------------------------------
@@ -365,7 +403,7 @@ def test_require_pairs_when_one_contender_missed_a_repetition_does_pair_only_sha
 
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
-    assert paired == {("apple", "node"): [Pair(Process(12.0), Process(13.0))]}
+    assert paired == {"node": {"apple": [Pair(Process(12.0), Process(13.0))]}}
 
 
 def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_name_order():
@@ -376,7 +414,7 @@ def test_require_pairs_when_contenders_are_not_named_a_and_b_does_pair_them_in_n
 
     paired = reports.require_pairs(cells, [Path("kiwi.json")])
 
-    assert paired == {("apple", "node"): [Pair(Process(10.0), Process(11.0))]}
+    assert paired == {"node": {"apple": [Pair(Process(10.0), Process(11.0))]}}
 
 
 # ---------------------------------------------------------------------------

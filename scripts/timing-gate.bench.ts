@@ -1,17 +1,17 @@
 // The timing gate's bench file: the bodies whose timings the gate compares between two revisions.
 //
 // `each` and `inlined` register once per count mode, `inlined8` on the calibrated count alone. Each
-// case id ends with its count mode, which `run.ts` filters on, so each count mode's run picks its
-// own cases and every scenario lands as its own metric. `run.ts` times `inlined8` on Node and in
-// Chromium only: on Bun, repset's optimized-away check cannot tell it from the empty body.
+// case id ends with its count mode, which `timing-gate-run.ts` filters on, so each count mode's run
+// picks its own cases and every scenario lands as its own metric. It times `inlined8` on Node and
+// in Chromium only: on Bun, repset's optimized-away check cannot tell it from the empty body.
 //
-// `run.ts` copies this file and `timing-checks/accuracy-bodies.ts` into the revision it measures,
-// so they must import nothing else: `bench` comes from `repset` by name, which resolves to that
-// revision's own build. The calibrated cases also run in a Chromium page, which loads a module only
-// by its real name, so the bodies are imported as `.ts`, never under a `.js` name.
+// `timing-gate-run.ts` copies this file and `timing-checks/accuracy-bodies.ts` into the revision it
+// measures, so they must import nothing else: `bench` comes from `repset` by name, which resolves
+// to that revision's own build. The calibrated cases also run in a Chromium page, which loads a
+// module only by its real name, so the bodies are imported as `.ts`, never under a `.js` name.
 import { bench } from "repset";
 
-import { BODIES, buildState, COUNT_MODES, type State } from "../timing-checks/accuracy-bodies.ts";
+import { BODIES, buildState, COUNT_MODES, type State } from "./timing-checks/accuracy-bodies.ts";
 
 /** How many points `inlined8` moves per call. */
 const SHORT_SIZE = 8;

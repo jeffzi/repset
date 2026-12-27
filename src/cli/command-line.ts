@@ -1,6 +1,6 @@
 /** The `repset` command line: its flags, its help, and what it asks the command for. */
 import { createHelpConfig } from "@jeffzi/epaulettes";
-import { Option, Command as Parser } from "commander";
+import { CommanderError, Option, Command as Parser } from "commander";
 
 import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../measure/measure.js";
 import { RUNTIMES, type RuntimeEntry } from "../measure/runtime.js";
@@ -15,9 +15,10 @@ import {
   NEWEST_CHROMIUM,
   OLDEST_CHROMIUM,
   type OptionsInput,
+  RUNTIME_ENTRIES,
   runtimeEntry,
 } from "../options.js";
-import { describe, isCount, quotedList } from "../utils.js";
+import { describe, isCount, isInstance, quotedList } from "../utils.js";
 import type { Colors, Output } from "./command.js";
 import { paint } from "./terminal-text.js";
 
@@ -85,6 +86,7 @@ const OPTIONS: readonly (readonly [flags: string, help: string, conflicts?: read
     ],
     ["--config <file>", `Use this config file instead of looking for ${CONFIG_NAMES.join(", ")}`],
     ["--no-color", "Turn off color, even on a terminal"],
+    ["--raw-samples", "Put every sample in the JSON report"],
     ["-d, --debug", "Show debugging output"],
   ];
 
@@ -169,31 +171,6 @@ function fixedCallsPerSample(text: string | undefined): number | undefined {
 }
 
 /**
- * Reads the names of a comma-separated flag list.
- *
- * @param flag - The flag's name, without the leading dashes, which the error names.
- * @param accepted - Every name the flag accepts.
- * @param text - The comma-separated list, or `undefined` when the flag is absent.
- * @returns The names in the order given, or `undefined` when the flag is absent.
- * @throws {@link ConfigError} When an entry of the list is not a name the flag accepts.
- */
-function nameList<T extends string>(
-  flag: string,
-  accepted: readonly T[],
-  text: string | undefined,
-): T[] | undefined {
-  if (text === undefined) return undefined;
-  const entries = text.split(",");
-  const names = entries.flatMap((entry) => accepted.filter((name) => name === entry));
-  if (names.length !== entries.length) {
-    throw new ConfigError(
-      `--${flag} must list ${quotedList(accepted, "and")}, got ${describe(text)}`,
-    );
-  }
-  return names;
-}
-
-/**
  * Reads the runtime entries of `--runtime`.
  *
  * @param text - The comma-separated list, or `undefined` when the flag is absent.
@@ -207,9 +184,7 @@ function runtimeList(text: string | undefined): RuntimeEntry[] | undefined {
   return text.split(",").map((entry) => {
     const checked = runtimeEntry("--runtime", entry);
     if (checked === undefined) {
-      throw new ConfigError(
-        `--runtime must list ${quotedList(RUNTIMES, "and")} or "chromium@<milestone>", got ${describe(text)}`,
-      );
+      throw new ConfigError(`--runtime must list ${RUNTIME_ENTRIES}, got ${describe(text)}`);
     }
     return checked;
   });
@@ -258,37 +233,21 @@ export function commandLine(version: string, stdout: Output, colors: Colors): Pa
 }
 
 /**
- * Whether the command line asks for no color, read as the parser reads it: `--no-color` before a
- * `--` terminator, and not as the value a value flag takes, alone or at the end of a group of short
- * flags such as `-do`. It is read before the command line is checked, so a usage error honors it
- * too.
+ * Whether the command line asks for no color. It is read before the command line is checked, so a
+ * usage error honors it too.
  *
  * @param args - The command's arguments.
- * @returns Whether `--no-color` is given.
+ * @returns Whether `--no-color` is given before a `--` terminator, `--version`, or a flag missing
+ *   its value, each of which ends the parse.
  */
 export function noColorGiven(args: readonly string[]): boolean {
-  const options = commandLine("", { write: () => true }, { stdout: false, stderr: false }).options;
-  const flagsOf = (required: boolean): ReadonlySet<string> =>
-    new Set(
-      options
-        .filter((option) => option.required === required)
-        .flatMap(({ short, long }) => [short, long])
-        .filter((flag): flag is string => flag !== undefined),
-    );
-  const takesValue = flagsOf(true);
-  const takesNone = flagsOf(false);
-  const remaining = args[Symbol.iterator]();
-  for (const arg of remaining) {
-    let read = arg;
-    // The parser takes the flags of a group that need no value off its front one at a time, then
-    // reads what is left as an argument of its own: `-do` ends as `-o`, while `-od` gives `-o` the
-    // value `d`.
-    while (/^-[^-]./u.test(read) && takesNone.has(read.slice(0, 2))) read = `-${read.slice(2)}`;
-    if (read === "--") return false;
-    if (read === "--no-color") return true;
-    if (takesValue.has(read)) remaining.next();
+  const parser = commandLine("", { write: () => true }, { stdout: false, stderr: false });
+  try {
+    parser.parseOptions([...args]);
+  } catch (error) {
+    if (!isInstance(error, CommanderError) && !isInstance(error, ConfigError)) throw error;
   }
-  return false;
+  return parser.opts()["color"] === false;
 }
 
 /**
@@ -314,21 +273,30 @@ export function parseCommand(args: readonly string[], parser: Parser): Command {
   let mode: Command["mode"] = "run";
   if (values["list"] === true) mode = "list";
   if (values["once"] === true) mode = "once";
+  const input = {
+    files: parser.args.length > 0 ? parser.args : undefined,
+    filter: text("filter"),
+    runtimes: runtimeList(text("runtime")),
+    minTime: decimal("min-time", text("minTime")),
+    minSampleCount: decimal("min-sample-count", text("minSampleCount")),
+    contestRepetitionCount: decimal("contest-repetition-count", text("contestRepetitionCount")),
+    debug: values["debug"] === true ? true : undefined,
+    rawSamples: values["rawSamples"] === true ? true : undefined,
+    timeout: decimal("timeout", text("timeout")),
+    nodeImport: text("nodeImport"),
+    config: text("config"),
+  };
+  const listed = text("measure");
+  const entries = listed?.split(",");
+  const measure = entries?.flatMap((entry) => MEASURES.filter((name) => name === entry));
+  if (measure?.length !== entries?.length) {
+    throw new ConfigError(
+      `--measure must list ${quotedList(MEASURES, "and")}, got ${describe(listed)}`,
+    );
+  }
   return {
     mode,
-    input: {
-      files: parser.args.length > 0 ? parser.args : undefined,
-      filter: text("filter"),
-      runtimes: runtimeList(text("runtime")),
-      minTime: decimal("min-time", text("minTime")),
-      minSampleCount: decimal("min-sample-count", text("minSampleCount")),
-      contestRepetitionCount: decimal("contest-repetition-count", text("contestRepetitionCount")),
-      debug: values["debug"] === true ? true : undefined,
-      timeout: decimal("timeout", text("timeout")),
-      nodeImport: text("nodeImport"),
-      config: text("config"),
-      measure: nameList("measure", MEASURES, text("measure")),
-    },
+    input: { ...input, measure },
     output: text("output"),
     callsPerSample: fixedCallsPerSample(process.env[CALLS_PER_SAMPLE]),
   };

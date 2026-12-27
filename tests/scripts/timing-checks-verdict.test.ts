@@ -96,6 +96,22 @@ describe("judgeScenario", () => {
     },
   );
 
+  describe("when both rounds' pairs differ the same way but the medians' gaps do not", () => {
+    it("fails", async () => {
+      // Ten pairs read 100 ns higher; the two middle ones read 10 ns lower and carry the medians.
+      const baseline = [100, 110, 120, 130, 140, 1000, 1000, 2000, 2010, 2020, 2030, 2040];
+      const lowerMedian: Pairs = {
+        baseline,
+        repset: baseline.map((value) => (value === 1000 ? 990 : value + 100)),
+        perCallResolutions: baseline.map(() => 4),
+      };
+
+      const verdict = await judgeScenario(REPSET_HIGHER, async () => lowerMedian);
+
+      expect(verdict.passed).toBe(false);
+    });
+  });
+
   describe("when a significant first round is not confirmed", () => {
     it.each([
       {

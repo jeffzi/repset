@@ -1,6 +1,6 @@
 /**
- * What the probes that take one reading per fresh process share: reading `--runtime`, `--rounds`
- * and `--measure`, ordering a round's variants, looking each runtime up once, starting a child on a
+ * What the probes that take one reading per fresh process share: reading `--runtime` and
+ * `--rounds`, ordering a round's variants, looking each runtime up once, starting a child on a
  * runtime with repset's child flags, reading what a child wrote to its reading file, and keeping
  * one JSON line per process in `<name>.jsonl` files, each accepted round marked by its
  * `round-NN.json`, then reading those lines back. A line whose round keeps no marker moves to
@@ -24,11 +24,11 @@ import {
   type RuntimeEntry,
 } from "../../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../../src/options.js";
-import { property, quotedList } from "../../../src/utils.js";
+import { property } from "../../../src/utils.js";
 import { howRunEnded, type RunEnd, spawnedChild } from "../../command-run.js";
 import { TS_LOADER } from "../../timing-checks/repset-run.js";
 import { REJECTED_DIR } from "../contests/accepted-runs.js";
-import { countOption, distinctOption, processRuntimeOption } from "../contests/command.js";
+import { choiceOption, countOption, distinctOption } from "../contests/command.js";
 import { roundName, roundsIn } from "../contests/round-series.js";
 
 /** An accepted round's marker file: its round. */
@@ -71,27 +71,9 @@ export function inRoundOrder<Item>(items: readonly Item[], round: number): reado
  * @throws Error naming `--runtime` when it names a runtime twice or one not known.
  */
 export function runtimesOf(text: string = PROCESS_RUNTIMES.join(",")): ProcessRuntime[] {
-  return distinctOption("--runtime", text, (name) => processRuntimeOption("--runtime", name));
-}
-
-/**
- * Reads the measure `--measure` names.
- *
- * @param text - The value of `--measure`, `undefined` when absent.
- * @param isMeasure - Whether a name is one of the script's measures.
- * @param names - The script's measures, as the error lists them.
- * @returns The measure.
- * @throws Error naming `--measure` and every name in `names` when `text` is not one of them.
- */
-export function measureNamed<Name extends string>(
-  text: string | undefined,
-  isMeasure: (name: string) => name is Name,
-  names: readonly string[],
-): Name {
-  if (text === undefined || !isMeasure(text)) {
-    throw new Error(`--measure needs ${quotedList(names, "or")}, got ${text ?? "none"}`);
-  }
-  return text;
+  return distinctOption("--runtime", text, (name) =>
+    choiceOption("--runtime", name, PROCESS_RUNTIMES),
+  );
 }
 
 /**

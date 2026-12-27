@@ -7,9 +7,9 @@ of one run with `--measure time,memory` or `--measure memory`; the report's `opt
 which. A contest reads each contender's memory in its first repetition only, so a report gives one
 reading per contender: its result's `memory.median`. `--table <name>` prints one table alone:
 
-- **time-memory**: from the reports of `--measure time,memory` runs, per runtime, body and
-  contender: the runs that read its memory (`runs`), the lowest, median and highest bytes per call,
-  the number of distinct readings, and the highest over the lowest.
+- **time-memory**: from the reports of `--measure time,memory` runs, per runtime entry (such as
+  `chromium@150`), body and contender: the runs that read its memory (`runs`), the lowest, median
+  and highest bytes per call, the number of distinct readings, and the highest over the lowest.
 - **memory**: the same, from the reports of `--measure memory` runs.
 
 A contender with no reading, because its runtime has no heap reading (Bun), its case failed, or no
@@ -103,7 +103,7 @@ def load_readings(paths: Sequence[Path]) -> dict[str, Readings]:
             for result in document["results"]:
                 if result["contender"] is None:
                     continue
-                cell = Cell(result["name"], result["runtime"]["name"], result["contender"])
+                cell = Cell(result["name"], reports.runtime_entry(result), result["contender"])
                 kept = cells.setdefault(cell, [])
                 reading = _reading(result)
                 if reading is not None:

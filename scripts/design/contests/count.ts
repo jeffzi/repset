@@ -25,9 +25,10 @@
  * `--out` that holds any file is refused.
  *
  * The header, kept as `header.txt` in `--out` and printed before the tables, names each start's
- * time, commit with its tree and build marks, and arguments, the machine, the runtime versions, how
- * rounds are judged, and, for each try of a round, how its quiet wait ended and its start and end
- * one-minute load. No line of it or of a table is longer than 100 characters.
+ * time, commit with its tree and build marks, and arguments as JSON, all on one line however long,
+ * the machine, the runtime versions, how rounds are judged, and, for each try of a round, how its
+ * quiet wait ended and its start and end one-minute load. No line of a table is longer than 100
+ * characters; a line of the header can be.
  *
  * The tables, in order:
  *
@@ -43,6 +44,9 @@
  * - `rejected`: each try rejected for its end load, and each round lost, with each try's start and
  *   end load; printed only when a round was rejected.
  *
+ * An interval over too few rounds for its level prints `n/a`, as do the half-width and the rounds
+ * that rest on it. So does the spread of a single round.
+ *
  * `--table` prints one of them alone, without the header. `--out` keeps each process's report as
  * `round-NN-count-C.json`; `--from` prints the same header and tables from such a directory
  * without measuring.
@@ -54,11 +58,10 @@
  */
 import { join } from "node:path";
 
-import type { ProcessRuntime } from "../../../src/measure/runtime.js";
-import { quotedList } from "../../../src/utils.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../../src/measure/runtime.js";
 import { type RunEnd, spawnedChild } from "../../command-run.js";
 import { repsetArgs, repsetEnv, repsetReading } from "../../timing-checks/repset-run.js";
-import { CONSOLE_OUTPUT, countOption, distinctOption, processRuntimeOption } from "./command.js";
+import { choiceOption, CONSOLE_OUTPUT, countOption, distinctOption } from "./command.js";
 import {
   type KeptComparison,
   type Reading,
@@ -89,8 +92,6 @@ const BENCH_FILE = join("scripts", "design", "contests", "count.bench.ts");
 
 /** The cases of `count.bench.ts`, the first the default. */
 const CASES = ["setup-per-call", "shared-state-50ns", "shared-state-1us"] as const;
-
-const CASE_NAMES: ReadonlySet<string> = new Set(CASES);
 
 /**
  * A kept report's file name (see `valueReportFile`): its round, then its count; `.json.gz` once the
@@ -148,11 +149,8 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
   const countsText = valueOf("counts") ?? "2,4";
   const counts = distinctOption("--counts", countsText, (text) => countOption("--counts", text));
   if (counts.length < 2) throw new Error(`--counts needs two or more counts, got ${countsText}`);
-  const runtime = processRuntimeOption("--runtime", valueOf("runtime") ?? "node");
-  const caseName = valueOf("case") ?? CASES[0];
-  if (!CASE_NAMES.has(caseName)) {
-    throw new Error(`--case needs ${quotedList(CASES, "or")}, got ${caseName}`);
-  }
+  const runtime = choiceOption("--runtime", valueOf("runtime") ?? "node", PROCESS_RUNTIMES);
+  const caseName = choiceOption("--case", valueOf("case") ?? CASES[0], CASES);
   return { counts: counts.toSorted((left, right) => left - right), runtime, caseName };
 }
 

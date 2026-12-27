@@ -10,6 +10,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
@@ -20,14 +21,9 @@ import type { ChildError, ChildRequest } from "../child-protocol.js";
 import { checkResult, howItEnded, isFailed, noResult } from "../child-result.js";
 import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "../children.js";
 import CHROMIUM_VERSIONS from "../chromium-versions.json" with { type: "json" };
-import {
-  functionBytes,
-  isPageProfilerAction,
-  PAGE_PROFILER,
-  RETAINED_SAMPLING,
-  SAMPLING,
-} from "../heap-profile.js";
+import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "../heap-profile.js";
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
+import { entryMilestone, type RuntimeEntry } from "../measure/runtime.js";
 import { ConfigError, MAX_TIMEOUT } from "../options.js";
 import { OutputTail } from "../output-tail.js";
 import { packageVersion } from "../run.js";
@@ -65,8 +61,14 @@ const DOWNLOAD_PLATFORMS: Readonly<Record<BrowserPlatform, string>> = {
 /** Playwright's launch error for a build that is not installed, naming the path it looked at. */
 const MISSING_BUILD = /Executable doesn't exist at (.+)$/mu;
 
+/** The line of Playwright's launch error naming the process it started; an error without one started none. */
+const LAUNCHED_PROCESS = /<launched> pid=(\d+)/u;
+
 /** A position in a module the page server sent, as a stack names it: the URL, line and column. */
-const SERVED_POSITION = /(https?:\/\/[^\s()]+):(\d+):(\d+)/gu;
+const SERVED_POSITION = /(https?:\/\/\S+):(\d+):(\d+)/gu;
+
+/** The start of Chromium's message for an import that failed because a module could not be fetched. */
+const FAILED_IMPORT = "Failed to fetch dynamically imported module";
 
 type Bounded<T> =
   | { readonly kind: "done"; readonly value: T }
@@ -80,29 +82,33 @@ type Bounded<T> =
 
 /**
  * Finds a Chromium build by launching it once: the build Playwright launches, or the build repset
- * lists for `milestone`, installed under `.cache/puppeteer` in the home directory.
+ * lists for the milestone `entry` names, installed under `.cache/puppeteer` in the home directory.
  *
- * @param milestone - The milestone whose listed build to find, or `undefined` for Playwright's.
+ * @param entry - The Chromium entry to find: `chromium` for Playwright's build, or
+ *   `chromium@<milestone>`.
  * @param options - How long the launch may take, and the stop signal that ends it.
  * @returns The build, as {@link startPage} takes it, and the version the browser reports, or
  *   `undefined` when the stop signal fired first.
  * @throws {@link ConfigError} When the milestone has no build for this system, naming the oldest
  *   milestone that has one, when the build is not installed, naming the command that installs it,
  *   when it does not start, with Playwright's reason, or when the launch runs past `timeout`.
- * @throws Error When repset lists no build for `milestone`, or when the installed package whose
- *   install command a missing build names has no readable version.
+ * @throws Error When repset lists no build for the milestone, when the installed package whose
+ *   install command a missing build names has no readable version, or when the browser cannot be
+ *   closed.
  */
 export async function findChromium(
-  milestone: number | undefined,
+  entry: RuntimeEntry,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined> {
   if (options.signal?.aborted === true) return undefined;
+  const milestone = entryMilestone(entry);
   const executable = milestone === undefined ? BUILD : await milestoneBuild(milestone);
   const launching = launch(executable, options.timeout);
   const ended = await bounded(launching, options);
-  await closeLate(launching);
-  if (ended.kind === "done")
-    return { runtime: "chromium", executable, version: ended.value.version() };
+  await closeAfter(ended, launching);
+  if (ended.kind === "done") {
+    return { entry, runtime: "chromium", executable, version: ended.value.version() };
+  }
   if (ended.kind === "stopped") return undefined;
   if (ended.kind === "timeout") {
     throw new ConfigError(`Chromium did not start within its ${String(ended.timeout)} ms timeout`);
@@ -139,7 +145,7 @@ async function milestoneBuild(milestone: number): Promise<string> {
   if (existsSync(executable)) return executable;
   const version = await installedVersion("@puppeteer/browsers");
   throw new ConfigError(
-    `the build of Chromium ${milestone} is not installed at ${executable}: install it with npx @puppeteer/browsers@${version} install chrome-headless-shell@${listed.build} --path ${directory}`,
+    `the build of Chromium ${milestone} is not installed at ${executable}: install it with npx @puppeteer/browsers@${version} install chrome-headless-shell@${listed.build} --path "${directory}"`,
   );
 }
 
@@ -173,9 +179,9 @@ function noBuildText(milestone: number, download: string | undefined): string {
  * @returns The page's result or its own failure, a failure in phase `child` when the page gave no
  *   result that answers `request`, the browser could not start or died, or the request ran past
  *   `timeout`, or a stop when `signal` fired. Each carries the last bytes the page logged and of the
- *   errors nothing caught in it. A failure in `load` carries the page server's reasons when it
- *   could not send a module, and every stack names source files by their `file:` URL.
- * @throws Error When the page server cannot start.
+ *   errors nothing caught in it. An import that failed in `load` carries the page server's reasons
+ *   when it could not send a module, and every stack names source files by their `file:` URL.
+ * @throws Error When the page server cannot start, or the browser cannot be closed.
  */
 export async function startPage<R extends ChildRequest>(
   executable: string,
@@ -190,10 +196,9 @@ export async function startPage<R extends ChildRequest>(
   try {
     const ended = await bounded(answered({ launching, server, entry, request, tail }), options);
     // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
-    await closeLate(launching);
+    await closeAfter(ended, launching);
     return pageOutcome(ended, request, server, tail.text());
   } finally {
-    await closeLate(launching);
     await server.close();
   }
 }
@@ -204,12 +209,6 @@ export async function startPage<R extends ChildRequest>(
  * launch afterwards.
  */
 const LAUNCH_GRACE_MS = 1000;
-
-/**
- * When each launched browser is gone: Playwright says so once it removed the browser's profile
- * directory, which it also does, in the background, for a browser that died.
- */
-const disconnections = new WeakMap<Browser, Promise<void>>();
 
 /**
  * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds,
@@ -223,28 +222,105 @@ const disconnections = new WeakMap<Browser, Promise<void>>();
  */
 async function launch(executable: string, timeout: number): Promise<Browser> {
   const playwright: { chromium: BrowserType } = await import("playwright-core");
-  const browser = await playwright.chromium.launch({
+  return playwright.chromium.launch({
     ...LAUNCH,
     ...(executable === BUILD ? {} : { executablePath: executable }),
     timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
   });
-  disconnections.set(
-    browser,
-    new Promise((resolve) => {
-      browser.once("disconnected", () => {
-        resolve();
-      });
-    }),
-  );
-  return browser;
 }
 
-/** Closes the browser a launch started, once it settled, and waits until it is gone; a launch that failed left none. */
+/**
+ * How long a stopped call waits for its browser to close, a launch still in flight included. A normal
+ * launch and close take about 0.1 s on an idle laptop, so this leaves a loaded machine 50 times that
+ * to have the browser gone when the call returns. It is not set higher because a person who
+ * presses Ctrl-C while a launch hangs waits all of it.
+ */
+const STOP_GRACE_MS = 5000;
+
+/**
+ * Closes the browser a launch started, once the wait on it ended. After a stop it returns within
+ * {@link STOP_GRACE_MS}: a launch still hanging then is closed in the background if it settles, and
+ * Playwright kills its process when this one exits.
+ *
+ * @param ended - How the wait on the browser ended.
+ * @param launching - The launch.
+ * @throws Error When the browser cannot be closed.
+ */
+async function closeAfter(ended: Bounded<unknown>, launching: Promise<Browser>): Promise<void> {
+  const closing = closeLate(launching);
+  if (ended.kind !== "stopped") {
+    await closing;
+    return;
+  }
+  const closed = await bounded(closing, { timeout: STOP_GRACE_MS });
+  if (closed.kind === "failed") throw closed.error;
+}
+
+/**
+ * Closes the browser a launch started, once the launch settled, and waits until it is gone. A launch
+ * that failed can leave its process running, which is killed and waited on for up to
+ * {@link KILL_WAIT_MS}.
+ *
+ * @param launching - The launch.
+ * @throws Error When the browser cannot be closed.
+ */
 async function closeLate(launching: Promise<Browser>): Promise<void> {
-  const browser = await launching.catch(() => undefined);
-  if (browser === undefined) return;
+  let browser: Browser;
+  try {
+    browser = await launching;
+  } catch (error) {
+    await killLaunched(error);
+    return;
+  }
+  if (!browser.isConnected()) return;
+  // Playwright says a browser disconnected once it removed its profile directory, which it also
+  // does, in the background, for a browser that died.
+  const gone = Promise.withResolvers<undefined>();
+  browser.once("disconnected", () => {
+    gone.resolve(undefined);
+  });
   await browser.close();
-  await disconnections.get(browser);
+  await gone.promise;
+}
+
+/** How long to wait for a killed browser to be gone, so one the system cannot end does not hang the call. */
+const KILL_WAIT_MS = 5000;
+
+const KILL_POLL_MS = 5;
+
+/**
+ * Kills the process a failed launch started, if any, and waits up to {@link KILL_WAIT_MS} until it is
+ * gone. Playwright reports the failure at once but gives a hung process 30 s to close by itself.
+ *
+ * @param error - What the launch threw.
+ */
+async function killLaunched(error: unknown): Promise<void> {
+  const launched = LAUNCHED_PROCESS.exec(thrownMessage(error));
+  if (launched === null) return;
+  const pid = Number(launched[1]);
+  // Playwright starts the browser as the leader of its own process group, which holds its helpers.
+  // Windows has no process groups.
+  signalled(process.platform === "win32" ? pid : -pid, "SIGKILL");
+  // The process, not its group: macOS refuses to signal a group whose processes have all exited but
+  // are not reaped yet, which would read as gone too early.
+  const deadline = performance.now() + KILL_WAIT_MS;
+  while (signalled(pid, 0) && performance.now() < deadline) await delay(KILL_POLL_MS);
+}
+
+/**
+ * Sends `signal` to a browser this process started.
+ *
+ * @param target - The browser's process id, or its negative for the whole process group.
+ * @param signal - The signal, or 0 to only look whether the target exists.
+ * @returns Whether the target took it; `false` when it has already exited.
+ */
+function signalled(target: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    return process.kill(target, signal);
+  } catch {
+    // The browser runs as this user, so a refusal only ever means there is no process left to signal.
+    return false;
+  }
 }
 
 interface PageRun {
@@ -308,18 +384,20 @@ async function exposeProfiler(page: Page): Promise<void> {
  *   when its profile holds no tree of nodes naming their function.
  */
 async function profilerStep(session: CDPSession, action: unknown): Promise<number | null> {
-  if (!isPageProfilerAction(action)) {
-    throw new Error(`the heap profiler takes no action ${describe(action)}`);
+  switch (action) {
+    case "allocated":
+      await session.send("HeapProfiler.startSampling", SAMPLING);
+      return null;
+    case "retained":
+      await session.send("HeapProfiler.startSampling", RETAINED_SAMPLING);
+      return null;
+    case "stop": {
+      const { profile } = await session.send("HeapProfiler.stopSampling");
+      return functionBytes(profile, SAMPLE_LOOP);
+    }
+    default:
+      throw new Error(`the heap profiler takes no action ${describe(action)}`);
   }
-  if (action === "stop") {
-    const { profile } = await session.send("HeapProfiler.stopSampling");
-    return functionBytes(profile, SAMPLE_LOOP);
-  }
-  await session.send(
-    "HeapProfiler.startSampling",
-    action === "allocated" ? SAMPLING : RETAINED_SAMPLING,
-  );
-  return null;
 }
 
 /**
@@ -331,25 +409,22 @@ async function profilerStep(session: CDPSession, action: unknown): Promise<numbe
  */
 async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bounded<T>> {
   const { timeout, signal } = options;
-  let timer: NodeJS.Timeout | undefined;
-  let stop: (() => void) | undefined;
-  const cut = new Promise<Bounded<T>>((resolve) => {
-    timer = setTimeout(resolve, timeout, { kind: "timeout", timeout });
-    stop = () => {
-      resolve({ kind: "stopped" });
-    };
-    if (signal?.aborted === true) stop();
-    signal?.addEventListener("abort", stop, { once: true });
-  });
+  const cut = Promise.withResolvers<Bounded<T>>();
+  const timer = setTimeout(cut.resolve, timeout, { kind: "timeout", timeout });
+  const stop = (): void => {
+    cut.resolve({ kind: "stopped" });
+  };
+  if (signal?.aborted === true) stop();
+  signal?.addEventListener("abort", stop, { once: true });
   const settled = work.then(
     (value): Bounded<T> => ({ kind: "done", value }),
     (error: unknown): Bounded<T> => ({ kind: "failed", error }),
   );
   try {
-    return await Promise.race([settled, cut]);
+    return await Promise.race([settled, cut.promise]);
   } finally {
     clearTimeout(timer);
-    if (stop !== undefined) signal?.removeEventListener("abort", stop);
+    signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -364,8 +439,9 @@ async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bou
  * @param request - The request.
  * @param server - The page server, whose failures and source positions the outcome reads.
  * @param output - The tail of what the page logged.
- * @returns A stop; the page's result; its own failure, with source stacks and, in `load`, the
- *   server's reasons; or a failure in phase `child` saying how the request ended.
+ * @returns A stop; the page's result; its own failure, with source stacks or, for an import that
+ *   failed in `load`, the server's reasons; or a failure in phase `child` saying how the request
+ *   ended.
  */
 function pageOutcome<M extends ChildRequest["mode"]>(
   ended: Bounded<unknown>,
@@ -390,17 +466,18 @@ function pageOutcome<M extends ChildRequest["mode"]>(
 }
 
 /**
- * Names source files in a failure the page answered with: a `load` failure takes the server's
- * reasons when it could not send a module, since the browser's own message names no file.
+ * Names source files in a failure the page answered with: a failed import takes the server's
+ * reasons when it could not send a module, since the browser's own message does not name the source
+ * file. Any other error is the benchmark file's own, even after an import it caught failed.
  *
  * @param error - The failure the page answered with.
  * @param server - The page server, whose failure reasons and source positions are read.
  * @returns The failure with its stacks naming source files, or with the server's reasons as its
- *   message for a `load` failure.
+ *   message for an import that failed in `load`.
  */
 function sourceError(error: ChildError, server: PageServer): ChildError {
   const reasons = server.failures;
-  if (error.phase === "load" && reasons.length > 0) {
+  if (error.phase === "load" && reasons.length > 0 && error.message.startsWith(FAILED_IMPORT)) {
     return { ...error, message: reasons.join("\n"), stack: null };
   }
   const named = (stack: string | null): string | null =>

@@ -96,9 +96,10 @@ machine and load, and each set's header gives every run's one-minute load. `task
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
 embeds the tables it quotes, or names the record that does. A figure no table shows comes from the
 measurements the next paragraph describes. The report sets ran on Node 26.13.1 and Bun 1.4.4, on the
-M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Six sets ran on Node 26.15.0 and Bun
-1.4.5, on the M2 Max. They measure the loop warmup and the per-call warmup's floor, or were measured
-again because of them. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
+M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Eight sets ran on Node 26.15.0 and Bun
+1.4.5, on the M2 Max. Six of them measure the loop warmup and the per-call warmup's floor, or were
+measured again because of them. The other two, behind memory records 4 and 5, were measured again
+because the memory pass changed. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
 160.0.8195.19, driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC
 9V45. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0 before it started;
 other runs ran beside 8 or 16 busy workers.
@@ -458,11 +459,12 @@ until a measurement backs it or replaces it.
 - [Memory #10](memory.md#10-per-call-states-are-built-before-the-first-mark): no recorded
   measurement gives the profiler's resident memory per profile entry, or a process's peak at the
   byte budget.
-- [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): no recorded
-  measurement reads the allocation count against the band. In
+- [Memory #12](memory.md#12-within-8-bytes-per-call-or-02--of-the-bodys-size): the recorded
+  measurements read the allocation count against the band only on bodies of 0 and 40 bytes per call,
+  where the 8-byte floor sets it. In
   [Memory #5](memory.md#5-64-calls-per-sample-with-no-warmup-calls)'s start sweep, the array body
-  read 8344.0 to 8455.1 bytes per call across starts after timing, and up to 9104.0 alone, and no
-  measurement gives its true size.
+  read 8338.0 to 8368.0 bytes per call across starts after timing, and 8338.0 to 8344.0 alone, and
+  no measurement gives its true size.
 - [Memory #17](memory.md#17-retained-bytes-are-read-at-two-call-counts): no recorded measurement
   shows the retained figure's exactness, sets its 21 readings, compares a cold body's figure with
   the one read after timing, or gives the resident memory a retained sample costs.

@@ -13,10 +13,17 @@ import {
   failedResult,
   type Listed,
   type Measured,
+  type MeasuredTime,
   type MeasureRequest,
   type Ran,
 } from "./child-protocol.js";
-import { type Case, measure, withCaseState } from "./measure/measure.js";
+import {
+  type Case,
+  measure,
+  perCallNs,
+  type MeasurementWithSpans,
+  withCaseState,
+} from "./measure/measure.js";
 import type { HeapAsked, HeapBlocks } from "./measure/memory-pairs.js";
 import { hasHeapReading, runningRuntime } from "./measure/runtime.js";
 import { nextTurn } from "./utils.js";
@@ -107,11 +114,13 @@ async function listCases(file: string, host: Host): Promise<Listed | Failed> {
 /**
  * Measures one case of a benchmark file; the file's other cases register but never run.
  *
- * The memory pass runs after timing, and only on a runtime with a heap reading.
+ * The memory pass runs after timing, and only on a runtime with a heap reading. The list of timed
+ * samples is built after the pass, so the pass runs on a heap that does not hold it.
  *
- * @param request - The file, the case's id, and whether to time the case, read its memory and read
- *   its retained bytes; for timing, the time in milliseconds and the sample count the body's timing
- *   must pass, and the calls per sample to measure at, calibrated when absent.
+ * @param request - The file, the case's id, and whether to time the case, read its memory, read its
+ *   retained bytes and list the samples behind each block; for timing, the time in milliseconds and
+ *   the sample count the body's timing must pass, and the calls per sample to measure at, calibrated
+ *   when absent.
  * @param host - Imports the file and runs the memory pass.
  * @returns The `time`, `memory` and `retained` blocks of the report's measurement entry, or a
  *   failure: in phase `load` when the file fails to load or the id does not select exactly one case,
@@ -119,13 +128,26 @@ async function listCases(file: string, host: Host): Promise<Listed | Failed> {
  */
 async function measureCase(request: MeasureRequest, host: Host): Promise<Measured | Failed> {
   return withSelectedCase(request, host, async (selected): Promise<Measured> => {
-    const time = request.time ? { ...(await measure(selected, request)), rawSamples: null } : null;
+    const timed = request.time ? await measure(selected, request) : null;
     const readsHeap = (request.memory || request.retained) && hasHeapReading(runningRuntime());
     const blocks = readsHeap
-      ? await host.readHeap(selected, { memory: request.memory, retained: request.retained })
+      ? await host.readHeap(selected, {
+          memory: request.memory,
+          retained: request.retained,
+          rawSamples: request.rawSamples,
+        })
       : { memory: null, retained: null };
-    return { status: "ok", time, ...blocks };
+    return { status: "ok", time: timed === null ? null : timeBlock(timed), ...blocks };
   });
+}
+
+/** The `time` block of a measurement, listing its samples when `measure` returned their spans. */
+function timeBlock({ spans, ...measurement }: MeasurementWithSpans): MeasuredTime {
+  const { callsPerSample } = measurement.sampling;
+  return {
+    ...measurement,
+    rawSamples: spans === undefined ? null : Array.from(perCallNs(spans, callsPerSample)),
+  };
 }
 
 /**

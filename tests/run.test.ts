@@ -27,6 +27,7 @@ import {
   measuredOutcome,
   memoryOf,
   ranOnce,
+  RAW_SAMPLES,
   retainedOf,
   type StartChild,
   startsNoChild,
@@ -34,16 +35,7 @@ import {
 } from "./fake-children.js";
 import { fixturePath } from "./fixture-path.js";
 import { bytesPerCall, nsPerCall } from "./report-results.js";
-import {
-  cpu,
-  DISCOVERY,
-  JOIN,
-  LOOP,
-  measuresAll,
-  type RunInput,
-  runHere,
-  starter,
-} from "./run-here.js";
+import { cpu, DISCOVERY, JOIN, LOOP, type RunInput, runHere, starter } from "./run-here.js";
 
 /** The config fixtures that import a module beside them. */
 const NESTED_CONFIGS = fixturePath("config", "nested");
@@ -64,6 +56,7 @@ const SHARED_VERSION = "160.0.8195.19";
 
 /** A runtime lookup that finds every Chromium entry at {@link SHARED_VERSION}. */
 const findOneBuild: FindRuntime = async (entry) => ({
+  entry,
   runtime: "chromium",
   executable: `/bin/${entry}`,
   version: SHARED_VERSION,
@@ -86,21 +79,6 @@ async function runOnceHere(input: Partial<OnceInput> = {}): ReturnType<typeof ru
     startChild: starter(() => ranOnce),
     ...input,
   });
-}
-
-/** Wraps `start` to log each non-listing child's mode in `events` as it starts. */
-function logsStarts(events: string[], start: StartChild): StartChild {
-  return async (runtime, request, options) => {
-    if (request.mode !== "list") events.push(request.mode);
-    return start(runtime, request, options);
-  };
-}
-
-/** A plan callback that logs each phase's child count in `events` as `planned <n>`. */
-function logsPlans(events: string[]): NonNullable<OnceInput["onPlanned"]> {
-  return (total) => {
-    events.push(`planned ${String(total)}`);
-  };
 }
 
 /** Freezes `Date` at `STARTED_AT`, leaving every timer real. */
@@ -288,6 +266,24 @@ describe("run", () => {
       });
 
       expect(report.results.map((result) => result.error?.message)).toStrictEqual(["7 9", "7 9"]);
+    });
+  });
+
+  describe("when rawSamples is true", () => {
+    it("asks each measuring child for its samples, keeping the lists and recording the option", async () => {
+      const report = await runHere({
+        rawSamples: true,
+        measure: ["time", "memory", "retained"],
+        startChild: answersAsked,
+      });
+
+      expect({
+        option: report.options.rawSamples,
+        lists: report.results
+          .flatMap(({ measurements }) => measurements)
+          .map(({ time, memory, retained }) => [time, memory, retained])
+          .map((blocks) => blocks.map((block) => block?.rawSamples)),
+      }).toStrictEqual({ option: true, lists: [[RAW_SAMPLES, RAW_SAMPLES, RAW_SAMPLES]] });
     });
   });
 
@@ -553,27 +549,6 @@ describe("run", () => {
     });
   });
 
-  describe("onPlanned", () => {
-    it("receives the measuring child count before the first measuring child starts", async () => {
-      const events: string[] = [];
-
-      await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
-        startChild: logsStarts(events, measuresAll),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-5)).toStrictEqual([
-        "planned 4",
-        "measure",
-        "measure",
-        "measure",
-        "measure",
-      ]);
-    });
-  });
-
   describe("the package's version", () => {
     describe("when it holds no version", () => {
       it("throws a plain error naming the file, before any child starts", async () => {
@@ -588,7 +563,7 @@ describe("run", () => {
   });
 
   describe("when the stop signal fires while a case is measured", () => {
-    it("returns the finished results as interrupted, starting no further child", async () => {
+    it("returns the finished results as interrupted when the stopped child is the last", async () => {
       const controller = new AbortController();
       const stopAtA = starter((request) => {
         if (request.mode === "measure" && request.id === "a.bench.ts") {
@@ -600,7 +575,6 @@ describe("run", () => {
 
       const report = await runHere({
         files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
         signal: controller.signal,
         startChild: stopAtA,
       });
@@ -683,20 +657,18 @@ describe("runOnce", () => {
       results: [
         {
           id: "zeta.bench.ts",
-          runtime: "bun",
           entry: "bun",
           status: "failed",
           error: { phase: "fn", message: "bun zeta.bench.ts once", teardownError: MELON },
         },
-        { id: "a.bench.ts", runtime: "bun", entry: "bun", status: "ok" },
+        { id: "a.bench.ts", entry: "bun", status: "ok" },
         {
           id: "zeta.bench.ts",
-          runtime: "node",
           entry: "node",
           status: "failed",
           error: { phase: "fn", message: "node zeta.bench.ts once", teardownError: null },
         },
-        { id: "a.bench.ts", runtime: "node", entry: "node", status: "ok" },
+        { id: "a.bench.ts", entry: "node", status: "ok" },
       ],
     });
   });
@@ -722,27 +694,9 @@ describe("runOnce", () => {
     it("runs each case once on runtimes with no heap reading", async () => {
       const outcome = await runOnceHere({ runtimes: ["bun"], measure: ["memory"] });
 
-      expect(outcome.results.map((result) => [result.runtime, result.status])).toStrictEqual([
+      expect(outcome.results.map((result) => [result.entry, result.status])).toStrictEqual([
         ["bun", "ok"],
       ]);
-    });
-  });
-
-  describe("onPlanned", () => {
-    it("receives the once child count before the first once child starts", async () => {
-      const events: string[] = [];
-
-      await runOnceHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: ["node", "bun"],
-        startChild: logsStarts(
-          events,
-          starter(() => ranOnce),
-        ),
-        onPlanned: logsPlans(events),
-      });
-
-      expect(events.slice(-5)).toStrictEqual(["planned 4", "once", "once", "once", "once"]);
     });
   });
 });

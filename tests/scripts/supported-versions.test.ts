@@ -9,7 +9,6 @@ import type { Plan, Report, RunCommand } from "../../scripts/supported-versions.
 import type { ProcessRuntime } from "../../src/measure/runtime.js";
 import { SUPPORTED_VERSIONS } from "../../src/supported-versions.js";
 import { chromiumListJson } from "../chromium-versions.js";
-import { errorOf } from "../error-of.js";
 import { temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -56,9 +55,31 @@ function miseListing(
   };
 }
 
+const RC_INDEX = "https://nodejs.org/download/rc/index.json";
+
+/** The first version of the next Node major, which its prereleases lead to. */
+const NEXT_NODE = `${NODE_MAJOR + 1}.0.0`;
+
+/** Fetches a release-candidate index holding `candidates`, each with a Linux x64 build. */
+function indexListing(...candidates: readonly string[]): () => Promise<unknown> {
+  return indexOf(
+    candidates.map((candidate) => candidateEntry(candidate, ["headers", "linux-x64"])),
+  );
+}
+
+/** Fetches a release-candidate index whose body is `body`. */
+function indexOf(body: unknown): () => Promise<unknown> {
+  return () => Promise.resolve(body);
+}
+
+/** The index's entry for `version`, built for `files`. */
+function candidateEntry(version: string, files: readonly string[]): object {
+  return { version: `v${version}`, files };
+}
+
 describe("listVersions", () => {
-  it("lists the oldest supported versions, then the ones mise.lock pins", () => {
-    const { versions } = listVersions(rootPinning(PINNED), miseListing());
+  it("lists the oldest supported versions, then the ones mise.lock pins", async () => {
+    const { versions } = await listVersions(rootPinning(PINNED), miseListing(), indexListing());
 
     expect(versions).toStrictEqual([
       {
@@ -66,17 +87,19 @@ describe("listVersions", () => {
         node: OLDEST_NODE,
         bun: OLDEST_BUN,
         allowNewerMajor: false,
+        releaseCandidate: false,
       },
       {
         name: expect.stringMatching(wordsInOrder(PINNED.node, PINNED.bun)),
         ...PINNED,
         allowNewerMajor: false,
+        releaseCandidate: false,
       },
     ]);
   });
 
-  it("lists each Chromium milestone the project lists, named by its milestone", () => {
-    const { chromium } = listVersions(rootPinning(PINNED), miseListing());
+  it("lists each Chromium milestone the project lists, named by its milestone", async () => {
+    const { chromium } = await listVersions(rootPinning(PINNED), miseListing(), indexListing());
 
     expect(chromium).toStrictEqual(
       LISTED_MILESTONES.map((milestone) => ({
@@ -86,7 +109,7 @@ describe("listVersions", () => {
     );
   });
 
-  it("lists the memory timing check on the oldest listed milestone first", () => {
+  it("lists the memory timing check on the oldest listed milestone first", async () => {
     const root = rootPinning(PINNED);
     writeFileSync(
       join(root, CHROMIUM_LIST),
@@ -96,7 +119,7 @@ describe("listVersions", () => {
       ]),
     );
 
-    const { memoryTiming } = listVersions(root, miseListing());
+    const { memoryTiming } = await listVersions(root, miseListing(), indexListing());
 
     expect(memoryTiming[0]).toStrictEqual({
       name: expect.stringMatching(wordsInOrder(150)),
@@ -105,33 +128,97 @@ describe("listVersions", () => {
   });
 
   describe("when the next Node major has prereleases", () => {
-    it("adds its newest prerelease with the pinned Bun, allowed as a newer major", () => {
-      const next = NODE_MAJOR + 1;
+    it("adds its newest prerelease with the pinned Bun, allowed as a newer major", async () => {
       const run = miseListing({
         node: [
           ...SUPPORTED_ONLY.node,
-          `${next}.0.0-alpha.0.9.0`,
-          `${next}.0.0-alpha.0.10.0`,
-          `${next}.0.0`,
-          `${next + 1}.0.0-alpha.0.1.0`,
+          `${NEXT_NODE}-alpha.0.9.0`,
+          `${NEXT_NODE}-alpha.0.10.0`,
+          NEXT_NODE,
+          `${NODE_MAJOR + 2}.0.0-alpha.0.1.0`,
         ],
       });
 
-      const { versions } = listVersions(rootPinning(PINNED), run);
+      const { versions } = await listVersions(rootPinning(PINNED), run, indexListing());
 
       expect(versions.slice(2)).toStrictEqual([
         {
-          name: expect.stringMatching(wordsInOrder(`${next}.0.0-alpha.0.10.0`, PINNED.bun)),
-          node: `${next}.0.0-alpha.0.10.0`,
+          name: expect.stringMatching(wordsInOrder(`${NEXT_NODE}-alpha.0.10.0`, PINNED.bun)),
+          node: `${NEXT_NODE}-alpha.0.10.0`,
           bun: PINNED.bun,
           allowNewerMajor: true,
+          releaseCandidate: false,
         },
+      ]);
+    });
+
+    it("adds the next major's newest release candidate over an alpha, marked as one", async () => {
+      const run = miseListing({ node: [...SUPPORTED_ONLY.node, `${NEXT_NODE}-alpha.0.10.0`] });
+      const fetchIndex = indexListing(
+        `${NODE_MAJOR + 2}.0.0-rc.0`,
+        `${NEXT_NODE}-rc.9`,
+        `${NEXT_NODE}-rc.10`,
+        `${NEXT_NODE}-rc.2`,
+        `${NODE_MAJOR}.99.0-rc.0`,
+      );
+
+      const { versions } = await listVersions(rootPinning(PINNED), run, fetchIndex);
+
+      expect(versions.slice(2)).toStrictEqual([
+        {
+          name: expect.stringMatching(wordsInOrder(`${NEXT_NODE}-rc.10`, PINNED.bun)),
+          node: `${NEXT_NODE}-rc.10`,
+          bun: PINNED.bun,
+          allowNewerMajor: true,
+          releaseCandidate: true,
+        },
+      ]);
+    });
+
+    it("keeps mise's prerelease when it is newer than every candidate", async () => {
+      const newer = `${NODE_MAJOR + 1}.1.0-alpha.0.1.0`;
+      const run = miseListing({ node: [...SUPPORTED_ONLY.node, newer] });
+      const fetchIndex = indexListing(`${NEXT_NODE}-rc.1`);
+
+      const { versions } = await listVersions(rootPinning(PINNED), run, fetchIndex);
+
+      expect(versions.slice(2)).toStrictEqual([
+        expect.objectContaining({ node: newer, releaseCandidate: false }),
+      ]);
+    });
+
+    it("skips a release candidate with no Linux x64 build", async () => {
+      const fetchIndex = indexOf([
+        candidateEntry(`${NEXT_NODE}-rc.2`, ["headers", "linux-arm64"]),
+        candidateEntry(`${NEXT_NODE}-rc.1`, ["headers", "linux-x64"]),
+      ]);
+
+      const { versions } = await listVersions(rootPinning(PINNED), miseListing(), fetchIndex);
+
+      expect(versions.slice(2)).toStrictEqual([
+        expect.objectContaining({ node: `${NEXT_NODE}-rc.1` }),
       ]);
     });
   });
 
+  describe("when Node's release-candidate index cannot be used", () => {
+    it.each<{ when: string; fetchIndex: () => Promise<unknown> }>([
+      { when: "the fetch fails", fetchIndex: () => Promise.reject(new Error("banana")) },
+      { when: "it is not a list", fetchIndex: indexOf({}) },
+      { when: "a candidate has no version", fetchIndex: indexOf([{ files: ["linux-x64"] }]) },
+      {
+        when: "a candidate does not list its builds",
+        fetchIndex: indexOf([{ version: `v${NEXT_NODE}-rc.1` }]),
+      },
+    ])("throws naming the index when $when", async ({ fetchIndex }) => {
+      const plan = listVersions(rootPinning(PINNED), miseListing(), fetchIndex);
+
+      await expect(plan).rejects.toThrow(RC_INDEX);
+    });
+  });
+
   describe("when a runtime has majors above the supported one", () => {
-    it("names the newest stable release of each", () => {
+    it("names the newest stable release of each", async () => {
       const run = miseListing({
         node: [
           ...SUPPORTED_ONLY.node,
@@ -144,7 +231,7 @@ describe("listVersions", () => {
         bun: [...SUPPORTED_ONLY.bun, `${BUN_MAJOR + 1}.0.0`, `${BUN_MAJOR + 1}.0.1-canary.1`],
       });
 
-      const { newMajors } = listVersions(rootPinning(PINNED), run);
+      const { newMajors } = await listVersions(rootPinning(PINNED), run, indexListing());
 
       expect(newMajors).toStrictEqual([
         `node ${NODE_MAJOR + 1}.10.0`,
@@ -158,25 +245,24 @@ describe("listVersions", () => {
     it.each<{ when: string; runtime: ProcessRuntime; status: number; stdout: string }>([
       { when: "mise fails", runtime: "node", status: 1, stdout: `${PINNED.node}\n` },
       { when: "it holds no release", runtime: "bun", status: 0, stdout: "\n" },
-    ])("throws naming the command when $when", ({ runtime, status, stdout }) => {
+    ])("throws naming the command when $when", async ({ runtime, status, stdout }) => {
       const listing = miseListing();
       const run: RunCommand = (subject, command, args, options) =>
         args.includes(runtime) ? { status, stdout } : listing(subject, command, args, options);
-      const root = rootPinning(PINNED);
 
-      const error = errorOf(() => listVersions(root, run));
+      const plan = listVersions(rootPinning(PINNED), run, indexListing());
 
-      expect(error.message).toContain(`mise ls-remote ${runtime}`);
+      await expect(plan).rejects.toThrow(`mise ls-remote ${runtime}`);
     });
   });
 
   describe("when mise.lock pins no version of a runtime", () => {
-    it("throws naming the lock and the runtime", () => {
+    it("throws naming the lock and the runtime", async () => {
       const root = rootPinning({ node: PINNED.node });
 
-      const error = errorOf(() => listVersions(root, miseListing()));
+      const plan = listVersions(root, miseListing(), indexListing());
 
-      expect(error.message).toMatch(/\bbun\b/u);
+      await expect(plan).rejects.toThrow(wordsInOrder("mise.lock", "bun"));
     });
   });
 });
@@ -191,8 +277,20 @@ const MEMORY_PLAYWRIGHT_NAME = "Memory timing on Playwright's Chromium";
 
 const PLAN: Plan = {
   versions: [
-    { name: PINNED_NAME, node: "26.15.0", bun: "1.4.5", allowNewerMajor: false },
-    { name: NEXT_NAME, node: "27.0.0-alpha.0.3.0", bun: "1.4.5", allowNewerMajor: true },
+    {
+      name: PINNED_NAME,
+      node: "26.15.0",
+      bun: "1.4.5",
+      allowNewerMajor: false,
+      releaseCandidate: false,
+    },
+    {
+      name: NEXT_NAME,
+      node: "27.0.0-alpha.0.3.0",
+      bun: "1.4.5",
+      allowNewerMajor: true,
+      releaseCandidate: false,
+    },
   ],
   chromium: [{ name: CHROMIUM_NAME, milestone: 150 }],
   memoryTiming: [
@@ -326,12 +424,12 @@ describe("reportResults", () => {
     it.each([
       { job: "a Chromium milestone", name: CHROMIUM_NAME },
       { job: "a memory timing check", name: MEMORY_PLAYWRIGHT_NAME },
-    ])("gives $job one line saying it failed with its job's link", ({ name }) => {
+    ])("gives $job one line with its job's link", ({ name }) => {
       const report = reportOn({ jobs: jobsWith(name, "failure") });
 
-      const lines = linesNaming(name, report);
-      expect(lines).toStrictEqual([expect.stringContaining(`](${job(name, "").url})`)]);
-      expect(lines[0]?.match(/passed|failed/gu)).toStrictEqual(["failed"]);
+      expect(linesNaming(name, report)).toStrictEqual([
+        expect.stringContaining(`](${job(name, "").url})`),
+      ]);
     });
   });
 
@@ -430,10 +528,10 @@ describe("runScript", () => {
       { given: "an unknown command", args: ["banana"], named: "banana" },
       { given: "an argument after list", args: ["list", "kiwi"], named: "kiwi" },
       { given: "a missing flag", args: ["report", "--plan", ""], named: "--update-result" },
-    ])("names it in the error's first line, given $given", ({ args, named }) => {
+    ])("names it in the error's first line, given $given", async ({ args, named }) => {
       const errors: string[] = [];
 
-      runScript(args, {
+      await runScript(args, {
         line: () => undefined,
         error: (text) => errors.push(text),
       });

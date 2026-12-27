@@ -85,7 +85,7 @@ import {
 import { medianOf } from "../../../src/run.js";
 import { isCount, isFiniteNumber, property, valueAt } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
-import { CONSOLE_OUTPUT } from "../contests/command.js";
+import { choiceOption, CONSOLE_OUTPUT } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { medianText } from "../contests/report.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
@@ -101,7 +101,6 @@ import {
   inRoundOrder,
   keepRound,
   keptLinesIn,
-  measureNamed,
   parsedKeptLine,
   type Places,
   ROUND_FILE,
@@ -306,9 +305,9 @@ interface KeptLine extends VariantReading {
 /** The numbers a `growth` child writes beside `applied`, in {@link GrowthWarmup}'s order. */
 const GROWTH_NUMBERS = ["stepNs", "warmupSamples", "callsPerSample", "warmupMs"] as const;
 
-function isMeasure(name: string): name is MeasureName {
-  return Object.hasOwn(MEASURES, name);
-}
+const MEASURE_NAMES = Object.keys(MEASURES).filter((name): name is MeasureName =>
+  Object.hasOwn(MEASURES, name),
+);
 
 function keptFile(runtime: ProcessRuntime, body: string, variant: string): string {
   return `${runtime}-${body}-${variant}.jsonl`;
@@ -332,7 +331,7 @@ function processName(
  *   number from 1 to 100.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
-  const measure = measureNamed(valueOf("measure"), isMeasure, Object.keys(MEASURES));
+  const measure = choiceOption("--measure", valueOf("measure"), MEASURE_NAMES);
   checkRounds(valueOf("rounds"));
   return { measure };
 }

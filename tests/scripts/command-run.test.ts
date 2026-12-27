@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { runFailure, throwSpawnError } from "../../scripts/command-run.js";
+import { runFailure, spawnChild, throwSpawnError } from "../../scripts/command-run.js";
 import { errorOf } from "../error-of.js";
+import { ROOT } from "../fixture-path.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 describe("throwSpawnError", () => {
@@ -9,12 +10,16 @@ describe("throwSpawnError", () => {
     it("names the subject without saying it could not start", () => {
       const overflow = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
 
+      const startError = errorOf(() => {
+        throwSpawnError("repset", Object.assign(new Error(overflow.message), { code: "ENOENT" }));
+      });
+
       const error = errorOf(() => {
         throwSpawnError("repset", overflow);
       });
 
-      expect(error.message).toMatch(/^repset /u);
-      expect(error.message).not.toMatch(/spawnSync node ENOBUFS/u);
+      expect(error.message).toMatch(wordsInOrder("repset"));
+      expect(error.message).not.toBe(startError.message);
     });
   });
 
@@ -74,6 +79,17 @@ describe("runFailure", () => {
       const reason = runFailure("repset", { status: null, signal: "SIGKILL" });
 
       expect(reason).toMatch(wordsInOrder("repset", "SIGKILL"));
+    });
+  });
+});
+
+describe("spawnChild", () => {
+  describe("when the command does not exist", () => {
+    it("throws naming the subject and the command", () => {
+      const start = (): unknown =>
+        spawnChild("the first compare", "missing-command", [], { cwd: ROOT, env: process.env });
+
+      expect(start).toThrow(wordsInOrder("the first compare", "missing-command"));
     });
   });
 });

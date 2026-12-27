@@ -39,7 +39,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** Whether `value` is a number other than `NaN` and the infinities. */
 export function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
+  return Number.isFinite(value);
 }
 
 /** Whether `value` is a safe integer of `least` or more. */
@@ -53,14 +53,16 @@ export function isCount(value: unknown, least: number): value is number {
  *
  * @param value - The thrown value.
  * @returns The string form of the value's `message` when it is an `Error`, so a `message` that is
- *   not a string still reads as one; otherwise `String(value)`. Either is
- *   `"a value with no string form"` when it throws, as the conversion does for a null-prototype
- *   object, the read does for a `message` getter that throws, and the `Error` check does for a
- *   Proxy whose `getPrototypeOf` trap throws.
+ *   not a string still reads as one, or of its `name` when the message is empty; otherwise
+ *   `String(value)`. Any of them is `"a value with no string form"` when it throws, as the
+ *   conversion does for a null-prototype object, the read does for a `message` getter that throws,
+ *   and the `Error` check does for a Proxy whose `getPrototypeOf` trap throws.
  */
 export function thrownMessage(value: unknown): string {
   try {
-    const text: unknown = value instanceof Error ? value.message : value;
+    if (!(value instanceof Error)) return String(value);
+    const message: unknown = value.message;
+    const text: unknown = message === "" ? value.name : message;
     return String(text);
   } catch {
     return "a value with no string form";
@@ -131,10 +133,16 @@ export function quotedList(names: readonly string[], conjunction: string): strin
   return names.map((name) => `"${name}"`).join(` ${conjunction} `);
 }
 
+/**
+ * The `setTimeout` this module loaded with. A benchmark file loads later and can replace the global
+ * one with a function that never calls back.
+ */
+const loadedSetTimeout = setTimeout;
+
 /** Resolves after one `setTimeout(0)` turn of the event loop, so pending native callbacks have run. */
 export async function nextTurn(): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, 0);
+    loadedSetTimeout(resolve, 0);
   });
 }
 

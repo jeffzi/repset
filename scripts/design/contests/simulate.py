@@ -573,7 +573,7 @@ def _resampled_table(options: argparse.Namespace, paired: reports.Paired) -> str
     fewer, default = FEWER_REPETITIONS, REPETITIONS
     rows = []
     differences: dict[float, list[float]] = {gap: [] for gap in RESAMPLED_GAPS}
-    for runtime, bodies in sorted(reports.by_runtime(paired).items()):
+    for runtime, bodies in sorted(paired.items()):
         for body, pairs in sorted(reports.repeated(runtime, bodies).items()):
             log_ratios = np.array([pair.log_ratio for pair in pairs])
             for gap in RESAMPLED_GAPS:

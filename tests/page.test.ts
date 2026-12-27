@@ -22,7 +22,6 @@ function shortMeasure(file: string, id: string): ChildRequest {
 function stubEventTarget(): void {
   const target = new EventTarget();
   vi.stubGlobal("addEventListener", target.addEventListener.bind(target));
-  vi.stubGlobal("removeEventListener", target.removeEventListener.bind(target));
   vi.stubGlobal("dispatchEvent", target.dispatchEvent.bind(target));
 }
 
@@ -50,12 +49,17 @@ describe("answerPage", () => {
       stubEventTarget();
     });
 
-    it("fails in phase child naming what an error event carried before the answer", async () => {
-      const result = await answered({ mode: "once", file: pageFixture("events.ts"), id: "error" });
+    it.each([
+      { what: "the error an event carries, over its message", id: "error", named: "melon" },
+      { what: "the message of an event with no error", id: "message", named: "ResizeObserver" },
+      { what: "the null error of an event with an empty message", id: "blank", named: "null" },
+      { what: "the reason of an event with no message field", id: "rejection", named: "undefined" },
+    ])("fails in phase child naming $what", async ({ id, named }) => {
+      const result = await answered({ mode: "once", file: pageFixture("events.ts"), id });
 
       expect(result).toStrictEqual({
         status: "failed",
-        error: errorMatching("child", expect.stringContaining("melon")),
+        error: errorMatching("child", expect.stringContaining(named)),
       });
     });
 

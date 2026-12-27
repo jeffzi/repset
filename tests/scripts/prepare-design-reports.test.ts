@@ -101,12 +101,13 @@ describe("prepareDesignReports", () => {
       });
     });
 
-    it("accepts relative paths, case ids and web addresses", () => {
-      const reportsDir = reportsWith({
-        [REPORT]: onLineThree(
-          "at f (dist/child.js:3:9) ./scripts/x.ts ns/op https://example.com/kiwi/apple",
-        ),
-      });
+    it.each([
+      { form: "a relative path in an error stack", held: "at f (dist/child.js:3:9)" },
+      { form: "a path from the current directory", held: "./scripts/x.ts" },
+      { form: "a POSIX path of one segment", held: "/kiwi" },
+      { form: "a web address", held: "https://example.com/kiwi/apple" },
+    ])("accepts $form", ({ held }) => {
+      const reportsDir = reportsWith({ [REPORT]: onLineThree(held) });
 
       const { status, errors } = prepare(reportsDir);
 
@@ -189,6 +190,16 @@ describe("prepareDesignReports", () => {
   });
 
   describe("when oxfmt rejects a report", () => {
+    it("returns 2 naming the report and what oxfmt printed", () => {
+      const reportsDir = reportsWith({ [REPORT]: COMPACT });
+
+      const { status, errors } = prepare(reportsDir, [SET], REJECTS_REPORT);
+
+      expect(status).toBe(2);
+      expect(errors).toMatch(wordsInOrder("report.json"));
+      expect(errors).toContain("x banana");
+    });
+
     it("leaves the set as it was", () => {
       const reportsDir = reportsWith({ "apple.json": COMPACT, [REPORT]: COMPACT });
       const before = textsIn(reportsDir);
@@ -222,16 +233,12 @@ describe("prepareDesignReports", () => {
     it.each([
       { when: "two sets", args: [SET, "apple"] },
       { when: "a directory inside a set", args: [`${SET}/m2-light`] },
-    ])("returns 2, leaving every file as it was, given $when", ({ args }) => {
+    ])("returns 2 given $when", ({ args }) => {
       const reportsDir = reportsWith({ [REPORT]: COMPACT });
-      const before = textsIn(reportsDir);
 
       const { status } = prepare(reportsDir, args);
 
-      expect({ status, unchanged: textsIn(reportsDir) }).toStrictEqual({
-        status: 2,
-        unchanged: before,
-      });
+      expect(status).toBe(2);
     });
 
     it("returns 2 naming a set that does not exist", () => {

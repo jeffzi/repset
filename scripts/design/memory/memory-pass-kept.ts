@@ -66,7 +66,7 @@ type KeptOutcome = Omit<ReadLine, keyof KeptIdentity> | Omit<FailedLine, keyof K
 const FAILED_FIELDS = ["reading", "callsPerSample", "flaggedPairs"];
 
 /** Whether `name` is one of {@link MEASURE_NAMES}. */
-export function isMeasure(name: unknown): name is MeasureName {
+function isMeasure(name: unknown): name is MeasureName {
   return MEASURE_NAMES.some((measure) => measure === name);
 }
 

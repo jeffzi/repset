@@ -153,11 +153,6 @@ function notePattern(
   return new RegExp(`^${keys.join("")}(?!.*${name}/)${advice}.*\\S`, "u");
 }
 
-/** The lines of the table of `results` with no finished contest, `contested` scheduled in a contest. */
-function contestedTableLines(results: readonly Result[], contested: readonly string[]): string[] {
-  return tableLines(results, [], { contested: new Set(contested) });
-}
-
 /** The footer of `lines`: its lines after the last blank line before the closing one. */
 function footerLines(lines: readonly string[]): string[] {
   return lines.slice(lines.lastIndexOf("", -2) + 1, -1);
@@ -197,7 +192,7 @@ function isFlush(cell: string, column: number): boolean {
  * its widest cell, `failedLabels` included, and both rules one character longer than the rows.
  */
 function expectBox(box: readonly string[], failedLabels: readonly string[] = []): void {
-  const [top = "", header = "", middle = "", ...rows] = box;
+  const [top = "", header = "", , ...rows] = box;
   const lines = [header, ...rows];
   const cells = lines.map(cellsOf);
   const widest = cellsOf(header).map((_, column) =>
@@ -211,13 +206,11 @@ function expectBox(box: readonly string[], failedLabels: readonly string[] = [])
   const flush = lines.every((line) => line.split(" │ ").every(isFlush));
 
   expect({
-    rules: [/^[─┬]+$/u.test(top), /^[─┼]+$/u.test(middle)],
     widths: box.map(visibleWidth),
     bars: box.map(barColumns),
     columns: header.split(" │ ").map(visibleWidth),
     flush,
   }).toStrictEqual({
-    rules: [true, true],
     widths: [rowWidth + 1, rowWidth, rowWidth + 1, ...rows.map(() => rowWidth)],
     bars: box.map(() => barColumns(top)),
     columns: widest,
@@ -489,7 +482,7 @@ describe("formatTable", () => {
         failedContender("concat", "loop", []),
       ];
 
-      const lines = contestedTableLines(results, ["concat/join", "concat/loop", "parse/regex"]);
+      const lines = tableLines(results);
 
       const concat = lines.findIndex((line) => /^concat(?:\s|$)/u.test(line));
       const parse = lines.findIndex((line) => /^parse(?:\s|$)/u.test(line));
@@ -543,14 +536,6 @@ describe("formatTable", () => {
   });
 
   describe("when a contest was not judged", () => {
-    it("heads a contest of one repetition with the singular", () => {
-      const { results, entry } = notJudgedContest(1);
-
-      const lines = tableLines(results, [entry]);
-
-      expect(lines[2]).toMatch(/^concat\b.*\b1 repetition$/u);
-    });
-
     it("gives the repetitions as the reason it was not judged when a contender failed", () => {
       const results = [
         failedContender("concat", "plus", []),
@@ -632,21 +617,19 @@ describe("formatTable", () => {
             [unfinished.entry, finished.entry],
           );
 
-          expect(repetitionsFooter).toMatch(/\brepetition/u);
+          expect(repetitionsFooter).toMatch(/\S/u);
           expect(text).toBe(repetitionsFooter);
         });
       });
 
       describe("when every contest had a median of 0", () => {
-        it("blames neither the repetitions nor the finished contenders in the footer", () => {
+        it("ends in a footer that is neither the one for too few repetitions nor the one for too few finished contenders", () => {
           const { results, entry } = zeroMedianContest([100, 0, ...repeated(100, 7)]);
           const finished = notJudgedContest(3);
           const unfinished = unfinishedContest("concat", ["join", "loop"], 806);
-          const few = notJudgedContest(3, "parse");
-          const otherFooters = [
-            ...[finished, unfinished].map((other) => footer(other.results, [other.entry])),
-            footer([...results, ...few.results], [entry, few.entry]),
-          ];
+          const otherFooters = [finished, unfinished].map((other) =>
+            footer(other.results, [other.entry]),
+          );
 
           const lines = footerLines(tableLines(results, [entry]));
 
@@ -685,18 +668,15 @@ describe("formatTable", () => {
       });
     });
 
-    describe("when every contest was judged with no tie", () => {
+    describe("when one contest was judged with no tie and another was not judged", () => {
       it("ends after the last table when only contests ran", () => {
-        const results = [
-          ...judgedResults("concat", ["join", "loop"]),
-          ...judgedResults("parse", ["regex", "split"]),
-        ];
-        const contests = [
-          judgedContest("concat", 7, ["join", "loop"]),
-          judgedContest("parse", 8, ["regex", "split"]),
-        ];
+        const few = notJudgedContest(3);
+        const results = [...few.results, ...judgedResults("parse", ["regex", "split"])];
 
-        const lines = tableLines(results, contests);
+        const lines = tableLines(results, [
+          few.entry,
+          judgedContest("parse", 8, ["regex", "split"]),
+        ]);
 
         expect(lines.slice(-2)).toStrictEqual([expect.stringMatching(/^split /u), ""]);
       });

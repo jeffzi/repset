@@ -10,17 +10,11 @@ import {
 } from "../../scripts/design/timing/variant-analysis.js";
 import { hodgesLehmann, signedRankInterval } from "../../src/judge.js";
 import { cellAt, ratioPercent } from "../contest-scripts.js";
+import { POWER_CACHE_TIMEOUT_MS } from "../spawn-limits.js";
 
 const REPSET = "repset";
 const VARIANT = "unrolled";
 const BODY = "loop";
-
-/**
- * The first `roundsForPower` call that reaches `ROUNDS_CAP` fills its power cache for every round count,
- * about a second on its own and over 5 s on a busy CI runner under coverage. Every describe that
- * can make that call first carries this timeout.
- */
-const POWER_CACHE_TIMEOUT_MS = 15_000;
 
 /** Where a variant's readings were taken. */
 interface Place {

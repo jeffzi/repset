@@ -6,8 +6,7 @@
 //
 //   npx repset in-place.bench.ts
 //
-// `repset.config.ts` here also measures memory, which repset reads on Node and in Chromium; Bun
-// tables show times alone. Memory is the bytes each sort allocates, without those `setup` does.
+// The memory reading leaves out the bytes `setup` allocates.
 import { bench } from "repset";
 
 const LENGTH = 500;

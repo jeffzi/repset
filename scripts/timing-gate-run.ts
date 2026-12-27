@@ -3,12 +3,12 @@
  * with that checkout's built repset and prints one repset JSON report on stdout, the table going to
  * stderr.
  *
- *   TIMING_GATE_HEAD_CHECKOUT=<head checkout> node --import tsx <head checkout>/scripts/timing-gate/run.ts
+ *   TIMING_GATE_HEAD_CHECKOUT=<head checkout> node --import tsx <head checkout>/scripts/timing-gate-run.ts
  *
- * Both revisions time the same bodies: the head checkout's `gate.bench.ts` and the
+ * Both revisions time the same bodies: the head checkout's `timing-gate.bench.ts` and the
  * `timing-checks/accuracy-bodies.ts` it imports, copied into a temporary directory inside the
- * working directory, so the base revision needs no `scripts/timing-gate/` of its own. There,
- * `gate.bench.ts` imports `repset` by name, which resolves to the working directory's package and
+ * working directory, so the base revision needs no `scripts/timing-gate.bench.ts` of its own. There,
+ * that file imports `repset` by name, which resolves to the working directory's package and
  * so to its build in `dist/`.
  *
  * `REPSET_CALLS_PER_SAMPLE` fixes the count for a whole run, so repset runs at least once per
@@ -28,16 +28,15 @@
  * name and calibrates its one-call run, so the one-call metrics compare a calibrated base with a
  * one-call head. Nothing overrides the base or the runner.
  */
-import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { OUTPUT_STDOUT } from "../../src/cli/command-line.js";
-import { isReport, type Report } from "../../src/report.js";
-import { howRunEnded, type RunEnd, throwSpawnError } from "../command-run.js";
-import { parsedJson } from "../read-report.js";
-import type { CountMode } from "../timing-checks/accuracy-bodies.js";
-import { repsetArgs, repsetEnv } from "../timing-checks/repset-run.js";
+import { OUTPUT_STDOUT } from "../src/cli/command-line.js";
+import type { Report } from "../src/report.js";
+import { type ChildRun, howRunEnded, spawnChild } from "./command-run.js";
+import { isReport, parsedJson } from "./read-report.js";
+import type { CountMode } from "./timing-checks/accuracy-bodies.js";
+import { repsetArgs, repsetEnv } from "./timing-checks/repset-run.js";
 
 /** The environment variable naming the head checkout, whose copy of the bodies both revisions time. */
 export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
@@ -47,11 +46,6 @@ export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
  * and Bun, such as `chromium@152`; unset or empty to time Node and Bun only.
  */
 export const CHROMIUM_VAR = "TIMING_GATE_CHROMIUM";
-
-/** How one child process ended and what it printed on stdout. */
-export interface ChildRun extends RunEnd {
-  readonly stdout: string;
-}
 
 /**
  * Runs the repset command over the gate's bench file once.
@@ -82,7 +76,7 @@ export interface GateRun {
   readonly filter: string;
 }
 
-const BENCH_FILE = join("scripts", "timing-gate", "gate.bench.ts");
+const BENCH_FILE = join("scripts", "timing-gate.bench.ts");
 
 /** The bench file and everything it imports, relative to a checkout's root, `repset` aside. */
 const GATE_FILES = [BENCH_FILE, join("scripts", "timing-checks", "accuracy-bodies.ts")];
@@ -174,33 +168,6 @@ export function gateReport({ headCheckout, cwd, runRepset, chromium }: GateRepor
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-}
-
-/**
- * Runs `command` in `cwd` with `args`, its stderr going to this process's.
- *
- * @param subject - What runs, as a sentence's subject, which the error for a command that cannot
- *   start names.
- * @param command - The executable to run.
- * @param args - The executable's arguments.
- * @param options - The working directory, and the complete environment the command runs with.
- * @returns How the run ended and what it printed on stdout.
- * @throws Error naming `subject` when the command cannot start or prints more than its output
- *   buffer holds.
- */
-export function spawnChild(
-  subject: string,
-  command: string,
-  args: readonly string[],
-  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
-): ChildRun {
-  const run = spawnSync(command, args, {
-    ...options,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  throwSpawnError(subject, run.error);
-  return run;
 }
 
 /**

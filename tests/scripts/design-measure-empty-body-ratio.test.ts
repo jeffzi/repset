@@ -1,7 +1,7 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { REJECTED_DIR } from "../../scripts/design/contests/accepted-runs.js";
 import type { Workers } from "../../scripts/design/contests/busy-workers.js";
@@ -14,9 +14,9 @@ import type { RatioProcess } from "../../scripts/design/timing/measure-empty-bod
 import { roundMarkerFile } from "../../scripts/design/timing/process-rounds.js";
 import type { Outcome } from "../../src/children.js";
 import { property } from "../../src/utils.js";
-import { chromiumFound } from "../child-start.js";
+import { chromiumFound, emptyHome } from "../child-start.js";
 import { buildOf, chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
-import { idleWorkers } from "../design-series.js";
+import { builtProject, idleWorkers } from "../design-series.js";
 import {
   type Behavior as BehaviorOf,
   fakeMachine,
@@ -25,6 +25,8 @@ import {
   processRun,
   QUIET,
   errorNames,
+  errorsWithPaths,
+  pathsError,
   thirdThrows,
   writingEnd,
   builtReading,
@@ -138,26 +140,18 @@ function keptLineText({
 }
 
 describe("runEmptyBodyRatio", () => {
-  it("runs one process per body and runtime each round", async () => {
-    const run = await ratioRun(["--rounds", "2"]);
+  it("runs one process per body and runtime", async () => {
+    const run = await ratioRun(["--rounds", "1"]);
 
-    const [first = [], second = []] = [1, 2].map((round) =>
-      run.processes
-        .filter((process) => process.round === round)
-        .map(({ runtime, body }) => `${runtime} ${body}`)
-        .toSorted(),
-    );
-    const runtimes = [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted();
+    const cells = run.processes.map(({ runtime, body }) => `${runtime} ${body}`);
     expect({
-      runtimes,
-      processes: first.length,
-      distinct: new Set(first).size,
-      second,
+      runtimes: [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted(),
+      processes: cells.length,
+      distinct: new Set(cells).size,
     }).toStrictEqual({
       runtimes: ["bun", "node"],
       processes: 2 * BODIES,
       distinct: 2 * BODIES,
-      second: first,
     });
   });
 
@@ -183,13 +177,10 @@ describe("runEmptyBodyRatio", () => {
   });
 
   describe("--runtime with a Chromium milestone", () => {
-    it("runs one process per body on that milestone's build", async () => {
+    it("runs its processes on that milestone's build", async () => {
       const run = await ratioRun(CHROMIUM_ROUND, { behavior: CHROMIUM_MEASURED });
 
-      expect({
-        runtimes: [...new Set(run.processes.map(({ runtime }) => runtime))],
-        processes: run.processes.length,
-      }).toStrictEqual({ runtimes: [CHROMIUM], processes: BODIES });
+      expect([...new Set(run.processes.map(({ runtime }) => runtime))]).toStrictEqual([CHROMIUM]);
     });
 
     it("keeps each line in the body's plain chromium file, with the version the build reports", async () => {
@@ -226,21 +217,15 @@ describe("runEmptyBodyRatio", () => {
       });
 
       const { body } = processAt(run.processes, 3);
-      expect({
-        line: linesOfFile(out, `chromium-${body}.jsonl`)[0],
-        processes: run.processes.length,
-      }).toStrictEqual({
-        line: {
-          round: 1,
-          runtime: "chromium",
-          body,
-          measured: null,
-          empty: null,
-          clockStepNs: null,
-          version: CHROMIUM_VERSION,
-          error: expect.stringContaining("banana"),
-        },
-        processes: BODIES,
+      expect(linesOfFile(out, `chromium-${body}.jsonl`)[0]).toStrictEqual({
+        round: 1,
+        runtime: "chromium",
+        body,
+        measured: null,
+        empty: null,
+        clockStepNs: null,
+        version: CHROMIUM_VERSION,
+        error: expect.stringContaining("banana"),
       });
     });
 
@@ -368,6 +353,21 @@ describe("runEmptyBodyRatio", () => {
         clockStepNs: null,
         error: expect.stringContaining("banana"),
       });
+    });
+  });
+
+  describe("when a body's error names absolute paths", () => {
+    it("keeps no absolute path in its line", async () => {
+      const root = builtProject();
+      const out = temporaryDir(DIR_PREFIX);
+
+      await ratioRun([...NODE_ROUNDS, "--out", out], {
+        machine: { root },
+        behavior: (process, call) =>
+          call === 3 ? pathsError(root, process) : MEASURED(process, call),
+      });
+
+      expect(errorsWithPaths(out, root)).toStrictEqual({ errors: 1, absolute: [] });
     });
   });
 
@@ -518,15 +518,13 @@ describe("runBuiltProcess on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the milestone's build is missing", () => {
     it("throws instead of ending", async () => {
-      const home = temporaryDir(DIR_PREFIX);
-      vi.stubEnv("HOME", home);
-      vi.stubEnv("USERPROFILE", home);
+      emptyHome();
 
       const end = runBuiltProcess({
         round: 1,
         runtime: CHROMIUM,
         body: "nothing",
-        readingPath: join(home, "reading.json"),
+        readingPath: join(temporaryDir(DIR_PREFIX), "reading.json"),
       });
 
       await expect(end).rejects.toThrow(buildOf(OLDEST_MILESTONE));
@@ -575,12 +573,16 @@ describe("runBuiltProcess on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 });
 
 describe("sideOf", () => {
-  it("reads the stored spans as nanoseconds per call, the standard deviation over n - 1", () => {
-    const spansMs = Float64Array.of(2e-3, 6e-3, 4e-3, 9);
+  it("reads the spans as nanoseconds per call, the standard deviation over n - 1", () => {
+    const spansMs = Float64Array.of(2e-3, 12e-3, 4e-3);
 
-    const { sd } = sideOf(spansMs, 3, 2);
+    const { median, mean, sd } = sideOf(spansMs, 2);
 
-    expect(sd).toBeCloseTo(1000, 6);
+    expect({ median, mean, sd }).toStrictEqual({
+      median: expect.closeTo(2000, 6),
+      mean: expect.closeTo(3000, 6),
+      sd: expect.closeTo(Math.sqrt(7e6), 6),
+    });
   });
 });
 

@@ -46,7 +46,7 @@ export interface LoadedSeries {
 export interface LoadInput {
   readonly startWorkers: (count: number) => Promise<Workers>;
   /** Where a series under busy workers hears a signal to stop; `process` by default. */
-  readonly signals?: SignalSource;
+  readonly signals?: SignalSource | undefined;
 }
 
 /**

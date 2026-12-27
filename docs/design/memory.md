@@ -115,12 +115,14 @@ Before every memory sample, the pass runs a minor collection, then a full one, s
 count.
 
 **Why.** The collection empties the young generation, so a sample meets a collection only when its
-own calls fill it. Without it, the young generation fills sooner, and the pass halves its calls per
-sample on collections it would not have met. In 59 processes per variant, the body that allocates a
-1024-element array per call ended at 16 calls per sample without the collection, in every process,
-with 118 flagged pairs after timing and 118 alone. With the collection, all 59 stayed at 64.
-update-step ended at 2 calls without it and at 32 with it. The bodies that allocate nothing or 40
-bytes held 64 either way.
+own calls fill it. Without it, the young generation still holds what earlier samples allocated and
+fills sooner, so the pass takes fewer calls per sample because of collections it would not have met.
+In 59 processes per variant, update-step, read after timing, ended at 16 calls per sample without
+the collection, in every process. None of them flagged a pair, so the
+[doubling](#5-64-calls-per-sample-with-no-warmup-calls) had already stopped there. With the
+collection, all 59 reached 64. No other row lost calls: run alone, update-step held 64 either way.
+So did the bodies that allocate nothing, 40 bytes or a 1024-element array, both after timing and
+alone.
 
 **Revisit when** a Node major changes the young generation's sizing.
 
@@ -147,18 +149,18 @@ object       after-timing  repset         59         64      64      0         0
 object       after-timing  no-collection  59         64      64      0         0        40.0
 object       alone         repset         59         64      64      0         0        40.0
 object       alone         no-collection  59         64      64      0         0        40.0
-array        after-timing  repset         59         64      64      0         0        8455.1
-array        after-timing  no-collection  59         16      16      59        118      8353.5
-array        alone         repset         59         64      64      0         0        8455.1
-array        alone         no-collection  59         16      16      59        118      8351.5
+array        after-timing  repset         59         64      64      0         0        8338.0
+array        after-timing  no-collection  59         64      64      0         0        8338.0
+array        alone         repset         59         64      64      0         0        8338.0
+array        alone         no-collection  59         64      64      0         0        8338.0
 per-call     after-timing  repset         59         64      64      0         0        40.0
 per-call     after-timing  no-collection  59         64      64      0         0        40.0
 per-call     alone         repset         59         64      64      0         0        40.0
 per-call     alone         no-collection  59         64      64      0         0        40.0
-update-step  after-timing  repset         59         32      32      59        59       65530.5
-update-step  after-timing  no-collection  59         2       2       59        295      65528.0
-update-step  alone         repset         59         32      32      59        59       24.3
-update-step  alone         no-collection  59         2       2       59        295      65528.0
+update-step  after-timing  repset         59         64      64      0         0        65530.8
+update-step  after-timing  no-collection  59         16      16      59        0        65531.0
+update-step  alone         repset         59         64      64      0         0        65530.8
+update-step  alone         no-collection  59         64      64      0         0        65530.8
 ```
 
 <!-- /docs -->
@@ -186,9 +188,9 @@ call from their size, and held at 64.
 
 The sweep leaves the array body's size unknown, so it has no band. After timing it read one value
 per start in all 59 processes, but not the same value at every start: 8344.0 bytes per call at 1 and
-at 4 calls, 8368.0 at 16 and 8455.1 at 64. That is 111.1 bytes per call between starts, 1.33 % of
-the reading, where 0.2 % of it is 16.7 bytes. Which start reads the body's true size is on the list
-of figures [not yet measured](README.md#not-yet-measured).
+at 4 calls, 8368.0 at 16 and 8338.0 at 64. That is 30.0 bytes per call between starts, 0.36 % of the
+reading, where 0.2 % of it is 16.7 bytes. Which start reads the body's true size is on the list of
+figures [not yet measured](README.md#not-yet-measured).
 
 At 64 calls a per-call case also holds at most 64 states at once (see
 [per-call states](#10-per-call-states-are-built-before-the-first-mark)).
@@ -204,9 +206,10 @@ The pass doubles from 1 call instead of sizing its start from the allocations of
 call, because no single call bounds the calls after it. A cold body can allocate little in an early
 call, while V8 replaces its loop midway (see
 [on-stack replacement](README.md#on-stack-replacement)), and then allocate in full in the calls that
-follow. Doubling meets those calls at 1 or 2 calls per sample, where they cost about one call's
-entries. The budget's figure is on the list of figures
-[not yet measured](README.md#not-yet-measured).
+follow. When those are the next calls, doubling meets them at 1 or 2 calls per sample, where they
+cost about one call's entries. A body can also change later. In the sweep, update-step run alone
+read 16.0 bytes per call from starts of 1, 4 and 16, and about 65 530 only from a start of 64. The
+budget's figure is on the list of figures [not yet measured](README.md#not-yet-measured).
 
 **Tried instead.**
 
@@ -257,11 +260,11 @@ object       alone         64     59 of 59            95.05 %  0.0   64      64
 array        after-timing  1      8344.0 to 8344.0    -        -     1       1
 array        after-timing  4      8344.0 to 8344.0    -        -     4       4
 array        after-timing  16     8368.0 to 8368.0    -        -     16      16
-array        after-timing  64     8455.1 to 8455.1    -        -     64      64
-array        alone         1      8344.0 to 9104.0    -        -     1       1
+array        after-timing  64     8338.0 to 8338.0    -        -     64      64
+array        alone         1      8344.0 to 8344.0    -        -     1       1
 array        alone         4      8344.0 to 8344.0    -        -     4       4
 array        alone         16     8344.0 to 8344.0    -        -     16      16
-array        alone         64     8455.1 to 8455.1    -        -     64      64
+array        alone         64     8338.0 to 8338.0    -        -     64      64
 per-call     after-timing  1      59 of 59            95.05 %  0.0   1       1
 per-call     after-timing  4      59 of 59            95.05 %  0.0   4       4
 per-call     after-timing  16     59 of 59            95.05 %  0.0   16      16
@@ -273,11 +276,11 @@ per-call     alone         64     59 of 59            95.05 %  0.0   64      64
 update-step  after-timing  1      65536.0 to 65536.0  -        -     1       1
 update-step  after-timing  4      65532.0 to 65532.0  -        -     4       4
 update-step  after-timing  16     65531.0 to 65531.0  -        -     16      16
-update-step  after-timing  64     65530.5 to 65530.5  -        -     32      32
-update-step  alone         1      16.0 to 65536.0     -        -     1       1
+update-step  after-timing  64     65530.8 to 65530.8  -        -     64      64
+update-step  alone         1      16.0 to 16.0        -        -     1       1
 update-step  alone         4      16.0 to 16.0        -        -     4       4
 update-step  alone         16     16.0 to 16.0        -        -     16      16
-update-step  alone         64     24.3 to 65530.5     -        -     32      32
+update-step  alone         64     65530.5 to 65530.8  -        -     64      64
 ```
 
 <!-- /docs -->
@@ -389,9 +392,7 @@ repset promises that a clean reading lands within the larger of 8 bytes per call
 the body allocates. Nothing checks the promise at run time. The test suite holds bodies of known
 size within their band, from 0 to 49 200 bytes per call, as shared-state and as per-call cases, at
 64 calls per sample. It holds a body of 4 000 000 bytes per call within 0.2 % at the fewer calls per
-sample the byte budget of 16 000 000 bytes per sample allows. It also holds the 49 200-byte body
-within its band with each half of V8's young generation, a semi-space, capped at 1 MB
-(`--max-semi-space-size=1`). There V8 allocates the body's objects in old space.
+sample the byte budget of 16 000 000 bytes per sample allows.
 
 **Why.** The band is the promise repset makes, wider than any reading the pass has shown, so a
 reading inside it says the body allocates about that much.
@@ -440,10 +441,13 @@ The memory pass runs in the child process that timed the case, once timing ends.
 shares the measuring child. A child of its own per case would have added about 3 s over 33 cases for
 no gain.
 
-A body without a known size can still read apart. In
-[record 16](#16-a-contenders-memory-is-read-once-after-timing)'s runs, update-step read 65530.5
-bytes per call in every run after timing, and from 24.2 to 65530.5 alone. Run alone, the pass reads
-a body before timing has warmed it, so `--measure memory` reports what a cold body allocates.
+A body without a known size can still read apart at few calls per sample. In
+[record 5](#5-64-calls-per-sample-with-no-warmup-calls)'s start sweep, from starts of 1, 4 and 16,
+update-step read 65531.0 bytes per call or more after timing, and 16.0 alone. Run alone, the pass
+reads a body before timing has warmed it, so `--measure memory` reports what a cold body allocates.
+At the 64 calls the pass uses, the two agree: in
+[record 16](#16-a-contenders-memory-is-read-once-after-timing)'s runs, update-step read 65530.5 to
+65530.8 after timing and 65530.5 alone.
 
 **Tried instead.** A child of its own per case.
 
@@ -476,15 +480,17 @@ object. Read after timing, every such body read the same bytes per call in every
 read is enough. Ranks and verdicts come from time only. A contest measured for memory alone runs
 once and judges nothing.
 
-Twenty runs per contender read that agreement. After timing, every body, update-step included, read
-one value in all 20 runs; update-step read 65530.5 bytes per call. Run alone, with no timing first,
-each known-size body still read one value, and only update-step varied, from 24.2 to 65530.5 bytes
-per call.
+Twenty runs per contender read that agreement. After timing, every body but update-step read one
+value in all 20 runs. Update-step, whose size is not known, read 65530.5 to 65530.8 bytes per call:
+a spread of 0.25 bytes, far under the
+[accuracy band](#12-within-8-bytes-per-call-or-02--of-the-bodys-size). Run alone, with no timing
+first, every body read one value, update-step included.
 
 **Tried instead.** Reading memory in every repetition, which would pay
 [the pass's cost](#15-memory-is-opt-in) once per repetition.
 
-**Revisit when** contest bodies are seen to vary in bytes per call across processes after timing.
+**Revisit when** contest bodies are seen to vary in bytes per call across processes after timing, by
+more than their band.
 
 **Evidence.** The figures in this record come from `uv run scripts/design/memory/memory_spread.py`
 on `memory-spread-time-and-memory` and `memory-spread-memory-only`:
@@ -500,14 +506,14 @@ on `memory-spread-time-and-memory` and `memory-spread-memory-only`:
 ```text
 Memory record 16: bytes per call across runs of --measure time,memory
 runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
-node     array        a          20    8455.1    8455.1    8455.1     1         1.000
-node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     array        a          20    8338.0    8338.0    8338.0     1         1.000
+node     array        b          20    8338.0    8338.0    8338.0     1         1.000
 node     object       a          20    40.0      40.0      40.0       1         1.000
 node     object       b          20    40.0      40.0      40.0       1         1.000
 node     per-call     a          20    40.0      40.0      40.0       1         1.000
 node     per-call     b          20    40.0      40.0      40.0       1         1.000
-node     update-step  a          20    65530.5   65530.5   65530.5    1         1.000
-node     update-step  b          20    65530.5   65530.5   65530.5    1         1.000
+node     update-step  a          20    65530.8   65530.8   65530.8    1         1.000
+node     update-step  b          20    65530.5   65530.8   65530.8    2         1.000
 node     zero         a          20    0.0       0.0       0.0        1         n/a
 node     zero         b          20    0.0       0.0       0.0        1         n/a
 ```
@@ -522,14 +528,14 @@ node     zero         b          20    0.0       0.0       0.0        1         
 ```text
 Memory record 16: bytes per call across runs of --measure memory
 runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
-node     array        a          20    8455.1    8455.1    8455.1     1         1.000
-node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     array        a          20    8338.0    8338.0    8338.0     1         1.000
+node     array        b          20    8338.0    8338.0    8338.0     1         1.000
 node     object       a          20    40.0      40.0      40.0       1         1.000
 node     object       b          20    40.0      40.0      40.0       1         1.000
 node     per-call     a          20    40.0      40.0      40.0       1         1.000
 node     per-call     b          20    40.0      40.0      40.0       1         1.000
-node     update-step  a          20    24.2      65530.5   65530.5    2         2702.289
-node     update-step  b          20    24.2      24.2      65530.5    2         2702.289
+node     update-step  a          20    65530.5   65530.5   65530.5    1         1.000
+node     update-step  b          20    65530.5   65530.5   65530.5    1         1.000
 node     zero         a          20    0.0       0.0       0.0        1         n/a
 node     zero         b          20    0.0       0.0       0.0        1         n/a
 ```

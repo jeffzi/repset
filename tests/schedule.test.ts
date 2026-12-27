@@ -65,6 +65,7 @@ async function schedule(
       id: selected.id,
       minTime: 0,
       minSamples: 1,
+      rawSamples: false,
       ...TIME_ONLY,
     }),
     {

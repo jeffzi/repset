@@ -16,7 +16,7 @@ import type {
 import type { GcDuringTiming } from "./measure/collections.js";
 import type { SamplingReport, Statistics } from "./measure/measure.js";
 import { RESULT_FD } from "./result-fd.js";
-import { describe, isRecord, thrownMessage } from "./utils.js";
+import { describe, isFiniteNumber, isRecord, property, thrownMessage } from "./utils.js";
 
 /** How much of a result that does not answer its request a failure message quotes. */
 const QUOTED_RESULT_CHARS = 200;
@@ -96,8 +96,6 @@ const STATISTIC_KEYS: Readonly<Record<keyof Statistics, true>> = {
   sampleCount: true,
 };
 
-const STATISTICS = Object.keys(STATISTIC_KEYS);
-
 /** Every numeric key of a child's sampling report: a key missing here fails to compile. */
 const SAMPLING_NUMBER_KEYS: Readonly<
   Record<Exclude<keyof SamplingReport, "callsPerSampleFixed">, true>
@@ -109,8 +107,6 @@ const SAMPLING_NUMBER_KEYS: Readonly<
   timingMs: true,
 };
 
-const SAMPLING_NUMBERS = Object.keys(SAMPLING_NUMBER_KEYS);
-
 /** Every key of {@link GcDuringTiming}: a key missing here fails to compile. */
 const GC_NUMBER_KEYS: Readonly<Record<keyof GcDuringTiming, true>> = {
   collectionCount: true,
@@ -120,14 +116,12 @@ const GC_NUMBER_KEYS: Readonly<Record<keyof GcDuringTiming, true>> = {
   nodeMajorCollectionCount: true,
 };
 
-const GC_NUMBERS = Object.keys(GC_NUMBER_KEYS);
-
 /**
  * Reads the result line a child wrote on file descriptor {@link RESULT_FD}.
  *
  * @param written - Everything the child wrote on file descriptor {@link RESULT_FD}.
  * @param request - The child's request: its mode sets the shape the line must have, and a
- *   measurement must answer its `time`, `memory` and `retained`.
+ *   measurement must answer its `time`, `memory`, `retained` and `rawSamples`.
  * @returns The result, or what was wrong with what the child wrote.
  */
 export function readResult<R extends ChildRequest>(
@@ -154,7 +148,7 @@ export function readResult<R extends ChildRequest>(
  *
  * @param value - The result.
  * @param request - The request it answers: its mode sets the shape the result must have, and a
- *   measurement must answer its `time`, `memory` and `retained`.
+ *   measurement must answer its `time`, `memory`, `retained` and `rawSamples`.
  * @returns The result, or what was wrong with it.
  */
 export function checkResult<R extends ChildRequest>(
@@ -193,9 +187,12 @@ function toJson(value: unknown): string | undefined {
   return JSON.stringify(value);
 }
 
-/** Whether `value` is an object whose every `keys` field is a number. */
-function hasNumbers(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  return isRecord(value) && keys.every((key) => typeof value[key] === "number");
+/** Whether `value` is an object that holds a number under every key of `keys`. */
+function hasNumbers(
+  value: unknown,
+  keys: Readonly<Record<string, true>>,
+): value is Record<string, unknown> {
+  return isRecord(value) && Object.keys(keys).every((key) => typeof value[key] === "number");
 }
 
 /** Whether `value` holds a string `message` and a `stack` that is a string or `null`. */
@@ -240,7 +237,8 @@ function isListed(value: unknown): value is Listed {
 
 /**
  * Whether `value` is a measurement answering `asked`: a `time` block exactly when time was asked,
- * and a `memory` and a `retained` that are each `null`, or a well-formed block only when asked.
+ * and a `memory` and a `retained` that are each `null`, or a well-formed block only when asked. Each
+ * block lists its samples exactly when they were asked.
  *
  * @param value - The parsed result line.
  * @param asked - What the request asked the child to read.
@@ -248,14 +246,14 @@ function isListed(value: unknown): value is Listed {
  */
 function isMeasured(
   value: unknown,
-  asked: Pick<MeasureRequest, "time" | "memory" | "retained">,
+  asked: Pick<MeasureRequest, "time" | "memory" | "retained" | "rawSamples">,
 ): value is Measured {
   if (!isRecord(value) || value["status"] !== "ok") return false;
   const { time, memory, retained } = value;
   return (
-    (asked.time ? isMeasuredTime(time) : time === null) &&
-    answersBytesBlock(memory, asked.memory, true) &&
-    answersBytesBlock(retained, asked.retained, false)
+    (asked.time ? isMeasuredTime(time, asked.rawSamples) : time === null) &&
+    (memory === null || (asked.memory && isMeasuredBytes(memory, asked.rawSamples, true))) &&
+    (retained === null || (asked.retained && isMeasuredBytes(retained, asked.rawSamples, false)))
   );
 }
 
@@ -263,19 +261,20 @@ function isMeasured(
  * Whether `time` holds what a timing child writes.
  *
  * @param time - The parsed result's `time` field.
+ * @param listed - Whether the request asked for raw samples.
  * @returns Whether it holds numeric statistics and sampling, its checks, a `gc` block or `null`,
- *   and no raw samples.
+ *   and the raw samples {@link answersRawSamples} accepts.
  */
-function isMeasuredTime(time: unknown): boolean {
+function isMeasuredTime(time: unknown, listed: boolean): boolean {
   if (!isRecord(time)) return false;
   const { stats, sampling, checks, gc, rawSamples } = time;
   return (
-    rawSamples === null &&
-    hasNumbers(stats, STATISTICS) &&
-    hasNumbers(sampling, SAMPLING_NUMBERS) &&
+    hasNumbers(stats, STATISTIC_KEYS) &&
+    answersRawSamples(rawSamples, listed, stats) &&
+    hasNumbers(sampling, SAMPLING_NUMBER_KEYS) &&
     typeof sampling["callsPerSampleFixed"] === "boolean" &&
-    hasNumbers(checks, ["ratioToEmptyBody"]) &&
-    (gc === null || hasNumbers(gc, GC_NUMBERS))
+    hasNumbers(checks, { ratioToEmptyBody: true }) &&
+    (gc === null || hasNumbers(gc, GC_NUMBER_KEYS))
   );
 }
 
@@ -283,32 +282,37 @@ function isMeasuredTime(time: unknown): boolean {
  * Whether `block` is a well-formed `memory` or `retained` block.
  *
  * @param block - The parsed result's `memory` or `retained` field.
- * @param nullStats - Whether its statistics may be `null`: a `memory` block's are when no pair was
- *   clean, a `retained` block's never are.
- * @returns Whether it holds numeric statistics, or `null` ones when `nullStats` allows, its calls per
- *   sample, and no raw samples.
+ * @param listed - Whether the request asked for raw samples.
+ * @param nullStats - Whether the block's statistics may be `null`: a `memory` block's are when no
+ *   pair was clean, a `retained` block's never are.
+ * @returns Whether it holds numeric statistics, its calls per sample, and the raw samples
+ *   {@link answersRawSamples} accepts.
  */
-function isMeasuredBytes(block: unknown, nullStats: boolean): boolean {
+function isMeasuredBytes(block: unknown, listed: boolean, nullStats: boolean): boolean {
   if (!isRecord(block)) return false;
   const { stats, sampling, rawSamples } = block;
   return (
-    rawSamples === null &&
-    ((nullStats && stats === null) || hasNumbers(stats, STATISTICS)) &&
-    hasNumbers(sampling, ["callsPerSample"])
+    ((nullStats && stats === null) || hasNumbers(stats, STATISTIC_KEYS)) &&
+    answersRawSamples(rawSamples, listed, stats) &&
+    hasNumbers(sampling, { callsPerSample: true })
   );
 }
 
 /**
- * Whether `block` is `null`, or a well-formed `memory` or `retained` block when that block was
- * asked.
+ * Whether a block's `rawSamples` is what the request asked for.
  *
- * @param block - The parsed result's `memory` or `retained` field.
- * @param asked - Whether the request asked for that block.
- * @param nullStats - Whether the block's statistics may be `null`.
- * @returns Whether `block` answers the request.
+ * @param rawSamples - The block's `rawSamples` field.
+ * @param listed - Whether the request asked for raw samples.
+ * @param stats - The block's checked statistics, `null` when it kept no reading.
+ * @returns When asked, whether it lists one number per sample the statistics count, none beside
+ *   `null` statistics; otherwise whether it is `null`.
  */
-function answersBytesBlock(block: unknown, asked: boolean, nullStats: boolean): boolean {
-  return block === null || (asked && isMeasuredBytes(block, nullStats));
+function answersRawSamples(rawSamples: unknown, listed: boolean, stats: unknown): boolean {
+  if (!listed) return rawSamples === null;
+  const count = stats === null ? 0 : property(stats, "sampleCount");
+  return (
+    Array.isArray(rawSamples) && rawSamples.length === count && rawSamples.every(isFiniteNumber)
+  );
 }
 
 /** Whether `value` is a once child's result: `status` `"ok"` and nothing else. */

@@ -1,6 +1,15 @@
 // The square-root loop the contest bench files time, and its input. It registers nothing, so every
 // bench file can import it.
 
+/** The values whose square roots take about 50 ns per call. */
+export const VALUES_50NS = 16;
+
+/** The values whose square roots take about 1 µs per call. */
+export const VALUES_1US = 200;
+
+/** The values whose square roots take about 100 µs per call. */
+export const VALUES_100US = 20_000;
+
 const SCATTER_PRIME = 7919;
 
 const STEPS = 1000;

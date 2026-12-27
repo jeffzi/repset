@@ -76,19 +76,20 @@ describe("baselineMedian", () => {
       expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, FN_KIWI.phase, FN_KIWI.message));
     });
 
-    it.each<{ ending: string; run: BaselineRun }>([
-      {
-        ending: "an exit 0 with no result line",
-        run: { ...CLEAN_RUN, written: "" },
-      },
-      {
-        ending: "stdout that is not JSON",
-        run: { ...CLEAN_RUN, stdout: "banana\n" },
-      },
-    ])("throws naming the scenario on $ending", ({ run }) => {
+    it("throws naming the scenario on an exit 0 with no result line", () => {
+      const run = { ...CLEAN_RUN, written: "" };
+
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
       expect(error.message).toContain(SCENARIO_NAME);
+    });
+
+    it("throws naming the scenario, that its output is not JSON, and the output", () => {
+      const run = { ...CLEAN_RUN, stdout: "banana\n" };
+
+      const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
+
+      expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, "not JSON", "banana"));
     });
   });
 });
@@ -114,18 +115,6 @@ async function readOneSample(start: StartOnce): Promise<number> {
 
 describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the page prints a median", () => {
-    it("returns it", async () => {
-      const printsMedian: StartOnce = async () => ({
-        status: "ok",
-        result: { status: "ok" },
-        output: `${JSON.stringify({ median: 1234.5 })}\n`,
-      });
-
-      const median = await readOneSample(printsMedian);
-
-      expect(median).toBe(1234.5);
-    });
-
     it("reads a finite median from a real page", async () => {
       const median = await readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
         callsPerSample: 1,
@@ -136,20 +125,14 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  it.each([
-    { count: "calls per sample", variable: BASELINE_CALLS_VAR, callsPerSample: 0, sampleCount: 5 },
-    { count: "sample count", variable: BASELINE_SAMPLES_VAR, callsPerSample: 5, sampleCount: 0 },
-  ])(
-    "hands the page the $count in its own variable",
-    async ({ variable, callsPerSample, sampleCount }) => {
-      const reading = readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
-        callsPerSample,
-        sampleCount,
-      });
+  it("hands the page the sample count in its own variable", async () => {
+    const reading = readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
+      callsPerSample: 5,
+      sampleCount: 0,
+    });
 
-      await expect(reading).rejects.toThrow(wordsInOrder(variable, 0));
-    },
-  );
+    await expect(reading).rejects.toThrow(wordsInOrder(BASELINE_SAMPLES_VAR, 0));
+  });
 
   describe("when the case fails", () => {
     it("throws naming the scenario, the phase and the message", async () => {
@@ -284,6 +267,11 @@ async function checkWith(readers: Readers): Promise<{ status: 0 | 1; printed: st
   return { status, printed };
 }
 
+/** A scenario's name, which each line the check prints for it holds. */
+function scenarioNameOf({ runtime, countMode, body }: Scenario): string {
+  return `${runtime} ${countMode} ${body}`;
+}
+
 /** Runs the strict check on a host whose CPUs `cpus` lists, returning each scenario's name and the last line it printed. */
 async function outcomesOn(
   readers: Readers,
@@ -292,7 +280,7 @@ async function outcomesOn(
   const names: string[] = [];
   const naming: Readers = {
     repset: async (scenario) => {
-      const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+      const name = scenarioNameOf(scenario);
       if (!names.includes(name)) names.push(name);
       return readers.repset(scenario);
     },
@@ -341,6 +329,50 @@ describe("runCheck", () => {
     expect(mismatches).toStrictEqual([]);
   });
 
+  it("reads the two sides of a pair in the opposite order to the pair before", async () => {
+    const read: string[] = [];
+    const readers: Readers = {
+      repset: async () => {
+        read.push("repset");
+        return READING;
+      },
+      baseline: async () => {
+        read.push("baseline");
+        return 1000;
+      },
+    };
+
+    await checkWith(readers);
+
+    const readFirst = read.filter((_side, index) => index % 2 === 0);
+    expect(readFirst).toStrictEqual(
+      readFirst.map((_side, pair) => (pair % 2 === 0 ? "repset" : "baseline")),
+    );
+  });
+
+  describe("when pairs differ by less than the side with fewer calls per sample can resolve", () => {
+    it.each([
+      { fewer: "the baseline", baselineCalls: 10, repsetCalls: 1000 },
+      { fewer: "repset", baselineCalls: 1000, repsetCalls: 10 },
+    ])("returns 0 when that side is $fewer", async ({ baselineCalls, repsetCalls }) => {
+      let readings = 0;
+      const readers: Readers = {
+        repset: async () => {
+          // Every second pair reads the baseline first, at the count of the repset reading before it.
+          const baselineFirst = readings++ % 2 === 1;
+          return baselineFirst
+            ? { ...READING, callsPerSample: repsetCalls, median: 1000 + 1e-6 }
+            : { ...READING, callsPerSample: baselineCalls };
+        },
+        baseline: async () => 1000,
+      };
+
+      const { status } = await checkWith(readers);
+
+      expect(status).toBe(0);
+    });
+  });
+
   describe("when a calibrated reading's timing lasted under its minTime", () => {
     it("returns 1", async () => {
       const readers: Readers = {
@@ -383,7 +415,7 @@ describe("runCheck", () => {
       let calls = 0;
       const readers: Readers = {
         repset: async (scenario) => {
-          const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+          const name = scenarioNameOf(scenario);
           if (!names.includes(name)) names.push(name);
           const median = calls++ % 24 < 12 ? firstRepset : confirmationRepset;
           return { ...READING, median };
@@ -411,7 +443,7 @@ describe("runCheck", () => {
       const calls = new Map<string, number>();
       const readers: Readers = {
         repset: async (scenario) => {
-          const name = `${scenario.runtime} ${scenario.countMode} ${scenario.body}`;
+          const name = scenarioNameOf(scenario);
           if (scenario.countMode === "calibrated" && !calibrated.includes(name))
             calibrated.push(name);
           const call = calls.get(name) ?? 0;

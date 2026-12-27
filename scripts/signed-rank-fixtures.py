@@ -4,7 +4,7 @@
 
 Each case holds its differences beside `p`, the two-sided exact signed-rank p value with zeros
 dropped (the untied null rounded once and checked against scipy's exact `wilcoxon`, or an exact
-`permutation_test` when magnitudes tie), `estimate`, the Hodges-Lehmann estimate, and `intervals`,
+`permutation_test` when magnitudes tie), `estimate`, the Hodges-Lehmann estimate, and `interval`,
 the exact interval at level 0.95. scipy has no Hodges-Lehmann estimate or interval, so both are
 computed here from the Walsh averages, with the critical value from the untied null checked
 against scipy.
@@ -41,13 +41,13 @@ class Interval(TypedDict):
 
 
 class Case(TypedDict):
-    """One fixture case: its differences and the expected p value, estimate and intervals."""
+    """One fixture case: its differences and the expected p value, estimate and interval."""
 
     name: str
     differences: list[float]
     p: float
     estimate: float
-    intervals: list[Interval]
+    interval: Interval
 
 
 def walsh(d: list[float]) -> list[float]:
@@ -167,7 +167,7 @@ def p_value(d: list[float]) -> float:
 
 
 def case(name: str, d: list[float]) -> Case:
-    """Builds one fixture case: its p value, Hodges-Lehmann estimate and exact intervals.
+    """Builds one fixture case: its p value, Hodges-Lehmann estimate and exact interval.
 
     Args:
         name: The case's name.
@@ -189,7 +189,7 @@ def case(name: str, d: list[float]) -> Case:
         "differences": d,
         "p": p_value(d),
         "estimate": statistics.median(w),
-        "intervals": [{"level": LEVEL, "low": w[c - 1], "high": w[m - c]}],
+        "interval": {"level": LEVEL, "low": w[c - 1], "high": w[m - c]},
     }
 
 

@@ -357,20 +357,30 @@ export function onRuntime<T extends Result | Contest>(item: T, runtime: Result["
   return { ...item, runtime };
 }
 
+/** The Chromium build that `--runtime chromium@150` runs, beside the plain `chromium` entry's. */
+export const CHROMIUM_150: Result["runtime"] = {
+  name: "chromium",
+  version: "150.0.0.0",
+  entry: "chromium@150",
+};
+
 /** The lines of the table of `results` and `contests`, for an uncolored run on Node timed on an Apple M4 unless `options` says, the last one empty after the closing newline. */
 export function tableLines(
   results: readonly Result[],
   contests: readonly Contest[] = [],
-  options: Partial<Parameters<typeof formatTable>[2]> = {},
+  {
+    color = false,
+    cpu = "Apple M4",
+    ...options
+  }: { color?: boolean; cpu?: string | null } & Partial<
+    Pick<Report["options"], "measure" | "runtimes">
+  > = {},
 ): string[] {
-  return formatTable(results, contests, {
-    color: false,
-    contested: new Set(),
-    cpu: "Apple M4",
-    measure: ["time"],
-    runtimes: ["node"],
-    ...options,
-  }).split("\n");
+  const report = reportOf(results, { contests });
+  return formatTable(
+    { ...report, host: { ...report.host, cpu }, options: { ...report.options, ...options } },
+    color,
+  ).split("\n");
 }
 
 /** The index of the first line that starts with `id` and a space, or -1 when no row does. */

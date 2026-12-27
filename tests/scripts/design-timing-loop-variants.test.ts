@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import {
   collectionReading,
   emptyReading,
   firstSampleReadNoChange,
+  growthReading,
   loopWarmupReading,
   orderReading,
   perCallWarmupReading,
@@ -24,11 +24,12 @@ import { loggingCollector } from "../garbage-collector.js";
 import {
   type Behavior as BehaviorOf,
   errorNames,
-  filesUnder,
+  errorsWithPaths,
   keptLineOf,
   keptLinesIn,
   loadedRun,
   type Machine,
+  pathsError,
   processAt,
   processesOf,
   processRun,
@@ -38,7 +39,7 @@ import {
   builtReading,
   rewriteFirstKeptLine,
 } from "../round-series.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { POWER_CACHE_TIMEOUT_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -72,20 +73,10 @@ function variantsRun(
 }
 
 /** Runs two collection rounds into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
-function collectionRun(
-  endLoads: readonly number[],
-  extra: readonly string[],
-  { behavior = MEASURED, root }: { behavior?: Behavior; root?: string } = {},
-) {
+function collectionRun(endLoads: readonly number[], extra: readonly string[]) {
   return loadedRun(
-    {
-      endLoads,
-      perRound: COLLECTION_PROCESSES,
-      prefix: DIR_PREFIX,
-      ...(root === undefined ? {} : { root }),
-    },
-    (out, machine) =>
-      variantsRun([...COLLECTION_ROUNDS, "--out", out, ...extra], { behavior, machine }),
+    { endLoads, perRound: COLLECTION_PROCESSES, prefix: DIR_PREFIX },
+    (out, machine) => variantsRun([...COLLECTION_ROUNDS, "--out", out, ...extra], { machine }),
   );
 }
 
@@ -100,11 +91,12 @@ const SLOW_COUNTS = "slow counts";
 
 const GROWTH = ["--measure", "growth"];
 
-/** Per round from 1, a growth process's warmup and reading: rounds 1 and 3 applied the factor. */
+/** Per round from 1, a growth process's warmup and reading: every round but the second applied the factor. */
 const GROWTH_ROUNDS = [
   { applied: true, warmupSamples: 5, callsPerSample: 1000, warmupMs: 2, reading: 50 },
   { applied: false, warmupSamples: 9, callsPerSample: 8000, warmupMs: 7, reading: 80 },
-  { applied: true, warmupSamples: 7, callsPerSample: 3000, warmupMs: 4, reading: 60 },
+  { applied: true, warmupSamples: 12, callsPerSample: 9000, warmupMs: 10, reading: 100 },
+  { applied: true, warmupSamples: 6, callsPerSample: 2000, warmupMs: 3, reading: 60 },
 ];
 
 /** The clock step every fake growth process reads, in nanoseconds. */
@@ -188,12 +180,12 @@ describe("runTimingLoopVariants", () => {
     });
 
     it.each([
-      { group: "applied", printed: [2, 6, 2000, 3, 55] },
+      { group: "applied", printed: [3, 6, 2000, 3, 60] },
       { group: "other", printed: [1, 9, 8000, 7, 80] },
     ])(
       "prints for the processes $group the count and the medians of their warmup and reading",
       async ({ group, printed }) => {
-        const run = await variantsRun([...GROWTH, "--rounds", "3"], { behavior: GROWN });
+        const run = await variantsRun([...GROWTH, "--rounds", "4"], { behavior: GROWN });
 
         const cells = GROWTH_COLUMNS.map((column) => Number(growthCell(run.lines, column, group)));
         expect(cells).toStrictEqual(printed);
@@ -201,10 +193,10 @@ describe("runTimingLoopVariants", () => {
     );
 
     it("prints part-step's median time per call on Node in clock steps", async () => {
-      const run = await variantsRun([...GROWTH, "--rounds", "3"], { behavior: GROWN });
+      const run = await variantsRun([...GROWTH, "--rounds", "4"], { behavior: GROWN });
 
       const steps = cellAt(tableOf(run.lines, "steps"), "steps", "part-step", "node");
-      expect(Number(steps)).toBeCloseTo(60 / STEP_NS, 6);
+      expect(Number(steps)).toBeCloseTo(70 / STEP_NS, 6);
     });
 
     it("prints the growth table in place of the comparison tables", async () => {
@@ -226,7 +218,7 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  describe("--measure loop-warmup", () => {
+  describe("--measure loop-warmup", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
     it("keeps each process's mean per call and timing attempts beside its reading", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
@@ -279,6 +271,21 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("--measure collection", () => {
+    it("runs a body's variants in reverse order in an even round", async () => {
+      const run = await variantsRun(COLLECTION_ROUNDS);
+
+      const { body } = processAt(run.processes, 1);
+      const [odd, even] = [1, 2].map((round) =>
+        processesOf(run.processes, round)
+          .filter((process) => process.body === body)
+          .map(({ variant }) => variant),
+      );
+      expect({ odd, even }).toStrictEqual({
+        odd: [REPSET, "full-only"],
+        even: ["full-only", REPSET],
+      });
+    });
+
     it("prints neither a discards table nor a mean", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS);
 
@@ -327,12 +334,6 @@ describe("runTimingLoopVariants", () => {
   });
 
   describe("when a process exits 1 after its body threw", () => {
-    it("runs every later process", async () => {
-      const run = await variantsRun(COLLECTION_ROUNDS, { behavior: THIRD_THROWS });
-
-      expect(run.processes).toHaveLength(2 * COLLECTION_PROCESSES);
-    });
-
     it("returns 2 naming its round, runtime, body and variant", async () => {
       const run = await variantsRun(COLLECTION_ROUNDS, { behavior: THIRD_THROWS });
 
@@ -383,27 +384,17 @@ describe("runTimingLoopVariants", () => {
     });
   });
 
-  describe("--table", () => {
-    it("prints repset's variant under its name, with the median of its processes' readings", async () => {
-      const run = await variantsRun([...COLLECTION_ROUNDS, "--table", "processes"]);
-
-      const { body } = processAt(run.processes, 1);
-      const median = cellAt(run.lines, "median", body, "node", REPSET);
-      expect(Number(median)).toBeCloseTo(101.5, 6);
-    });
-
-    it("prints the estimates table alone when it names it", async () => {
+  describe("--table estimates", () => {
+    it("prints a variant's ratio over repset's", async () => {
       const run = await variantsRun([...COLLECTION_ROUNDS, "--table", "estimates"]);
 
-      expect({
-        estimates: hasHeading(run.lines, ESTIMATES),
-        processes: hasHeading(run.lines, "processes"),
-        slowCounts: hasHeading(run.lines, SLOW_COUNTS),
-      }).toStrictEqual({ estimates: true, processes: false, slowCounts: false });
+      const { body } = processAt(run.processes, 1);
+      const ratio = cellAt(run.lines, "ratio", body, "node", "full-only");
+      expect(ratio).toBe("+19.70 %");
     });
   });
 
-  describe("--from", () => {
+  describe("--from", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
     it.each([
       { measure: "collection", line: "a round of 0", change: { round: 0 } },
       { measure: "collection", line: "an unknown runtime", change: { runtime: "banana" } },
@@ -417,6 +408,11 @@ describe("runTimingLoopVariants", () => {
         measure: "collection",
         line: "neither a reading nor an error",
         change: { reading: null },
+      },
+      {
+        measure: "collection",
+        line: "an error beside a reading",
+        change: { error: "RangeError: banana" },
       },
       { measure: "growth", line: "a null growth beside a reading", change: { growth: null } },
       {
@@ -471,25 +467,31 @@ describe("runTimingLoopVariants", () => {
         lines: 2 * COLLECTION_PROCESSES,
       });
     });
+  });
 
-    it("keeps no absolute path in any file under --out, even in a body's error", async () => {
+  describe("when every try of every round ends at a high load", () => {
+    it("moves every line under rejected/", async () => {
+      const run = await collectionRun([5], ["--wait-quiet"]);
+
+      expect({
+        kept: keptLinesIn(run.out).length,
+        rejected: keptLinesIn(join(run.out, "rejected")).length,
+      }).toStrictEqual({ kept: 0, rejected: run.processes.length });
+    });
+  });
+
+  describe("when a body's error names absolute paths", () => {
+    it("keeps no absolute path in its line", async () => {
       const root = builtProject();
-      const bench = join(root, "scripts", "design", "timing", "timing-loop-variants.bench.ts");
+      const out = temporaryDir(DIR_PREFIX);
 
-      const run = await collectionRun([3, QUIET], ["--wait-quiet"], {
-        root,
+      await variantsRun([...COLLECTION_ROUNDS, "--out", out], {
+        machine: { root },
         behavior: (process, call) =>
-          call === 3
-            ? { status: 1, written: { error: `RangeError: banana at ${bench}:3:9` } }
-            : MEASURED(process, call),
+          call === 3 ? pathsError(root, process) : MEASURED(process, call),
       });
 
-      expect(
-        filesUnder(run.out).filter((path) => {
-          const text = readFileSync(join(run.out, path), "utf8");
-          return text.includes(run.out) || text.includes(root);
-        }),
-      ).toStrictEqual([]);
+      expect(errorsWithPaths(out, root)).toStrictEqual({ errors: 1, absolute: [] });
     });
   });
 
@@ -688,6 +690,21 @@ describe("firstSampleReadNoChange", () => {
   });
 });
 
+describe("growthReading", () => {
+  it("multiplies the count by the factor after a sample that read no clock change", async () => {
+    // The run calls the body once before its warmup, whose first sample is then the second call.
+    const { runs } = costedRuns((call) => (call < 2 ? 0 : 0.001));
+    vi.spyOn(performance, "now").mockImplementation(runs.sampling.now);
+
+    const written = await growthReading(runs, 1000);
+
+    expect({
+      applied: property(written, "applied"),
+      callsPerSample: property(written, "callsPerSample"),
+    }).toStrictEqual({ applied: true, callsPerSample: 1000 });
+  });
+});
+
 describe("collectionReading", () => {
   it.each([
     { variant: REPSET, collected: ["repset"] },
@@ -706,6 +723,14 @@ describe("collectionReading", () => {
 });
 
 describe("orderReading", () => {
+  it("reads the median of the body's time per call, in nanoseconds", async () => {
+    const { runs } = costedRuns((call) => (call % 4 === 0 ? 5 : 1));
+
+    const written = await orderReading(runs, REPSET);
+
+    expect(property(written, "reading")).toBe(1e6);
+  });
+
   it.each([
     { variant: REPSET, emptyRan: false, collectedAlone: false },
     { variant: "empty-first", emptyRan: true, collectedAlone: false },
@@ -729,6 +754,14 @@ describe("orderReading", () => {
 });
 
 describe("emptyReading", () => {
+  it("runs repset's own empty run after the body", async () => {
+    const events: string[] = [];
+
+    await emptyReading(runsOf(events), REPSET);
+
+    expect(events.lastIndexOf("collect")).toBeGreaterThan(events.lastIndexOf("fn"));
+  });
+
   it.each([
     { variant: REPSET, heldToMinSamples: false },
     { variant: "after-body", heldToMinSamples: true },

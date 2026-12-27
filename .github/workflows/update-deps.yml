@@ -125,6 +125,15 @@ jobs:
       - name: Let a newer major run
         if: ${{ matrix.allowNewerMajor }}
         run: echo "REPSET_ALLOW_NEWER_MAJOR=1" >>"$GITHUB_ENV"
+      # Node publishes release candidates on a mirror of their own, without a signature. mise still
+      # checks their checksum.
+      - name: Install Node from its release candidates
+        if: ${{ matrix.releaseCandidate }}
+        run: |
+          {
+            echo "MISE_NODE_MIRROR_URL=https://nodejs.org/download/rc/"
+            echo "MISE_NODE_GPG_VERIFY=false"
+          } >>"$GITHUB_ENV"
       - name: Test
         env:
           GITHUB_TOKEN: ${{ github.token }} # avoids GitHub's anonymous rate limit

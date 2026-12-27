@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
-import { isReport, type Report } from "../src/report.js";
-import { thrownMessage } from "../src/utils.js";
+import type { Report } from "../src/report.js";
+import { isRecord, thrownMessage } from "../src/utils.js";
 
 /**
  * Reads a file's text, decompressing a `.gz` file first.
@@ -14,6 +14,25 @@ import { thrownMessage } from "../src/utils.js";
 export function fileText(path: string): string {
   const bytes = readFileSync(path);
   return (path.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString("utf8");
+}
+
+const REPORT_SCHEMA: Report["schema"] = 1;
+
+/**
+ * Checks that `value` is a report, trusting the rest of its shape once `schema` names the format
+ * repset writes.
+ *
+ * @param value - A parsed JSON document.
+ * @returns Whether `value` has repset's `schema` and `results` and `contests` arrays, which narrows
+ *   it to `Report`.
+ */
+export function isReport(value: unknown): value is Report {
+  return (
+    isRecord(value) &&
+    value["schema"] === REPORT_SCHEMA &&
+    Array.isArray(value["results"]) &&
+    Array.isArray(value["contests"])
+  );
 }
 
 /**

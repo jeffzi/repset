@@ -8,6 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { fixturePath, ROOT } from "./fixture-path.js";
 import { CLI_ENTRY, type Ended, runCli, runToEnd } from "./run-to-end.js";
 import { KILL_AFTER_MS, SPAWN_TIMEOUT_MS } from "./spawn-limits.js";
+import { temporaryProject } from "./temporary-dir.js";
 import { escapedPattern } from "./words-in-order.js";
 
 /** The flags that import the cli fixture `name` before the entry. */
@@ -137,6 +138,27 @@ describe("the repset command", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       const ids = Array.from({ length: 1000 }, (_, index) => `${index}-${"kiwi".repeat(50)}\n`);
       expect({ code, stdout }).toStrictEqual({ code: 0, stdout: ids.join("") });
+    });
+  });
+
+  describe("when the config file's top-level await is slow to settle", () => {
+    it("refuses one that never settles, naming the file", () => {
+      const ended = runCli(["--list", "--config", "never-settles.ts"], {
+        cwd: fixturePath("config"),
+      });
+
+      expect({ code: ended.code, stderr: ended.stderr }).toStrictEqual(refusal("never-settles.ts"));
+    });
+
+    it("reads one that settles late", () => {
+      const cwd = temporaryProject("repset-config-", {
+        "repset.config.mjs":
+          "await new Promise((resolve) => setTimeout(resolve, 100));\nexport default { banana: 1 };\n",
+      });
+
+      const ended = runCli(["--list"], { cwd });
+
+      expect({ code: ended.code, stderr: ended.stderr }).toStrictEqual(refusal("banana"));
     });
   });
 

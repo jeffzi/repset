@@ -37,28 +37,39 @@ export async function answerPage(request: ChildRequest, url: string): Promise<Ch
       "the page is not cross-origin isolated, so its timer is too coarse to time a case",
     );
   }
-  const uncaught: unknown[] = [];
-  const stopListening = UNCAUGHT_EVENTS.map(([type, field]) =>
+  const uncaught: string[] = [];
+  for (const [type, field] of UNCAUGHT_EVENTS) {
     listen(type, (event) => {
-      uncaught.push(property(event, field));
-    }),
-  );
-  try {
-    const result = await answerRequest(request, {
-      importFile: async () => {
-        await import(url);
-      },
-      readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
+      uncaught.push(uncaughtMessage(event, field));
     });
-    await settleAfterAnswer();
-    if (result.status === "failed" || uncaught.length === 0) return result;
-    return failedResult(
-      "child",
-      `the page reported an error nothing caught: ${thrownMessage(uncaught[0])}`,
-    );
-  } finally {
-    for (const stop of stopListening) stop();
   }
+  const result = await answerRequest(request, {
+    importFile: async () => {
+      await import(url);
+    },
+    readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
+  });
+  await settleAfterAnswer();
+  const [first] = uncaught;
+  if (result.status === "failed" || first === undefined) return result;
+  return failedResult("child", `the page reported an error nothing caught: ${first}`);
+}
+
+/**
+ * Reads what an event of {@link UNCAUGHT_EVENTS} reports.
+ *
+ * @param event - The event.
+ * @param field - The field the event carries its value in.
+ * @returns The message of the value, or the event's own `message` when it carries no value, as the
+ *   `ResizeObserver` loop error does. Without either, the string form of the missing value.
+ */
+function uncaughtMessage(event: unknown, field: string): string {
+  const value = property(event, field);
+  const message = property(event, "message");
+  const isMissing = value === null || value === undefined;
+  return isMissing && typeof message === "string" && message !== ""
+    ? message
+    : thrownMessage(value);
 }
 
 /**
@@ -87,21 +98,16 @@ function pageProfiler(): AsyncProfiler {
 }
 
 /**
- * Listens to an event of the page's global object.
+ * Listens to an event of the page's global object until the page closes.
  *
  * @param type - The event's type.
  * @param listener - Called with each event.
- * @returns What stops the listening.
  * @throws TypeError when the global object is not an event target.
  */
-function listen(type: string, listener: (event: unknown) => void): () => void {
+function listen(type: string, listener: (event: unknown) => void): void {
   const add = property(globalThis, "addEventListener");
-  const remove = property(globalThis, "removeEventListener");
-  if (typeof add !== "function" || typeof remove !== "function") {
+  if (typeof add !== "function") {
     throw new TypeError("the page's global object is not an event target");
   }
   Reflect.apply(add, globalThis, [type, listener]);
-  return () => {
-    Reflect.apply(remove, globalThis, [type, listener]);
-  };
 }

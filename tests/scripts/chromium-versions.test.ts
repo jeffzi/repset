@@ -120,7 +120,7 @@ describe("updateChromiumVersions", () => {
   });
 
   describe("when the releases come oldest first", () => {
-    it("takes each milestone's earliest release", async () => {
+    it("counts a milestone by its earliest release", async () => {
       const root = project();
       const reversed = { releases: RELEASES.releases.toReversed() };
 

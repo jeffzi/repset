@@ -5,12 +5,10 @@
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
 // one, as a user's child does.
 import { bench } from "../../../dist/index.js";
-import { inputOf, sumRoots } from "./square-roots.js";
-
-const BASE = 200;
+import { inputOf, sumRoots, VALUES_1US } from "./square-roots.js";
 
 for (const percent of [2, 5, 15]) {
-  const base = inputOf(BASE);
-  const slow = inputOf(BASE + (BASE * percent) / 100);
+  const base = inputOf(VALUES_1US);
+  const slow = inputOf(VALUES_1US + (VALUES_1US * percent) / 100);
   bench(`gap-${percent}`, { fn: { base: () => sumRoots(base), slow: () => sumRoots(slow) } });
 }

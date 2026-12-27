@@ -258,6 +258,44 @@ describe("runCount", () => {
     });
   });
 
+  describe.each([
+    { problem: "for any interval", counts: "2,8", rounds: "5", p: "0.125" },
+    { problem: "once the level is split", counts: "1,2,4,6,8", rounds: "7", p: "0.0313" },
+  ])("when the rounds are too few $problem", ({ counts, rounds, p }) => {
+    it("returns 0 and prints n/a for the interval and what follows from it", async () => {
+      const run = await counted(["--counts", counts, "--rounds", rounds], RATIO_READING);
+
+      const [, ratio, low, high, , printedP] = rowAt(run.lines, "2", "+3.03 %") ?? [];
+      expect({
+        status: run.status,
+        errors: run.errors,
+        ratios: [ratio, low, high, printedP],
+        rounds: rowAt(run.lines, "2", rounds, "1.00 %"),
+      }).toStrictEqual({
+        status: 0,
+        errors: [],
+        ratios: ["+3.03 %", "n/a", "n/a", p],
+        rounds: ["2", rounds, "1.00 %", "n/a", "n/a"],
+      });
+    });
+  });
+
+  describe("when one round leaves no spread to compute", () => {
+    it("prints n/a for the spread", async () => {
+      const run = await counted(
+        ["--counts", "2,8", "--rounds", "1", "--table", "counts"],
+        RATIO_READING,
+      );
+
+      const [, processes, , spread] = rowAt(run.lines, "2") ?? [];
+      expect({ status: run.status, processes, spread }).toStrictEqual({
+        status: 0,
+        processes: "1",
+        spread: "n/a",
+      });
+    });
+  });
+
   describe("when a process fails", () => {
     it("returns 2 naming its round and count, running no later process", async () => {
       const run = await counted(
@@ -296,6 +334,17 @@ describe("runCount", () => {
   });
 
   describe("--out and --from", () => {
+    it("keeps the start's arguments as one JSON line, however long they are", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+      const counts = Array.from({ length: 40 }, (_, index) => index + 1).join(",");
+      const args = ["--counts", counts, "--rounds", "1"];
+
+      await counted([...args, "--out", out]);
+
+      const recorded = headerLines(out).filter((line) => line.endsWith(JSON.stringify(args)));
+      expect(recorded).toHaveLength(1);
+    });
+
     it("prints from kept reports compressed for publishing the same tables", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const measuredRun = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
@@ -344,15 +393,6 @@ describe("runCount", () => {
 
   describe("with --wait-quiet", () => {
     describe("when a round ends with the load at 3.0", () => {
-      it("moves its kept reports to rejected/, named with the try", async () => {
-        const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
-
-        expect(readdirSync(join(run.out, "rejected")).toSorted()).toStrictEqual([
-          "round-01-count-2-try1.json",
-          "round-01-count-4-try1.json",
-        ]);
-      });
-
       it("lists the rejected round with its start and end load after the header", async () => {
         const run = await loadedCount([3, QUIET], ["--wait-quiet"]);
 
@@ -407,42 +447,6 @@ describe("runCount", () => {
         processes: run.processes.length,
         reports: reportsIn(out).length,
       }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7], processes: 10, reports: 14 });
-    });
-
-    describe("when the arguments wrap over lines in the header", () => {
-      it("runs only the rounds after the last accepted one", async () => {
-        const root = builtProject();
-        const out = temporaryDir(DIR_PREFIX);
-        const counts = Array.from({ length: 40 }, (_, index) => index + 1).join(",");
-        const args = ["--counts", counts, "--rounds", "2", "--out", out];
-        await counted(args, VARIED, ({ round }) => round === 2, { root });
-        const wrapped = headerLines(out).some((line) => line.startsWith("#   "));
-
-        const run = await counted([...args, "--resume"], VARIED, undefined, { root });
-
-        expect({
-          wrapped,
-          rounds: [...new Set(run.processes.map(({ round }) => round))],
-        }).toStrictEqual({ wrapped: true, rounds: [2] });
-      });
-    });
-
-    describe("when the set's header names no start of the series", () => {
-      it("returns 2 naming the header before any process", async () => {
-        const root = builtProject();
-        const out = temporaryDir(DIR_PREFIX);
-        await countInto(root, out, { failing: true });
-        const header = readdirSync(out).find((name) => name.endsWith(".txt")) ?? "";
-        writeFileSync(join(out, header), "# start banana\n");
-
-        const run = await countInto(root, out, { extra: ["--resume"] });
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: run.errors.some((text) => text.includes(header)),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      });
     });
 
     describe.each([

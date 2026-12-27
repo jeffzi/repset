@@ -166,6 +166,29 @@ export function thirdThrows<Process>(measured: Behavior<Process>): Behavior<Proc
     call === 3 ? { status: 1, written: { error: "RangeError: banana" } } : measured(process, call);
 }
 
+/** The ending of a process whose body threw an error naming a file under `root` and its reading path. */
+export function pathsError(
+  root: string,
+  { readingPath }: { readonly readingPath: string },
+): Ending {
+  const bench = join(root, "scripts", "design", "banana.bench.ts");
+  return { status: 1, written: { error: `RangeError: ${bench}:3:9 wrote ${readingPath}` } };
+}
+
+/** How many errors the lines kept in `out` hold, and those that name `out` or `root`. */
+export function errorsWithPaths(
+  out: string,
+  root: string,
+): { readonly errors: number; readonly absolute: readonly string[] } {
+  const errors = keptLinesIn(out)
+    .map((line) => property(line, "error"))
+    .filter((error) => typeof error === "string");
+  return {
+    errors: errors.length,
+    absolute: errors.filter((error) => error.includes(out) || error.includes(root)),
+  };
+}
+
 /** An `end` for {@link processRun} that writes what `behavior` says to the process's reading path. */
 export function writingEnd<Process extends { readingPath: string }>(
   behavior: (process: Process, call: number) => Ending,

@@ -61,18 +61,25 @@ interface Reading {
 /**
  * Summarizes one run's spans as per-call readings.
  *
- * @param spansMs - The run's spans in milliseconds; only the first `stored` are read.
- * @param stored - How many spans the run stored, 2 or more.
+ * @param spansMs - The run's spans in milliseconds, 2 or more.
  * @param callsPerSample - How many calls each span timed.
  * @returns The readings in nanoseconds per call.
  */
-export function sideOf(spansMs: Float64Array, stored: number, callsPerSample: number): Side {
-  const { min, p25, median, p75, mean } = summarize(spansMs, stored, callsPerSample);
+export function sideOf(spansMs: Float64Array, callsPerSample: number): Side {
+  const { min, p25, median, p75, mean } = summarize(spansMs, callsPerSample);
   let squares = 0;
-  for (const spanMs of spansMs.subarray(0, stored)) {
+  for (const spanMs of spansMs) {
     squares += ((spanMs / callsPerSample) * NS_PER_MS - mean) ** 2;
   }
-  return { min, p25, median, p75, mean, sd: Math.sqrt(squares / (stored - 1)), callsPerSample };
+  return {
+    min,
+    p25,
+    median,
+    p75,
+    mean,
+    sd: Math.sqrt(squares / (spansMs.length - 1)),
+    callsPerSample,
+  };
 }
 
 /**
@@ -105,8 +112,8 @@ export async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
     },
   });
   return {
-    measured: sideOf(run.spans, run.sampleCount, run.callsPerSample),
-    empty: sideOf(emptyRun.spans, emptyRun.sampleCount, emptyRun.callsPerSample),
+    measured: sideOf(run.spans, run.callsPerSample),
+    empty: sideOf(emptyRun.spans, emptyRun.callsPerSample),
     clockStepNs: resolutionMs * NS_PER_MS,
   };
 }

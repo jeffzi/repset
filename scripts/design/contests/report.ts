@@ -1,8 +1,8 @@
 /**
  * The reading of repset reports that the contest analysis scripts share: each contender's process
  * medians per repetition, the per-repetition log ratios the contest judges, the windows of the
- * default repetition count those ratios are read in, how the scripts print an estimate, and how
- * each script's command line reads its reports and its table.
+ * default repetition count those ratios are read in, the interval of a comparison among several, how
+ * the scripts print an estimate, and how each script's command line reads its reports and its table.
  */
 import { parseArgs } from "node:util";
 
@@ -16,12 +16,12 @@ import {
   signedRankP,
   type TimedResult,
 } from "../../../src/judge.js";
-import type { Contest, Report } from "../../../src/report.js";
+import type { Contest, Report, ResultRuntime } from "../../../src/report.js";
 import { medianOf } from "../../../src/run.js";
 import { repetitionsOf } from "../../../src/schedule.js";
 import { percentOf, signedPercent } from "../../percent.js";
 import { readReport } from "../../read-report.js";
-import { CONSOLE_OUTPUT, runCommand, tableOption } from "./command.js";
+import { choiceOption, CONSOLE_OUTPUT, runCommand } from "./command.js";
 
 /**
  * The fewest nonzero log ratios that let a window pass: the smallest `n` with `2 · 2^-n ≤ ALPHA`.
@@ -64,27 +64,42 @@ export interface AnalysisOptions {
   readonly table?: string | undefined;
 }
 
-/** A contest's name on its runtime, as the analysis scripts name its cell. */
+/** A runtime as any report set holds it: the oldest sets have no `entry`. */
+type ReadRuntime = Pick<ResultRuntime, "name"> & Partial<Pick<ResultRuntime, "entry">>;
+
+/**
+ * Names the runtime entry a result or a contest ran on, which tells apart two builds of one runtime,
+ * such as `chromium` and `chromium@150`.
+ *
+ * @param runtime - The runtime of a result or a contest.
+ * @returns The entry, or the runtime's name in a report written before runtimes had an entry.
+ */
+export function runtimeEntryOf(runtime: ReadRuntime): string {
+  return runtime.entry ?? runtime.name;
+}
+
+/** A contest's name on its runtime entry, as the analysis scripts name its cell. */
 export function cellName(contest: Contest): string {
-  return `${contest.runtime.name} ${contest.name}`;
+  return `${runtimeEntryOf(contest.runtime)} ${contest.name}`;
 }
 
 /**
  * Selects the contenders a contest can judge: those that ran ok and timed every measurement.
  *
  * @param report - The report holding the contest's results.
- * @param contest - The contest, on one runtime.
- * @returns The contest's results on its runtime that ran ok and timed every measurement, in run
- *   order.
+ * @param contest - The contest, on one runtime entry.
+ * @returns The contest's results on its runtime entry that ran ok and timed every measurement, in
+ *   run order.
  */
 export function timedContenders(report: Report, contest: Contest): TimedResult[] {
+  const entry = runtimeEntryOf(contest.runtime);
   return report.results.filter(
     (result): result is TimedResult =>
       result.status === "ok" &&
       isTimed(result) &&
       result.name === contest.name &&
       result.contender !== null &&
-      result.runtime.name === contest.runtime.name,
+      runtimeEntryOf(result.runtime) === entry,
   );
 }
 
@@ -180,7 +195,7 @@ export function analysisOptions(
     options: { table: { type: "string" } },
   });
   const { table } = parsed.values;
-  if (table !== undefined) tableOption(table, tables);
+  if (table !== undefined) choiceOption("--table", table, tables);
   if (parsed.positionals.length === 0) throw new Error("no report named");
   return { paths: parsed.positionals, table };
 }
@@ -197,7 +212,7 @@ export function tableNames<Name extends string>(
   names: readonly Name[],
   table: string | undefined,
 ): readonly Name[] {
-  return table === undefined ? names : [tableOption(table, names)];
+  return table === undefined ? names : [choiceOption("--table", table, names)];
 }
 
 /**
@@ -234,6 +249,24 @@ export function standardDeviation(values: readonly number[]): number {
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
   const squares = values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
   return Math.sqrt(squares / (values.length - 1));
+}
+
+/**
+ * The exact signed-rank interval of the log ratios at the level `1 − ALPHA / pairCount`, as the
+ * judge splits `ALPHA` over a contest's pairs.
+ *
+ * @param logRatios - The paired rounds' log ratios.
+ * @param pairCount - How many comparisons share `ALPHA`.
+ * @returns The interval, or `undefined` when the rounds are fewer than the judge's
+ *   `fewestRepetitions` for that many pairs.
+ */
+export function intervalAt(
+  logRatios: readonly number[],
+  pairCount: number,
+): readonly [number, number] | undefined {
+  return logRatios.length >= fewestRepetitions(pairCount)
+    ? signedRankInterval(logRatios, 1 - ALPHA / pairCount)
+    : undefined;
 }
 
 /**

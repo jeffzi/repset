@@ -425,7 +425,11 @@ async function memoryOf(
   probe: MemoryProbe,
   settings: PassSettings,
 ): Promise<MeasuredBytes> {
-  const { memory } = await readHeap(benchmark, { memory: true, retained: false }, probe, settings);
+  const { memory } = await readHeap(
+    benchmark,
+    { memory: true, retained: false },
+    { ...probe, collect: settings.collect, startCalls: settings.startCalls },
+  );
   if (memory === null) throw new Error("the pass read no memory block");
   return memory;
 }

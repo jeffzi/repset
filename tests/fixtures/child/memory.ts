@@ -66,8 +66,6 @@ bench("object", () => {
   return objectSink;
 });
 
-// A 1024-element array per call is enough garbage that, while V8's young generation is small, a
-// collection lands inside a sample unless one is forced before it.
 bench("array", () => {
   arraySink = Array.from({ length: 1024 }, () => 0);
   return arraySink;
@@ -95,14 +93,6 @@ bench("zero-per-call", {
   setup: () => VALUES,
   fn: (values) => {
     numberSink = (numberSink + sum(values)) & SMALL_INT_MASK;
-  },
-  setupPerCall: true,
-});
-
-bench("object-per-call", {
-  setup: () => VALUES,
-  fn: (values) => {
-    objectSink = { a: sum(values), b: 1 };
   },
   setupPerCall: true,
 });

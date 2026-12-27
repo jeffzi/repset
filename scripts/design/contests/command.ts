@@ -3,11 +3,6 @@
  * errors in one shape.
  */
 import { countFrom } from "../../../src/cli/command-line.js";
-import {
-  isProcessRuntime,
-  PROCESS_RUNTIMES,
-  type ProcessRuntime,
-} from "../../../src/measure/runtime.js";
 import { quotedList, thrownMessage } from "../../../src/utils.js";
 
 /**
@@ -57,31 +52,24 @@ export function distinctOption<Value>(
 }
 
 /**
- * Reads a command-line option's one runtime that runs in a process.
+ * Reads a command-line option whose value must be one of a list of names.
  *
  * @param option - The option the value belongs to, which the error names.
- * @param text - The value.
- * @returns The runtime.
- * @throws Error naming `option` and `text`, and listing the runtimes, when `text` is none of them.
+ * @param text - The value, `undefined` when the option is absent.
+ * @param names - The names the option may take.
+ * @returns The value, as one of `names`.
+ * @throws Error naming `option`, listing `names` and naming `text`, `none` when absent, when `text`
+ *   is none of them.
  */
-export function processRuntimeOption(option: string, text: string): ProcessRuntime {
-  if (!isProcessRuntime(text)) {
-    throw new Error(`${option} needs ${quotedList(PROCESS_RUNTIMES, "or")}, got ${text}`);
-  }
-  return text;
-}
-
-/**
- * Reads `--table`.
- *
- * @param text - The name given.
- * @param names - The script's table names.
- * @returns The name, as one of `names`.
- * @throws Error listing `names` and naming `text` when `text` is none of them.
- */
-export function tableOption<Name extends string>(text: string, names: readonly Name[]): Name {
+export function choiceOption<Name extends string>(
+  option: string,
+  text: string | undefined,
+  names: readonly Name[],
+): Name {
   const found = names.find((name) => name === text);
-  if (found === undefined) throw new Error(`--table needs ${quotedList(names, "or")}, got ${text}`);
+  if (found === undefined) {
+    throw new Error(`${option} needs ${quotedList(names, "or")}, got ${text ?? "none"}`);
+  }
   return found;
 }
 

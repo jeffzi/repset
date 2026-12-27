@@ -10,26 +10,20 @@ import {
   inRoundOrder,
   keptLinesIn,
   markRound,
-  measureNamed,
   parsedKeptLine,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
+import type { findRuntime } from "../../src/children.js";
 import { entryRuntime } from "../../src/measure/runtime.js";
 import { property } from "../../src/utils.js";
 import { errorOf } from "../error-of.js";
-import type { FindRuntime } from "../fake-children.js";
 import { requiresRealBunHere } from "../real-bun.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-process-rounds-";
-
-/** Whether `name` is the one measure the stand-in script takes. */
-function isFruit(name: string): name is "apple" {
-  return name === "apple";
-}
 
 /** Reads the line's `name` as its identity, `undefined` when it holds no string `name`. */
 function nameOf(value: unknown): { name: string } | undefined {
@@ -112,17 +106,6 @@ describe("keptLinesIn", () => {
   });
 });
 
-describe("measureNamed", () => {
-  it.each([
-    { problem: "names no measure of the script", text: "banana", named: "banana" },
-    { problem: "is absent", text: undefined, named: "none" },
-  ])("throws naming --measure and $named when it $problem", ({ text, named }) => {
-    const reading = (): string => measureNamed(text, isFruit, ["apple"]);
-
-    expect(reading).toThrow(wordsInOrder("measure", named));
-  });
-});
-
 describe("checkRounds", () => {
   it.each([undefined, "100"])("accepts --rounds of %s", (rounds) => {
     expect(() => {
@@ -190,12 +173,12 @@ function exitingScript(): string {
 }
 
 /** A runtime lookup that finds the runtime at `executable` on its first call and throws on any later one. */
-function lookupOnce(executable: string): FindRuntime {
+function lookupOnce(executable: string): typeof findRuntime {
   let looked = false;
-  return async (runtime) => {
+  return async (entry) => {
     if (looked) throw new Error("looked up twice");
     looked = true;
-    return { runtime: entryRuntime(runtime), executable, version: "1.0.0" };
+    return { entry, runtime: entryRuntime(entry), executable, version: "1.0.0" };
   };
 }
 

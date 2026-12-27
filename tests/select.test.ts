@@ -2,8 +2,6 @@ import { basename, join, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { FoundRuntime, LookupOptions } from "../src/children.js";
-import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
 import { ConfigError, type ResolvedOptions } from "../src/options.js";
 import { selectCases, type SelectedCase, type Selection } from "../src/select.js";
 import { expectConfigError } from "./config-error.js";
@@ -28,6 +26,7 @@ function optionsWith(overrides: Partial<ResolvedOptions> = {}): ResolvedOptions 
     minTime: 1000,
     minSampleCount: 64,
     debug: false,
+    rawSamples: false,
     timeout: 600_000,
     nodeImport: undefined,
     filter: undefined,
@@ -50,17 +49,7 @@ const onePerFile: StartChild = async (_runtime, request) =>
 const FAILED = failedOutcome("load", "kiwi");
 
 /** A runtime lookup that finds node and is stopped while looking for bun. */
-function stoppedOnBun(
-  runtime: RuntimeEntry,
-  options: LookupOptions & { readonly signal?: undefined },
-): Promise<FoundRuntime>;
-function stoppedOnBun(
-  runtime: RuntimeEntry,
-  options: LookupOptions,
-): Promise<FoundRuntime | undefined>;
-async function stoppedOnBun(runtime: RuntimeEntry): Promise<FoundRuntime | undefined> {
-  return runtime === "bun" ? undefined : found(entryRuntime(runtime));
-}
+const stoppedOnBun: FindRuntime = async (entry) => (entry === "bun" ? undefined : found(entry));
 
 /** Selects from the discovery fixtures, passing the stop signal and the plan callback as given. */
 async function select(
@@ -267,7 +256,7 @@ describe("selectCases", () => {
     );
 
     it("rejects the selection when no file registers a case, before any filter is applied", async () => {
-      const result = select({ startChild: listing({}) });
+      const result = select({ options: { filter: /banana/u }, startChild: listing({}) });
 
       await expect(result).rejects.toBeInstanceOf(ConfigError);
       await expect(result).rejects.not.toThrow(/filter/u);
@@ -350,9 +339,9 @@ describe("selectCases", () => {
   });
 
   describe("when a runtime lookup was stopped", () => {
-    it("ends as stopped", async () => {
+    it("ends as stopped, whatever the filter matches", async () => {
       const selection = await select({
-        options: { runtimes: ["node", "bun"] },
+        options: { runtimes: ["node", "bun"], filter: /banana/u },
         findRuntime: stoppedOnBun,
       });
 

@@ -1,6 +1,6 @@
 /**
  * Reads the reports of the known-gaps and floor benches, whose contests pit `base` against `slow`,
- * the same loop over more values, and prints two tables, one entry per contest on one runtime:
+ * the same loop over more values, and prints two tables, each split by contest and runtime entry:
  *
  * - `calls`: how often the contests called `base` faster, called `slow` faster, or tied, with the
  *   runs a contender failed in counted apart; the realized gap over every repetition of every run,
@@ -66,7 +66,7 @@ interface RunWindow {
   readonly resolution: number;
 }
 
-/** One contest on one runtime, over every run. */
+/** One contest on one runtime entry, over every run. */
 interface Cell {
   readonly ratios: number[];
   readonly calls: Record<GapCall, number>;
@@ -102,7 +102,7 @@ function scaledMad(values: readonly number[]): number {
  *
  * @param cell - The contest over the runs so far.
  * @param report - The run's report.
- * @param contest - The contest, on one runtime.
+ * @param contest - The contest, on one runtime entry.
  * @param run - The run's place among the runs, from 1.
  * @throws RangeError When the run's two contenders ran different repetitions.
  */
@@ -135,10 +135,10 @@ function addRun(cell: Cell, report: Report, contest: Contest, run: number): void
 }
 
 /**
- * Reads every contest of `reports`, by runtime and name, in the order first met.
+ * Reads every contest of `reports`, by runtime entry and name, in the order first met.
  *
  * @param reports - The reports, one per run.
- * @returns The contests' cells, each keyed by its runtime and name.
+ * @returns The contests' cells, each keyed by its runtime entry and name.
  * @throws RangeError When a run's two contenders ran different repetitions.
  */
 function cellsOf(reports: readonly ReadReport[]): Map<string, Cell> {
@@ -162,7 +162,7 @@ function cellsOf(reports: readonly ReadReport[]): Map<string, Cell> {
 /**
  * Prints one contest's calls, its gap over every repetition, the spread and the outliers.
  *
- * @param key - The contest's runtime and name.
+ * @param key - The contest's runtime entry and name.
  * @param cell - The contest over every run.
  * @returns The contest's lines.
  * @throws RangeError When no run has a repetition both contenders ran, or the repetitions are too
@@ -195,7 +195,7 @@ function cellLines(key: string, cell: Cell): string[] {
  * Prints the floors table: per contest and factor, the windows, those showing a verdict at the
  * factor's floor, those naming `base` slower, and the exact bound on that wrong share.
  *
- * @param cells - The contests, keyed by runtime and name.
+ * @param cells - The contests, keyed by runtime entry and name.
  * @returns The table's lines.
  */
 function floorsTable(cells: ReadonlyMap<string, Cell>): string[] {
@@ -244,7 +244,7 @@ export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOpt
 }
 
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
-   cannot see it. tests/scripts/design-contests.test.ts runs this script that way. */
+   cannot see it. `task design-tables` runs this script that way. */
 if (import.meta.main) {
   process.exitCode = runAnalysis("analyze-gaps.ts", USAGE, TABLES, analyzeGaps);
 }

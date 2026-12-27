@@ -30,13 +30,25 @@ export function paint(style: Style, text: string, color: boolean): string {
  * `〰`, still takes two.
  */
 const WIDE =
-  /\p{Emoji_Presentation}|\u{FE0F}|[\u{1100}-\u{115F}\u{2E80}-\u{303E}\u{3041}-\u{33FF}\u{3400}-\u{4DBF}\u{4E00}-\u{9FFF}\u{A000}-\u{A4CF}\u{A960}-\u{A97C}\u{AC00}-\u{D7A3}\u{F900}-\u{FAFF}\u{FE30}-\u{FE4F}\u{FF00}-\u{FF60}\u{FFE0}-\u{FFE6}\u{20000}-\u{3FFFF}]/u;
+  /\p{Emoji_Presentation}|\u{FE0F}|[\u{1100}-\u{115F}\u{2329}-\u{232A}\u{2630}-\u{2637}\u{268A}-\u{268F}\u{2E80}-\u{303E}\u{3041}-\u{A4CF}\u{A960}-\u{A97C}\u{AC00}-\u{D7A3}\u{F900}-\u{FAFF}\u{FE10}-\u{FE19}\u{FE30}-\u{FE6B}\u{FF00}-\u{FF60}\u{FFE0}-\u{FFE6}\u{16FE0}-\u{18DFF}\u{1AFF0}-\u{1B2FF}\u{1D300}-\u{1D376}\u{1F200}-\u{1F265}\u{20000}-\u{3FFFF}]/u;
 
-/** The columns `text` takes on a terminal: escape codes none, a wide character two, any other one. */
+/**
+ * What takes a column in a grapheme that is not wide: any character but a mark or a control, the
+ * zero-width joiner among the controls. One grapheme can hold several, as `ทำ` and `क्ष` do.
+ */
+const SPACING = /[^\p{M}\p{Cc}\p{Cf}]/gu;
+
+/**
+ * Counts the columns `text` takes on a terminal. Escape codes take none, a wide grapheme two, and
+ * any other grapheme one for each character that is neither a mark nor a control, at least one.
+ *
+ * @param text - The text to measure, with or without escape codes.
+ * @returns The number of terminal columns.
+ */
 export function visibleWidth(text: string): number {
   let width = 0;
   for (const { segment } of GRAPHEMES.segment(stripVTControlCharacters(text))) {
-    width += WIDE.test(segment) ? 2 : 1;
+    width += WIDE.test(segment) ? 2 : Math.max(1, segment.match(SPACING)?.length ?? 0);
   }
   return width;
 }

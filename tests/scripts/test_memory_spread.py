@@ -4,7 +4,7 @@ from pathlib import Path
 
 import memory_spread
 import pytest
-from conftest import NamedReportFile, find_row, numbers
+from conftest import NamedReportFile, find_row, numbers, on_chromium_entry
 
 type MemoryReport = Callable[[list[str], list[dict[str, object]]], Path]
 
@@ -71,6 +71,24 @@ def test_main_when_reports_measured_with_and_without_time_does_keep_each_mode_in
     assert numbers(find_row(memory_out, "node", "apple", "a")) == pytest.approx(
         [1, 200.0, 200.0, 200.0, 1, 1.0]
     )
+
+
+def test_main_when_two_entries_ran_one_runtime_does_print_a_row_for_each(
+    memory_report: MemoryReport, capsys: pytest.CaptureFixture[str]
+):
+    path = memory_report(
+        ["time", "memory"],
+        [
+            on_chromium_entry(_reading("apple", "a", 100.0), "chromium"),
+            on_chromium_entry(_reading("apple", "a", 200.0), "chromium@150"),
+        ],
+    )
+
+    memory_spread.main([str(path), "--table", "time-memory"])
+
+    out = capsys.readouterr().out
+    assert numbers(find_row(out, "chromium", "apple", "a"))[:2] == [1, 100.0]
+    assert numbers(find_row(out, "chromium@150", "apple", "a"))[:2] == [1, 200.0]
 
 
 @pytest.mark.parametrize(

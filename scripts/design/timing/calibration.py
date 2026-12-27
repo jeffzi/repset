@@ -2,13 +2,13 @@
 # ruff: noqa: INP001
 """Prints what calibration settled on for each body, per runtime, from repset reports.
 
-One table, `calibration`. Per runtime and body, over the processes that timed it in the reports
-passed: how many there are (`n`); the median settled calls per sample (`calls`); the median sample's
-span in clock steps (`span`), each process's median per call times its calls per sample over its
-own clock step, then the median over processes; the lowest of those spans (`lowest`); the median and
-the largest warmup sample count (`warmup`, `max`); and the median timing time in milliseconds
-(`ms`). A body with no timed process, because every process of it failed, prints `0` for `n` and
-`n/a` for every other figure.
+One table, `calibration`. Per runtime entry (such as `chromium@150`) and body, over the processes
+that timed it in the reports passed: how many there are (`n`); the median settled calls per sample
+(`calls`); the median sample's span in clock steps (`span`), each process's median per call times
+its calls per sample over its own clock step, then the median over processes; the lowest of those
+spans (`lowest`); the median and the largest warmup sample count (`warmup`, `max`); and the median
+timing time in milliseconds (`ms`). A body with no timed process, because every process of it
+failed, prints `0` for `n` and `n/a` for every other figure.
 
 Usage: uv run --locked scripts/design/timing/calibration.py <report>... [--table calibration]
 """
@@ -65,8 +65,8 @@ def load_calibration(paths: Sequence[Path]) -> dict[Key, list[Calibrated]]:
         paths: The repset report files; a path ending in `.gz` is read as a gzipped report.
 
     Returns:
-        Per (runtime, body), its timed processes; a body none of whose processes timed it maps to
-        an empty list.
+        Per (runtime entry, body), its timed processes; a body none of whose processes timed it maps
+        to an empty list.
 
     Raises:
         ReportError: A file cannot be read, is not a repset report, is the report of an
@@ -77,7 +77,7 @@ def load_calibration(paths: Sequence[Path]) -> dict[Key, list[Calibrated]]:
     for path in paths:
         with reports.fields_of(path):
             for result in reports.read_results(path):
-                processes = cells[result["runtime"]["name"], result["name"]]
+                processes = cells[reports.runtime_entry(result), result["name"]]
                 processes += [
                     _calibrated(m["time"]) for m in result["measurements"] if m["time"] is not None
                 ]

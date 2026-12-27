@@ -122,7 +122,7 @@ class Pair:
 
 @dataclass(frozen=True, slots=True, order=True)
 class Cell:
-    """The processes of one contender of one body on one runtime."""
+    """The processes of one contender of one body on one runtime entry."""
 
     body: str
     runtime: str
@@ -227,6 +227,25 @@ def fields_of(path: Path) -> Generator[None]:
         raise _not_a_report(path, f"{error}") from error
 
 
+def runtime_entry(result: Mapping[str, Any]) -> str:
+    """Names the runtime entry a result ran on.
+
+    The entry tells apart two builds of one runtime, such as `chromium` and `chromium@150`, which
+    share a runtime name.
+
+    Args:
+        result: The result, as the report's JSON holds it.
+
+    Returns:
+        The entry, or the runtime's name in a report written before runtimes had an entry.
+
+    Raises:
+        KeyError: The result has no runtime, or its runtime has neither an entry nor a name.
+    """
+    runtime = result["runtime"]
+    return runtime["entry"] if "entry" in runtime else runtime["name"]
+
+
 def whole(value: object, field: str) -> int:
     """Checks that a measurement's field is a whole number.
 
@@ -306,9 +325,7 @@ def _processes(result: Mapping[str, Any], index: int) -> Iterator[tuple[Cell, Re
     # The TypeScript reader drops a failed contender too; both must count the same contests.
     if contender is None or result.get("status") == "failed":
         return
-    # Two entries of one runtime differ only by `entry`, which the oldest report sets do not hold.
-    runtime = result["runtime"]
-    cell = Cell(result["name"], runtime.get("entry", runtime["name"]), contender)
+    cell = Cell(result["name"], runtime_entry(result), contender)
     for measurement in result["measurements"]:
         time = measurement["time"]
         if measurement["repetition"] is None or time is None:

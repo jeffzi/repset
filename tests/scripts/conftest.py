@@ -42,6 +42,12 @@ def result_of(
     }
 
 
+def on_chromium_entry(result: dict[str, object], entry: str) -> dict[str, object]:
+    """`result` as the Chromium runtime entry `entry`, such as `chromium@150`, ran it."""
+    runtime = {"name": "chromium", "version": "150.0.0.0", "entry": entry}
+    return {**result, "runtime": runtime}
+
+
 # The status and error of a result that passed.
 OK: dict[str, object] = {"status": "ok", "error": None}
 

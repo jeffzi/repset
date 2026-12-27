@@ -4,7 +4,16 @@ from pathlib import Path
 
 import empty_body_ratio
 import pytest
-from conftest import OK, NamedReportFile, failed_result, find_row, find_rows, numbers, result_of
+from conftest import (
+    OK,
+    NamedReportFile,
+    failed_result,
+    find_row,
+    find_rows,
+    numbers,
+    on_chromium_entry,
+    result_of,
+)
 
 type Side = dict[str, float | int]
 type Line = dict[str, object]
@@ -355,6 +364,23 @@ def test_main_when_reports_are_passed_does_print_each_checked_bodys_row(
         for row in [cells[2:] for cells in find_rows(capsys.readouterr().out, "node", "object-2")]
     )
     assert row == pytest.approx([2.0, 3.5, "1 of 5", "65.7 %"])
+
+
+def test_main_when_two_entries_ran_one_runtime_does_print_a_checks_row_for_each(
+    kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
+):
+    directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
+    results = [
+        on_chromium_entry(_checked("object-2", [ratio]), entry)
+        for entry, ratio in (("chromium", 3.0), ("chromium@150", 5.0))
+    ]
+    report = named_report_file("report.json", results)
+
+    empty_body_ratio.main([str(directory), "--table", "checks", "--reports", str(report)])
+
+    out = capsys.readouterr().out
+    assert numbers(find_row(out, "chromium", "object-2"))[:2] == [3.0, 3.0]
+    assert numbers(find_row(out, "chromium@150", "object-2"))[:2] == [5.0, 5.0]
 
 
 def _all_failed_checks_row(

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 import reports
+from conftest import on_chromium_entry
 from reports import Cell, Pair, Process, Repetition
 
 if TYPE_CHECKING:
@@ -306,10 +307,7 @@ def test_load_when_two_entries_ran_one_runtime_does_keep_their_processes_apart(
     contender_result: ContenderResult, report_file: ReportFile
 ):
     results = [
-        {
-            **contender_result("apple", "a", [(1, 1, median)]),
-            "runtime": {"name": "chromium", "version": "150.0.0.0", "entry": entry},
-        }
+        on_chromium_entry(contender_result("apple", "a", [(1, 1, median)]), entry)
         for entry, median in (("chromium", 10.0), ("chromium@150", 20.0))
     ]
     path = report_file(results)

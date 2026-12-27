@@ -22,10 +22,10 @@ only when `--decision` is given:
   statistics: the upper bound of the 99th percentile is the smallest X(k) with
   P(Binomial(n, 0.99) < k) ≥ 0.95, the lower bound of the 1st percentile symmetric. Under 299
   processes no order statistic gives them and they print n/a.
-- **checks**: from the repset reports `--reports` names, of the same bench, per runtime and body
-  the lowest and median `checks.ratioToEmptyBody`, and how many processes failed in
-  `optimized-away` as `k of n`, with the exact one-sided 95 % upper bound on that share
-  (Clopper-Pearson).
+- **checks**: from the repset reports `--reports` names, of the same bench, per runtime entry (such
+  as `chromium@150`) and body the lowest and median `checks.ratioToEmptyBody`, and how many
+  processes failed in `optimized-away` as `k of n`, with the exact one-sided 95 % upper bound on
+  that share (Clopper-Pearson).
 - **placement**: the threshold the record's fixed procedure places from every cell passed, once for
   shared-state cases on each runtime (Node, Bun and Chromium), from that runtime's cells alone, and
   once for per-call cases (a body named `per-call-…`) from every runtime's. A runtime with no cell
@@ -101,7 +101,7 @@ OPTIMIZED_AWAY = "optimized-away"
 
 @dataclass(slots=True)
 class CheckedCell:
-    """The processes of one runtime and body in repset reports."""
+    """The processes of one runtime entry and body in repset reports."""
 
     processes: int = 0
     optimized_away: int = 0
@@ -203,7 +203,7 @@ def load_checks(paths: Sequence[Path]) -> dict[Key, CheckedCell]:
         paths: The repset report files; a path ending in `.gz` is read as a gzipped report.
 
     Returns:
-        Per (runtime, body), its processes.
+        Per (runtime entry, body), its processes.
 
     Raises:
         ReportError: A file cannot be read, is not a repset report, is the report of an
@@ -214,7 +214,7 @@ def load_checks(paths: Sequence[Path]) -> dict[Key, CheckedCell]:
     for path in paths:
         with reports.fields_of(path):
             for result in reports.read_results(path):
-                _checked(result, cells[result["runtime"]["name"], result["name"]])
+                _checked(result, cells[reports.runtime_entry(result), result["name"]])
     return dict(cells)
 
 

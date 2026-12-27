@@ -441,10 +441,13 @@ The memory pass runs in the child process that timed the case, once timing ends.
 shares the measuring child. A child of its own per case would have added about 3 s over 33 cases for
 no gain.
 
-A body without a known size can still read apart. In
-[record 16](#16-a-contenders-memory-is-read-once-after-timing)'s runs, update-step read 65530.5
-bytes per call in every run after timing, and from 24.2 to 65530.5 alone. Run alone, the pass reads
-a body before timing has warmed it, so `--measure memory` reports what a cold body allocates.
+A body without a known size can still read apart at few calls per sample. In
+[record 5](#5-64-calls-per-sample-with-no-warmup-calls)'s start sweep, from starts of 1, 4 and 16,
+update-step read 65531.0 bytes per call or more after timing, and 16.0 alone. Run alone, the pass
+reads a body before timing has warmed it, so `--measure memory` reports what a cold body allocates.
+At the 64 calls the pass uses, the two agree: in
+[record 16](#16-a-contenders-memory-is-read-once-after-timing)'s runs, update-step read 65530.5 to
+65530.8 after timing and 65530.5 alone.
 
 **Tried instead.** A child of its own per case.
 
@@ -477,15 +480,17 @@ object. Read after timing, every such body read the same bytes per call in every
 read is enough. Ranks and verdicts come from time only. A contest measured for memory alone runs
 once and judges nothing.
 
-Twenty runs per contender read that agreement. After timing, every body, update-step included, read
-one value in all 20 runs; update-step read 65530.5 bytes per call. Run alone, with no timing first,
-each known-size body still read one value, and only update-step varied, from 24.2 to 65530.5 bytes
-per call.
+Twenty runs per contender read that agreement. After timing, every body but update-step read one
+value in all 20 runs. Update-step, whose size is not known, read 65530.5 to 65530.8 bytes per call:
+a spread of 0.25 bytes, far under the
+[accuracy band](#12-within-8-bytes-per-call-or-02--of-the-bodys-size). Run alone, with no timing
+first, every body read one value, update-step included.
 
 **Tried instead.** Reading memory in every repetition, which would pay
 [the pass's cost](#15-memory-is-opt-in) once per repetition.
 
-**Revisit when** contest bodies are seen to vary in bytes per call across processes after timing.
+**Revisit when** contest bodies are seen to vary in bytes per call across processes after timing, by
+more than their band.
 
 **Evidence.** The figures in this record come from `uv run scripts/design/memory/memory_spread.py`
 on `memory-spread-time-and-memory` and `memory-spread-memory-only`:
@@ -501,14 +506,14 @@ on `memory-spread-time-and-memory` and `memory-spread-memory-only`:
 ```text
 Memory record 16: bytes per call across runs of --measure time,memory
 runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
-node     array        a          20    8455.1    8455.1    8455.1     1         1.000
-node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     array        a          20    8338.0    8338.0    8338.0     1         1.000
+node     array        b          20    8338.0    8338.0    8338.0     1         1.000
 node     object       a          20    40.0      40.0      40.0       1         1.000
 node     object       b          20    40.0      40.0      40.0       1         1.000
 node     per-call     a          20    40.0      40.0      40.0       1         1.000
 node     per-call     b          20    40.0      40.0      40.0       1         1.000
-node     update-step  a          20    65530.5   65530.5   65530.5    1         1.000
-node     update-step  b          20    65530.5   65530.5   65530.5    1         1.000
+node     update-step  a          20    65530.8   65530.8   65530.8    1         1.000
+node     update-step  b          20    65530.5   65530.8   65530.8    2         1.000
 node     zero         a          20    0.0       0.0       0.0        1         n/a
 node     zero         b          20    0.0       0.0       0.0        1         n/a
 ```
@@ -523,14 +528,14 @@ node     zero         b          20    0.0       0.0       0.0        1         
 ```text
 Memory record 16: bytes per call across runs of --measure memory
 runtime  body         contender  runs  lowest B  median B  highest B  distinct  high/low
-node     array        a          20    8455.1    8455.1    8455.1     1         1.000
-node     array        b          20    8455.1    8455.1    8455.1     1         1.000
+node     array        a          20    8338.0    8338.0    8338.0     1         1.000
+node     array        b          20    8338.0    8338.0    8338.0     1         1.000
 node     object       a          20    40.0      40.0      40.0       1         1.000
 node     object       b          20    40.0      40.0      40.0       1         1.000
 node     per-call     a          20    40.0      40.0      40.0       1         1.000
 node     per-call     b          20    40.0      40.0      40.0       1         1.000
-node     update-step  a          20    24.2      65530.5   65530.5    2         2702.289
-node     update-step  b          20    24.2      24.2      65530.5    2         2702.289
+node     update-step  a          20    65530.5   65530.5   65530.5    1         1.000
+node     update-step  b          20    65530.5   65530.5   65530.5    1         1.000
 node     zero         a          20    0.0       0.0       0.0        1         n/a
 node     zero         b          20    0.0       0.0       0.0        1         n/a
 ```

@@ -172,7 +172,7 @@ jobs:
           MILESTONE: ${{ matrix.milestone }}
         run: |
           task browser -- "$MILESTONE"
-          REPSET_TEST_CHROMIUM="$MILESTONE" mise exec -- npx vitest run tests/chromium/browser.test.ts
+          REPSET_TEST_CHROMIUM="$MILESTONE" mise exec -- npx vitest run tests/browser/browser.test.ts
 
   memory-timing:
     # The summary finds each build's result by this name.

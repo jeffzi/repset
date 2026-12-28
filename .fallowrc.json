@@ -51,8 +51,8 @@
         "patterns": ["src/cli.ts"]
       },
       {
-        "name": "chromium",
-        "patterns": ["src/chromium/**"]
+        "name": "browser",
+        "patterns": ["src/browser/**"]
       },
       {
         "name": "children",
@@ -66,39 +66,31 @@
     "rules": [
       {
         "from": "supported-versions",
-        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "prepare-design-reports",
-        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "timing-gate",
-        "allow": ["scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "design-memory",
-        "allow": [
-          "design-timing",
-          "design",
-          "scripts",
-          "lib",
-          "cli-modules",
-          "children",
-          "chromium"
-        ]
+        "allow": ["design-timing", "design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "design-timing",
-        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "design",
-        "allow": ["scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "scripts",
-        "allow": ["lib", "cli-modules", "children", "chromium"]
+        "allow": ["lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "cli",
@@ -110,10 +102,10 @@
       },
       {
         "from": "children",
-        "allow": ["chromium", "lib"]
+        "allow": ["browser", "lib"]
       },
       {
-        "from": "chromium",
+        "from": "browser",
         "allow": ["children", "lib"]
       },
       {

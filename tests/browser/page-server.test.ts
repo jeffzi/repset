@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { init, parse } from "es-module-lexer";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import { type PageServer, startPageServer } from "../../src/chromium/page-server.js";
+import { type PageServer, startPageServer } from "../../src/browser/page-server.js";
 import { pageFixture, ROOT } from "../fixture-path.js";
 import { leftOpenBy } from "../open-resources.js";
 import { runToEnd } from "../run-to-end.js";
@@ -850,7 +850,7 @@ describe("startPageServer", () => {
     () => {
       const file = pageFixture("typed.ts");
       const script = [
-        `const { startPageServer } = await import(${JSON.stringify(new URL("../../src/chromium/page-server.ts", import.meta.url).href)});`,
+        `const { startPageServer } = await import(${JSON.stringify(new URL("../../src/browser/page-server.ts", import.meta.url).href)});`,
         `const server = await startPageServer({ file: ${JSON.stringify(file)}, cwd: ${JSON.stringify(ROOT)} });`,
         `await fetch(server.urlOf(${JSON.stringify(file)}), { headers: { "sec-fetch-dest": "script" } });`,
         'process.emitWarning("banana", "ExperimentalWarning");',

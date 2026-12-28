@@ -140,7 +140,7 @@ export async function findRuntime(
         `cannot run ${entry} cases while repset itself runs on Bun: run repset on Node`,
       );
     }
-    return (await import("./chromium/browser.js")).findChromium(entry, options);
+    return (await import("./browser/browser.js")).findChromium(entry, options);
   }
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
@@ -287,7 +287,7 @@ export async function startChild<R extends ChildRequest>(
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
   if (runtime.runtime === "chromium")
-    return (await import("./chromium/browser.js")).startPage(runtime.executable, request, options);
+    return (await import("./browser/browser.js")).startPage(runtime.executable, request, options);
   const { nodeImport, entry = CHILD_ENTRY } = options;
   const tail = new OutputTail();
   const resultChunks: Buffer[] = [];

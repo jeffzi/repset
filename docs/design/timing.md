@@ -2281,7 +2281,7 @@ runtime's baseline the per-sample shape too.
 In Chromium, repset's page server sends the benchmark file and each module it imports as they are,
 one file per module. It strips TypeScript types with `node:module`'s `stripTypeScriptTypes`, finds
 the imports with `es-module-lexer`, and resolves them with `import-meta-resolve` under the
-`browser`, `import` and `default` conditions (`src/chromium/page-server.ts`). A module it cannot
+`browser`, `import` and `default` conditions (`src/browser/page-server.ts`). A module it cannot
 serve that way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, naming the
 file.
 

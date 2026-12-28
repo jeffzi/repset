@@ -114,7 +114,8 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  *   the version is older than the oldest supported one, is a newer major while
  *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For Chromium, when
  *   this process runs on Bun, when its build is not installed, does not start, or runs past `timeout`
- *   while it launches, and for a milestone, when it has no build for this system.
+ *   while it launches, and for a milestone, when it has no build for this system. For `webkit`,
+ *   always: repset cannot launch a WebKit page.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on, or,
  *   for Chromium, when repset lists no build for the milestone, when the installed
  *   `@puppeteer/browsers` or `playwright-core` has no readable version, or when the browser cannot
@@ -141,6 +142,9 @@ export async function findRuntime(
       );
     }
     return (await import("./browser/browser.js")).findChromium(entry, options);
+  }
+  if (runtime === "webkit") {
+    throw new ConfigError(`cannot run ${entry} cases: repset cannot launch a WebKit page yet`);
   }
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];

@@ -85,7 +85,7 @@ export function timerResolutionMs(now: () => number): number {
 }
 
 /**
- * A shared-state run at a calibrated count on Node or in Chromium fails when the body's median per
+ * A shared-state run at a calibrated count on Node or in a page fails when the body's median per
  * call is below this multiple of the empty body's; every other run except a per-call run at a
  * calibrated count, a shared-state run at a calibrated count on Bun included, fails when the body's
  * mean per call is.
@@ -164,7 +164,7 @@ export interface Measurement {
   readonly sampling: SamplingReport;
   /**
    * The body's median per call divided by the empty body's for a per-call run at a calibrated count,
-   * and for a shared-state run at a calibrated count on Node or in Chromium; the body's mean per call
+   * and for a shared-state run at a calibrated count on Node or in a page; the body's mean per call
    * divided by the empty body's otherwise.
    */
   readonly checks: { readonly ratioToEmptyBody: number };
@@ -264,7 +264,7 @@ export async function readiedCollector<State>(benchmark: Case<State>): Promise<C
  * inside the kept timing attempt.
  *
  * On Node, a shared-state body at a calibrated count gets a loop warmup of {@link NODE_LOOP_WARMUP_MS}
- * ms unless the caller gave a `loopWarmupMs`, 0 included; on Bun and in Chromium it gets none unless
+ * ms unless the caller gave a `loopWarmupMs`, 0 included; on Bun and in a page it gets none unless
  * the caller gave one.
  *
  * @param benchmark - The body's case.
@@ -334,7 +334,7 @@ export async function observedBodyRun<State>(
  *   the count a fourth would need.
  * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
  *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both medians; on a shared-state run at a calibrated count on Node or in Chromium, when
+ *   naming both medians; on a shared-state run at a calibrated count on Node or in a page, when
  *   the body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's,
  *   naming both medians; on any other run, a shared-state run at a calibrated count on Bun included,
  *   when the body's mean per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's,
@@ -387,7 +387,7 @@ export async function measure<State>(
  * reading.
  *
  * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY}.
- * A shared-state run at a calibrated count on Node or in Chromium compares medians, at
+ * A shared-state run at a calibrated count on Node or in a page compares medians, at
  * {@link MIN_RATIO_TO_EMPTY_BODY}: a few samples the system paused raise the empty body's mean far
  * more than its median. Every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no
  * statistic tells a shared-state body the engine removed from one it kept (timing record 11).

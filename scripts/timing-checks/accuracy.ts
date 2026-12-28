@@ -63,7 +63,7 @@ import {
   startChild,
 } from "../../src/children.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import { PROCESS_RUNTIMES, type Runtime } from "../../src/measure/runtime.js";
+import { PROCESS_RUNTIMES, type ProcessRuntime } from "../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { cpuModel } from "../../src/run.js";
@@ -87,9 +87,11 @@ import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } fro
 // Scenarios, readings and constants
 // ---------------------------------------------------------------------------
 
+type TimedRuntime = ProcessRuntime | "chromium";
+
 /** One scenario: a runtime, how its count is chosen, and the body both sides time. */
 export interface Scenario {
-  readonly runtime: Runtime;
+  readonly runtime: TimedRuntime;
   readonly countMode: CountMode;
   readonly body: BodyName;
 }
@@ -271,12 +273,12 @@ function readRepset(scenario: Scenario): RepsetReading {
   );
 }
 
-/** Each runtime as repset's own lookup finds it. */
-type FoundRuntimes = Readonly<Record<Runtime, FoundRuntime>>;
+/** Each runtime the check times, as repset's own lookup finds it. */
+type FoundRuntimes = Readonly<Record<TimedRuntime, FoundRuntime>>;
 
 /**
- * Finds each runtime with repset's own lookup, so the baseline of a scenario runs on the
- * executable or build repset's children run on.
+ * Finds each runtime the check times with repset's own lookup, so the baseline of a scenario runs on
+ * the executable or build repset's children run on.
  *
  * @returns Each runtime as the lookup finds it.
  * @throws The `ConfigError` `findRuntime` throws when a runtime's executable is not on `PATH`, the

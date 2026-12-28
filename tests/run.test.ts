@@ -469,27 +469,37 @@ describe("run", () => {
     describe("when measure also holds time", () => {
       it("times a case on runtimes with no heap reading", async () => {
         const report = await runHere({
-          runtimes: ["bun"],
+          runtimes: ["bun", "webkit"],
           measure: ["time", "memory"],
           startChild: answersAsked,
         });
 
-        expect(report.results.map(({ status, time }) => ({ status, time }))).toStrictEqual([
-          { status: "ok", time: nsPerCall(4656) },
+        expect(
+          report.results.map(({ runtime, status, time }) => ({ name: runtime.name, status, time })),
+        ).toStrictEqual([
+          { name: "bun", status: "ok", time: nsPerCall(4656) },
+          { name: "webkit", status: "ok", time: nsPerCall(4656) },
         ]);
       });
     });
 
     describe("when no runtime has a heap reading and measure holds no time", () => {
-      it("throws a ConfigError naming the runtimes given and the measure memory before any measuring child starts", async () => {
-        const result = runHere({
-          runtimes: ["bun"],
-          measure: ["memory"],
-          startChild: startsNoMeasuringChild,
-        });
+      it.each([
+        { runtime: "bun", kind: "memory" },
+        { runtime: "webkit", kind: "memory" },
+        { runtime: "webkit", kind: "retained" },
+      ] as const)(
+        "throws a ConfigError naming $runtime, $kind and the runtimes that read the heap before any measuring child starts",
+        async ({ runtime, kind }) => {
+          const result = runHere({
+            runtimes: [runtime],
+            measure: [kind],
+            startChild: startsNoMeasuringChild,
+          });
 
-        await expectConfigError(result, ["bun", "memory"]);
-      });
+          await expectConfigError(result, [`(${runtime})`, kind, '"node"', '"chromium"']);
+        },
+      );
     });
   });
 

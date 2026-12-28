@@ -14,7 +14,8 @@ import type {
   Ran,
 } from "./child-protocol.js";
 import type { GcDuringTiming } from "./measure/collections.js";
-import type { SamplingReport, Statistics } from "./measure/measure.js";
+import type { SamplingReport } from "./measure/measure.js";
+import type { Statistics } from "./measure/statistics.js";
 import { RESULT_FD } from "./result-fd.js";
 import { describe, isFiniteNumber, isRecord, property, thrownMessage } from "./utils.js";
 

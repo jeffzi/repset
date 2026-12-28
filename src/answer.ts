@@ -17,15 +17,10 @@ import {
   type MeasureRequest,
   type Ran,
 } from "./child-protocol.js";
-import {
-  type Case,
-  measure,
-  perCallNs,
-  type MeasurementWithSpans,
-  withCaseState,
-} from "./measure/measure.js";
+import { type Case, measure, type MeasurementWithSpans, runCaseOnce } from "./measure/measure.js";
 import type { HeapAsked, HeapBlocks } from "./measure/memory-pairs.js";
 import { hasHeapReading, runningRuntime } from "./measure/runtime.js";
+import { perCallNs } from "./measure/statistics.js";
 import { nextTurn } from "./utils.js";
 
 /** The timer turns a child and a page both let pass between a result and its delivery. */
@@ -162,7 +157,7 @@ function timeBlock({ spans, ...measurement }: MeasurementWithSpans): MeasuredTim
  */
 async function runOnce(file: string, id: string, host: Host): Promise<Ran | Failed> {
   return withSelectedCase({ file, id }, host, (selected): Ran => {
-    withCaseState(selected, () => undefined);
+    runCaseOnce(selected);
     return { status: "ok" };
   });
 }

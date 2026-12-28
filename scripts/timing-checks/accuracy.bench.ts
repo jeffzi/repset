@@ -6,8 +6,9 @@
 // `bench` and the loop's helpers come from the built entry, so a child loads one copy of repset, the
 // built one, as a user's child does.
 import { bench } from "../../dist/index.js";
-import { exposedGc, summarize } from "../../dist/measure/measure.js";
+import { exposedGc } from "../../dist/measure/measure.js";
 import { WARMUP_MIN_MS, WARMUP_MIN_SAMPLES } from "../../dist/measure/sampler.js";
+import { summarize } from "../../dist/measure/statistics.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,

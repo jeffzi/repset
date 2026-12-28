@@ -2,18 +2,13 @@ import { queryObjects } from "node:v8";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import {
-  type Case,
-  measure,
-  MeasureError,
-  observedBodyRun,
-  summarize,
-} from "../../src/measure/measure.js";
+import { type Case, measure, observedBodyRun } from "../../src/measure/measure.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
 import { stubGlobals } from "../stub-globals.js";
 import { trappedProxy } from "../thrown-values.js";
 import { wordsInOrder } from "../words-in-order.js";
+import { failure } from "./measure-failure.js";
 import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
 import {
   type Scripted,
@@ -182,18 +177,6 @@ function throwingCollector(): Error {
     throw collectorError;
   });
   return collectorError;
-}
-
-/** The `MeasureError` a run rejects with, failing the test when it resolves or rejects otherwise. */
-async function failure(outcome: Promise<unknown>): Promise<MeasureError> {
-  const reason = await outcome.then(
-    () => new Error("measure resolved"),
-    (error: unknown) => error,
-  );
-  if (reason instanceof MeasureError) {
-    return reason;
-  }
-  throw new Error("measure did not reject with a MeasureError", { cause: reason });
 }
 
 /** The part of its run a body call of {@link stagedBody} belongs to. */
@@ -446,31 +429,38 @@ describe("measure", () => {
   });
 
   describe("on a per-call benchmark at one call per sample", () => {
-    it("keeps only the current state reachable while timing", async () => {
-      class State {
-        readonly id = 0;
-      }
-      const clock = steppedClock();
-      let callsSinceCollection = 0;
-      let reachable: unknown;
-      // The body's last collection is the one before timing, so the last count is a timed call's.
-      vi.stubGlobal("gc", () => {
-        callsSinceCollection = 0;
-      });
-      const benchmark: Case<State> = {
-        kind: "perCall",
-        setup: () => new State(),
-        fn: () => {
-          clock.advance(BODY_MS);
-          callsSinceCollection += 1;
-          if (callsSinceCollection === 10) reachable = queryObjects(State, { format: "count" });
-        },
-      };
+    it.each([
+      { when: "at once", answer: () => undefined },
+      { when: "later", answer: () => Promise.resolve() },
+    ])(
+      "keeps only the current state reachable while timing when the collection answers $when",
+      async ({ answer }) => {
+        class State {
+          readonly id = 0;
+        }
+        const clock = steppedClock();
+        let callsSinceCollection = 0;
+        let reachable: unknown;
+        // The body's last collection is the one before timing, so the last count is a timed call's.
+        vi.stubGlobal("gc", () => {
+          callsSinceCollection = 0;
+          return answer();
+        });
+        const benchmark: Case<State> = {
+          kind: "perCall",
+          setup: () => new State(),
+          fn: () => {
+            clock.advance(BODY_MS);
+            callsSinceCollection += 1;
+            if (callsSinceCollection === 10) reachable = queryObjects(State, { format: "count" });
+          },
+        };
 
-      await measure(benchmark, { now: clock.now, callsPerSample: 1 });
+        await measure(benchmark, { now: clock.now, callsPerSample: 1 });
 
-      expect(reachable).toBe(1);
-    });
+        expect(reachable).toBe(1);
+      },
+    );
   });
 
   describe("when no gc is exposed", () => {
@@ -1062,23 +1052,4 @@ describe("observedBodyRun", () => {
       expect(samples).toBe(expected);
     },
   );
-});
-
-describe("summarize", () => {
-  it("reports per-call nanoseconds with percentiles interpolated between ranks when the spans are out of order", () => {
-    const spans = Float64Array.from([12, 4, 16, 8]);
-
-    const statistics = summarize(spans, 4);
-
-    expect(statistics).toStrictEqual({
-      min: 1_000_000,
-      p25: 1_750_000,
-      median: 2_500_000,
-      p75: 3_250_000,
-      p99: expect.closeTo(3_970_000, 3),
-      max: 4_000_000,
-      mean: 2_500_000,
-      sampleCount: 4,
-    });
-  });
 });

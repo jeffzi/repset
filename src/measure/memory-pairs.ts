@@ -30,10 +30,10 @@ import {
   MeasureError,
   type Phase,
   requireSynchronous,
-  statisticsOfSorted,
+  runCaseOnce,
   tearDownCatching,
-  withCaseState,
 } from "./measure.js";
+import { statisticsOfSorted } from "./statistics.js";
 
 /** The calls per sample the pass starts at, before any halving. */
 export const PASS_CALLS = 64;
@@ -114,7 +114,7 @@ interface TakenBlock<Block extends MeasuredBytes> {
  * Runs the heap pass on a case: checks that its callbacks are synchronous, takes the doubling
  * samples, then the blocks asked, and tears down every state it built.
  *
- * It keeps the rules of `withCaseState`, which cannot hold a state alive across a host's awaits. A
+ * It keeps the rules of `withCaseState`, whose steps yield collections, not samples. A
  * shared-state case's one state lives through every sample; a per-call case's states are built and
  * torn down around each.
  *
@@ -141,7 +141,7 @@ export function* heapPass<State, Sampler>(
   const run: PassRun<State> = { slots: [], phase: "setup" };
   try {
     if (benchmark.kind === "perCall") {
-      withCaseState(benchmark, keep);
+      runCaseOnce(benchmark);
       return yield* passSteps(samplersOn(run), limits, asked);
     }
     buildSharedState(benchmark, run);

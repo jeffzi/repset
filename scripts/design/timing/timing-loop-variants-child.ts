@@ -50,10 +50,10 @@ import {
   observedBodyRun,
   performanceNow,
   readiedCollector,
-  summarize,
   timerResolutionMs,
 } from "../../../dist/measure/measure.js";
-import type { SamplerResult } from "../../../dist/measure/sampler.js";
+import { finishSampling, type SamplerResult } from "../../../dist/measure/sampler.js";
+import { summarize } from "../../../dist/measure/statistics.js";
 
 /**
  * The sampling every run of a process shares: the clock, its resolution and the timing minimums, then
@@ -197,7 +197,7 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
   const emptyCase: Case<unknown> = { kind: "sharedState", setup: () => undefined, fn: empty };
   const emptyRun =
     variant === REPSET
-      ? sampleEmpty({ kind: benchmark.kind, ...sampling, collect })
+      ? await finishSampling(sampleEmpty({ kind: benchmark.kind, ...sampling, collect }))
       : await bodyRun(emptyCase, sampling, collect);
   return { reading: medianOf(emptyRun) };
 }
@@ -214,7 +214,9 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
  */
 export async function orderReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
-  if (variant === "empty-first") sampleEmpty({ kind: benchmark.kind, ...sampling, collect });
+  if (variant === "empty-first") {
+    await finishSampling(sampleEmpty({ kind: benchmark.kind, ...sampling, collect }));
+  }
   if (variant === "collection-first") collect();
   return { reading: medianOf(await bodyRun(benchmark, sampling, collect)) };
 }

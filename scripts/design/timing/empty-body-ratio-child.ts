@@ -33,9 +33,10 @@ import {
   observedBodyRun,
   performanceNow,
   readiedCollector,
-  summarize,
   timerResolutionMs,
 } from "../../../dist/measure/measure.js";
+import { finishSampling } from "../../../dist/measure/sampler.js";
+import { summarize } from "../../../dist/measure/statistics.js";
 
 const NS_PER_MS = 1_000_000;
 
@@ -104,13 +105,15 @@ export async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
   };
   const minimums = { minTime: DEFAULT_MIN_TIME, minSamples: DEFAULT_MIN_SAMPLES };
   const { run } = await observedBodyRun(benchmark, { ...sampling, ...minimums }, timing);
-  const emptyRun = sampleEmpty({
-    kind: benchmark.kind,
-    ...sampling,
-    collect: () => {
-      collectGarbage(gc);
-    },
-  });
+  const emptyRun = await finishSampling(
+    sampleEmpty({
+      kind: benchmark.kind,
+      ...sampling,
+      collect: () => {
+        collectGarbage(gc);
+      },
+    }),
+  );
   return {
     measured: sideOf(run.spans, run.callsPerSample),
     empty: sideOf(emptyRun.spans, emptyRun.callsPerSample),

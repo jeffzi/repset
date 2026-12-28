@@ -50,9 +50,14 @@ Some records read the A/A sets, such as `aa-m2-light-1` and `aa-runner`.
 
 ### 1. Nothing encloses the timed calls
 
-The loops that time the body, and the loops that time the empty body, are plain synchronous loops.
-No `try`, `catch`, `finally`, `async` function, generator or Promise surrounds the timed calls.
-Error handling and teardown live in the function that calls those loops.
+The loops that time the body, and the loops that time the empty body, are plain synchronous loops,
+each in a function of its own. No `try`, `catch`, `finally`, `async` function, generator or Promise
+lies between that function and the timed calls. Error handling and teardown live in its callers.
+
+The samplers, which call those functions and collect between them, are generators. A sampler yields
+only a collection that answers later, before the loop that follows it starts, so its caller can wait
+there. Where the collection answers at once, the sampler yields nothing: no Promise or turn of the
+event loop comes between the collection and the timed samples.
 
 **Why.** On Node, an exception region or an `async` function around a hot loop changes how the
 engine compiles the loop. A 1 µs body read 1110 ns in a plain loop and 2866 ns inside `try`. A `try`
@@ -88,7 +93,7 @@ own.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:351`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:350`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
@@ -120,7 +125,7 @@ nearest whole step.
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
-nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:213-215`), so
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:230-232`), so
 a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
 through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
 samples span 200 clock steps only when the count is large enough.
@@ -145,7 +150,7 @@ every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift un
 ruled out there.
 
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
-count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:241-255`). The next sample
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:258-272`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
 shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
 clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
@@ -583,7 +588,7 @@ clock steps during timing. The
 known to do that, and this rule catches one that speeds up later. repset checks each attempt after
 it ends, outside the timing loop. An attempt whose median sample spans under 200 clock steps is
 discarded. So is one that filled its buffer before both `minTime` and `minSampleCount` had passed;
-an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:514-516`). The count grows
+an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:531-533`). The count grows
 from that attempt's shortest sample, and repset collects and times again. A third short attempt
 fails the case in phase `calibration`. So does a count that would pass a cap set by the shortest
 body repset can time, 0.1 ns per call.
@@ -2099,8 +2104,8 @@ how `page.evaluate` returns a value.
 ### 19. Every child runs with `--expose-gc`
 
 repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:507`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/answer.ts:163`).
+collector (`exposedGc`, `src/measure/measure.ts:532`). A child that runs a case once, without timing
+it, needs none (`runOnce`, `src/answer.ts:158`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)

@@ -30,8 +30,14 @@ const MIN_RESOLUTIONS_PER_SAMPLE = 200;
 /** A warmup sample that read no clock change multiplies its count by this: a zero span gives no ratio. */
 const ZERO_STEP_GROWTH = 100;
 
-/** The shortest body, in milliseconds (0.1 ns), whose sample of {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution the cap keeps reachable. */
-const SHORTEST_BODY_MS = 1e-7;
+/**
+ * The shortest body, in milliseconds (0.01 ns), whose sample of {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution the cap keeps reachable.
+ *
+ * It must stay below what the shared-state empty body reads on every runtime, or every shared-state
+ * case at a calibrated count fails there. It must also keep the cap under 2^31 at every runtime's
+ * clock step, so a loop's counter fits an int32.
+ */
+const SHORTEST_BODY_MS = 1e-8;
 
 /** The least time, on the sampler's clock, the shared-state and empty runs' warmups take. */
 export const WARMUP_MIN_MS = 250;

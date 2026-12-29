@@ -110,7 +110,7 @@ function slowerAfterFirstRun(firstRun: (sample: number) => number): CostMs {
   return (sample, _timed, timingRun) => (timingRun === 1 ? firstRun(sample) : coarse(40));
 }
 
-/** A timer resolution whose cap, `ceil(200 × resolution / 0.1 ns)`, is 30518 calls. */
+/** A timer resolution whose cap, `ceil(200 × resolution / 0.01 ns)`, is 305176 calls. */
 const CAPPED_STEP = 2 ** -16;
 
 /**
@@ -255,18 +255,18 @@ describe("sampleSharedState", () => {
     });
 
     it("runs a count warmup asks for that equals the cap", () => {
-      // The cap at 2^-22 ms is ceil(200 × 2^-22 / 1e-7) = 477 calls. One call spans no clock change,
-      // so warmup asks for 100; 100 calls span 42 resolutions, so it asks for ceil(20000 / 42) = 477.
-      const resolution = 2 ** -22;
+      // The cap at 2^-26 ms is ceil(200 × 2^-26 / 1e-8) = 299 calls. One call spans no clock change,
+      // so warmup asks for 100; 100 calls span 67 resolutions, so it asks for ceil(20000 / 67) = 299.
+      const resolution = 2 ** -26;
       const fake = harness((sample) => {
         if (sample === 0) return 0;
-        if (sample === 1) return (42 * resolution) / 100;
+        if (sample === 1) return (67 * resolution) / 100;
         return 0.01;
       });
 
       const result = run(fake, resolution, { minTime: 1 });
 
-      expect(result.callsPerSample).toBe(477);
+      expect(result.callsPerSample).toBe(299);
     });
 
     describe("when warmup's count would pass the cap", () => {
@@ -276,7 +276,7 @@ describe("sampleSharedState", () => {
         const error = errorOf(() => run(fake, CAPPED_STEP));
 
         expect(error.message).toMatch(/\b1000000\b/);
-        expect(error.message).toMatch(/\b30518\b/);
+        expect(error.message).toMatch(/\b305176\b/);
       });
 
       it("fails before any sample runs that count", () => {
@@ -450,14 +450,14 @@ describe("sampleSharedState", () => {
           shortRuns([
             { calls: 200, shortSteps: 40 },
             { calls: 1000, shortSteps: 40 },
-            { calls: 5000, shortSteps: 20 },
+            { calls: 5000, shortSteps: 2 },
           ]),
         );
 
         const error = errorOf(() => run(fake, CAPPED_STEP));
 
-        expect(error.message).toMatch(/\b50000\b/);
-        expect(error.message).toMatch(/\b30518\b/);
+        expect(error.message).toMatch(/\b500000\b/);
+        expect(error.message).toMatch(/\b305176\b/);
       });
     });
 

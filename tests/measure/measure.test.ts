@@ -38,6 +38,8 @@ interface BenchOptions {
   readonly thenableAt?: { readonly setup?: number; readonly teardown?: number };
   /** The call, counted from zero, at which teardown returns a value whose `then` read throws. */
   readonly raisingThenAt?: { readonly teardown?: number };
+  /** The scripted clock's resolution in milliseconds, {@link STEP_MS} when absent. */
+  readonly stepMs?: number;
 }
 
 interface Bench {
@@ -71,13 +73,14 @@ function withRaisingThen<T extends object>(value: T, error: Error): T {
  *
  * @param kind - The benchmark's lifecycle.
  * @param options - Which calls throw, what the body returns, the value
- *   the teardown throws, the calls at which setup or teardown return a thenable, and the call at
- *   which teardown returns a value whose `then` read throws.
+ *   the teardown throws, the calls at which setup or teardown return a thenable, the call at which
+ *   teardown returns a value whose `then` read throws, and the clock's resolution.
  * @returns The benchmark, its scripted clock, and the logs the tests read.
  */
 function bench(kind: Kind, options: BenchOptions = {}): Bench {
   const { fails = {}, returns = () => undefined, thenableAt = {}, raisingThenAt = {} } = options;
-  const clock = steppedClock();
+  const { stepMs = STEP_MS } = options;
+  const clock = steppedClock(() => stepMs);
   const setupError = new Error("banana");
   const fnError = "apple";
   const teardownError = "teardownThrows" in options ? options.teardownThrows : { name: "cherry" };
@@ -392,7 +395,7 @@ async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
 
 /**
  * Builds a benchmark whose warmup count passes the sampler's cap: a clock whose resolution is 1e-9
- * ms puts the cap at two calls per sample, and a body that moves the clock by nothing spans no clock
+ * ms puts the cap at 20 calls per sample, and a body that moves the clock by nothing spans no clock
  * change, so warmup's first sample asks for 100 calls. Stubs `globalThis.gc` with a no-op.
  *
  * @param kind - The benchmark's kind.
@@ -889,7 +892,9 @@ describe("measure", () => {
 
   describe("when a count passes the cap", () => {
     it("fails a shared-state run whose empty body asks for more calls per sample than the cap in phase calibration", async () => {
-      const fake = bench("sharedState");
+      // Each empty sample reads one step, so its count grows 200-fold a sample. The cap at 2^-14 ms,
+      // 1220704 calls, stops it after a sample of 40000 calls.
+      const fake = bench("sharedState", { stepMs: 2 ** -14 });
 
       const error = await failure(measure(fake.benchmark, { now: fake.now }));
 

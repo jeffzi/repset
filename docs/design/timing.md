@@ -125,7 +125,7 @@ nearest whole step.
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
-nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:230-232`), so
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:236-238`), so
 a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
 through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
 samples span 200 clock steps only when the count is large enough.
@@ -150,7 +150,7 @@ every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift un
 ruled out there.
 
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
-count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:258-272`). The next sample
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:264-278`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
 shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
 clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
@@ -588,10 +588,18 @@ clock steps during timing. The
 known to do that, and this rule catches one that speeds up later. repset checks each attempt after
 it ends, outside the timing loop. An attempt whose median sample spans under 200 clock steps is
 discarded. So is one that filled its buffer before both `minTime` and `minSampleCount` had passed;
-an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:531-533`). The count grows
+an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:537-539`). The count grows
 from that attempt's shortest sample, and repset collects and times again. A third short attempt
 fails the case in phase `calibration`. So does a count that would pass a cap set by the shortest
-body repset can time, 0.1 ns per call.
+body repset can time, 0.01 ns per call.
+
+That shortest body must be well under what the shared-state empty body reads. repset calibrates an
+empty body after every shared-state case at a calibrated count, so on a runtime where the empty body
+passes the cap, each of those cases fails. A case at a fixed count skips the cap. The fastest empty
+body measured is WebKit's. On the EPYC 9V45 runner, WebKit 27.2 ran the empty loop in 0.084 to 0.117
+ns per call, against 0.14 to 0.15 ns on the M2 Max. The cap must also stay under 2^31, so that the
+loop's counter fits an int32. At 0.01 ns, WebKit's 20 µs clock step, the coarsest of any runtime,
+gives a cap of 400 million calls.
 
 A second attempt adds one more attempt's time to the process. What it does to the median, and to the
 mean of a body that allocates, is on the list of figures
@@ -610,9 +618,11 @@ discarded no attempt in 100 Node processes each, in
   speed-up came later.
 - Growing the count from the discarded attempt's median sample. The second attempt then often fell
   just short again and needed a third.
+- A cap at 0.1 ns per call. On the runner, WebKit's empty body passed it: 3074 of 3100 shared-state
+  processes failed in `calibration`.
 
-**Revisit when** a Node major changes when the optimizer tiers up, or users report `calibration`
-failures.
+**Revisit when** a Node major changes when the optimizer tiers up, users report `calibration`
+failures, or a runtime's clock step nears 107 µs, where the cap reaches 2^31.
 
 **Evidence.** The figures in this record come from
 `node --import tsx scripts/design/contests/analyze-aa.ts` on `aa-m2-light-1` and `aa-runner`, its

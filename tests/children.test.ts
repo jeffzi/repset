@@ -125,7 +125,7 @@ function onceFromBun(runtimes: string): ReturnType<typeof runToEnd> {
 
 describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe.runIf(requiresRealBunHere())("when repset itself runs on Bun", () => {
-    it.each(["chromium", chromiumAt(NEWEST_MILESTONE)])(
+    it.each(["chromium", chromiumAt(NEWEST_MILESTONE), "webkit"])(
       "refuses %s with exit code 2, naming the entry and Node",
       (entry) => {
         const { status, stdout, stderr } = onceFromBun(entry);

@@ -3,6 +3,9 @@ import childProcess, { type ChildProcess, type SpawnOptions } from "node:child_p
 /** How long a hung browser runs before it ends by itself, so a failed test leaves no process behind. */
 const LINGER_MS = 60_000;
 
+/** The flags Playwright starts Chromium and WebKit with to talk to them over pipes. */
+const PIPE_FLAGS: ReadonlySet<string> = new Set(["--remote-debugging-pipe", "--inspector-pipe"]);
+
 /**
  * Hands each browser Playwright starts in this process to `started`.
  *
@@ -21,7 +24,7 @@ export function interceptBrowsers(
     args: readonly string[],
     options: SpawnOptions,
   ): ChildProcess => {
-    if (!args.includes("--remote-debugging-pipe")) return spawn(command, args, options);
+    if (!args.some((arg) => PIPE_FLAGS.has(arg))) return spawn(command, args, options);
     const browser = hang
       ? spawn(process.execPath, ["-e", `setTimeout(() => 0, ${String(LINGER_MS)})`], options)
       : spawn(command, args, options);

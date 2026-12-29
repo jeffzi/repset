@@ -1,11 +1,12 @@
 /**
- * The parent side of a Chromium page: finding the browser build Playwright launches or the build
- * repset lists for a milestone, and running one request in a fresh browser, page and page server.
+ * The parent side of a browser page: finding the Chromium or WebKit build Playwright launches, or
+ * the build repset lists for a Chromium milestone, and running one request in a fresh browser, page
+ * and page server.
  *
- * `children` imports this module only when a run selects Chromium, and this module imports
- * `playwright-core` only when it launches, so a run without Chromium loads neither. It imports
- * `@puppeteer/browsers` only to find a milestone's build, so a run on plain `chromium` never loads
- * it.
+ * `children` imports this module only when a run selects a browser, and this module imports
+ * `playwright-core` only when it launches, so a run without a browser loads neither. It imports
+ * `@puppeteer/browsers` only to find a milestone's build, so a run on plain `chromium` or `webkit`
+ * never loads it.
  */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -23,29 +24,51 @@ import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "../chil
 import CHROMIUM_VERSIONS from "../chromium-versions.json" with { type: "json" };
 import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "../heap-profile.js";
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
-import { entryMilestone, type RuntimeEntry } from "../measure/runtime.js";
+import {
+  type BrowserRuntime,
+  entryMilestone,
+  hasHeapReading,
+  RUNTIME_NAMES,
+  type RuntimeEntry,
+} from "../measure/runtime.js";
 import { ConfigError, MAX_TIMEOUT } from "../options.js";
 import { OutputTail } from "../output-tail.js";
 import { packageVersion } from "../run.js";
-import { describe, thrownMessage } from "../utils.js";
+import { describe, property, thrownMessage } from "../utils.js";
 import { type PageServer, startPageServer } from "./page-server.js";
 
 /** The page entry, one directory up, with its extension: `page.js` built, `page.ts` from source. */
 const PAGE_ENTRY = join(import.meta.dirname, "..", `page${extname(import.meta.filename)}`);
 
-/** The browser build Playwright launches headless, as its install command names it. */
-const BUILD = "chromium-headless-shell";
+/** What sets one browser apart from the other. */
+interface BrowserTraits {
+  /** The build Playwright launches headless, as its install command names it. */
+  readonly build: string;
+  readonly args: string[];
+  /** The start of its message for an import that failed because a module could not be fetched. */
+  readonly failedImport: string;
+}
+
+const TRAITS: Readonly<Record<BrowserRuntime, BrowserTraits>> = {
+  chromium: {
+    build: "chromium-headless-shell",
+    // Gives `measure` its collector.
+    args: ["--js-flags=--expose-gc"],
+    failedImport: "Failed to fetch dynamically imported module",
+  },
+  // No flag exposes WebKit's collector: see `exposeCollector`.
+  webkit: { build: "webkit", args: [], failedImport: "Importing a module script failed." },
+};
 
 /**
  * Playwright handles none of these signals, so stopping stays repset's alone. On each of them it
  * would close the browser while repset stops the run, and on `SIGINT` it would then exit with 130,
- * racing the run's write of its interrupted report. `--expose-gc` gives `measure` its collector.
+ * racing the run's write of its interrupted report.
  */
-const LAUNCH: LaunchOptions = {
+const SIGNALS: LaunchOptions = {
   handleSIGINT: false,
   handleSIGTERM: false,
   handleSIGHUP: false,
-  args: ["--js-flags=--expose-gc"],
 };
 
 /** Chrome for Testing's name for each platform `@puppeteer/browsers` detects. */
@@ -67,8 +90,11 @@ const LAUNCHED_PROCESS = /<launched> pid=(\d+)/u;
 /** A position in a module the page server sent, as a stack names it: the URL, line and column. */
 const SERVED_POSITION = /(https?:\/\/\S+):(\d+):(\d+)/gu;
 
-/** The start of Chromium's message for an import that failed because a module could not be fetched. */
-const FAILED_IMPORT = "Failed to fetch dynamically imported module";
+interface BrowserBuild {
+  readonly browser: BrowserRuntime;
+  /** The `build` of its {@link TRAITS} for the one Playwright launches, or another build's path. */
+  readonly executable: string;
+}
 
 type Bounded<T> =
   | { readonly kind: "done"; readonly value: T }
@@ -81,10 +107,12 @@ type Bounded<T> =
 // ---------------------------------------------------------------------------
 
 /**
- * Finds a Chromium build by launching it once: the build Playwright launches, or the build repset
- * lists for the milestone `entry` names, installed under `.cache/puppeteer` in the home directory.
+ * Finds a browser build by launching it once: the build Playwright launches, or the build repset
+ * lists for the Chromium milestone `entry` names, installed under `.cache/puppeteer` in the home
+ * directory.
  *
- * @param entry - The Chromium entry to find: `chromium` for Playwright's build, or
+ * @param browser - The browser `entry` runs on.
+ * @param entry - The entry to find: `chromium` or `webkit` for Playwright's build, or
  *   `chromium@<milestone>`.
  * @param options - How long the launch may take, and the stop signal that ends it.
  * @returns The build, as {@link startPage} takes it, and the version the browser reports, or
@@ -96,24 +124,28 @@ type Bounded<T> =
  *   install command a missing build names has no readable version, or when the browser cannot be
  *   closed.
  */
-export async function findChromium(
+export async function findBrowser(
+  browser: BrowserRuntime,
   entry: RuntimeEntry,
   options: LookupOptions,
 ): Promise<FoundRuntime | undefined> {
   if (options.signal?.aborted === true) return undefined;
   const milestone = entryMilestone(entry);
-  const executable = milestone === undefined ? BUILD : await milestoneBuild(milestone);
-  const launching = launch(executable, options.timeout);
+  const executable =
+    milestone === undefined ? TRAITS[browser].build : await milestoneBuild(milestone);
+  const launching = launch({ browser, executable }, options.timeout);
   const ended = await bounded(launching, options);
   await closeAfter(ended, launching);
   if (ended.kind === "done") {
-    return { entry, runtime: "chromium", executable, version: ended.value.version() };
+    return { entry, runtime: browser, executable, version: ended.value.version() };
   }
   if (ended.kind === "stopped") return undefined;
   if (ended.kind === "timeout") {
-    throw new ConfigError(`Chromium did not start within its ${String(ended.timeout)} ms timeout`);
+    throw new ConfigError(
+      `${RUNTIME_NAMES[browser]} did not start within its ${String(ended.timeout)} ms timeout`,
+    );
   }
-  throw await launchError(ended.error);
+  throw await launchError(browser, ended.error);
 }
 
 /**
@@ -172,7 +204,7 @@ function noBuildText(milestone: number, download: string | undefined): string {
 /**
  * Runs one request in a fresh browser and page, which a fresh page server feeds the benchmark file.
  *
- * @param executable - The build to launch, as {@link findChromium} found it.
+ * @param build - The build to launch, as {@link findBrowser} found it.
  * @param request - What the page is asked to do.
  * @param options - The request's timeout, the caller's stop signal, and the file the page imports
  *   in place of the page entry.
@@ -184,20 +216,22 @@ function noBuildText(milestone: number, download: string | undefined): string {
  * @throws Error When the page server cannot start, or the browser cannot be closed.
  */
 export async function startPage<R extends ChildRequest>(
-  executable: string,
+  build: BrowserBuild,
   request: R,
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
   const tail = new OutputTail();
   if (options.signal?.aborted === true) return { status: "stopped", output: tail.text() };
   const entry = options.entry ?? PAGE_ENTRY;
-  const server = await startPageServer({ file: request.file, cwd: process.cwd(), entry });
-  const launching = launch(executable, options.timeout);
+  const { browser } = build;
+  const server = await startPageServer({ file: request.file, cwd: process.cwd(), browser, entry });
+  const launching = launch(build, options.timeout);
   try {
-    const ended = await bounded(answered({ launching, server, entry, request, tail }), options);
+    const answering = answered({ browser, launching, server, entry, request, tail });
+    const ended = await bounded(answering, options);
     // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
     await closeAfter(ended, launching);
-    return pageOutcome(ended, request, server, tail.text());
+    return pageOutcome(ended, request, { browser, server }, tail.text());
   } finally {
     await server.close();
   }
@@ -214,17 +248,19 @@ const LAUNCH_GRACE_MS = 1000;
  * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds,
  * or after {@link MAX_TIMEOUT} when that sum would pass it, since a longer timer fires after 1 ms.
  *
- * @param executable - {@link BUILD} for the build Playwright launches, or another build's path.
+ * @param build - The build.
  * @param timeout - How long the caller waits for the launch, in milliseconds.
  * @returns The browser.
  * @throws Error What Playwright throws when the build is missing, does not start or runs past its
  *   own timeout.
  */
-async function launch(executable: string, timeout: number): Promise<Browser> {
-  const playwright: { chromium: BrowserType } = await import("playwright-core");
-  return playwright.chromium.launch({
-    ...LAUNCH,
-    ...(executable === BUILD ? {} : { executablePath: executable }),
+async function launch({ browser, executable }: BrowserBuild, timeout: number): Promise<Browser> {
+  const playwright: Readonly<Record<BrowserRuntime, BrowserType>> = await import("playwright-core");
+  const { build, args } = TRAITS[browser];
+  return playwright[browser].launch({
+    ...SIGNALS,
+    args,
+    ...(executable === build ? {} : { executablePath: executable }),
     timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
   });
 }
@@ -323,10 +359,14 @@ function signalled(target: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
-interface PageRun {
-  readonly launching: Promise<Browser>;
-  /** Feeds the page the benchmark file and the page entry. */
+/** The browser a request's page runs in, and the server that feeds it the benchmark file and the page entry. */
+interface ServedPage {
+  readonly browser: BrowserRuntime;
   readonly server: PageServer;
+}
+
+interface PageRun extends ServedPage {
+  readonly launching: Promise<Browser>;
   readonly entry: string;
   readonly request: ChildRequest;
   /** Keeps what the page logs and the errors nothing caught in it. */
@@ -336,11 +376,14 @@ interface PageRun {
 /**
  * Runs the request in a page of the launched browser.
  *
- * @param run - The launch, the page server, the page entry, the request and the output tail.
+ * @param run - The browser, its launch, the page server, the page entry, the request and the output
+ *   tail.
  * @returns What the page answered, unchecked.
- * @throws Error When the browser could not start or died, or the page could not be opened.
+ * @throws Error When the browser could not start or died, when the page could not be opened, when the
+ *   collector or the heap profiler could not be exposed to it, or when the page entry fails to load.
  */
-async function answered({ launching, server, entry, request, tail }: PageRun): Promise<unknown> {
+async function answered(run: PageRun): Promise<unknown> {
+  const { browser, launching, server, entry, request, tail } = run;
   const page = await (await launching).newPage();
   page.on("console", (message) => {
     tail.add(`${message.text()}\n`);
@@ -348,9 +391,9 @@ async function answered({ launching, server, entry, request, tail }: PageRun): P
   page.on("pageerror", (error) => {
     tail.add(`${sourceStack(error.stack ?? error.message, server)}\n`);
   });
-  if (request.mode === "measure" && (request.memory || request.retained)) {
-    await exposeProfiler(page);
-  }
+  if (browser === "webkit") await exposeCollector(page);
+  const readsHeap = request.mode === "measure" && (request.memory || request.retained);
+  if (readsHeap && hasHeapReading(browser)) await exposeProfiler(page);
   await page.goto(server.origin);
   // An expression, not a function: Playwright sends a function's source to the page, and a
   // coverage tool's counters inside it name variables the page does not have.
@@ -358,6 +401,21 @@ async function answered({ launching, server, entry, request, tail }: PageRun): P
   return page.evaluate<unknown>(
     `import(${JSON.stringify(server.urlOf(entry))}).then((entry) => entry.answerPage(${args}))`,
   );
+}
+
+/**
+ * Exposes WebKit's collector to the page as `gc`, the global that V8's `--expose-gc` flag defines.
+ *
+ * Only the parent can ask WebKit for a collection, so the page's `gc` answers later. WebKit has no
+ * minor collection to ask for on its own, so a call for one collects nothing.
+ *
+ * @param page - The page, before it loads.
+ * @throws Error When the function cannot be exposed.
+ */
+async function exposeCollector(page: Page): Promise<void> {
+  await page.exposeFunction("gc", async (options: unknown) => {
+    if (property(options, "type") !== "minor") await page.requestGC();
+  });
 }
 
 /**
@@ -437,7 +495,8 @@ async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bou
  *
  * @param ended - How the request ended.
  * @param request - The request.
- * @param server - The page server, whose failures and source positions the outcome reads.
+ * @param served - The browser, and the page server, whose failures and source positions the outcome
+ *   reads.
  * @param output - The tail of what the page logged.
  * @returns A stop; the page's result; its own failure, with source stacks or, for an import that
  *   failed in `load`, the server's reasons; or a failure in phase `child` saying how the request
@@ -446,7 +505,7 @@ async function bounded<T>(work: Promise<T>, options: LookupOptions): Promise<Bou
 function pageOutcome<M extends ChildRequest["mode"]>(
   ended: Bounded<unknown>,
   request: ChildRequest & { readonly mode: M },
-  server: PageServer,
+  served: ServedPage,
   output: string,
 ): Outcome<M> {
   if (ended.kind === "stopped") return { status: "stopped", output };
@@ -462,7 +521,7 @@ function pageOutcome<M extends ChildRequest["mode"]>(
   const read = checkResult(ended.value, request);
   if (typeof read === "string") return noResult(`the page gave no usable answer: ${read}`, output);
   if (!isFailed(read)) return { status: "ok", result: read, output };
-  return { status: "failed", error: sourceError(read.error, server), output };
+  return { status: "failed", error: sourceError(read.error, served), output };
 }
 
 /**
@@ -471,13 +530,16 @@ function pageOutcome<M extends ChildRequest["mode"]>(
  * file. Any other error is the benchmark file's own, even after an import it caught failed.
  *
  * @param error - The failure the page answered with.
- * @param server - The page server, whose failure reasons and source positions are read.
+ * @param served - The browser, and the page server, whose failure reasons and source positions are
+ *   read.
  * @returns The failure with its stacks naming source files, or with the server's reasons as its
  *   message for an import that failed in `load`.
  */
-function sourceError(error: ChildError, server: PageServer): ChildError {
+function sourceError(error: ChildError, { browser, server }: ServedPage): ChildError {
   const reasons = server.failures;
-  if (error.phase === "load" && reasons.length > 0 && error.message.startsWith(FAILED_IMPORT)) {
+  const importFailed =
+    error.phase === "load" && error.message.startsWith(TRAITS[browser].failedImport);
+  if (importFailed && reasons.length > 0) {
     return { ...error, message: reasons.join("\n"), stack: null };
   }
   const named = (stack: string | null): string | null =>
@@ -511,20 +573,22 @@ function sourceStack(stack: string, server: PageServer): string {
 /**
  * Turns Playwright's launch error into the run's.
  *
+ * @param browser - The browser that was launched.
  * @param error - What the launch threw.
  * @returns A `ConfigError` naming the install command when the build is not installed, or one
  *   carrying Playwright's reason.
  * @throws Error When the installed playwright-core's package.json cannot be read or holds no
  *   version.
  */
-async function launchError(error: unknown): Promise<ConfigError> {
+async function launchError(browser: BrowserRuntime, error: unknown): Promise<ConfigError> {
+  const name = RUNTIME_NAMES[browser];
   const message = stripVTControlCharacters(thrownMessage(error));
   const missing = MISSING_BUILD.exec(message);
   if (missing === null)
-    return new ConfigError(`Chromium did not start: ${message}`, { cause: error });
+    return new ConfigError(`${name} did not start: ${message}`, { cause: error });
   const version = await installedVersion("playwright-core");
   return new ConfigError(
-    `the Chromium build playwright-core ${version} launches is not installed at ${missing[1] ?? ""}: install it with npx playwright-core@${version} install ${BUILD}`,
+    `the ${name} build playwright-core ${version} launches is not installed at ${missing[1] ?? ""}: install it with npx playwright-core@${version} install ${TRAITS[browser].build}`,
     { cause: error },
   );
 }

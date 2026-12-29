@@ -18,7 +18,7 @@ tasks:
     cmds:
       - mise install --locked
       - task: _deps
-      - task: _playwright-browser
+      - task: _playwright-browsers
       - "{{.MISE}} lefthook install"
 
   lock-tools:
@@ -35,9 +35,11 @@ tasks:
       # Vitest's type check covers scripts/, which imports the built entry, and the children tests
       # start a child from dist/.
       - task: build
-      # The Chromium tests fail when the browser build is missing. REPSET_TEST_CHROMIUM=<milestone>
-      # runs them on that milestone's build instead, which `task browser -- <milestone>` installs.
-      - task: _playwright-browser
+      # The browser tests fail when a browser build is missing. REPSET_TEST_CHROMIUM=<milestone> runs
+      # the Chromium ones on that milestone's build instead, which `task browser -- <milestone>`
+      # installs. On Linux, WebKit also needs system packages, which `npx playwright-core
+      # install-deps webkit` installs as root: no task runs it.
+      - task: _playwright-browsers
       # pytest creates tests/scripts/__pycache__, which bumps that directory's mtime. Run it before
       # vitest so the coverage report is the newest file under tests/, or the quality check calls
       # the report stale.
@@ -47,27 +49,28 @@ tasks:
 
   browser:
     desc:
-      Install the Chromium build the installed playwright-core pins, and the build repset lists for
-      each Chromium milestone after --
+      Install the Chromium and WebKit builds the installed playwright-core pins, and the build
+      repset lists for each Chromium milestone after --
     deps: [_deps]
     cmds:
-      - task: _playwright-browser
+      - task: _playwright-browsers
       - for:
           var: CLI_ARGS
         task: _milestone-browser
         vars:
           MILESTONE: "{{.ITEM}}"
 
-  # `test` and `install` call this one rather than `browser`, which would read their own arguments
-  # after -- as milestones.
-  _playwright-browser:
+  # The other tasks call this one rather than `browser`, which would read their own arguments after
+  # -- as milestones.
+  _playwright-browsers:
     internal: true
     deps: [_deps]
     vars:
       PLAYWRIGHT_VERSION:
         sh: '{{.MISE}} node -p "require(''playwright-core/package.json'').version"'
     cmds:
-      - "{{.MISE}} npx playwright-core@{{.PLAYWRIGHT_VERSION}} install chromium-headless-shell"
+      - "{{.MISE}} npx playwright-core@{{.PLAYWRIGHT_VERSION}} install chromium-headless-shell
+        webkit"
 
   # Installs the build src/chromium-versions.json lists for MILESTONE where repset looks for it:
   # .cache/puppeteer under the home directory, whatever Puppeteer's own settings say.
@@ -163,7 +166,7 @@ tasks:
     cmds:
       - task: build
       # Its Chromium scenarios run on the build the installed playwright-core pins.
-      - task: _playwright-browser
+      - task: _playwright-browsers
       - "{{.MISE}} node --import tsx scripts/timing-checks/accuracy.ts {{.CLI_ARGS}}"
 
   check-memory-timing:

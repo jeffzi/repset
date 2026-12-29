@@ -119,9 +119,12 @@ jobs:
       # The tests start children from dist/.
       - name: Build with the pinned Node
         run: task build
-      # The Chromium tests fail when the build playwright-core pins is missing.
-      - name: Install Playwright's Chromium
-        run: task browser
+      # The browser tests fail when a build playwright-core pins is missing. On Linux, WebKit also
+      # needs system packages, installed as root.
+      - name: Install Playwright's browsers
+        run: |
+          task browser
+          mise exec -- npx --no-install playwright-core install-deps webkit
       - name: Let a newer major run
         if: ${{ matrix.allowNewerMajor }}
         run: echo "REPSET_ALLOW_NEWER_MAJOR=1" >>"$GITHUB_ENV"

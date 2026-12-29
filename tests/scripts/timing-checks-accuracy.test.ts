@@ -20,7 +20,7 @@ import type {
   Scenario,
 } from "../../scripts/timing-checks/accuracy.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import { chromiumFound } from "../child-start.js";
+import { browserFound } from "../child-start.js";
 import { errorOf } from "../error-of.js";
 import { failedOutcome, failureLine, FN_KIWI, found, type StartChild } from "../fake-children.js";
 import { READING } from "../repset-reading.js";
@@ -116,7 +116,7 @@ async function readOneSample(start: StartOnce): Promise<number> {
 describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the page prints a median", () => {
     it("reads a finite median from a real page", async () => {
-      const median = await readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
+      const median = await readChromiumBaseline(await browserFound(), CHROMIUM_INLINED, {
         callsPerSample: 1,
         sampleCount: 1,
       });
@@ -126,7 +126,7 @@ describe("readChromiumBaseline", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   it("hands the page the sample count in its own variable", async () => {
-    const reading = readChromiumBaseline(await chromiumFound(), CHROMIUM_INLINED, {
+    const reading = readChromiumBaseline(await browserFound(), CHROMIUM_INLINED, {
       callsPerSample: 5,
       sampleCount: 0,
     });

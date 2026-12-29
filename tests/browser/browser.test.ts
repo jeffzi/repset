@@ -1,26 +1,22 @@
-import { type ChildProcess, execFile } from "node:child_process";
-import { chmodSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 
 import { chromium } from "playwright-core";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { parsedJson } from "../../scripts/read-report.js";
 import type { ChildRequest, MeasureRequest } from "../../src/child-protocol.js";
 import { findRuntime, type Outcome, type StartOptions } from "../../src/children.js";
 import { MAX_TIMEOUT } from "../../src/options.js";
 import { property } from "../../src/utils.js";
 import {
-  chromiumFound,
+  browserFound,
   emptyHome,
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
   runOn,
   SHORT_TIMEOUT_MS,
-  startFrom,
   STOP_AFTER_MS,
   stopSoon,
   timed,
@@ -43,45 +39,35 @@ import {
 } from "../fake-children.js";
 import { band } from "../fake-memory-probe.js";
 import { fixturePath, pageFixture, ROOT } from "../fixture-path.js";
-import { interceptBrowsers } from "../hung-browser.js";
 import { leftOpenBy } from "../open-resources.js";
 import { parseReport } from "../report-file.js";
 import { type Ended, runCli } from "../run-to-end.js";
-import { positionIn } from "../source-position.js";
 import { POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
-
-const run = promisify(execFile);
-
-/** The built page entry: a page cannot load `src/`, whose imports name `.js` files. */
-const PAGE_ENTRY = join(ROOT, "dist", "page.js");
-
-const PLAYWRIGHT_DIR = join(ROOT, "node_modules", "playwright-core");
-
-/** The JSON file at `path`, parsed and left unchecked. */
-function jsonAt(path: string): unknown {
-  return parsedJson(readFileSync(path, "utf8"), path);
-}
-
-/** The headless shell build `browsers` lists; throws when it lists none. */
-function headlessShellIn(browsers: unknown): { revision: string; browserVersion: string } {
-  const listed = property(browsers, "browsers");
-  const entries: unknown[] = Array.isArray(listed) ? listed : [];
-  const shell = entries.find((entry) => property(entry, "name") === "chromium-headless-shell");
-  const revision = property(shell, "revision");
-  const browserVersion = property(shell, "browserVersion");
-  if (typeof revision !== "string" || typeof browserVersion !== "string")
-    throw new Error("no chromium-headless-shell in browsers.json");
-  return { revision, browserVersion };
-}
-
-const PLAYWRIGHT_VERSION: unknown = property(
-  jsonAt(join(PLAYWRIGHT_DIR, "package.json")),
-  "version",
-);
+import {
+  brokenBrowsersAt,
+  browsersStarted,
+  GONE_WITHIN_MS,
+  hasExited,
+  HUNG_STOP_MS,
+  inPageOf,
+  isRunning,
+  jsonAt,
+  killUnlessGone,
+  listOf,
+  measureOf,
+  onceOf,
+  pinnedBuild,
+  placeIn,
+  PLAYWRIGHT_VERSION,
+  POLL_MS,
+  processLines,
+  sourceAndServer,
+  stillRuns,
+} from "./browser-harness.js";
 
 /** The headless shell build the installed `playwright-core` pins, as its `browsers.json` lists it. */
-const HEADLESS_SHELL = headlessShellIn(jsonAt(join(PLAYWRIGHT_DIR, "browsers.json")));
+const HEADLESS_SHELL = pinnedBuild("chromium-headless-shell");
 
 const PUPPETEER_BROWSERS_VERSION: unknown = property(
   jsonAt(join(ROOT, "node_modules", "@puppeteer", "browsers", "package.json")),
@@ -102,47 +88,11 @@ const NO_LINUX_ARM_BUILD = milestonesWithout("linux-arm64").at(-1);
 
 const KILL_BROWSER_AFTER_MS = 1000;
 
-/** How often {@link killBrowserSoon} and {@link goneSoon} look for a process. */
-const SHELL_POLL_MS = 50;
-
-/**
- * How soon a call stopped while its browser hangs must return on a slow machine. It is well under
- * {@link LOOKUP}'s timeout, which a call that waits for the launch to end runs into.
- */
-const HUNG_STOP_MS = 15_000;
-
 /** The `timeout` of a launch that hangs with no stop, longer than a stopped call waits for its launch. */
 const HUNG_TIMEOUT_MS = 8000;
 
 /** The `--timeout` of a command whose browser hangs, short of the time its test gives the command. */
 const HUNG_RUN_TIMEOUT_MS = 25_000;
-
-/** How long a process may take to disappear once it was killed. */
-const GONE_WITHIN_MS = 5000;
-
-/** The host the page server listens on, which a stack must not name. */
-const SERVER_HOST = "127.0.0.1";
-
-/** A once request on the page fixture `name`'s case `id`. */
-function onceOf(name: string, id: string): ChildRequest {
-  return { mode: "once", file: pageFixture(name), id };
-}
-
-/** A list request on the page fixture `name`. */
-function listOf(name: string): ChildRequest {
-  return { mode: "list", file: pageFixture(name) };
-}
-
-/** The URL, line and column a stack gives for the first `marker` in `file`. */
-function placeIn(file: string, marker: string): string {
-  const { line, column } = positionIn(readFileSync(file, "utf8"), marker);
-  return `${pathToFileURL(file).href}:${String(line)}:${String(column)}`;
-}
-
-/** A measure request on the page fixture `name`'s case `id`, short enough for a test. */
-function measureOf(name: string, id: string): ChildRequest {
-  return { ...measureRequest(pageFixture(name), id), minTime: 20, minSamples: 8 };
-}
 
 /** The samples the raw samples test asks for: their list takes several megabytes. */
 const MANY_SAMPLES = 200_000;
@@ -169,33 +119,12 @@ function countLines(output: string, line: string): number {
   return output.split("\n").filter((each) => each === line).length;
 }
 
-/** Runs `request` in a page, from the built page entry. */
+/** Runs `request` in a page of the Chromium build under test. */
 async function inPage<R extends ChildRequest>(
   request: R,
   options: Partial<StartOptions> = {},
 ): Promise<Outcome<R["mode"]>> {
-  return startFrom(await chromiumFound(TEST_CHROMIUM), PAGE_ENTRY, request, options);
-}
-
-/** Whether `text` names `source` and not the page server's address, as `{ source, server }`. */
-function sourceAndServer(
-  text: string | null | undefined,
-  source: string,
-): { source: boolean | undefined; server: boolean | undefined } {
-  return { source: text?.includes(source), server: text?.includes(SERVER_HOST) };
-}
-
-/** Each process of the system as a line `<pid> <parent pid> <command>`. */
-async function processLines(): Promise<string[]> {
-  const { stdout } =
-    process.platform === "win32"
-      ? await run("powershell", [
-          "-NoProfile",
-          "-Command",
-          'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }',
-        ])
-      : await run("ps", ["-A", "-o", "pid=,ppid=,command="]);
-  return stdout.split("\n");
+  return inPageOf(TEST_CHROMIUM, request, options);
 }
 
 /** The processes `parent` started whose command names the headless shell. */
@@ -206,72 +135,26 @@ async function headlessShellsOf(parent: number): Promise<number[]> {
   });
 }
 
-/** Kills `pid`, unless it has already exited. */
-function killUnlessGone(pid: number): void {
-  try {
-    process.kill(pid, "SIGKILL");
-  } catch (error) {
-    if (property(error, "code") !== "ESRCH") throw error;
-  }
-}
-
 /**
  * Kills this process's headless shells {@link KILL_BROWSER_AFTER_MS} after the first one starts.
  * The shells are listed again after the wait: a shell still closing from the lookup's own browser
  * when the first listing ran has exited by then, and the run's browser has started.
  */
 async function killBrowserSoon(): Promise<void> {
-  await chromiumFound(TEST_CHROMIUM);
-  while ((await headlessShellsOf(process.pid)).length === 0) await delay(SHELL_POLL_MS);
+  await browserFound(TEST_CHROMIUM);
+  while ((await headlessShellsOf(process.pid)).length === 0) await delay(POLL_MS);
   await delay(KILL_BROWSER_AFTER_MS);
   for (const pid of await headlessShellsOf(process.pid)) killUnlessGone(pid);
 }
 
-/** The browsers this process starts until the test ends, which then kills those still running. */
-function browsersStarted(options: {
-  readonly hang: boolean;
-  readonly onStart?: () => void;
-}): readonly ChildProcess[] {
-  const browsers: ChildProcess[] = [];
-  const restore = interceptBrowsers((browser) => {
-    browsers.push(browser);
-    options.onStart?.();
-  }, options);
-  onTestFinished(() => {
-    restore();
-    for (const browser of browsers) browser.kill("SIGKILL");
-  });
-  return browsers;
-}
-
-/** Whether `browser` has exited, as this process sees it. */
-function hasExited(browser: ChildProcess): boolean {
-  return browser.exitCode !== null || browser.signalCode !== null;
-}
-
 /** Whether the process `pid` is gone within {@link GONE_WITHIN_MS}; one that is not is killed. */
 async function goneSoon(pid: number): Promise<boolean> {
-  for (let waited = 0; waited < GONE_WITHIN_MS; waited += SHELL_POLL_MS) {
+  for (let waited = 0; waited < GONE_WITHIN_MS; waited += POLL_MS) {
     if (!isRunning(pid)) return true;
-    await delay(SHELL_POLL_MS);
+    await delay(POLL_MS);
   }
   killUnlessGone(pid);
   return false;
-}
-
-/** Whether the process `pid` exists. */
-function isRunning(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch (error) {
-    if (property(error, "code") !== "ESRCH") throw error;
-    return false;
-  }
-}
-
-/** Whether the system still runs `browser`, which Windows denies before this process hears of its exit. */
-function stillRuns({ pid }: ChildProcess): boolean {
-  return pid !== undefined && isRunning(pid);
 }
 
 /** Each result of the report `ended` printed as `<id> <status> <runtime name>`. */
@@ -289,12 +172,7 @@ function brokenBrowsers(): string {
     (entry) => basename(entry) === "chrome-headless-shell",
   );
   if (shell === undefined) throw new Error(`no headless shell under ${shellDir}`);
-  const relativeShell = relative(root, join(shellDir, shell));
-  const dir = temporaryProject("repset-browsers-", {
-    [relativeShell]: "#!/bin/sh\necho banana >&2\nexit 1\n",
-  });
-  chmodSync(join(dir, relativeShell), 0o755);
-  return dir;
+  return brokenBrowsersAt(relative(root, join(shellDir, shell)));
 }
 
 describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
@@ -319,7 +197,7 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     it("gives a launch that hangs its whole timeout, leaving no browser process", async () => {
-      await chromiumFound(TEST_CHROMIUM);
+      await browserFound(TEST_CHROMIUM);
       const browsers = browsersStarted({ hang: true });
 
       const [, elapsed] = await timed(async () =>
@@ -337,7 +215,7 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the stop signal fires while the browser launches", () => {
     it("returns undefined", async () => {
       // The first lookup loads the browser modules, which would outlast the timer below.
-      await chromiumFound();
+      await browserFound();
       const controller = new AbortController();
       setTimeout(() => {
         controller.abort();
@@ -350,7 +228,7 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   it("leaves no browser process, server or timer after it returns", async () => {
-    await chromiumFound(TEST_CHROMIUM);
+    await browserFound(TEST_CHROMIUM);
 
     const left = await leftOpenBy(async () => findRuntime(TEST_CHROMIUM, LOOKUP));
 
@@ -428,7 +306,7 @@ describe("a stop while the browser launches", { timeout: SPAWN_TIMEOUT_MS }, () 
     it.each(launches)(
       "ends $call as stopped long before its timeout, leaving no server",
       async ({ launch, stopped }) => {
-        await chromiumFound(TEST_CHROMIUM);
+        await browserFound(TEST_CHROMIUM);
         const controller = new AbortController();
         browsersStarted({
           hang: true,
@@ -456,7 +334,7 @@ describe("a stop while the browser launches", { timeout: SPAWN_TIMEOUT_MS }, () 
     it.each(launches)(
       "closes it before $call returns, leaving no server or timer",
       async ({ launch }) => {
-        await chromiumFound(TEST_CHROMIUM);
+        await browserFound(TEST_CHROMIUM);
         const controller = new AbortController();
         const browsers = browsersStarted({
           hang: false,
@@ -625,8 +503,11 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the benchmark file imports a stylesheet", () => {
-    it("gives the file the stylesheet's rules", async () => {
-      const outcome = await inPage(listOf("stylesheet.js"));
+    it.each([
+      { form: "a static import", file: "stylesheet.js" },
+      { form: "a dynamic import", file: "stylesheet-dynamic.js" },
+    ])("gives the file the stylesheet's rules through $form", async ({ file }) => {
+      const outcome = await inPage(listOf(file));
 
       expect(outcome).toMatchObject({ status: "ok", result: { cases: [{ id: "banana" }] } });
     });
@@ -708,7 +589,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the request runs past its timeout", () => {
     it("fails a case whose body loops in phase child naming the timeout, in time", async () => {
-      await chromiumFound(TEST_CHROMIUM);
+      await browserFound(TEST_CHROMIUM);
 
       const [outcome, elapsed] = await timed(async () =>
         inPage(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
@@ -721,7 +602,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
 
     it("fails a case whose launch hangs in phase child, leaving no browser process", async () => {
-      await chromiumFound(TEST_CHROMIUM);
+      await browserFound(TEST_CHROMIUM);
       const browsers = browsersStarted({ hang: true });
 
       const outcome = await inPage(onceOf("fruit.ts", "apple"), { timeout: SHORT_TIMEOUT_MS });
@@ -747,7 +628,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the stop signal fires", () => {
     it("ends as stopped within the return margin", async () => {
-      await chromiumFound(TEST_CHROMIUM);
+      await browserFound(TEST_CHROMIUM);
 
       const [outcome, elapsed] = await timed(async () =>
         inPage(onceOf("endless.ts", "loop"), { signal: stopSoon() }),
@@ -840,7 +721,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it.each(endings.filter(({ posix }) => posix !== true || POSIX))(
       "leaves no browser process, server or timer after $why",
       async ({ act }) => {
-        await chromiumFound(TEST_CHROMIUM);
+        await browserFound(TEST_CHROMIUM);
 
         const left = await leftOpenBy(act);
 

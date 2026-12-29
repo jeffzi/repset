@@ -14,7 +14,7 @@ import type { RatioProcess } from "../../scripts/design/timing/measure-empty-bod
 import { roundMarkerFile } from "../../scripts/design/timing/process-rounds.js";
 import type { Outcome } from "../../src/children.js";
 import { property } from "../../src/utils.js";
-import { chromiumFound, emptyHome } from "../child-start.js";
+import { browserFound, emptyHome } from "../child-start.js";
 import { buildOf, chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import { builtProject, idleWorkers } from "../design-series.js";
 import {
@@ -487,7 +487,7 @@ describe("runBuiltProcess", () => {
 
 describe("runBuiltProcess on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it("ends with status 0, writing a reading that names the version the build reports", async () => {
-    const { version } = await chromiumFound();
+    const { version } = await browserFound();
 
     const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
       runBuiltProcess({ round: 1, runtime: "chromium", body: "nothing", readingPath }),
@@ -501,7 +501,7 @@ describe("runBuiltProcess on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   it("ends failed on a body the page cannot read, writing its error", async () => {
-    const { version } = await chromiumFound();
+    const { version } = await browserFound();
 
     const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
       runBuiltProcess({ round: 1, runtime: "chromium", body: "banana", readingPath }),

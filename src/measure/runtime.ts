@@ -28,6 +28,9 @@ export const PROCESS_RUNTIMES = ["node", "bun"] as const satisfies readonly Runt
 
 export type ProcessRuntime = (typeof PROCESS_RUNTIMES)[number];
 
+/** The runtimes whose children run as browser pages. */
+export type BrowserRuntime = Exclude<Runtime, ProcessRuntime>;
+
 /** Whether `value` names a runtime whose children run as processes. */
 export function isProcessRuntime(value: unknown): value is ProcessRuntime {
   return PROCESS_RUNTIMES.some((runtime) => runtime === value);

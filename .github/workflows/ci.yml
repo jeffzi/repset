@@ -39,6 +39,13 @@ jobs:
 
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
 
+      # WebKit does not start on Linux without them. Installing them needs root, so no task does it.
+      - name: WebKit's system packages
+        if: runner.os == 'Linux'
+        run: |
+          npm ci
+          mise exec -- npx --no-install playwright-core install-deps webkit
+
       - name: Test
         run: task test
 

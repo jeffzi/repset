@@ -3,13 +3,16 @@ import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname } from "node:path";
+import { extname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import type { Import, StaticImport } from "es-module-lexer";
+import type { DynamicImport, Import, StaticImport } from "es-module-lexer";
 
+import type { BrowserRuntime } from "../measure/runtime.js";
 import { thrownMessage } from "../utils.js";
+import { contentType, HTML, JAVASCRIPT, TEXT } from "./content-types.js";
+import { applyEdits, columnBefore, type Edit, type Shift } from "./module-edits.js";
 import { type ModuleTools, moduleTools } from "./module-tools.js";
 import {
   isMissing,
@@ -50,34 +53,20 @@ const COMMONJS_CAUSE = "it is a CommonJS module, and a browser loads only ES mod
 
 const NOT_JAVASCRIPT_CAUSE = "it is not JavaScript, so a browser cannot import it";
 
+const WEBKIT_CSS_CAUSE = "it is a stylesheet, and WebKit cannot import CSS";
+
+/** The path prefix of the URL that stands for a dynamic import that does not resolve and names no path. */
+const UNRESOLVED = "/@unresolved/";
+
+/** Takes a dynamic import's options, and drops the ones that ask for the `css` type. */
+const WITHOUT_CSS_TYPE = '((options) => (options?.with?.type === "css" ? undefined : options))';
+
 /** The files a browser imports only with a `type` attribute, by extension: the type, and what the file is. */
 const TYPED_IMPORTS: ReadonlyMap<string, { readonly type: string; readonly what: string }> =
   new Map([
     [".css", { type: "css", what: "a stylesheet" }],
     [".json", { type: "json", what: "JSON" }],
   ]);
-
-const TEXT = "text/plain; charset=utf-8";
-
-const JAVASCRIPT = "text/javascript; charset=utf-8";
-
-const HTML = "text/html; charset=utf-8";
-
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  ".css": "text/css; charset=utf-8",
-  ".gif": "image/gif",
-  ".html": HTML,
-  ".jpeg": "image/jpeg",
-  ".jpg": "image/jpeg",
-  ".js": JAVASCRIPT,
-  ".json": "application/json",
-  ".mjs": JAVASCRIPT,
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".txt": TEXT,
-  ".wasm": "application/wasm",
-  ".webp": "image/webp",
-};
 
 /** A browser shares `SharedArrayBuffer` and fine timers only with a cross-origin isolated page. */
 const ISOLATION = {
@@ -90,6 +79,8 @@ export interface PageServerOptions {
   readonly file: string;
   /** The working directory, whose files the page may fetch. */
   readonly cwd: string;
+  /** The browser the page runs in, which decides what it can import. */
+  readonly browser: BrowserRuntime;
   /** A module the page imports beside the benchmark file, served wherever it lies. */
   readonly entry?: string | undefined;
 }
@@ -136,18 +127,6 @@ export interface SourceLocation {
   readonly column: number;
 }
 
-/** An import the server rewrote, on one line of the module it sent. */
-interface Shift {
-  /** The 0-based line. */
-  readonly line: number;
-  /** The 0-based column where the rewritten specifier starts in the sent module. */
-  readonly start: number;
-  /** The 0-based column just past it in the sent module. */
-  readonly end: number;
-  /** How many characters longer the rewritten specifier is than the one written. */
-  readonly delta: number;
-}
-
 interface Answer {
   readonly status: number;
   readonly type: string;
@@ -158,6 +137,12 @@ interface Answer {
 interface Resolved {
   readonly target: string;
   readonly suffix: string;
+}
+
+/** The URL an import is rewritten to, and the real file it loads, when one answers it. */
+interface Rewritten {
+  readonly url: string;
+  readonly target?: string;
 }
 
 type Access =
@@ -183,13 +168,20 @@ function hasType(entry: StaticImport, type: string): boolean {
   return entry.attributes?.some(([key, value]) => key === "type" && value === type) ?? false;
 }
 
+/** Whether `extension` is `.css` and `browser` cannot import a stylesheet, even with `type: "css"`. */
+function lacksCssImport(extension: string, browser: BrowserRuntime): boolean {
+  return extension === ".css" && browser === "webkit";
+}
+
 /**
  * Why a browser cannot import a file as JavaScript.
  *
  * @param extension - The file's extension, one not in `MODULES`.
- * @returns The cause, naming the `type` attribute the import lacks when the file needs one.
+ * @param browser - The browser.
+ * @returns The cause, naming the `type` attribute the import lacks when one would make it load.
  */
-function refusalCause(extension: string): string {
+function refusalCause(extension: string, browser: BrowserRuntime): string {
+  if (lacksCssImport(extension, browser)) return WEBKIT_CSS_CAUSE;
   const typed = TYPED_IMPORTS.get(extension);
   if (typed !== undefined) {
     return `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`;
@@ -203,16 +195,42 @@ function refusalCause(extension: string): string {
  * @param entry - The import.
  * @param target - The real path of the file it resolves to.
  * @param importer - The real path of the module holding it.
+ * @param browser - The browser.
  * @throws LoadError naming `target` and `importer` when `target` is not a `.js`, `.mjs`, `.ts`,
- *   `.mts`, `.json` or `.css` file, or is a `.json` or `.css` file and `entry` lacks the matching
- *   `type` attribute.
+ *   `.mts`, `.json` or `.css` file, is a `.json` or `.css` file and `entry` lacks the matching
+ *   `type` attribute, or is a `.css` file and `browser` is WebKit.
  */
-function checkStaticTarget(entry: StaticImport, target: string, importer: string): void {
+function checkStaticTarget(
+  entry: StaticImport,
+  target: string,
+  importer: string,
+  browser: BrowserRuntime,
+): void {
   const extension = extname(target);
   if (MODULES.has(extension)) return;
   const typed = TYPED_IMPORTS.get(extension);
-  if (typed !== undefined && hasType(entry, typed.type)) return;
-  throw new LoadError(target, importer, refusalCause(extension));
+  const loads = typed !== undefined && hasType(entry, typed.type);
+  if (loads && !lacksCssImport(extension, browser)) return;
+  throw new LoadError(target, importer, refusalCause(extension, browser));
+}
+
+/**
+ * Drops the `css` type from a dynamic import's options when the import runs.
+ *
+ * WebKit rejects an import of that type before it asks for the file, with an error that names neither
+ * the file nor its importer. Without the type it asks for the file, whose refusal names both.
+ *
+ * @param entry - The import.
+ * @returns The edits, none when the import has no options.
+ */
+function cssTypeEdits(entry: DynamicImport): Edit[] {
+  const { attributesStart: start, importEnd } = entry;
+  if (start === -1) return [];
+  const close = importEnd - 1;
+  return [
+    { start, end: start, text: `${WITHOUT_CSS_TYPE}(` },
+    { start: close, end: close, text: ")" },
+  ];
 }
 
 /**
@@ -225,11 +243,6 @@ const PAGE: Answer = {
   body: '<!doctype html><link rel="icon" href="data:,">',
 };
 
-/** The `Content-Type` of `file`, by its extension. */
-function contentType(file: string): string {
-  return CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
-}
-
 function empty(status: number): Answer {
   return { status, type: TEXT, body: "" };
 }
@@ -240,17 +253,23 @@ class Site {
   readonly host: string;
   readonly origin: string;
   private readonly tools: ModuleTools;
+  private readonly browser: BrowserRuntime;
+  private readonly entry: string | undefined;
   /**
    * The directories the page may read: the working directory, and the package directory of each
    * module the page may load (the benchmark file, the page entry and each file an import resolved to).
    */
   private readonly roots: Set<string>;
   private readonly importers = new Map<string, string>();
-  /** The imports rewritten in each module sent, by the module's path. */
+  /** Why each dynamic import sent to an `UNRESOLVED` URL fails, at the index its URL ends with. */
+  private readonly unresolved: LoadError[] = [];
+  /** The places edited in each module sent, by the module's path. */
   private readonly shifts = new Map<string, readonly Shift[]>();
 
   constructor(tools: ModuleTools, options: PageServerOptions, port: number) {
     this.tools = tools;
+    this.browser = options.browser;
+    this.entry = options.entry === undefined ? undefined : realOrSelf(options.entry);
     this.host = `${LOOPBACK}:${String(port)}`;
     this.origin = `http://${this.host}`;
     this.roots = new Set([realOrSelf(options.cwd)]);
@@ -264,33 +283,41 @@ class Site {
   }
 
   locate(url: string, line: number, column: number): SourceLocation | undefined {
-    const parsed = URL.parse(url);
-    const path = parsed?.origin === this.origin ? pathOf(parsed.pathname) : undefined;
+    const path = this.pathAt(url);
     if (path === undefined) return undefined;
     const file = pathToFileURL(path);
     // The round trip collapses a doubled slash, which a computed import can leave in the URL.
     const shifts = this.shifts.get(fileURLToPath(file)) ?? [];
-    const row = line - 1;
-    const col = column - 1;
-    let moved = 0;
-    for (const shift of shifts) {
-      if (shift.line !== row || shift.start >= col) continue;
-      // A column inside a rewritten specifier stands for the start of the one written.
-      moved += shift.end <= col ? shift.delta : col - shift.start;
-    }
-    return { url: file.href, line, column: column - moved };
+    return { url: file.href, line, column: columnBefore(shifts, line, column) };
+  }
+
+  /**
+   * The path of the file a URL names.
+   *
+   * @param url - Any URL.
+   * @returns The path, or `undefined` when `url` is not one of this server's file URLs.
+   */
+  private pathAt(url: string): string | undefined {
+    const parsed = URL.parse(url);
+    return parsed?.origin === this.origin ? pathOf(parsed.pathname) : undefined;
   }
 
   async respond(request: IncomingMessage): Promise<Answer> {
     if (request.headers.host !== this.host) return empty(403);
     const url = request.url ?? "/";
-    if (new URL(url, this.origin).pathname === "/") return PAGE;
+    const { pathname } = new URL(url, this.origin);
+    if (pathname === "/") return PAGE;
+    if (pathname.startsWith(UNRESOLVED)) {
+      const error = this.unresolved[Number(pathname.slice(UNRESOLVED.length))];
+      return error === undefined ? empty(404) : this.fail(500, error);
+    }
     const path = pathOf(url);
     if (path === undefined) return empty(404);
     const destination = request.headers["sec-fetch-dest"];
     if (typeof destination === "string") {
-      if (SCRIPT_DESTINATIONS.has(destination)) return this.module(path, "script");
-      if (TYPED_DESTINATIONS.has(destination)) return this.module(path, "typed");
+      const { referer } = request.headers;
+      if (SCRIPT_DESTINATIONS.has(destination)) return this.module(path, "script", referer);
+      if (TYPED_DESTINATIONS.has(destination)) return this.module(path, "typed", referer);
     }
     return this.file(path);
   }
@@ -320,15 +347,22 @@ class Site {
    *
    * @param path - The path the page asked for.
    * @param kind - `script` for JavaScript, or `typed` for an import with a `type` attribute.
+   * @param referer - The URL of the module that asked for it, when the request names one.
    * @returns The module: JavaScript the page can run, or the text of a typed import's file. An
    *   empty answer with an error status when it cannot be sent.
    * @throws Error When {@link source} throws anything but a {@link LoadError}.
    */
-  private async module(path: string, kind: "script" | "typed"): Promise<Answer> {
-    const importer = this.importers.get(path);
+  private async module(
+    path: string,
+    kind: "script" | "typed",
+    referer: string | undefined,
+  ): Promise<Answer> {
+    const noted = this.importers.get(path);
+    // Only for the failure to name: what a request says of itself gives no access to a file.
+    const importer = noted ?? this.computedImporter(referer);
     let access: Access;
     try {
-      access = importer === undefined ? this.access(path) : { kind: "found", real: path };
+      access = noted === undefined ? this.access(path) : { kind: "found", real: path };
     } catch (error) {
       return this.fail(500, new LoadError(path, importer, thrownMessage(error)));
     }
@@ -349,14 +383,26 @@ class Site {
     if (kind === "typed") return { status: 200, type: contentType(file), body: text };
     const extension = extname(file);
     if (!MODULES.has(extension)) {
-      return this.fail(500, new LoadError(file, importer, refusalCause(extension)));
+      return this.fail(500, new LoadError(file, importer, refusalCause(extension, this.browser)));
     }
     try {
-      return { status: 200, type: JAVASCRIPT, body: this.source(file, text) };
+      return { status: 200, type: JAVASCRIPT, body: this.source(file, text, importer) };
     } catch (error) {
       if (!(error instanceof LoadError)) throw error;
       return this.fail(500, error);
     }
+  }
+
+  /**
+   * The module to name as the importer of a load no import recorded, such as a computed import's.
+   *
+   * @param referer - The URL of the module that asked for the load, when the request names one.
+   * @returns The module's path, or `undefined` when there is no `referer`, it is not one of this
+   *   server's file URLs, or it names the page entry.
+   */
+  private computedImporter(referer: string | undefined): string | undefined {
+    const path = referer === undefined ? undefined : this.pathAt(referer);
+    return path === this.entry ? undefined : path;
   }
 
   private fail(status: number, error: LoadError): Answer {
@@ -365,9 +411,21 @@ class Site {
     return empty(status);
   }
 
-  /** The module the page gets for `file`: its types removed and each import a URL of this server. */
-  private source(file: string, text: string): string {
-    const importer = this.importers.get(file);
+  /**
+   * The module the page gets for a file: its types removed, and the imports the server answers
+   * rewritten to its URLs.
+   *
+   * Records the places edited, and lets the page read the package directory of each file imported.
+   *
+   * @param file - The module's real path.
+   * @param text - The file's text.
+   * @param importer - The module that asked for it, for a failure to name.
+   * @returns The JavaScript to send.
+   * @throws LoadError when the types cannot be removed or the code cannot be parsed, when the module
+   *   is CommonJS, when an import is refused, or when an imported file's package directory cannot be
+   *   found.
+   */
+  private source(file: string, text: string, importer: string | undefined): string {
     let code: string;
     let imports: readonly Import[];
     let hasModuleSyntax: boolean;
@@ -380,31 +438,7 @@ class Site {
     if (!hasModuleSyntax && COMMONJS.test(code)) {
       throw new LoadError(file, importer, COMMONJS_CAUSE);
     }
-    let output = "";
-    let end = 0;
-    let line = 0;
-    const shifts: Shift[] = [];
-    const targets: string[] = [];
-    for (const entry of imports) {
-      const resolved = this.importTarget(file, entry);
-      if (resolved === undefined) continue;
-      targets.push(resolved.target);
-      const url = `${this.urlOf(resolved.target)}${quotable(resolved.suffix)}`;
-      // A dynamic import's span holds its quotes; a static one's holds only the specifier.
-      const written = entry.type === "dynamic" ? JSON.stringify(url) : url;
-      const between = code.slice(end, entry.start);
-      line += between.split("\n").length - 1;
-      output += between;
-      const start = output.length - (output.lastIndexOf("\n") + 1);
-      shifts.push({
-        line,
-        start,
-        end: start + written.length,
-        delta: written.length - (entry.end - entry.start),
-      });
-      output += written;
-      end = entry.end;
-    }
+    const { edits, targets } = this.importEdits(file, imports);
     // Only a module that is sent lets the page read its imports' package directories.
     for (const target of targets) {
       try {
@@ -413,12 +447,54 @@ class Site {
         throw new LoadError(target, file, thrownMessage(error));
       }
     }
-    this.shifts.set(file, shifts);
-    return output + code.slice(end);
+    const edited = applyEdits(code, edits);
+    this.shifts.set(file, edited.shifts);
+    return edited.code;
   }
 
-  /** The file and query an import of `file` is rewritten to, or `undefined` when it stays. */
-  private importTarget(file: string, entry: Import): Resolved | undefined {
+  /**
+   * The edits that make the page load a module's imports from this server.
+   *
+   * Records who imports each file, and each failure to answer with an `UNRESOLVED` URL.
+   *
+   * @param file - The module's real path.
+   * @param imports - The module's imports.
+   * @returns The edits, and the real files the rewritten imports load.
+   * @throws LoadError when an import is refused.
+   */
+  private importEdits(
+    file: string,
+    imports: readonly Import[],
+  ): { readonly edits: readonly Edit[]; readonly targets: readonly string[] } {
+    const edits: Edit[] = [];
+    const targets: string[] = [];
+    for (const entry of imports) {
+      if (entry.type === "dynamic" && this.browser === "webkit") edits.push(...cssTypeEdits(entry));
+      const rewritten = this.rewritten(file, entry);
+      if (rewritten === undefined) continue;
+      const { url, target } = rewritten;
+      if (target !== undefined) targets.push(target);
+      // A dynamic import's span holds its quotes; a static one's holds only the specifier.
+      const written = entry.type === "dynamic" ? JSON.stringify(url) : url;
+      edits.push({ start: entry.start, end: entry.end, text: written });
+    }
+    return { edits, targets };
+  }
+
+  /**
+   * What one import of a module is rewritten to.
+   *
+   * Records who imports the file, or the failure an `UNRESOLVED` URL stands for.
+   *
+   * @param file - The importing module's real path.
+   * @param entry - The import.
+   * @returns The rewrite, or `undefined` when the import stays as written: `import.meta`, a computed
+   *   or glob specifier, a URL the browser loads itself, or a dynamic import that does not resolve
+   *   but names a path.
+   * @throws LoadError when a static import does not resolve or the browser cannot load its file, or
+   *   when a file URL that does not resolve names no path.
+   */
+  private rewritten(file: string, entry: Import): Rewritten | undefined {
     if (entry.type === "import-meta" || entry.specifier === undefined) return undefined;
     if (BROWSER_SCHEMES.test(entry.specifier)) return undefined;
     if (entry.type === "dynamic" && entry.glob) return undefined;
@@ -426,17 +502,23 @@ class Site {
     try {
       resolved = this.resolve(entry.specifier, file);
     } catch (error) {
-      if (entry.type !== "dynamic") {
-        throw new LoadError(this.namedFile(entry.specifier, file), file, thrownMessage(error));
-      }
+      const named = this.namedFile(entry.specifier, file);
+      const failure = new LoadError(named, file, thrownMessage(error));
+      if (entry.type !== "dynamic") throw failure;
       // A guarded import may never run, so only the page's own request for it fails, naming `file`.
-      if (NOT_BARE.test(entry.specifier))
-        this.noteImporter(this.namedFile(entry.specifier, file), file);
+      if (!isAbsolute(named)) {
+        // The page would ask for no such name, so it gets a URL to ask for instead, with the name
+        // in its query for the browser's own message to quote.
+        const index = this.unresolved.push(failure) - 1;
+        return { url: `${this.origin}${UNRESOLVED}${String(index)}?${named}` };
+      }
+      this.noteImporter(named, file);
       return undefined;
     }
-    if (entry.type !== "dynamic") checkStaticTarget(entry, resolved.target, file);
-    this.noteImporter(resolved.target, file);
-    return resolved;
+    if (entry.type !== "dynamic") checkStaticTarget(entry, resolved.target, file, this.browser);
+    const { target, suffix } = resolved;
+    this.noteImporter(target, file);
+    return { url: `${this.urlOf(target)}${quotable(suffix)}`, target };
   }
 
   /**
@@ -511,7 +593,8 @@ async function answer(
 /**
  * Starts a page server on a free port of the loopback address.
  *
- * @param options - The benchmark file and the working directory.
+ * @param options - The benchmark file, the working directory, the browser the page runs in and the
+ *   page entry.
  * @returns The running server.
  * @throws Error when the lexer, the resolver or the port cannot be loaded or opened, or when the
  *   `package.json` of the benchmark file or the entry exists but cannot be resolved; no server is

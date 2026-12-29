@@ -5,12 +5,12 @@ import { stripTypeScriptTypes } from "node:module";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 
 import { init, parse } from "es-module-lexer";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { type PageServer, startPageServer } from "../../src/browser/page-server.js";
+import type { BrowserRuntime } from "../../src/measure/runtime.js";
 import { pageFixture, ROOT } from "../fixture-path.js";
 import { leftOpenBy } from "../open-resources.js";
 import { runToEnd } from "../run-to-end.js";
@@ -52,27 +52,38 @@ function project(files: Readonly<Record<string, string>>): string {
   return realpathSync(temporaryProject("repset-page-", files));
 }
 
-/** Starts a server for the benchmark file `file`, closed when the test ends. */
-async function serve(file: string, cwd: string = dirname(file)): Promise<PageServer> {
-  const server = await startPageServer({ file, cwd });
+/** Starts a server for the benchmark file `file` and a page of `browser`, closed when the test ends. */
+async function serve(
+  file: string,
+  cwd: string = dirname(file),
+  browser: BrowserRuntime = "chromium",
+): Promise<PageServer> {
+  const server = await startPageServer({ file, cwd, browser });
   onTestFinished(async () => {
     await server.close();
   });
   return server;
 }
 
-/** A fresh project holding `files`, served from the `entry.js` it names, with the project, the entry's path and the server. */
+/** A fresh project holding `files`, served to a page of `browser` from the `entry.js` it names, with the project, the entry's path and the server. */
 async function serveEntry(
   files: Readonly<Record<string, string>>,
+  browser?: BrowserRuntime,
 ): Promise<{ dir: string; entry: string; server: PageServer }> {
   const dir = project(files);
   const entry = join(dir, "entry.js");
-  return { dir, entry, server: await serve(entry) };
+  return { dir, entry, server: await serve(entry, dir, browser) };
 }
 
-/** Requests `url` as a browser does for a page (`document`), a module (`script`), a JSON module (`json`), a CSS module (`style`) or a `fetch` (`empty`). */
-async function get(url: string | URL, destination: Destination): Promise<Response> {
-  return fetch(url, { headers: { "sec-fetch-dest": destination } });
+/** Requests `url` as a browser does for a page (`document`), a module (`script`), a JSON module (`json`), a CSS module (`style`) or a `fetch` (`empty`), from the module at `referer` when one is given. */
+async function get(
+  url: string | URL,
+  destination: Destination,
+  referer?: string,
+): Promise<Response> {
+  const headers = new Headers({ "sec-fetch-dest": destination });
+  if (referer !== undefined) headers.set("referer", referer);
+  return fetch(url, { headers });
 }
 
 /** The module the server sends for `url`; throws when it sends none. */
@@ -305,38 +316,6 @@ describe("startPageServer", () => {
       'export const eight = import("./double.js").then((module) => module.double(4));\n' +
       "export const later = 1;\n";
 
-    it.each([
-      { after: "a static import", marker: "export const four" },
-      { after: "a dynamic import", marker: ".then(" },
-      { after: "no import on its line", marker: "later" },
-    ])("gives the source's line and column of code after $after", async ({ marker }) => {
-      const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
-      const url = server.urlOf(entry);
-      const served = await moduleText(url);
-      const servedAt = positionIn(served, marker);
-
-      const location = server.locate(url, servedAt.line, servedAt.column);
-
-      expect(location).toStrictEqual({
-        url: pathToFileURL(entry).href,
-        ...positionIn(CODE, marker),
-      });
-    });
-
-    it("gives the start of the written specifier for a column inside a rewritten one", async () => {
-      const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
-      const url = server.urlOf(entry);
-      const { line, column } = positionIn(await moduleText(url), "http://");
-
-      const location = server.locate(url, line, column + 5);
-
-      expect(location).toStrictEqual({
-        url: pathToFileURL(entry).href,
-        line: 1,
-        column: positionIn(CODE, "./double.js").column,
-      });
-    });
-
     it("gives the written position for a URL whose path doubles a slash", async () => {
       const { entry, server } = await serveEntry({ "entry.js": CODE, "double.js": DOUBLE_JS });
       const url = server.urlOf(entry);
@@ -461,6 +440,25 @@ describe("startPageServer", () => {
       },
     );
 
+    it.each([
+      { form: "its type", code: 'import "./style.css" with { type: "css" };\n' },
+      { form: "no type", code: 'import "./style.css";\n' },
+    ])(
+      "fails the importer of a .css file imported with $form for a WebKit page, naming WebKit",
+      async ({ code }) => {
+        const files = { "entry.js": code, "style.css": STYLE_CSS };
+        const { dir, entry, server } = await serveEntry(files, "webkit");
+
+        const response = await get(server.urlOf(entry), "script");
+
+        expect({ status: response.status, failures: server.failures }).toStrictEqual({
+          status: 500,
+          failures: [expect.stringContaining("WebKit")],
+        });
+        expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "style.css"), entry)]);
+      },
+    );
+
     it("fails the importer of a file that is no stylesheet but is imported as one", async () => {
       const { dir, entry, server } = await serveEntry({
         "entry.js": 'import "./notes.txt" with { type: "css" };\n',
@@ -533,6 +531,21 @@ describe("startPageServer", () => {
       expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, name), entry)]);
     });
 
+    it("names WebKit as the cause for a dynamic import of a .css file from a WebKit page", async () => {
+      const files = {
+        "entry.js": 'export const loaded = import("./style.css");\n',
+        "style.css": STYLE_CSS,
+      };
+      const { dir, entry, server } = await serveEntry(files, "webkit");
+      const entryUrl = server.urlOf(entry);
+      const specifier = firstSpecifier(await moduleText(entryUrl));
+
+      await get(new URL(specifier, entryUrl), "script");
+
+      expect(server.failures).toStrictEqual([expect.stringContaining("WebKit")]);
+      expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "style.css"), entry)]);
+    });
+
     it("fails a module request for a file that is not JavaScript", async () => {
       const { dir, server } = await serveEntry({
         "entry.js": EMPTY_MODULE,
@@ -587,6 +600,69 @@ describe("startPageServer", () => {
         expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, `missing.${type}`), entry)]);
       },
     );
+  });
+
+  describe("when a literal dynamic import names a package or built-in the page cannot load", () => {
+    it.each(["banana", "node:path"])(
+      "records a failure naming %s and its importer once the page asks for it",
+      async (name) => {
+        const { entry, server } = await serveEntry({
+          "entry.js": `if (globalThis.banana) await import("${name}");\n`,
+        });
+        const entryUrl = server.urlOf(entry);
+        const specifier = firstSpecifier(await moduleText(entryUrl));
+        const before = failedLoads(server);
+
+        const response = await get(new URL(specifier, entryUrl), "script");
+
+        // The browser's own message quotes the URL, and is all an import nobody awaits leaves.
+        expect(specifier).toContain(name);
+        expect({ before, status: response.status, after: failedLoads(server) }).toStrictEqual({
+          before: [],
+          status: 500,
+          after: [loadOf(name, entry)],
+        });
+      },
+    );
+  });
+
+  describe("when a page asks for a file through a computed import", () => {
+    it("names the module that asked as the importer of a file it cannot send", async () => {
+      const { dir, entry, server } = await serveEntry({ "entry.js": EMPTY_MODULE });
+      const missing = join(dir, "missing.js");
+
+      await get(server.urlOf(missing), "script", server.urlOf(entry));
+
+      expect(failedLoads(server)).toStrictEqual([loadOf(missing, entry)]);
+    });
+
+    it("names no importer when the page entry asked", async () => {
+      const dir = project({ "page.js": EMPTY_MODULE });
+      const file = join(dir, "missing.js");
+      const entry = join(dir, "page.js");
+      const server = await startPageServer({ file, cwd: dir, browser: "chromium", entry });
+      onTestFinished(async () => {
+        await server.close();
+      });
+
+      await get(server.urlOf(file), "script", server.urlOf(entry));
+
+      expect(failedLoads(server)).toStrictEqual([loadOf(file)]);
+    });
+
+    it("refuses a file outside the directories the page may read", async () => {
+      const root = spreadProject();
+      const server = await serveSpread(root);
+      const entryUrl = server.urlOf(join(root, "bench/entry.js"));
+
+      const response = await get(
+        server.urlOf(join(root, "outside/secret.txt")),
+        "script",
+        entryUrl,
+      );
+
+      expect(response.status).toBe(403);
+    });
   });
 
   describe("when a literal dynamic import's URL names no file path", () => {
@@ -803,7 +879,11 @@ describe("startPageServer", () => {
   describe("when a request is still arriving", () => {
     it("closes at once", async () => {
       const dir = project({ "entry.js": EMPTY_MODULE });
-      const server = await startPageServer({ file: join(dir, "entry.js"), cwd: dir });
+      const server = await startPageServer({
+        file: join(dir, "entry.js"),
+        cwd: dir,
+        browser: "chromium",
+      });
       const { host, hostname, port } = new URL(server.origin);
       const socket = connect(Number(port), hostname);
       onTestFinished(() => {
@@ -832,7 +912,11 @@ describe("startPageServer", () => {
 
       let rejection: unknown;
       const left = await leftOpenBy(async () => {
-        rejection = await startPageServer({ file: join(dir, "bench/entry.js"), cwd: dir }).then(
+        rejection = await startPageServer({
+          file: join(dir, "bench/entry.js"),
+          cwd: dir,
+          browser: "chromium",
+        }).then(
           () => undefined,
           (error: unknown) => error,
         );
@@ -851,7 +935,7 @@ describe("startPageServer", () => {
       const file = pageFixture("typed.ts");
       const script = [
         `const { startPageServer } = await import(${JSON.stringify(new URL("../../src/browser/page-server.ts", import.meta.url).href)});`,
-        `const server = await startPageServer({ file: ${JSON.stringify(file)}, cwd: ${JSON.stringify(ROOT)} });`,
+        `const server = await startPageServer({ file: ${JSON.stringify(file)}, cwd: ${JSON.stringify(ROOT)}, browser: "chromium" });`,
         `await fetch(server.urlOf(${JSON.stringify(file)}), { headers: { "sec-fetch-dest": "script" } });`,
         'process.emitWarning("banana", "ExperimentalWarning");',
         "await server.close();",

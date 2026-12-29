@@ -95,9 +95,9 @@ class Kind:
         return key[2].startswith(PER_CALL_PREFIX) != self.shared_state
 
 
-# repset judges shared-state cases by a different statistic on each runtime, so each runtime's cells
-# place its own threshold.
-SHARED_STATE_NODE, SHARED_STATE_BUN, SHARED_STATE_CHROMIUM = (
+# Each runtime's cells place its own shared-state threshold: an engine decides how much of an unused
+# body it removes, and repset judges Bun's cases by the ratio of means, the others' by medians.
+SHARED_STATE_KINDS = tuple(
     Kind(
         f"shared-state {runtime}",
         "nothing",
@@ -107,10 +107,10 @@ SHARED_STATE_NODE, SHARED_STATE_BUN, SHARED_STATE_CHROMIUM = (
         twin="roots-4",
         runtime=runtime,
     )
-    for runtime in ("node", "bun", "chromium")
+    for runtime in ("node", "bun", "chromium", "webkit")
 )
 PER_CALL = Kind("per-call", "per-call-nothing", "per-call-sort", shared_state=False)
-KINDS = (SHARED_STATE_NODE, SHARED_STATE_BUN, SHARED_STATE_CHROMIUM, PER_CALL)
+KINDS = (*SHARED_STATE_KINDS, PER_CALL)
 PER_CALL_PREFIX = "per-call-"
 # Today's empty-body threshold, in hundredths.
 TODAY_CENTS = 142

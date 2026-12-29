@@ -14,11 +14,12 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
 
-KEPT_FILE = re.compile(r"^(node|bun|chromium)-(.+)\.jsonl$")
+KEPT_FILE = re.compile(r"^(node|bun|chromium|webkit)-(.+)\.jsonl$")
 ROUND_FILE = re.compile(r"^round-(\d+)\.json$")
 SIDE_FIELDS = ("min", "p25", "median", "p75", "mean", "sd")
 LINE_FIELDS = ("round", "runtime", "body", "measured", "empty", "clockStepNs", "error")
-CHROMIUM = "chromium"
+# Each browser, whose lines name the exact version they ran on, and how its name reads in a message.
+BROWSER_NAMES = {"chromium": "Chromium", "webkit": "WebKit"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,9 +73,9 @@ def _reading(line: Mapping[str, Any]) -> Reading | None:
     if missing:
         msg = f"a line lacks {', '.join(missing)}"
         raise ValueError(msg)
-    # A Chromium line also names the exact Chromium build it ran on.
-    if line["runtime"] == CHROMIUM and not isinstance(line.get("version"), str):
-        msg = f"a Chromium line's version {line.get('version')!r} is not a string"
+    browser = BROWSER_NAMES.get(line["runtime"])
+    if browser is not None and not isinstance(line.get("version"), str):
+        msg = f"a {browser} line's version {line.get('version')!r} is not a string"
         raise ValueError(msg)
     sides = (line["measured"], line["empty"], line["clockStepNs"])
     if line["error"] is not None:

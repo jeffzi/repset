@@ -17,19 +17,19 @@
  *
  * It imports only the built `measure` modules, `bench` and `utils`, and `node:fs`, as repset's own
  * child does: under Bun, module code a child loads moves the timed calls. `empty-body-ratio-page.ts`
- * takes its reading in a Chromium page from this module, so `node:fs`, which a page cannot load,
+ * takes its reading in a browser page from this module, so `node:fs`, which a page cannot load,
  * loads only in the block that runs when this module is the process's entry: the page server
- * refuses a static import of it, and leaves a dynamic one that never runs alone.
+ * refuses a static import of it, and a dynamic one only once it runs.
  */
 import { registeredCases } from "../../../dist/bench.js";
 import type { TimingWindow } from "../../../dist/measure/collections.js";
 import { sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
   type Case,
-  collectGarbage,
   DEFAULT_MIN_SAMPLES,
   DEFAULT_MIN_TIME,
   failedIn,
+  forceCollection,
   observedBodyRun,
   performanceNow,
   readiedCollector,
@@ -88,7 +88,9 @@ export function sideOf(spansMs: Float64Array, callsPerSample: number): Side {
  *
  * @param benchmark - The body's case.
  * @returns The reading.
- * @throws MeasureError from the runs, as `measure` throws it before its check.
+ * @throws MeasureError in phase `child` when no collector is exposed, Bun's inlining guard cannot load
+ *   or a forced collection fails, and from the body's run, as `measure` throws it.
+ * @throws CalibrationError when the empty run's warmup count would pass its cap.
  */
 export async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
   const gc = await readiedCollector(benchmark);
@@ -98,22 +100,11 @@ export async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
     now: performanceNow,
     resolutionMs,
     callsPerSample: undefined,
-    collect: () => {
-      collectGarbage(gc);
-      timing.startMs = performance.now();
-    },
+    collect: () => forceCollection(gc),
   };
   const minimums = { minTime: DEFAULT_MIN_TIME, minSamples: DEFAULT_MIN_SAMPLES };
   const { run } = await observedBodyRun(benchmark, { ...sampling, ...minimums }, timing);
-  const emptyRun = await finishSampling(
-    sampleEmpty({
-      kind: benchmark.kind,
-      ...sampling,
-      collect: () => {
-        collectGarbage(gc);
-      },
-    }),
-  );
+  const emptyRun = await finishSampling(sampleEmpty({ kind: benchmark.kind, ...sampling }));
   return {
     measured: sideOf(run.spans, run.callsPerSample),
     empty: sideOf(emptyRun.spans, emptyRun.callsPerSample),

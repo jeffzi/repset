@@ -71,26 +71,27 @@ def _cells(changed: dict[str, list[Line]] | None = None) -> dict[tuple[str, str]
     return {("node", body): lines for body, lines in bodies.items()}
 
 
-def _on_chromium(cells: Cells) -> Cells:
-    """`cells` read on Chromium instead, each line naming the Chromium build it ran on."""
+def _on_browser(browser: str, cells: Cells) -> Cells:
+    """`cells` read on `browser` instead, each line naming the build it ran on."""
     return {
-        ("chromium", body): [{**line, "version": "143.0.7499.4"} for line in lines]
+        (browser, body): [{**line, "version": "143.0.7499.4"} for line in lines]
         for (_, body), lines in cells.items()
     }
 
 
-def _node_and_chromium_cells() -> Cells:
-    """Node's default cells beside Chromium cells that place 1.73, against Node's 1.42."""
-    chromium = _on_chromium(
+def _node_and_browser_cells(browser: str) -> Cells:
+    """Node's default cells beside cells of `browser` that place 1.73, against Node's 1.42."""
+    placed = _on_browser(
+        browser,
         _cells(
             {
                 "nothing": _spread(1.0, 1.45),
                 "roots-4-unused": _spread(1.0, 1.50),
                 "object-2": _spread(2.0, 2.5),
             }
-        )
+        ),
     )
-    return _cells() | chromium
+    return _cells() | placed
 
 
 @pytest.fixture
@@ -307,18 +308,19 @@ def test_main_when_a_kept_file_is_unreadable_does_name_it(
 
 
 @pytest.mark.parametrize(
-    "version",
+    ("runtime", "version"),
     [
-        pytest.param({}, id="missing"),
-        pytest.param({"version": 143}, id="not-a-string"),
+        pytest.param("chromium", {}, id="chromium-missing"),
+        pytest.param("chromium", {"version": 143}, id="chromium-not-a-string"),
+        pytest.param("webkit", {}, id="webkit-missing"),
     ],
 )
-def test_main_when_a_chromium_line_has_no_version_string_does_name_it(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], version: Line
+def test_main_when_a_browser_line_has_no_version_string_does_name_it(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], runtime: str, version: Line
 ):
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
-    path = directory / "chromium-nothing.jsonl"
-    line = {"round": 1, "runtime": "chromium", "body": "nothing", **_ratio(2.0), **version}
+    path = directory / f"{runtime}-nothing.jsonl"
+    line = {"round": 1, "runtime": runtime, "body": "nothing", **_ratio(2.0), **version}
     path.write_text(json.dumps(line) + "\n", encoding="utf8")
 
     empty_body_ratio.main([str(directory), "--table", "cells"])
@@ -507,10 +509,24 @@ def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_s
     assert find_row(out, "shared-state bun", "outcome") == ["nothing separates"]
 
 
-def test_main_when_placement_table_reads_only_chromium_cells_does_place_the_per_call_kind_from_them(
+def test_main_when_placement_table_reads_webkit_beside_node_does_place_webkits_shared_state_cells_alone(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
-    directory = kept_dir("decision", _on_chromium(_cells({"per-call-nothing": _spread(1.0, 2.0)})))
+    directory = kept_dir("decision", _node_and_browser_cells("webkit"))
+
+    empty_body_ratio.main([str(directory), "--table", "placement"])
+
+    out = capsys.readouterr().out
+    assert find_row(out, "shared-state node", "outcome") == ["keeps 1.42"]
+    assert find_row(out, "shared-state webkit", "outcome") == ["threshold 1.73"]
+
+
+@pytest.mark.parametrize("browser", ["chromium", "webkit"])
+def test_main_when_placement_table_reads_only_a_browsers_cells_does_place_the_per_call_kind_from_them(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], browser: str
+):
+    cells = _cells({"per-call-nothing": _spread(1.0, 2.0)})
+    directory = kept_dir("decision", _on_browser(browser, cells))
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
@@ -525,7 +541,7 @@ def test_main_when_placement_table_reads_no_cell_of_a_runtime_does_print_no_row_
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
     out = capsys.readouterr().out
-    kinds = ["shared-state node", "shared-state bun", "shared-state chromium"]
+    kinds = [f"shared-state {runtime}" for runtime in ("node", "bun", "chromium", "webkit")]
     assert [kind for kind in kinds if find_rows(out, kind)] == ["shared-state node"]
 
 
@@ -866,8 +882,8 @@ def test_main_when_confirmation_table_reads_chromium_cells_does_count_them_at_ch
 ):
     # The decision keeps 1.42 on Node and places 1.73 on Chromium: the 2 do-nothing processes at 1.50
     # count at Node's threshold only.
-    decision = kept_dir("decision", _node_and_chromium_cells())
-    other = kept_dir("other", _on_chromium(_confirming([_ratio(1.0)] * 300)))
+    decision = kept_dir("decision", _node_and_browser_cells("chromium"))
+    other = kept_dir("other", _on_browser("chromium", _confirming([_ratio(1.0)] * 300)))
 
     empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
 

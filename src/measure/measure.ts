@@ -471,7 +471,7 @@ interface AnsweringCollector {
  *   as cause, when either fails.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.
  */
-function forceCollection(gc: AnsweringCollector): CollectionAnswer {
+export function forceCollection(gc: AnsweringCollector): CollectionAnswer {
   try {
     const minor = gc({ type: "minor" });
     const full = gc();

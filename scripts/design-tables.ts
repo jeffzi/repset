@@ -309,6 +309,13 @@ const TABLES: readonly DesignTable[] = [
     CHROMIUM_EMPTY_BODY_CELLS,
     ["--decision", ...cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS)],
   ),
+  ...cellTables(["cells", "placement"], "empty-body-ratio-webkit"),
+  ...cellTables(
+    ["cells", "placement", "confirmation"],
+    "empty-body-ratio-webkit-confirmation",
+    EMPTY_BODY_CELLS,
+    ["--decision", ...cellsOf("empty-body-ratio-webkit")],
+  ),
   ...keptTables(LOOP_VARIANTS, ["steps", "growth"], "timing-loop-variants-growth"),
   ...keptTables(
     `${MEMORY}/memory-pass-variants.ts`,

@@ -1,7 +1,7 @@
 /**
  * The empty-body ratio probe's page side: takes one reading of one body of
- * `empty-body-ratio.bench.ts` in a Chromium page, as `empty-body-ratio-child.ts` takes it in a
- * process, and prints it. `measure-empty-body-ratio.ts` writes a module that calls
+ * `empty-body-ratio.bench.ts` in a Chromium or WebKit page, as `empty-body-ratio-child.ts` takes it
+ * in a process, and prints it. `measure-empty-body-ratio.ts` writes a module that calls
  * {@link readInPage} and hands it to repset's page entry as a `once` request's file.
  *
  * The reading reaches the parent as one line on the page's console, which the page's outcome

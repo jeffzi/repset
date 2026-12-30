@@ -2425,9 +2425,11 @@ check and the memory-timing check.
 - **The timing gate** asks whether a change moved repset's readings. Through gymrat, it times the
   base revision's repset and the change's on the same runner, alternating their processes. Runner
   noise hits both sides alike, so the gate needs no margin. It fails only when the same metric
-  regresses in two compares in a row. It gates 12 time metrics: five on Node, four on Bun, and the
-  three calibrated ones in Chromium, on the newest milestone whose exact build both revisions list.
-  On unchanged code, no run of three 12-run calibrations confirmed a regression.
+  regresses in two compares in a row. It gates 15 time metrics: five on Node, four on Bun, and the
+  three calibrated ones in each browser. In Chromium it times the newest milestone whose exact build
+  both revisions list. It times WebKit when both revisions run it and pin the same playwright-core,
+  which decides the build; otherwise it leaves WebKit out and says so. On unchanged code, no run of
+  three 12-run calibrations confirmed a regression.
 - **The timing accuracy check** asks whether repset's readings are right at all. It times two 1 µs
   bodies through repset and through a baseline loop at repset's counts, and judges them strictly. A
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a
@@ -2436,18 +2438,19 @@ check and the memory-timing check.
   timing differs significantly, in the same direction, in both rounds. It runs on Node and in
   Chromium, the runtimes that read memory.
 
-In Chromium, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
-steps by 5 µs, so at one call per sample a 1 µs body reads a median of 0 ns, and a one-call metric
-could never move. The two calibrations that timed Chromium drew six CPU models. A Chromium metric's
-median detectable change was 0.6 to 6.0 % per CPU, and the worst single compare could detect 9.0 %.
-One first compare read a false regression on Chromium's `inlined8`; the second compare cleared it.
+In a browser, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
+steps by 5 µs in Chromium and 20 µs in WebKit, so at one call per sample a 1 µs body reads a median
+of 0 ns, and a one-call metric could never move. The two calibrations that timed Chromium drew six
+CPU models. A Chromium metric's median detectable change was 0.6 to 6.0 % per CPU, and the worst
+single compare could detect 9.0 %. One first compare read a false regression on Chromium's
+`inlined8`; the second compare cleared it. No calibration has timed WebKit yet.
 
 The gate times no `inlined8` on Bun. In 2 runs of the first of those two calibrations, once on the
 head build and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read 7.2
 to 7.6 ns per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves
 the gate with no verdict, so the required job went red on unchanged code. On Bun nothing separates
 so short a body from the empty one (record 11). The gate leaves it out there and keeps it on Node
-and in Chromium.
+and in the browsers.
 
 In Chromium, the accuracy check's first run on CI, on an AMD EPYC 7763, passed `each` and failed
 `inlined`. On `each`, repset read 2.65 % above the baseline loop, with p = 0.15. On `inlined`, it
@@ -2469,6 +2472,14 @@ to 1155 ns. The baseline with both loops in one call read 1485 to 1495 ns, and t
 baseline 1145 to 1156 ns. With the per-sample baseline, the accuracy check passed all 10 scenarios
 on the M2 Max, at one-minute loads of 2.6 to 4.9. On Chromium's `inlined`, repset read 1148.2 ns
 against the baseline's 1147.5 ns, with p = 0.46.
+
+In WebKit, a collection answers later than it is asked for, and the body of a case cannot wait for
+it. So WebKit's baseline is no case: the page's module warms the body, waits for the collection to
+answer, and times the samples while the page loads, through a sample function called once per
+sample. On the M2 Max, in WebKit 27.2, the accuracy check passed both WebKit bodies, in a run of all
+12 scenarios that passed, at a one-minute load of 2.5 before it and 1.9 after. On `each`, repset
+read 892.2 ns against the baseline's 893.1 ns, with p = 0.13. On `inlined`, both read 892.5 ns, with
+p = 0.92.
 
 **Tried instead.**
 

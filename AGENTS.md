@@ -50,23 +50,25 @@ this file. It is gitignored for personal, machine-specific preferences and never
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and
   Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8` on
   Node alone. In Chromium they time the three calibrated ones, on the newest milestone whose exact
-  build both revisions' `src/chromium-versions.json` list, which `prepare` in `gymrat.toml`
-  installs; when the two lists share none, Chromium is left out. All 12 time metrics gate, at 12
-  samples (`gymrat.toml`). Without `-x`, Task replaces every failing status with its own 201. The
-  gate exits 0 when no regression is confirmed, 1 only when the same metric regresses in two
-  compares in a row, and 2 when it gives no verdict: gymrat failed, a revision is unknown or has no
-  `src/chromium-versions.json`, a document could not be saved, an earlier run's could not be
-  removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a directory to keep each
-  compare's JSON document in, and the verdict, `pass` or `regressed`, in `verdict.txt`; a run first
-  removes those files of an earlier run. gymrat is not in `mise.toml` or on PyPI: install it with
+  build both revisions' `src/chromium-versions.json` list; when the two lists share none, Chromium
+  is left out. In WebKit they time the same three when both revisions run WebKit and pin the same
+  playwright-core, and leave WebKit out otherwise. `prepare` in `gymrat.toml` installs the builds.
+  All 15 time metrics gate, at 12 samples (`gymrat.toml`). Without `-x`, Task replaces every failing
+  status with its own 201. The gate exits 0 when no regression is confirmed, 1 only when the same
+  metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
+  revision is unknown, has no `src/chromium-versions.json` or pins no playwright-core, a document
+  could not be saved, an earlier run's could not be removed, or the arguments were wrong.
+  `TIMING_GATE_OUTPUT_DIR` names a directory to keep each compare's JSON document in, and the
+  verdict, `pass` or `regressed`, in `verdict.txt`; a run first removes those files of an earlier
+  run. gymrat is not in `mise.toml` or on PyPI: install it with
   `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
   `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
-  (`dist/child.js`) as a case of the same bench file, and in Chromium on Playwright's build, through
-  the page entry (`dist/page.js`). Chromium runs the calibrated scenarios only. It exits 1 when a
-  calibrated reading's timing lasted under its `minTime`, or when repset and the baseline differ
-  significantly in the same direction in both rounds. It takes no arguments.
+  (`dist/child.js`) as a case of the same bench file, and in Chromium and WebKit on Playwright's
+  builds, through the page entry (`dist/page.js`). The browsers run the calibrated scenarios only.
+  It exits 1 when a calibrated reading's timing lasted under its `minTime`, or when repset and the
+  baseline differ significantly in the same direction in both rounds. It takes no arguments.
 - `task check-memory-timing` — build, then compare repset's timings on Node and in Chromium with
   `--measure time` and with `--measure time,memory,retained`, one run of each in alternating pairs.
   A Chromium milestone after `--` runs on that milestone's build instead of Playwright's. The memory
@@ -92,17 +94,17 @@ metrics time calibrated counts. No setting overrides the base or the runner.
 Three calibrations, of 12 CI runs each, ran the gate on unchanged code; the last two also timed
 Chromium. They drew six CPU models: AMD EPYC 7763, 9V45 and 9V74, and Intel Xeon Platinum 8573C,
 6975P-C and Platinum 8370C. Three first compares read a false regression, on 4 metrics in all, and
-the second compare cleared each one, so no run read `regressed`.
+the second compare cleared each one, so no run read `regressed`. None of them timed WebKit.
 
-At 12 samples, a metric's median detectable change per CPU is about 1 to 6% calibrated, on every
-runtime, and about 5 to 10% at one call per sample. A single compare can be far less sensitive. The
-worst could detect only 13.7% calibrated on Node and Bun, 9.0% in Chromium, and 45.0% at one call
-per sample, on Bun's `each`. So a one-call slowdown well above 10% can still pass.
+At 12 samples, a metric's median detectable change per CPU is about 1 to 6% calibrated, on Node, Bun
+and Chromium, and about 5 to 10% at one call per sample. A single compare can be far less sensitive.
+The worst could detect only 13.7% calibrated on Node and Bun, 9.0% in Chromium, and 45.0% at one
+call per sample, on Bun's `each`. So a one-call slowdown well above 10% can still pass.
 
 Bun does not time `inlined8`: its body is too short for repset's optimized-away check to tell from
-an empty one. Neither the gate nor the accuracy check times Chromium at one call per sample: a
-page's clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric could never
-move.
+an empty one. Neither the gate nor the accuracy check times a browser at one call per sample: a
+page's clock steps 5 µs in Chromium and 20 µs in WebKit, so a 1 µs body reads a median of 0 ns there
+and such a metric could never move.
 
 The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
 after a Node, Bun or playwright-core bump, after a change to the gated bodies, scenarios or sample

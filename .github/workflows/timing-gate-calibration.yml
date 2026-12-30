@@ -36,6 +36,12 @@ jobs:
         with:
           install_args: --locked node bun python aqua:go-task/task aqua:astral-sh/uv
 
+      # The gate runs WebKit, which does not start on Linux without them.
+      - name: WebKit's system packages
+        run: |
+          npm ci
+          mise exec -- npx --no-install playwright-core install-deps webkit
+
       # The same gymrat commit as the timing gate in ci.yml: change both together.
       - name: Install gymrat
         run: |

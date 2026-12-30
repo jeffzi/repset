@@ -19,15 +19,24 @@
  * milestone and exact build, that both revisions' `src/chromium-versions.json` list, so an update of
  * the list never reads as a change in repset. It prints that build and hands it to gymrat as
  * `TIMING_GATE_CHROMIUM` (`chromium@<milestone>`), which `gymrat.toml`'s `prepare` installs and the
- * bench command times. When the two lists share no build, it says so and sets the variable empty, so
- * both sides time Node and Bun only. A revision argument may carry gymrat's label, as in
- * `base=<commit>`; the gate reads the revision after the `=`.
+ * bench command times. When the two lists share no build, it says so and sets the variable empty,
+ * which leaves Chromium out.
+ *
+ * WebKit has no list: each playwright-core version pins one build. The gate times it when both
+ * revisions run WebKit, as the runtime names in their `src/measure/runtime.ts` say, and their
+ * `package.json` pin the same playwright-core. It prints that version and hands gymrat `webkit` as
+ * `TIMING_GATE_WEBKIT`. Otherwise it says why WebKit is left out and sets that variable empty. Each
+ * browser is chosen on its own, so leaving one out changes nothing for the other. The metrics to
+ * judge come from gymrat's document, so they follow whichever browsers take part.
+ *
+ * A revision argument may carry gymrat's label, as in `base=<commit>`; the gate reads the revision
+ * after the `=`.
  *
  * The gate exits 0 when no regression is confirmed, 1 when one is, and 2 when it gives no verdict:
  * gymrat failed, an earlier run's file could not be removed, a document could not be saved, a
- * revision's Chromium list could not be read, as when the revision is unknown or has no such file, or
- * the arguments were wrong. Run through Task, pass `-x` (`task -x timing-gate`) so Task passes the
- * status through instead of its own 201.
+ * revision's Chromium list or playwright-core version could not be read, as when the revision is
+ * unknown or has no such file, or the arguments were wrong. Run through Task, pass `-x`
+ * (`task -x timing-gate`) so Task passes the status through instead of its own 201.
  *
  * When `TIMING_GATE_OUTPUT_DIR` names a directory, the gate writes each compare's JSON document
  * there as `first-compare.json` and `second-compare.json`, then its verdict, `pass` or
@@ -45,7 +54,8 @@ import { isRecord, property, thrownMessage } from "../src/utils.js";
 import { CHROMIUM_LIST, type ChromiumVersion, parsedChromiumList } from "./chromium-versions.js";
 import { type ChildRun, howRunEnded, spawnChild, throwSpawnError } from "./command-run.js";
 import { signedNumber } from "./percent.js";
-import { CHROMIUM_VAR, HEAD_CHECKOUT_VAR } from "./timing-gate-run.js";
+import { parsedJson } from "./read-report.js";
+import { CHROMIUM_VAR, HEAD_CHECKOUT_VAR, WEBKIT_VAR } from "./timing-gate-run.js";
 
 /** Runs gymrat with `args`, adding `env`'s variables to the environment it inherits. */
 export type RunGymrat = (
@@ -217,13 +227,83 @@ function gateChromium(base: string, head: string, { readRevisionFile, print }: G
     chromiumBuilds(head, readRevisionFile),
   );
   if (shared === undefined) {
-    print(
-      `${base} and ${head} list no Chromium build in common: the gate compares Node and Bun only`,
-    );
+    print(`Chromium is left out: ${base} and ${head} list no build in common`);
     return "";
   }
   print(`both sides time Chromium ${shared.build}, milestone ${String(shared.milestone)}`);
   return `chromium@${String(shared.milestone)}`;
+}
+
+/**
+ * Reads the playwright-core version `revision` pins, which decides its WebKit build.
+ *
+ * @param revision - The revision to read, which every error names.
+ * @param readRevisionFile - How to read a file at a revision.
+ * @returns The version, as the revision's `package.json` writes it.
+ * @throws Error naming the revision when its `package.json` is not JSON or names no playwright-core
+ *   dependency.
+ * @throws The error `readRevisionFile` throws.
+ */
+function playwrightVersion(revision: string, readRevisionFile: ReadRevisionFile): string {
+  const name = `package.json at ${revision}`;
+  const manifest = parsedJson(readRevisionFile(revision, "package.json"), name);
+  const version = property(property(manifest, "dependencies"), "playwright-core");
+  if (typeof version !== "string") throw new Error(`${name} names no playwright-core version`);
+  return version;
+}
+
+/** The module whose `RUNTIMES` array names every runtime a revision runs. */
+const RUNTIME_FILE = "src/measure/runtime.ts";
+
+/**
+ * Says why `revision` does not run WebKit.
+ *
+ * Call it only once another file was read at `revision`: a read that fails here then means that the
+ * revision has no such file, not that the revision is unknown.
+ *
+ * @param revision - The revision to read.
+ * @param readRevisionFile - How to read a file at a revision.
+ * @returns The reason, which names the revision and holds the error of a failed read, or `undefined`
+ *   when the revision runs WebKit.
+ */
+function webkitMissing(revision: string, readRevisionFile: ReadRevisionFile): string | undefined {
+  const reason = `${revision} does not run it`;
+  let source: string;
+  try {
+    source = readRevisionFile(revision, RUNTIME_FILE);
+  } catch (error) {
+    return `${reason}: ${thrownMessage(error)}`;
+  }
+  // The base's module cannot be imported from the head checkout, so read the names from its text.
+  const names = /\bRUNTIMES = \[([^\]]*)\]/u.exec(source)?.[1] ?? "";
+  return names.includes('"webkit"') ? undefined : reason;
+}
+
+/**
+ * Decides whether both sides time WebKit, and prints the playwright-core whose build they time or
+ * why WebKit is left out.
+ *
+ * @param base - The base revision, without its label.
+ * @param head - The head revision, without its label.
+ * @param input - How to read a file at a revision, and where to print.
+ * @returns The runtime entry `webkit`, or an empty string when a revision does not run WebKit or the
+ *   two pin different playwright-core versions.
+ * @throws Error naming the revision whose playwright-core version cannot be read.
+ * @throws The error `print` throws.
+ */
+function gateWebkit(base: string, head: string, { readRevisionFile, print }: GateInput): string {
+  const baseVersion = playwrightVersion(base, readRevisionFile);
+  const headVersion = playwrightVersion(head, readRevisionFile);
+  let missing = webkitMissing(base, readRevisionFile) ?? webkitMissing(head, readRevisionFile);
+  if (missing === undefined && baseVersion !== headVersion) {
+    missing = `${base} pins playwright-core ${baseVersion}, ${head} pins ${headVersion}`;
+  }
+  if (missing !== undefined) {
+    print(`WebKit is left out: ${missing}`);
+    return "";
+  }
+  print(`both sides time WebKit, the build playwright-core ${headVersion} pins`);
+  return "webkit";
 }
 
 /**
@@ -232,7 +312,8 @@ function gateChromium(base: string, head: string, { readRevisionFile, print }: G
  *
  * @param base - The revision measured against.
  * @param head - The revision judged.
- * @param chromium - The Chromium runtime entry both sides time, or an empty string for none.
+ * @param browsers - The variables naming the browser runtime entries both sides time, each empty for
+ *   a browser left out, which gymrat's commands read.
  * @param input - The gymrat runner, where to print and where to save each compare's document.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did.
  * @throws Error naming the compare and how it ended when gymrat cannot start, ends
@@ -243,7 +324,7 @@ function gateChromium(base: string, head: string, { readRevisionFile, print }: G
 function confirmRegressions(
   base: string,
   head: string,
-  chromium: string,
+  browsers: Readonly<Record<string, string>>,
   { runGymrat, print, save }: GateInput,
 ): 0 | 1 {
   // Save the document only after `regressions` has read it.
@@ -251,9 +332,10 @@ function confirmRegressions(
     const subject = `the ${name} compare`;
     let run: ChildRun;
     try {
-      run = runGymrat(["compare", base, head, "--fail-on", "regressed", "--format", "json"], {
-        [CHROMIUM_VAR]: chromium,
-      });
+      run = runGymrat(
+        ["compare", base, head, "--fail-on", "regressed", "--format", "json"],
+        browsers,
+      );
     } catch (error) {
       throw new Error(`${subject}: ${thrownMessage(error)}`, { cause: error });
     }
@@ -280,8 +362,8 @@ function confirmRegressions(
 
 /**
  * Runs the gate on the command line's two revisions: removes the files an earlier run kept, picks
- * the Chromium both sides time from the revisions' lists, compares the base with the head through
- * gymrat, and once more when the first compare's gate trips.
+ * the Chromium and WebKit both sides time from the revisions' files, compares the base with the head
+ * through gymrat, and once more when the first compare's gate trips.
  * The removal comes before every check, so a run that ends early cannot leave an earlier run's
  * verdict or compare document to be read as its own.
  *
@@ -291,9 +373,9 @@ function confirmRegressions(
  *   remove an earlier run's files and where to save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
  *   no verdict: an earlier run's file could not be removed, `args` does not hold exactly two
- *   revisions, a revision's Chromium list could not be read, gymrat failed, or a document could not
- *   be saved. Before returning 2 it prints the usage, which compare failed and how it ended, or the
- *   error.
+ *   revisions, a revision's Chromium list or playwright-core version could not be read, gymrat
+ *   failed, or a document could not be saved. Before returning 2 it prints the usage, which compare
+ *   failed and how it ended, or the error.
  * @throws The error `print` throws.
  */
 export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
@@ -304,8 +386,12 @@ export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {
       input.print("usage: timing-gate.ts <base> <head>");
       return NO_VERDICT;
     }
-    const chromium = gateChromium(bareRevision(base), bareRevision(head), input);
-    const status = confirmRegressions(base, head, chromium, input);
+    const [baseRevision, headRevision] = [bareRevision(base), bareRevision(head)];
+    const browsers = {
+      [CHROMIUM_VAR]: gateChromium(baseRevision, headRevision, input),
+      [WEBKIT_VAR]: gateWebkit(baseRevision, headRevision, input),
+    };
+    const status = confirmRegressions(base, head, browsers, input);
     input.save(VERDICT_FILE, status === 1 ? "regressed\n" : "pass\n");
     return status;
   } catch (error) {

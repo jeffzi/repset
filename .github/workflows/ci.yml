@@ -105,6 +105,12 @@ jobs:
           grep -m 1 'model name' /proc/cpuinfo
           printf 'vCPUs: %s\n' "$(nproc)"
 
+      # The gate and the accuracy check run WebKit, which does not start on Linux without them.
+      - name: WebKit's system packages
+        run: |
+          npm ci
+          mise exec -- npx --no-install playwright-core install-deps webkit
+
       # Only the gate needs gymrat, so the checks after it still run when this step fails. gymrat is
       # not on PyPI: a commit on its main branch, which squash merges do not remove.
       - name: Install gymrat

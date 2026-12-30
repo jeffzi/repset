@@ -165,7 +165,7 @@ tasks:
     deps: [_deps]
     cmds:
       - task: build
-      # Its Chromium scenarios run on the build the installed playwright-core pins.
+      # Its browser scenarios run on the builds the installed playwright-core pins.
       - task: _playwright-browsers
       - "{{.MISE}} node --import tsx scripts/timing-checks/accuracy.ts {{.CLI_ARGS}}"
 

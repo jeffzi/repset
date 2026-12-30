@@ -3,11 +3,13 @@
 // `each` and `inlined` register once per count mode, `inlined8` on the calibrated count alone. Each
 // case id ends with its count mode, which `timing-gate-run.ts` filters on, so each count mode's run
 // picks its own cases and every scenario lands as its own metric. It times `inlined8` on Node and
-// in Chromium only: on Bun, repset's optimized-away check cannot tell it from the empty body.
+// in the browsers only: on Bun, repset's optimized-away check cannot tell it from the empty body.
+// The browsers time the calibrated cases alone: a one-call sample of a 1 µs body is shorter than a
+// step of their clocks, 5 µs in Chromium and 20 µs in WebKit.
 //
 // `timing-gate-run.ts` copies this file and `timing-checks/accuracy-bodies.ts` into the revision it
 // measures, so they must import nothing else: `bench` comes from `repset` by name, which resolves
-// to that revision's own build. The calibrated cases also run in a Chromium page, which loads a
+// to that revision's own build. The calibrated cases also run in a browser page, which loads a
 // module only by its real name, so the bodies are imported as `.ts`, never under a `.js` name.
 import { bench } from "repset";
 

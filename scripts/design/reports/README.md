@@ -33,6 +33,8 @@ commit.
 - **The Chromium sets:** `empty-body-ratio-chromium` and its confirmation ran Chromium
   143.0.7499.192 and 160.0.8195.19, driven from Node v26.15.0, on the same M2 Max and on runners
   whose CPU read the same EPYC 9V45, under Linux 7.0.0-1024-azure.
+- **The WebKit set:** `empty-body-ratio-webkit` ran WebKit 27.2, driven from Node v26.15.0, on the
+  same M2 Max and on a runner whose CPU read the same EPYC 9V45, under Linux 7.0.0-1024-azure.
 - **Lightly loaded** (`--wait-quiet`): before each run or round the series waits for a one-minute
   load under 2.00, and rejects a run or round that ends at 3.00 or above, the quiet load plus the
   measuring process's own busy thread. A rejected run or round is measured again; a start allows
@@ -56,17 +58,19 @@ under 3.0.
 
 ## The sets
 
-Each set was measured at one commit, on the branch of one pull request:
+Each set was measured on the branch of one pull request, at one commit, or at one per cell:
 
-| Commit    | Pull request | Sets                                                                                                                                                                                                                 |
-| --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `f6af5ef` | #41          | `empty-body-ratio-decision`                                                                                                                                                                                          |
-| `704a247` | #41          | every set not listed in another row                                                                                                                                                                                  |
-| `4f2dd9d` | #41          | `empty-body-ratio-bench-m2`                                                                                                                                                                                          |
-| `3801c25` | #55          | `empty-body-ratio-chromium` and `empty-body-ratio-chromium-confirmation`                                                                                                                                             |
-| `62f71c0` | #59          | `timing-loop-variants-collection`, `timing-loop-variants-order`, `timing-loop-variants-empty`, `timing-loop-variants-loop-warmup`, `timing-loop-variants-per-call-warmup` and `empty-body-ratio-warmup-confirmation` |
-| `1b44363` | #62          | `memory-pass-variants-collection` and `memory-pass-variants-start`                                                                                                                                                   |
-| `1ef90dd` | #63          | `memory-spread-time-and-memory` and `memory-spread-memory-only`                                                                                                                                                      |
+| Commit    | Pull request             | Sets                                                                                                                                                                                                                 |
+| --------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `f6af5ef` | #41                      | `empty-body-ratio-decision`                                                                                                                                                                                          |
+| `704a247` | #41                      | every set not listed in another row                                                                                                                                                                                  |
+| `4f2dd9d` | #41                      | `empty-body-ratio-bench-m2`                                                                                                                                                                                          |
+| `3801c25` | #55                      | `empty-body-ratio-chromium` and `empty-body-ratio-chromium-confirmation`                                                                                                                                             |
+| `62f71c0` | #59                      | `timing-loop-variants-collection`, `timing-loop-variants-order`, `timing-loop-variants-empty`, `timing-loop-variants-loop-warmup`, `timing-loop-variants-per-call-warmup` and `empty-body-ratio-warmup-confirmation` |
+| `1b44363` | #62                      | `memory-pass-variants-collection` and `memory-pass-variants-start`                                                                                                                                                   |
+| `1ef90dd` | #63                      | `memory-spread-time-and-memory` and `memory-spread-memory-only`                                                                                                                                                      |
+| `a1127ac` | `webkit`, not opened yet | the two M2 Max cells of `empty-body-ratio-webkit`                                                                                                                                                                    |
+| `3da4fd6` | `webkit`, not opened yet | the runner's cell of `empty-body-ratio-webkit`                                                                                                                                                                       |
 
 "Records" names the records of `docs/design/` that read each set.
 
@@ -87,6 +91,7 @@ Each set was measured at one commit, on the branch of one pull request:
 | `empty-body-ratio-warmup-confirmation`   | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`                               | 310 rounds per cell | two M2 Max cells        | Timing 11                                    |
 | `empty-body-ratio-chromium`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [its README](empty-body-ratio-chromium/README.md)                    | 310 rounds per cell | six cells               | Timing 11                                    |
 | `empty-body-ratio-chromium-confirmation` | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-chromium`                                                     | 310 rounds per cell | six cells               | Timing 11                                    |
+| `empty-body-ratio-webkit`                | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [its README](empty-body-ratio-webkit/README.md)                      | 310 rounds per cell | three cells             | Timing 11                                    |
 | `empty-body-ratio-bench-m2`              | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --wait-quiet --runtime node,bun`                           | 59 runs             | M2 Max, lightly loaded  | Timing 11                                    |
 | `empty-body-ratio-bench-runner`          | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --runtime node,bun`                                        | 59 runs             | runner                  | Timing 11                                    |
 | `timing-loop-variants-collection`        | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure collection --rounds 100 --wait-quiet`                                   | 100 rounds          | M2 Max, lightly loaded  | Timing 10                                    |
@@ -152,8 +157,9 @@ sampling heap profiler, and doubles up to its starting calls. `memory-pass-varia
 The A/A sets' discard and warmup counts, and `timing-loop-variants-growth`, describe the code before
 both warmups. Timing records 4 and 6 say so. The other empty-body sets, the runner's cells included,
 were not measured again: their ratios describe the code before both warmups. A page gets no loop
-warmup, so in the two Chromium sets only the per-call floor is missing. Every other remaining set
-that compares contenders or variants gave them all the same warmup.
+warmup, so in the two Chromium sets only the per-call floor is missing. The WebKit set was measured
+with it. Every other remaining set that compares contenders or variants gave them all the same
+warmup.
 
 ## Rejected and interrupted rounds
 
@@ -166,8 +172,8 @@ Their headers are kept under the set's `rejected/` directory.
 | `empty-body-ratio-bench-m2` | 57  | 1   | 1.96       | 7.26     |
 
 These rounds were rejected, each listed with its start and end one-minute load; each was accepted on
-its next try. The set's header lists each one. The sets at `62f71c0` and `3801c25` keep the readings
-under their `rejected/` directories; the others' are kept outside the repository.
+its next try. The set's header lists each one. The sets at `62f71c0`, `3801c25` and `a1127ac` keep
+the readings under their `rejected/` directories; the others' are kept outside the repository.
 
 | Set                                                   | Round | Try | Start load | End load |
 | ----------------------------------------------------- | ----- | --- | ---------- | -------- |
@@ -191,9 +197,12 @@ under their `rejected/` directories; the others' are kept outside the repository
 | `timing-loop-variants-loop-warmup`                    | 99    | 1   | 1.82       | 3.87     |
 | `pilot-top-level-await`                               | 12    | 1   | 1.97       | 3.90     |
 
-The decision set's rejected rounds are listed in [its README](empty-body-ratio-decision/README.md).
+The rejected rounds of the decision set and of the WebKit set are listed in
+[the decision set's README](empty-body-ratio-decision/README.md) and
+[the WebKit set's README](empty-body-ratio-webkit/README.md).
 
-Two starts ended early without a rejection, and the series continued each with `--resume`:
+Two starts of the other sets ended early without a rejection, and the series continued each with
+`--resume`. [The WebKit set's README](empty-body-ratio-webkit/README.md) describes its own starts:
 
 - `timing-loop-variants-per-call-warmup`: round 19 did not start, because the one-minute load had
   not fallen under 2.00 when the quiet wait ran out. Nothing of that round was measured.

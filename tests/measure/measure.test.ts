@@ -766,6 +766,9 @@ describe("measure", () => {
     // median samples stay on 125000 ns per empty call.
     const PER_CALL_EMPTY = { steps: 1, every: 4000, extra: 4000 };
 
+    // WebKit is told apart from Chromium by its navigator's vendor, as `runningRuntime` reads it.
+    const WEBKIT = { process: undefined, navigator: { vendor: "Apple Computer, Inc." } };
+
     describe("at a fixed count", () => {
       it("returns the ratio to the empty body as it reads once 250 ms of the empty body's warmup have passed", async () => {
         const scripted = emptyBodyFasterAfter250Ms();
@@ -813,6 +816,16 @@ describe("measure", () => {
         expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
       });
 
+      it("passes a shared-state run in WebKit whose ratio of means reaches 1.42 though under 6.86", async () => {
+        const body = { steps: 300, every: 1, extra: 0 };
+        const { benchmark, now } = skewed("sharedState", body, { ...body, steps: 200 });
+        stubGlobals(WEBKIT);
+
+        const result = await measure(benchmark, { now, callsPerSample: 1 });
+
+        expect(result.checks.ratioToEmptyBody).toBe(1.5);
+      });
+
       it("fails a run whose empty body and body both read 0 ns in phase optimized-away", async () => {
         const { benchmark, now } = stillForEmptyTiming(0);
 
@@ -823,17 +836,21 @@ describe("measure", () => {
     });
 
     describe("at a calibrated count", () => {
-      it("passes a per-call run whose ratio of medians reaches 1.51 while its ratio of means is under 1.42, returning the ratio of medians", async () => {
-        const { benchmark, now } = skewed(
-          "perCall",
-          { steps: 2, every: 500, extra: 100 },
-          PER_CALL_EMPTY,
-        );
+      it.each([
+        { runtime: "on Node", globals: {} },
+        { runtime: "in WebKit", globals: WEBKIT },
+      ])(
+        "passes a per-call run $runtime whose ratio of medians reaches 1.51 while its ratio of means is under 1.42, returning the ratio of medians",
+        async ({ globals }) => {
+          const body = { steps: 2, every: 500, extra: 100 };
+          const { benchmark, now } = skewed("perCall", body, PER_CALL_EMPTY);
+          stubGlobals(globals);
 
-        const result = await measure(benchmark, { now });
+          const result = await measure(benchmark, { now });
 
-        expect(result.checks.ratioToEmptyBody).toBe(2);
-      });
+          expect(result.checks.ratioToEmptyBody).toBe(2);
+        },
+      );
 
       it("fails a per-call run whose ratio of medians is under 1.51 in phase optimized-away, naming both medians", async () => {
         const { benchmark, now } = skewed(
@@ -874,6 +891,30 @@ describe("measure", () => {
 
         expect(error.phase).toBe("optimized-away");
         expect(error.message).toMatch(/32500000[^]*25000000|25000000[^]*32500000/);
+      });
+
+      // Against the empty body's median read of 200 resolutions, 1360 a call is 6.8 times it and 1372
+      // is 6.86 times it.
+      it("fails a shared-state run in WebKit whose ratio of medians is under 6.86 in phase optimized-away, naming both medians and the limit", async () => {
+        const body = { steps: 1360, every: 1, extra: 0 };
+        const { benchmark, now } = skewed("sharedState", body, SKEWED_SHARED_STATE_READ);
+        stubGlobals(WEBKIT);
+
+        const error = await failure(measure(benchmark, { now }));
+
+        expect(error.phase).toBe("optimized-away");
+        expect(error.message).toMatch(/170000000[^]*25000000|25000000[^]*170000000/);
+        expect(error.message).toContain("6.86");
+      });
+
+      it("passes a shared-state run in WebKit whose ratio of medians is 6.86 while its ratio of means is under it, returning the ratio of medians", async () => {
+        const body = { steps: 1372, every: 1, extra: 0 };
+        const { benchmark, now } = skewed("sharedState", body, SKEWED_SHARED_STATE_READ);
+        stubGlobals(WEBKIT);
+
+        const result = await measure(benchmark, { now });
+
+        expect(result.checks.ratioToEmptyBody).toBe(6.86);
       });
 
       // The empty body warms up on reads 200 resolutions apart, so it settles on one call per sample,

@@ -309,6 +309,12 @@ const TABLES: readonly DesignTable[] = [
     CHROMIUM_EMPTY_BODY_CELLS,
     ["--decision", ...cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS)],
   ),
+  ...tablesOf(
+    `${TIMING}/measure-empty-body-ratio.ts`,
+    ["rejected"],
+    "empty-body-ratio-webkit-m2-light",
+    ["--from", { set: "empty-body-ratio-webkit", path: "m2-light" }],
+  ),
   ...cellTables(["cells", "placement"], "empty-body-ratio-webkit"),
   ...cellTables(
     ["cells", "placement", "confirmation"],

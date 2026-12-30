@@ -18,7 +18,7 @@ topic:
   - [9. A forced collection before every timing attempt, with one state alive](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
   - [10. The collection is a minor one, then a full one](#10-the-collection-is-a-minor-one-then-a-full-one)
 - [The empty-body check](#the-empty-body-check)
-  - [11. A body under 1.42 or 1.51 times the empty body fails](#11-a-body-under-142-or-151-times-the-empty-body-fails)
+  - [11. A body too close to the empty body fails](#11-a-body-too-close-to-the-empty-body-fails)
   - [12. The body runs first, and the empty run has loops of its own](#12-the-body-runs-first-and-the-empty-run-has-loops-of-its-own)
 - [The per-call lifecycle](#the-per-call-lifecycle)
   - [13. Per-call never batches](#13-per-call-never-batches)
@@ -106,8 +106,8 @@ isolated fails in phase `child` rather than be timed on a coarser clock. Calibra
 change: at 200 steps a sample, an 80 µs body takes 14 calls per sample and an 8 µs body about 141. A
 short body is another matter. Two clock reads around an empty body read 97 to 98 ns in Chromium,
 against about 21 ns on Node. Under the
-[empty-body check](#11-a-body-under-142-or-151-times-the-empty-body-fails), a `setupPerCall` body
-must therefore read above about 147 ns in Chromium, against about 32 ns on Node.
+[empty-body check](#11-a-body-too-close-to-the-empty-body-fails), a `setupPerCall` body must
+therefore read above about 147 ns in Chromium, against about 32 ns on Node.
 
 **Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
 raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
@@ -718,15 +718,15 @@ because each call gets a fresh state. A sink there raised Bun's mean by 10 % on 
 objects.
 
 The sink does not save a small pure body whose state never changes. In the
-[decision set](#11-a-body-under-142-or-151-times-the-empty-body-fails), Node reduced the pure body
+[decision set](#11-a-body-too-close-to-the-empty-body-fails), Node reduced the pure body
 (`roots-4-unused`) to the empty loop in every process on the M2 Max lightly loaded and on the
 runner. Under 16 busy workers on the M2 Max, all 310 processes read at most 1.087 times the empty
 body, where the body Node keeps, `roots-4`, never read under 2.040.
-[Record 11](#11-a-body-under-142-or-151-times-the-empty-body-fails)'s placement classes only 251 of
-those 310 as removed. It classes a process by which median is nearer: that of the do-nothing body
-(`nothing`) or that of `roots-4`. Under that load the do-nothing body's median ratio falls to 0.553.
-Bun reduced the pure body in 2 of 310 on the M2 Max lightly loaded and in 14 of 310 on the runner,
-and not at all under load. A process that reads like the empty loop fails the empty-body check.
+[Record 11](#11-a-body-too-close-to-the-empty-body-fails)'s placement classes only 251 of those 310
+as removed. It classes a process by which median is nearer: that of the do-nothing body (`nothing`)
+or that of `roots-4`. Under that load the do-nothing body's median ratio falls to 0.553. Bun reduced
+the pure body in 2 of 310 on the M2 Max lightly loaded and in 14 of 310 on the runner, and not at
+all under load. A process that reads like the empty loop fails the empty-body check.
 
 **Tried instead.** A store on every call, to a module variable or a holder object. A sink for
 per-call cases.
@@ -839,19 +839,20 @@ walk-objects  node     full-only  0 of 100  0 of 100  1.00  0.000  >200
 
 ## The empty-body check
 
-### 11. A body under 1.42 or 1.51 times the empty body fails
+### 11. A body too close to the empty body fails
 
 A case that reads too close to the empty body of its lifecycle fails in phase `optimized-away`:
 
 - A per-call case whose calls per sample were calibrated fails when its median per call is under
   1.51 times the empty body's median.
 - On Node and in Chromium, a shared-state case whose calls per sample were calibrated fails when its
-  median per call is under 1.42 times the empty body's median.
+  median per call is under 1.42 times the empty body's median. In WebKit it fails under 6.86 times.
 - Every other process fails when its mean per call is under 1.42 times the empty body's mean: a
   calibrated shared-state case on Bun, and any case at a fixed calls-per-sample count.
 
 `checks.ratioToEmptyBody` is the ratio the process was judged by: of medians for a calibrated
-per-call case and for a calibrated shared-state case on Node or in Chromium, of means otherwise.
+per-call case and for a calibrated shared-state case on Node, in Chromium or in WebKit, of means
+otherwise.
 
 At a fixed or a calibrated calls-per-sample count, an empty body that reads 0 ns while the body
 reads above 0 fails the case in phase `child` instead: the clock is too coarse for the empty body's
@@ -959,19 +960,41 @@ Chromium 143, the do-nothing body's median ratio reads 0.998 against 0.999 light
 Only the two ends of the window were measured. A milestone between them, or one released after 160,
 uses the same rule.
 
+WebKit has a set of its own too:
+[`empty-body-ratio-webkit`](../../scripts/design/reports/empty-body-ratio-webkit/README.md) holds
+the same 12 bodies, 310 processes each, in the same three machine states, on WebKit 27.2, the one
+build repset runs. The procedure places WebKit's shared-state cases at 6.86, on medians. 1.42 does
+not fit there. WebKit drops most of the work of four square roots whose sum goes unused
+(`roots-4-unused`), but the body still reads about twice the empty body: 1.998 on the M2 Max and
+2.357 on the runner, at the median, and never above 2.585. `object-2` never reads under 18.186. The
+threshold is the geometric mean of the two bounds, as far from one as from the other in ratio. The
+difference of the medians does not qualify.
+
+The cost is `counter`, the one real body of the set that fails at 6.86. It fails in every process on
+the M2 Max, where it reads 4.051 to 4.315, and in 302 of 310 on the runner. No threshold with any
+margin would keep it: on the runner it reads as low as 2.646, against the 2.585 a removed body
+reaches. So in WebKit, a shared-state case that costs a few tenths of a nanosecond above the loop,
+such as an increment, fails. The next cheapest body, `roots-1`, never reads under 10.989.
+
+WebKit's set alone would keep 1.42 for per-call cases, as Chromium's would: its removed side reaches
+1.141, and `per-call-sort` never reads under 28.175. 1.51 separates WebKit's per-call bodies as
+well. Load does not pull the two sides together: under 16 busy workers `roots-4-unused` reads 2.000
+at the median, against 1.998 lightly loaded, and `object-2` 22.610 against 19.147.
+
 **Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too, and
 for shared-state cases on Node and in Chromium.
 
 **Revisit when** Node or Bun is bumped, or a runner reports a CPU model the decision set did not
 measure: rerun the empty-body probe and read the placement again. For Chromium, revisit when the
 weekly `Update dependencies` run marks a `Chromium <milestone>` line failed, and a case there failed
-in `optimized-away`: rerun the Chromium probe on that milestone.
+in `optimized-away`: rerun the Chromium probe on that milestone. For WebKit, revisit when
+playwright-core pins another WebKit version: rerun the WebKit probe.
 
 **Evidence.** The figures in this record come from
 `uv run scripts/design/timing/empty_body_ratio.py` on `empty-body-ratio-decision`,
 `empty-body-ratio-confirmation`, `empty-body-ratio-warmup-confirmation`,
-`empty-body-ratio-chromium`, `empty-body-ratio-chromium-confirmation`, `empty-body-ratio-bench-m2`
-and `empty-body-ratio-bench-runner`.
+`empty-body-ratio-chromium`, `empty-body-ratio-chromium-confirmation`, `empty-body-ratio-webkit`,
+`empty-body-ratio-bench-m2` and `empty-body-ratio-bench-runner`.
 
 <details>
 <summary>Tables for record 11</summary>
@@ -1799,6 +1822,179 @@ node     roots-1           3.414   3.660    0 of 59         5.0 %
 node     roots-2           3.365   3.658    0 of 59         5.0 %
 node     roots-4           2.538   3.653    0 of 59         5.0 %
 node     roots-4-unused    n/a     n/a      59 of 59        100.0 %
+```
+
+<!-- /docs -->
+
+WebKit's decision set's placement per kind, on the same statistics:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-webkit-placement.txt"
+  lang="text"
+-->
+
+```text
+Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
+shared-state webkit  pure body  m2-light  webkit  removed
+shared-state webkit  pure body  m2-load16  webkit  removed
+shared-state webkit  pure body  runner  webkit  removed
+shared-state webkit  ratio  N  2.585
+shared-state webkit  ratio  L  object-2  18.186  qualifies
+shared-state webkit  difference  N  77.036
+shared-state webkit  difference  L  object-2  2.025  does not qualify
+shared-state webkit  outcome  threshold 6.86
+shared-state webkit  m2-light  webkit  counter  fails
+shared-state webkit  m2-light  webkit  object-1  passes
+shared-state webkit  m2-light  webkit  object-4  passes
+shared-state webkit  m2-light  webkit  object-8  passes
+shared-state webkit  m2-light  webkit  roots-1  passes
+shared-state webkit  m2-light  webkit  roots-2  passes
+shared-state webkit  m2-light  webkit  roots-4  passes
+shared-state webkit  m2-load16  webkit  counter  fails
+shared-state webkit  m2-load16  webkit  object-1  passes
+shared-state webkit  m2-load16  webkit  object-4  passes
+shared-state webkit  m2-load16  webkit  object-8  passes
+shared-state webkit  m2-load16  webkit  roots-1  passes
+shared-state webkit  m2-load16  webkit  roots-2  passes
+shared-state webkit  m2-load16  webkit  roots-4  passes
+shared-state webkit  runner  webkit  counter  fails
+shared-state webkit  runner  webkit  object-1  passes
+shared-state webkit  runner  webkit  object-4  passes
+shared-state webkit  runner  webkit  object-8  passes
+shared-state webkit  runner  webkit  roots-1  passes
+shared-state webkit  runner  webkit  roots-2  passes
+shared-state webkit  runner  webkit  roots-4  passes
+per-call  ratio  N  1.141
+per-call  ratio  L  per-call-sort  28.175  qualifies
+per-call  outcome  keeps 1.42
+```
+
+<!-- /docs -->
+
+Each body's ratios per cell in WebKit:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-webkit-cells.txt"
+  lang="text"
+-->
+
+```text
+Ratio of medians, measured median / empty median per process; bounds at 95 %
+dir        runtime  body              n    failed  lowest  p1 bound  median  p99 bound  highest
+m2-light   webkit   counter           310  0       4.051   4.051     4.202   4.315      4.315
+m2-light   webkit   nothing           310  0       0.952   0.952     0.999   1.012      1.012
+m2-light   webkit   object-1          310  0       18.238  18.238    19.143  19.411     19.411
+m2-light   webkit   object-2          310  0       18.186  18.186    19.147  19.495     19.495
+m2-light   webkit   object-4          310  0       23.504  23.504    24.579  25.120     25.120
+m2-light   webkit   object-8          310  0       34.657  34.657    36.165  36.934     36.934
+m2-light   webkit   per-call-nothing  310  0       0.913   0.913     1.042   1.123      1.123
+m2-light   webkit   per-call-sort     310  0       34.169  34.169    40.079  41.904     41.904
+m2-light   webkit   roots-1           310  0       12.503  12.503    12.992  13.098     13.098
+m2-light   webkit   roots-2           310  0       12.739  12.739    12.991  13.471     13.471
+m2-light   webkit   roots-4           310  0       33.607  33.607    33.984  35.226     35.226
+m2-light   webkit   roots-4-unused    310  0       1.970   1.970     1.998   2.016      2.016
+m2-load16  webkit   counter           310  0       4.173   4.173     4.193   4.209      4.209
+m2-load16  webkit   nothing           310  0       0.996   0.996     1.000   1.005      1.005
+m2-load16  webkit   object-1          310  0       18.543  18.543    22.618  23.489     23.489
+m2-load16  webkit   object-2          310  1       18.537  18.537    22.610  23.369     23.369
+m2-load16  webkit   object-4          310  0       23.611  23.611    27.062  30.031     30.031
+m2-load16  webkit   object-8          310  0       34.351  34.351    35.388  45.417     45.417
+m2-load16  webkit   per-call-nothing  310  0       0.882   0.882     1.030   1.104      1.104
+m2-load16  webkit   per-call-sort     310  0       33.826  33.826    39.837  42.469     42.469
+m2-load16  webkit   roots-1           310  0       12.938  12.938    12.996  13.056     13.056
+m2-load16  webkit   roots-2           310  0       12.938  12.938    13.000  13.059     13.059
+m2-load16  webkit   roots-4           310  0       33.858  33.858    34.003  34.153     34.153
+m2-load16  webkit   roots-4-unused    310  0       1.991   1.991     2.000   2.010      2.010
+runner     webkit   counter           310  0       2.646   2.646     3.090   13.096     13.096
+runner     webkit   nothing           310  0       0.831   0.831     1.003   1.083      1.083
+runner     webkit   object-1          310  0       23.721  23.721    34.131  41.886     41.886
+runner     webkit   object-2          310  0       27.007  27.007    34.345  40.986     40.986
+runner     webkit   object-4          310  0       38.867  38.867    50.448  62.059     62.059
+runner     webkit   object-8          310  0       67.148  67.148    84.160  104.101    104.101
+runner     webkit   per-call-nothing  310  0       0.947   0.947     1.018   1.141      1.141
+runner     webkit   per-call-sort     310  0       28.175  28.175    29.812  41.921     41.921
+runner     webkit   roots-1           310  0       10.989  10.989    13.139  14.289     14.289
+runner     webkit   roots-2           310  0       11.152  11.152    13.133  14.220     14.220
+runner     webkit   roots-4           310  0       31.859  31.859    38.389  40.793     40.793
+runner     webkit   roots-4-unused    310  0       2.008   2.008     2.357   2.585      2.585
+
+Ratio of means, measured mean / empty mean per process; bounds at 95 %
+dir        runtime  body              lowest  p1 bound  median  p99 bound  highest
+m2-light   webkit   counter           4.097   4.097     4.225   4.319      4.319
+m2-light   webkit   nothing           0.962   0.962     1.013   1.028      1.028
+m2-light   webkit   object-1          18.425  18.425    19.300  19.576     19.576
+m2-light   webkit   object-2          18.048  18.048    19.314  19.563     19.563
+m2-light   webkit   object-4          23.695  23.695    24.712  25.088     25.088
+m2-light   webkit   object-8          34.777  34.777    36.222  36.918     36.918
+m2-light   webkit   per-call-nothing  0.918   0.918     1.044   1.132      1.132
+m2-light   webkit   per-call-sort     34.257  34.257    40.110  42.187     42.187
+m2-light   webkit   roots-1           12.677  12.677    13.122  13.386     13.386
+m2-light   webkit   roots-2           12.768  12.768    13.111  13.459     13.459
+m2-light   webkit   roots-4           33.311  33.311    34.190  34.866     34.866
+m2-light   webkit   roots-4-unused    1.975   1.975     2.018   2.055      2.055
+m2-load16  webkit   counter           4.183   4.183     4.203   4.234      4.234
+m2-load16  webkit   nothing           1.002   1.002     1.008   1.012      1.012
+m2-load16  webkit   object-1          19.015  19.015    22.650  25.084     25.084
+m2-load16  webkit   object-2          19.561  19.561    22.514  24.733     24.733
+m2-load16  webkit   object-4          24.398  24.398    27.956  32.053     32.053
+m2-load16  webkit   object-8          35.464  35.464    40.741  46.151     46.151
+m2-load16  webkit   per-call-nothing  0.886   0.886     1.032   1.102      1.102
+m2-load16  webkit   per-call-sort     33.695  33.695    39.891  42.498     42.498
+m2-load16  webkit   roots-1           13.038  13.038    13.054  13.157     13.157
+m2-load16  webkit   roots-2           13.034  13.034    13.047  13.085     13.085
+m2-load16  webkit   roots-4           33.902  33.902    34.004  34.160     34.160
+m2-load16  webkit   roots-4-unused    1.993   1.993     2.008   2.023      2.023
+runner     webkit   counter           4.740   4.740     5.691   13.213     13.213
+runner     webkit   nothing           0.864   0.864     1.012   1.090      1.090
+runner     webkit   object-1          23.483  23.483    33.824  46.957     46.957
+runner     webkit   object-2          25.603  25.603    34.911  45.519     45.519
+runner     webkit   object-4          37.133  37.133    49.851  66.831     66.831
+runner     webkit   object-8          62.211  62.211    83.997  108.381    108.381
+runner     webkit   per-call-nothing  0.881   0.881     1.022   1.174      1.174
+runner     webkit   per-call-sort     26.498  26.498    29.945  42.087     42.087
+runner     webkit   roots-1           10.192  10.192    13.227  14.293     14.293
+runner     webkit   roots-2           10.586  10.586    13.232  14.911     14.911
+runner     webkit   roots-4           30.901  30.901    38.665  42.682     42.682
+runner     webkit   roots-4-unused    1.838   1.838     2.377   2.584      2.584
+
+Medians over processes in ns, and d = (body median - empty median) / larger sample SD
+dir        runtime  body              body ns  empty ns  lowest d  highest d
+m2-light   webkit   counter           0.6      0.1       11.60     52.22
+m2-light   webkit   nothing           0.1      0.1       -0.55     0.14
+m2-light   webkit   object-1          2.7      0.1       16.91     42.98
+m2-light   webkit   object-2          2.7      0.1       15.69     39.33
+m2-light   webkit   object-4          3.5      0.1       14.73     43.05
+m2-light   webkit   object-8          5.2      0.1       17.64     33.32
+m2-light   webkit   per-call-nothing  33.3     31.9      -1.63     1.96
+m2-light   webkit   per-call-sort     1257.8   31.4      23.83     54.09
+m2-light   webkit   roots-1           1.9      0.1       8.16      15.43
+m2-light   webkit   roots-2           1.9      0.1       9.20      19.53
+m2-light   webkit   roots-4           4.9      0.1       22.94     102.06
+m2-light   webkit   roots-4-unused    0.3      0.1       4.67      9.00
+m2-load16  webkit   counter           0.6      0.2       10.94     73.87
+m2-load16  webkit   nothing           0.2      0.2       -0.05     0.06
+m2-load16  webkit   object-1          3.5      0.2       2.89      9.94
+m2-load16  webkit   object-2          3.5      0.2       3.00      7.46
+m2-load16  webkit   object-4          4.1      0.2       3.02      9.73
+m2-load16  webkit   object-8          5.4      0.2       2.62      11.14
+m2-load16  webkit   per-call-nothing  35.1     34.0      -2.23     1.72
+m2-load16  webkit   per-call-sort     1331.7   33.4      10.73     54.62
+m2-load16  webkit   roots-1           2.0      0.2       6.63      22.96
+m2-load16  webkit   roots-2           2.0      0.2       9.42      17.25
+m2-load16  webkit   roots-4           5.2      0.2       12.62     823.02
+m2-load16  webkit   roots-4-unused    0.3      0.2       2.80      9.00
+runner     webkit   counter           0.3      0.1       0.38      356.73
+runner     webkit   nothing           0.1      0.1       -1.65     0.98
+runner     webkit   object-1          3.4      0.1       1.69      56.93
+runner     webkit   object-2          3.4      0.1       2.03      49.96
+runner     webkit   object-4          5.0      0.1       2.56      52.75
+runner     webkit   object-8          8.3      0.1       2.38      52.67
+runner     webkit   per-call-nothing  47.5     46.8      -0.63     1.17
+runner     webkit   per-call-sort     1393.1   46.7      2.62      46.54
+runner     webkit   roots-1           1.3      0.1       3.13      115.15
+runner     webkit   roots-2           1.3      0.1       3.15      112.92
+runner     webkit   roots-4           3.8      0.1       3.63      110.19
+runner     webkit   roots-4-unused    0.2      0.1       2.00      77.04
 ```
 
 <!-- /docs -->

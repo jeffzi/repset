@@ -1,0 +1,116 @@
+Ratio of medians, measured median / empty median per process; bounds at 95 %
+dir        runtime  body              n    failed  lowest  p1 bound  median  p99 bound  highest
+m2-light   webkit   counter           310  0       4.051   4.051     4.202   4.315      4.315
+m2-light   webkit   nothing           310  0       0.952   0.952     0.999   1.012      1.012
+m2-light   webkit   object-1          310  0       18.238  18.238    19.143  19.411     19.411
+m2-light   webkit   object-2          310  0       18.186  18.186    19.147  19.495     19.495
+m2-light   webkit   object-4          310  0       23.504  23.504    24.579  25.120     25.120
+m2-light   webkit   object-8          310  0       34.657  34.657    36.165  36.934     36.934
+m2-light   webkit   per-call-nothing  310  0       0.913   0.913     1.042   1.123      1.123
+m2-light   webkit   per-call-sort     310  0       34.169  34.169    40.079  41.904     41.904
+m2-light   webkit   roots-1           310  0       12.503  12.503    12.992  13.098     13.098
+m2-light   webkit   roots-2           310  0       12.739  12.739    12.991  13.471     13.471
+m2-light   webkit   roots-4           310  0       33.607  33.607    33.984  35.226     35.226
+m2-light   webkit   roots-4-unused    310  0       1.970   1.970     1.998   2.016      2.016
+m2-load16  webkit   counter           310  0       4.173   4.173     4.193   4.209      4.209
+m2-load16  webkit   nothing           310  0       0.996   0.996     1.000   1.005      1.005
+m2-load16  webkit   object-1          310  0       18.543  18.543    22.618  23.489     23.489
+m2-load16  webkit   object-2          310  1       18.537  18.537    22.610  23.369     23.369
+m2-load16  webkit   object-4          310  0       23.611  23.611    27.062  30.031     30.031
+m2-load16  webkit   object-8          310  0       34.351  34.351    35.388  45.417     45.417
+m2-load16  webkit   per-call-nothing  310  0       0.882   0.882     1.030   1.104      1.104
+m2-load16  webkit   per-call-sort     310  0       33.826  33.826    39.837  42.469     42.469
+m2-load16  webkit   roots-1           310  0       12.938  12.938    12.996  13.056     13.056
+m2-load16  webkit   roots-2           310  0       12.938  12.938    13.000  13.059     13.059
+m2-load16  webkit   roots-4           310  0       33.858  33.858    34.003  34.153     34.153
+m2-load16  webkit   roots-4-unused    310  0       1.991   1.991     2.000   2.010      2.010
+runner     webkit   counter           310  0       2.646   2.646     3.090   13.096     13.096
+runner     webkit   nothing           310  0       0.831   0.831     1.003   1.083      1.083
+runner     webkit   object-1          310  0       23.721  23.721    34.131  41.886     41.886
+runner     webkit   object-2          310  0       27.007  27.007    34.345  40.986     40.986
+runner     webkit   object-4          310  0       38.867  38.867    50.448  62.059     62.059
+runner     webkit   object-8          310  0       67.148  67.148    84.160  104.101    104.101
+runner     webkit   per-call-nothing  310  0       0.947   0.947     1.018   1.141      1.141
+runner     webkit   per-call-sort     310  0       28.175  28.175    29.812  41.921     41.921
+runner     webkit   roots-1           310  0       10.989  10.989    13.139  14.289     14.289
+runner     webkit   roots-2           310  0       11.152  11.152    13.133  14.220     14.220
+runner     webkit   roots-4           310  0       31.859  31.859    38.389  40.793     40.793
+runner     webkit   roots-4-unused    310  0       2.008   2.008     2.357   2.585      2.585
+
+Ratio of means, measured mean / empty mean per process; bounds at 95 %
+dir        runtime  body              lowest  p1 bound  median  p99 bound  highest
+m2-light   webkit   counter           4.097   4.097     4.225   4.319      4.319
+m2-light   webkit   nothing           0.962   0.962     1.013   1.028      1.028
+m2-light   webkit   object-1          18.425  18.425    19.300  19.576     19.576
+m2-light   webkit   object-2          18.048  18.048    19.314  19.563     19.563
+m2-light   webkit   object-4          23.695  23.695    24.712  25.088     25.088
+m2-light   webkit   object-8          34.777  34.777    36.222  36.918     36.918
+m2-light   webkit   per-call-nothing  0.918   0.918     1.044   1.132      1.132
+m2-light   webkit   per-call-sort     34.257  34.257    40.110  42.187     42.187
+m2-light   webkit   roots-1           12.677  12.677    13.122  13.386     13.386
+m2-light   webkit   roots-2           12.768  12.768    13.111  13.459     13.459
+m2-light   webkit   roots-4           33.311  33.311    34.190  34.866     34.866
+m2-light   webkit   roots-4-unused    1.975   1.975     2.018   2.055      2.055
+m2-load16  webkit   counter           4.183   4.183     4.203   4.234      4.234
+m2-load16  webkit   nothing           1.002   1.002     1.008   1.012      1.012
+m2-load16  webkit   object-1          19.015  19.015    22.650  25.084     25.084
+m2-load16  webkit   object-2          19.561  19.561    22.514  24.733     24.733
+m2-load16  webkit   object-4          24.398  24.398    27.956  32.053     32.053
+m2-load16  webkit   object-8          35.464  35.464    40.741  46.151     46.151
+m2-load16  webkit   per-call-nothing  0.886   0.886     1.032   1.102      1.102
+m2-load16  webkit   per-call-sort     33.695  33.695    39.891  42.498     42.498
+m2-load16  webkit   roots-1           13.038  13.038    13.054  13.157     13.157
+m2-load16  webkit   roots-2           13.034  13.034    13.047  13.085     13.085
+m2-load16  webkit   roots-4           33.902  33.902    34.004  34.160     34.160
+m2-load16  webkit   roots-4-unused    1.993   1.993     2.008   2.023      2.023
+runner     webkit   counter           4.740   4.740     5.691   13.213     13.213
+runner     webkit   nothing           0.864   0.864     1.012   1.090      1.090
+runner     webkit   object-1          23.483  23.483    33.824  46.957     46.957
+runner     webkit   object-2          25.603  25.603    34.911  45.519     45.519
+runner     webkit   object-4          37.133  37.133    49.851  66.831     66.831
+runner     webkit   object-8          62.211  62.211    83.997  108.381    108.381
+runner     webkit   per-call-nothing  0.881   0.881     1.022   1.174      1.174
+runner     webkit   per-call-sort     26.498  26.498    29.945  42.087     42.087
+runner     webkit   roots-1           10.192  10.192    13.227  14.293     14.293
+runner     webkit   roots-2           10.586  10.586    13.232  14.911     14.911
+runner     webkit   roots-4           30.901  30.901    38.665  42.682     42.682
+runner     webkit   roots-4-unused    1.838   1.838     2.377   2.584      2.584
+
+Medians over processes in ns, and d = (body median - empty median) / larger sample SD
+dir        runtime  body              body ns  empty ns  lowest d  highest d
+m2-light   webkit   counter           0.6      0.1       11.60     52.22
+m2-light   webkit   nothing           0.1      0.1       -0.55     0.14
+m2-light   webkit   object-1          2.7      0.1       16.91     42.98
+m2-light   webkit   object-2          2.7      0.1       15.69     39.33
+m2-light   webkit   object-4          3.5      0.1       14.73     43.05
+m2-light   webkit   object-8          5.2      0.1       17.64     33.32
+m2-light   webkit   per-call-nothing  33.3     31.9      -1.63     1.96
+m2-light   webkit   per-call-sort     1257.8   31.4      23.83     54.09
+m2-light   webkit   roots-1           1.9      0.1       8.16      15.43
+m2-light   webkit   roots-2           1.9      0.1       9.20      19.53
+m2-light   webkit   roots-4           4.9      0.1       22.94     102.06
+m2-light   webkit   roots-4-unused    0.3      0.1       4.67      9.00
+m2-load16  webkit   counter           0.6      0.2       10.94     73.87
+m2-load16  webkit   nothing           0.2      0.2       -0.05     0.06
+m2-load16  webkit   object-1          3.5      0.2       2.89      9.94
+m2-load16  webkit   object-2          3.5      0.2       3.00      7.46
+m2-load16  webkit   object-4          4.1      0.2       3.02      9.73
+m2-load16  webkit   object-8          5.4      0.2       2.62      11.14
+m2-load16  webkit   per-call-nothing  35.1     34.0      -2.23     1.72
+m2-load16  webkit   per-call-sort     1331.7   33.4      10.73     54.62
+m2-load16  webkit   roots-1           2.0      0.2       6.63      22.96
+m2-load16  webkit   roots-2           2.0      0.2       9.42      17.25
+m2-load16  webkit   roots-4           5.2      0.2       12.62     823.02
+m2-load16  webkit   roots-4-unused    0.3      0.2       2.80      9.00
+runner     webkit   counter           0.3      0.1       0.38      356.73
+runner     webkit   nothing           0.1      0.1       -1.65     0.98
+runner     webkit   object-1          3.4      0.1       1.69      56.93
+runner     webkit   object-2          3.4      0.1       2.03      49.96
+runner     webkit   object-4          5.0      0.1       2.56      52.75
+runner     webkit   object-8          8.3      0.1       2.38      52.67
+runner     webkit   per-call-nothing  47.5     46.8      -0.63     1.17
+runner     webkit   per-call-sort     1393.1   46.7      2.62      46.54
+runner     webkit   roots-1           1.3      0.1       3.13      115.15
+runner     webkit   roots-2           1.3      0.1       3.15      112.92
+runner     webkit   roots-4           3.8      0.1       3.63      110.19
+runner     webkit   roots-4-unused    0.2      0.1       2.00      77.04

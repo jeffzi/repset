@@ -85,10 +85,9 @@ export function timerResolutionMs(now: () => number): number {
 }
 
 /**
- * A shared-state run at a calibrated count on Node or in a page fails when the body's median per
- * call is below this multiple of the empty body's; every other run except a per-call run at a
- * calibrated count, a shared-state run at a calibrated count on Bun included, fails when the body's
- * mean per call is.
+ * A shared-state run at a calibrated count on Node or in Chromium fails when the body's median per
+ * call is below this multiple of the empty body's. A shared-state run at a calibrated count on Bun,
+ * and any run at a fixed count, fails when the body's mean per call is.
  */
 const MIN_RATIO_TO_EMPTY_BODY = 1.42;
 
@@ -97,6 +96,12 @@ const MIN_RATIO_TO_EMPTY_BODY = 1.42;
  * of the empty body's.
  */
 const MIN_MEDIAN_RATIO_TO_EMPTY_BODY = 1.51;
+
+/**
+ * A shared-state run at a calibrated count in WebKit fails when the body's median per call is below
+ * this multiple of the empty body's.
+ */
+const MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY = 6.86;
 
 /** The time, in milliseconds, the body's timed samples span at least when `minTime` is absent. */
 export const DEFAULT_MIN_TIME = 1000;
@@ -335,10 +340,11 @@ export async function observedBodyRun<State>(
  * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
  *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
  *   naming both medians; on a shared-state run at a calibrated count on Node or in a page, when
- *   the body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both medians; on any other run, a shared-state run at a calibrated count on Bun included,
- *   when the body's mean per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both means.
+ *   the body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, or
+ *   {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} times in WebKit, naming both medians; on any
+ *   other run, a shared-state run at a calibrated count on Bun included, when the body's mean per
+ *   call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, naming both means; and on
+ *   any run when the body and the empty body both read 0 ns per call.
  */
 export async function measure<State>(
   benchmark: Case<State>,
@@ -382,26 +388,36 @@ export async function measure<State>(
   return options.rawSamples === true ? { ...measurement, spans: run.spans } : measurement;
 }
 
+/** The lowest ratio to the empty body that passes the optimized-away check on the running runtime. */
+function minRatioToEmptyBody(kind: Lifecycle, calibrated: boolean): number {
+  if (!calibrated) return MIN_RATIO_TO_EMPTY_BODY;
+  if (kind === "perCall") return MIN_MEDIAN_RATIO_TO_EMPTY_BODY;
+  return runningRuntime() === "webkit"
+    ? MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY
+    : MIN_RATIO_TO_EMPTY_BODY;
+}
+
 /**
  * Times the empty body in the benchmark's own lifecycle and divides the body's reading by its
  * reading.
  *
  * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY}.
  * A shared-state run at a calibrated count on Node or in a page compares medians, at
- * {@link MIN_RATIO_TO_EMPTY_BODY}: a few samples the system paused raise the empty body's mean far
- * more than its median. Every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no
- * statistic tells a shared-state body the engine removed from one it kept (timing record 11).
+ * {@link MIN_RATIO_TO_EMPTY_BODY}, or at {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} in WebKit: a
+ * few samples the system paused raise the empty body's mean far more than its median. Every other
+ * run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no statistic tells a shared-state
+ * body the engine removed from one it kept (timing record 11).
  *
  * @param body - The body's per-call statistics, in nanoseconds.
  * @param kind - The benchmark's lifecycle.
  * @param sampling - The clock, its resolution, the forced GC, and the fixed count if one was given.
  * @returns The body's median or mean per call divided by the empty body's.
  * @throws MeasureError in phase `calibration` when the empty run's warmup count would pass its cap.
- * @throws MeasureError in phase `child` when the forced GC throws, or when the empty body reads 0 ns
- *   while the body reads above 0, at a fixed or a calibrated count, naming the zero reading, the
- *   body's reading and the empty body's count.
- * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, naming both
- *   medians or both means.
+ * @throws MeasureError in phase `child` when the forced GC throws or answers with a failure, or when
+ *   the empty body reads 0 ns while the body reads above 0, at a fixed or a calibrated count, naming
+ *   the zero reading, the body's reading and the empty body's count.
+ * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, or when the
+ *   body and the empty body both read 0 ns, naming both medians or both means.
  */
 async function checkedRatioToEmptyBody(
   body: Statistics,
@@ -419,8 +435,7 @@ async function checkedRatioToEmptyBody(
   const emptyStats = summarize(emptyRun.spans, emptyRun.callsPerSample);
   const calibrated = sampling.callsPerSample === undefined;
   const byMedian = calibrated && (kind === "perCall" || runningRuntime() !== "bun");
-  const minRatio =
-    calibrated && kind === "perCall" ? MIN_MEDIAN_RATIO_TO_EMPTY_BODY : MIN_RATIO_TO_EMPTY_BODY;
+  const minRatio = minRatioToEmptyBody(kind, calibrated);
   const statistic = byMedian ? "median" : "mean";
   const bodyNs = body[statistic];
   const emptyNs = emptyStats[statistic];

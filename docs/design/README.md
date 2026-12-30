@@ -100,9 +100,10 @@ M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Eight sets ran on No
 1.4.5, on the M2 Max. Six of them measure the loop warmup and the per-call warmup's floor, or were
 measured again because of them. The other two, behind memory records 4 and 5, were measured again
 because the memory pass changed. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
-160.0.8195.19, driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC
-9V45. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0 before it started;
-other runs ran beside 8 or 16 busy workers.
+160.0.8195.19, and the WebKit empty-body set on WebKit 27.2. All three were driven from Node 26.15,
+on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2 Max, a lightly loaded
+run waited for a one-minute load under 2.0 before it started; other runs ran beside 8 or 16 busy
+workers.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
@@ -406,7 +407,7 @@ decide most records:
   [a contest's fresh processes](contests.md#1-repetitions-of-fresh-processes-one-per-contender-back-to-back).
 - **#8, Diagnose loudly:**
   [the timing attempt that fails in `calibration`](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again),
-  [the empty-body check](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails),
+  [the empty-body check](timing.md#11-a-body-too-close-to-the-empty-body-fails),
   [`--expose-gc` in every child](timing.md#19-every-child-runs-with---expose-gc),
   [the tie on the timer](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied) and
   [memory on Node and Chromium only](memory.md#3-node-and-chromium-only).
@@ -429,12 +430,12 @@ until a measurement backs it or replaces it.
   loop warmup's 100 ms was compared only with no loop warmup, not with another length.
 - [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
   does to the median, and to the mean of a body that allocates.
-- [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
-  at 1.42, for shared-state cases on Bun and fixed counts, comes from pmndrs/labs. The decision set
-  found nothing that separates a removed shared-state body on Bun from a real one, and no set
-  measured a fixed count, so no table places it. Under 16 busy workers every Node ratio of medians
-  read about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
-  measures why.
+- [Timing #11](timing.md#11-a-body-too-close-to-the-empty-body-fails): the ratio of means at 1.42,
+  for shared-state cases on Bun and fixed counts, comes from pmndrs/labs. The decision set found
+  nothing that separates a removed shared-state body on Bun from a real one, and no set measured a
+  fixed count, so no table places it. Under 16 busy workers every Node ratio of medians read about
+  0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set measures
+  why.
 - [Timing #14](timing.md#14-per-call-warmup-and-timing-run-on-wall-time): the per-call warmup's
   floor of 500 ms was compared only with no floor, not with another length. The readings at a
   `minTime` of 50 ms are in no report set.

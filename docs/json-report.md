@@ -171,20 +171,20 @@ after release 0.4.0, while `schema` stayed `1`: reports written by release 0.4.0
 README's [Configure a project](../README.md#configure-a-project) table describes the options it
 lists:
 
-| Key                      | What it holds                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------------- |
-| `runtimes`               | The runtimes the run used, in order: `node`, `bun`, `chromium` or `chromium@<milestone>`      |
-| `measure`                | What the run measured of each case: any of `time`, `memory` and `retained`                    |
-| `files`                  | The file arguments, or `null` when `include` chose the files; the globs are not in the report |
-| `filter`                 | The `--filter` expression that kept only the cases whose id it matches, or `null`             |
-| `minTime`                | The fewest milliseconds to time each case for                                                 |
-| `minSampleCount`         | The fewest samples taken of each case                                                         |
-| `contestRepetitionCount` | The repetitions asked of each contest, or `null` when each contest's size set its count       |
-| `debug`                  | Whether the `debug` option was on                                                             |
-| `seed`                   | The seed of the repetition orders, or `null` when the run held no contest                     |
-| `timeout`                | Milliseconds one process may run before its case fails                                        |
-| `nodeImport`             | The module Node loads first, as written, or `null` when none was set                          |
-| `rawSamples`             | Whether the `rawSamples` option was on                                                        |
+| Key                      | What it holds                                                                                      |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `runtimes`               | The runtimes the run used, in order: `node`, `bun`, `chromium`, `webkit` or `chromium@<milestone>` |
+| `measure`                | What the run measured of each case: any of `time`, `memory` and `retained`                         |
+| `files`                  | The file arguments, or `null` when `include` chose the files; the globs are not in the report      |
+| `filter`                 | The `--filter` expression that kept only the cases whose id it matches, or `null`                  |
+| `minTime`                | The fewest milliseconds to time each case for                                                      |
+| `minSampleCount`         | The fewest samples taken of each case                                                              |
+| `contestRepetitionCount` | The repetitions asked of each contest, or `null` when each contest's size set its count            |
+| `debug`                  | Whether the `debug` option was on                                                                  |
+| `seed`                   | The seed of the repetition orders, or `null` when the run held no contest                          |
+| `timeout`                | Milliseconds one process may run before its case fails                                             |
+| `nodeImport`             | The module Node loads first, as written, or `null` when none was set                               |
+| `rawSamples`             | Whether the `rawSamples` option was on                                                             |
 
 A run that does not measure `time` ignores `contestRepetitionCount` and runs each contest once. The
 `repetitionCount` of each entry in `contests` holds what that contest ran.
@@ -193,8 +193,9 @@ A process can stop timing before `minTime`: it stops when its sample buffer fill
 `REPSET_CALLS_PER_SAMPLE` fixes the calls per sample, and to a calibrated `setupPerCall` case whose
 samples run shorter than 200 clock steps.
 
-A run on Node and Bun that does not measure `time` measures nothing on Bun: `options.runtimes` lists
-both, and `results` and `contests` hold no Bun entry. Bun must still be installed.
+A run that does not measure `time` measures nothing on Bun or in WebKit, whose heap repset cannot
+read. `options.runtimes` still lists them, and `results` and `contests` hold no entry for them. Both
+must still be installed.
 
 `interrupted` is `true` when a stop signal, or a failed write to stdout or stderr, ended the run
 early. `results` and `contests` then hold only the cases and contests that finished before it. The
@@ -203,29 +204,29 @@ ends, so a file that a killed command leaves behind reads as partial.
 
 ## Results
 
-| Key            | What it holds                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`           | The case's id                                                                                                                                           |
-| `name`         | The benchmark's name                                                                                                                                    |
-| `contender`    | The contender's key, or `null` for a plain case                                                                                                         |
-| `setupPerCall` | Whether every call got a state of its own                                                                                                               |
-| `params`       | Always `{}`                                                                                                                                             |
-| `file`         | The benchmark file, relative to the working directory                                                                                                   |
-| `runtime`      | The runtime's `name` (`node`, `bun` or `chromium`), its `version`, and the `entry` of `options.runtimes` it ran for, as written, such as `chromium@150` |
-| `status`       | `"ok"` or `"failed"`                                                                                                                                    |
-| `error`        | Why a failed case failed, or `null`                                                                                                                     |
-| `time`         | `null` when time was not measured; otherwise an object with `unit` (`"ns/call"`), `median` and `resolution`                                             |
-| `memory`       | `null` when memory was not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                          |
-| `retained`     | `null` when retained bytes were not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                 |
-| `measurements` | One entry per process, or per page in Chromium                                                                                                          |
+| Key            | What it holds                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | The case's id                                                                                                                                                     |
+| `name`         | The benchmark's name                                                                                                                                              |
+| `contender`    | The contender's key, or `null` for a plain case                                                                                                                   |
+| `setupPerCall` | Whether every call got a state of its own                                                                                                                         |
+| `params`       | Always `{}`                                                                                                                                                       |
+| `file`         | The benchmark file, relative to the working directory                                                                                                             |
+| `runtime`      | The runtime's `name` (`node`, `bun`, `chromium` or `webkit`), its `version`, and the `entry` of `options.runtimes` it ran for, as written, such as `chromium@150` |
+| `status`       | `"ok"` or `"failed"`                                                                                                                                              |
+| `error`        | Why a failed case failed, or `null`                                                                                                                               |
+| `time`         | `null` when time was not measured; otherwise an object with `unit` (`"ns/call"`), `median` and `resolution`                                                       |
+| `memory`       | `null` when memory was not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                                    |
+| `retained`     | `null` when retained bytes were not measured; otherwise an object with `unit` (`"B/call"`) and `median`                                                           |
+| `measurements` | One entry per process, or per page in a browser                                                                                                                   |
 
 - `error` holds `phase`, where the case failed, one of the values below; `message`; `stack`;
   `teardownError`, the failure of the teardown that ran after it; and `output`, the end of what the
   process printed.
 - `time.resolution` is the timer's resolution per call, in nanoseconds: the largest across the
   case's measurements.
-- `memory` and `retained` are also `null` on Bun. `memory.median` is `null` when no pair of samples
-  was [clean](memory.md#when-a-collection-interferes).
+- `memory` and `retained` are also `null` on Bun and in WebKit. `memory.median` is `null` when no
+  pair of samples was [clean](memory.md#when-a-collection-interferes).
 - A failed case has `null` for `time`, `memory` and `retained`. The last of its `measurements` is
   the process that failed.
 
@@ -250,12 +251,13 @@ ends, so a file that a killed command leaves behind reads as partial.
   call while the body read above 0. A `minTime` or `minSampleCount` that asks for more samples than
   the process can hold fails in this phase too.
 
-In Chromium, the case runs in a page rather than a process:
+In Chromium and WebKit, the case runs in a page rather than a process:
 
 - Phase `load` also covers a module the page cannot load. `message` names the module, the file that
   imported it, and why. Common causes are a CommonJS module, a `node:` built-in, a missing file, a
   file that is not JavaScript, a JSON import without `{ type: "json" }`, a `.ts` file imported by
-  its `.js` name, and TypeScript that needs more than its types removed.
+  its `.js` name, and TypeScript that needs more than its types removed. In WebKit, so is any CSS
+  import.
 - Phase `child` covers a browser that could not start or died, and a page that passed its `timeout`
   or gave no usable answer. It also covers a page that is not cross-origin isolated, since its timer
   is then too coarse to time a case, and an error that nothing in the page caught.
@@ -300,7 +302,8 @@ its own `time`, `memory` and `retained`.
 - `time.checks.ratioToEmptyBody` compares medians or means, depending on the case. The README's
   [table of limits](../README.md#when-a-case-fails) says which, and the ratio under which the case
   fails.
-- `time.gc` is `null` on Bun and in Chromium, and on Node unless the `debug` option is on.
+- `time.gc` is `null` on Bun, in Chromium and in WebKit, and on Node unless the `debug` option is
+  on.
 - `memory.stats` and `retained.stats` hold the same statistics as `time.stats`, in bytes per call.
   `memory.stats` is `null` when no pair of samples was clean.
 - `rawSamples` is `null` unless the `rawSamples` option is on. It then lists every reading behind
@@ -309,7 +312,7 @@ its own `time`, `memory` and `retained`.
   the report, which can be over a megabyte for each process.
 - `time` is `null` when not measured. The entry of a process that failed has `null` for `time`,
   `memory` and `retained`.
-- `memory` and `retained` are each `null` when not measured, on Bun, and in a contender's
+- `memory` and `retained` are each `null` when not measured, on Bun, in WebKit, and in a contender's
   repetitions after its first.
 
 ## Contests

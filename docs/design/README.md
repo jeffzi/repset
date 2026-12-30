@@ -115,7 +115,9 @@ and 24 and memory records 3 and 8 ran on the M2 Max. They used Playwright 1.62.1
 1.66.0 (Chromium 160), at one-minute loads of 3.4 to 4.7. They show that a page reads values close
 to Node's, or about half of Node's for memory. They rank nothing against Node. Timing record 6's
 figures for WebKit's empty body ran on WebKit 27.2, driven from Node 26.15, on the M2 Max and on a
-GitHub-hosted runner with an AMD EPYC 9V45.
+GitHub-hosted runner with an AMD EPYC 9V45. The WebKit figures of records 5 and 14 ran on the same
+WebKit on the M2 Max, and record 9's count of freed objects in an emulated Linux container on it.
+Record 2's ran on the WebKit of Playwright 1.62.1.
 
 Two limits apply throughout:
 
@@ -417,8 +419,6 @@ decide most records:
 These figures and rules appear in a record with no measurement behind them. Each keeps its record
 until a measurement backs it or replaces it.
 
-- [Timing #3](timing.md#3-the-clock-step-is-probed-once-when-timing-starts): how often the probe
-  reads the true clock step. No report set holds the probe's readings.
 - [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the factor of 100 that grows a
   count whose samples read no clock change. `timing-loop-variants-growth` ran the factors 10, 100
   and 1000, but no process read a sample with no clock change, so the factor never acted. On Bun's 1

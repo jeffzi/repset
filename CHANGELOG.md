@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Run benchmarks in headless WebKit with `--runtime webkit`, which measures time but not `memory` or
+  `retained`.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

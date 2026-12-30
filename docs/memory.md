@@ -14,7 +14,7 @@ in the README.
 - [With `setupPerCall`](#with-setuppercall)
 - [In a contest](#in-a-contest)
 - [In Chromium](#in-chromium)
-- [On Bun](#on-bun)
+- [On Bun and in WebKit](#on-bun-and-in-webkit)
 - [Under `--permission`](#under---permission)
 - [What it costs](#what-it-costs)
 
@@ -104,12 +104,12 @@ per call on Node and 20 in Chromium. A body that builds an array of pairs reads 
 No collection check runs in Chromium, so a row never reads `no clean pair` there. A collection
 inside a sample frees nothing the reading counts, so Chromium needs no check.
 
-## On Bun
+## On Bun and in WebKit
 
-Bun has no heap reading. Its tables have no `memory` or `retained` column, and a line under their
-heading names the runtimes that measure them. A run that does not measure `time` measures nothing on
-Bun, but Bun must still be installed when `runtimes` lists it. When Bun is its only runtime, the run
-stops with exit code 2.
+repset reads no heap bytes on Bun or in WebKit. Their tables have no `memory` or `retained` column,
+and a line under their heading names the runtimes that measure them. A run that does not measure
+`time` measures nothing on either, but each one that `runtimes` lists must still be installed. When
+the run lists no other runtime, it stops with exit code 2.
 
 ## Under `--permission`
 

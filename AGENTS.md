@@ -13,8 +13,8 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task lock-tools` — write the exact version and checksum of every tool in `mise.toml` to
   `mise.lock`, for each platform `Taskfile.yml` lists, taking no release younger than 3 days.
   Arguments after `--` go to `mise lock`; `--bump` raises the versions within their ranges.
-- `task browser` — install the Chromium build the installed playwright-core pins. Milestones after
-  `--` also install the build `src/chromium-versions.json` lists for each, under
+- `task browser` — install the Chromium and WebKit builds the installed playwright-core pins.
+  Milestones after `--` also install the build `src/chromium-versions.json` lists for each, under
   `~/.cache/puppeteer`. `REPSET_TEST_CHROMIUM=<milestone>` runs the browser tests on that build.
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
@@ -152,6 +152,11 @@ build and the platforms it has a headless shell for. Never edit that list by han
 tests every listed milestone with the browser tests, and runs `task check-memory-timing` on
 Playwright's build and on the oldest listed milestone.
 
+repset runs WebKit on one build alone, the one the installed playwright-core pins, so a
+playwright-core bump changes it. The same weekly run tests that build in each Node and Bun version's
+job, with no line of its own. After a bump that changes WebKit's version, measure its empty-body
+limit again, as record 11 of `docs/design/timing.md` says.
+
 It comments the results on the pull request. It never merges: approve the pull request's CI run,
 review it, then merge. A manual run on another branch only tests that branch.
 
@@ -242,7 +247,7 @@ never here.
 
 ## Project layout
 
-- The page entry, `src/page.ts`, runs a request in a Chromium page, as the child entry,
+- The page entry, `src/page.ts`, runs a request in a Chromium or WebKit page, as the child entry,
   `src/child.ts`, runs one in a child process. `src/browser/page-server.ts` serves it and the
   benchmark file to the page, and `src/browser/browser.ts` drives the browser from the parent. Only
   `src/children.ts` imports `src/browser/`; fallow's `boundaries` enforce it.

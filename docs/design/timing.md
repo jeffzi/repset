@@ -73,7 +73,7 @@ plain loop on this body, but fell short of repset's other requirements (see the
 ### 2. Under Bun, `noInline` on the body
 
 Under Bun, repset passes the body and the empty body to `noInline` from `bun:jsc`, so each stays a
-call of its own. In Chromium, repset wraps the body in nothing. As on Node, a short body can be
+call of its own. In a browser, repset wraps the body in nothing. As on Node, a short body can be
 compiled into the loop around it.
 
 **Why.** Without it, Bun compiles a short body into the loop around it, and the reading is the
@@ -83,9 +83,12 @@ plain loop.
 
 **Tried instead.** `noInline` on the timing loop or on the function that takes one sample. For
 browsers, which have no `noInline`, call-through substitutes such as `Reflect.apply`; none kept the
-body a call of its own without adding time.
+body a call of its own without adding time. WebKit's engine is Bun's, and there the place of the
+loop moves a reading too. The 1 µs body read 720 ns in a loop at a module's top level, and 920 to
+930 ns in a loop inside a function, where repset's own loops are. `Reflect.apply` read 940 to 950 ns
+in both.
 
-**Revisit when** a Bun release changes `noInline`, or Chromium gains a way to keep a call of its
+**Revisit when** a Bun release changes `noInline`, or a browser gains a way to keep a call of its
 own.
 
 ## The clock
@@ -93,27 +96,33 @@ own.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:350`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:356`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
-**Why.** repset never assumes a clock. No report set holds the probe's readings, so how often it
-reads the true clock step is on the list of figures [not yet measured](README.md#not-yet-measured).
+**Why.** repset never assumes a clock. The probe's readings are in the kept lines of the
+[empty-body check](#11-a-body-too-close-to-the-empty-body-fails)'s sets. On the M2 Max, whose clock
+steps by 41.67 ns, 22 314 of 22 319 lightly loaded Node and Bun processes read 41 or 42 ns. Under 16
+busy workers, 88 % of Node's processes did and 95 % of Bun's, and the largest reading was 375 ns.
 
-In Chromium, the probe reads the page's clock, which steps by 5 µs in a cross-origin isolated page.
-repset's page server sends the headers that isolate the page, and a case on a page that is not
-isolated fails in phase `child` rather than be timed on a coarser clock. Calibration needs no
-change: at 200 steps a sample, an 80 µs body takes 14 calls per sample and an 8 µs body about 141. A
-short body is another matter. Two clock reads around an empty body read 97 to 98 ns in Chromium,
-against about 21 ns on Node. Under the
-[empty-body check](#11-a-body-too-close-to-the-empty-body-fails), a `setupPerCall` body must
-therefore read above about 147 ns in Chromium, against about 32 ns on Node.
+In a browser, the probe reads the page's clock. In a cross-origin isolated page, that clock steps by
+5 µs in Chromium and 20 µs in WebKit: all 44 640 Chromium processes and all 11 159 WebKit ones read
+exactly that, on both machines. repset's page server sends the headers that isolate the page, and a
+case on a page that is not isolated fails in phase `child` rather than be timed on a coarser clock.
+Calibration needs no change. At 200 steps, a sample spans 1 ms in Chromium, where an 80 µs body
+takes 14 calls per sample and an 8 µs body about 141. In WebKit a sample spans 4 ms.
+
+A short body is another matter. Two clock reads around an empty body read 94 ns in Chromium 160 and
+32 ns in WebKit, against 20 ns on Node: each is the median of the empty per-call runs of
+`per-call-nothing` in those sets, on the M2 Max lightly loaded. Under the empty-body check, a
+`setupPerCall` body must therefore read above about 142 ns in Chromium and 48 ns in WebKit, against
+about 31 ns on Node. On the EPYC 9V45 runner, WebKit's two reads take 47 ns, so the body must read
+above about 71 ns.
 
 **Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
 raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
 
-**Revisit when** the probe changes, a report set records the clock step each process reads, or
-Chromium changes the clock step of an isolated page.
+**Revisit when** the probe changes, or a browser changes the clock step of an isolated page.
 
 ### 4. A sample spans at least 200 clock steps
 
@@ -440,7 +449,7 @@ before the first timing attempt, the body runs for at least 100 ms in the timing
 rounds of about 20 ms. Between rounds, repset checks the median sample. When it spans under 200
 clock steps, the calls per sample grow from the round's shortest sample, as they do after a
 discarded attempt. No sample of the loop warmup reaches the statistics; `warmupSampleCount` counts
-them. A fixed count, a per-call case, and any case on Bun or in Chromium get no loop warmup.
+them. A fixed count, a per-call case, and any case on Bun or in a browser get no loop warmup.
 
 **Why.** Warmup grows the calls per sample until a sample spans 200 clock steps. Every case runs in
 [a process of its own](#16-one-process-per-case-runtime-and-repetition), so every case is read at
@@ -458,6 +467,9 @@ The loop warmup moved no median by more than 0.13 %. Fewer processes read slow w
 against 7 on `each` and 1 against 4 on `inlined`, but counts that small do not separate the two. So
 what it saves is the discarded attempt's time: 100 ms of loop warmup in place of an attempt that can
 last almost all of `minTime`.
+
+WebKit has no such attempt to save. `each`, `inlined` and `inlined8` ran there in 10 processes each,
+and all 30 kept their first timing attempt.
 
 **Tried instead.** No loop warmup, which discarded an attempt in every process of `each` and
 `inlined`. A 1250 ms warmup for bodies that allocate. It settled one body of five, on Node only, and
@@ -759,14 +771,26 @@ discarded an attempt in 100 of 100 processes, and `inlined` in 53.
 For a per-call case, collecting with no state alive made the first 16 timed samples of two bodies
 read 4.7 and 3.6 times slower on Node. With one state alive, nothing moved.
 
-**Tried instead.** Collecting with no state alive. Collecting after the loop warmup, which read the
-allocating body +0.58 % slower and left the discards in place.
+In WebKit, the collection answers later. No launch flag gives a WebKit page a collector, so the
+parent process exposes a `gc` function to the page, which asks Playwright's `page.requestGC()` for a
+full collection and returns a promise. repset waits for that promise before each timing attempt and
+before the empty run's timed samples. Without the wait, the first samples would run while the
+collection is still to come, and one of them would pay for it. On Linux on x64, one such call freed
+100 of 100 objects that nothing referenced. On Node, on Bun and in Chromium the collector answers at
+once, and [nothing waits](#1-nothing-encloses-the-timed-calls).
 
-**Revisit when** a Node major changes how a full collection treats young objects.
+**Tried instead.** Collecting with no state alive. Collecting after the loop warmup, which read the
+allocating body +0.58 % slower and left the discards in place. In WebKit, the engine's debugging
+global `$vm`, whose `gc` answers at once: only a variable of macOS's process launcher turns it on,
+and repset runs WebKit on Linux and Windows too.
+
+**Revisit when** a Node major changes how a full collection treats young objects, or WebKit gives a
+page a collector that answers at once.
 
 ### 10. The collection is a minor one, then a full one
 
-The collection before each timing attempt is a minor collection followed by a full one.
+The collection before each timing attempt is a minor collection followed by a full one. In WebKit it
+is a full one alone, since a minor one cannot be asked for there.
 
 **Why.** On Node, a full collection that finds the case's state still young promotes it to the old
 generation, spread over many pages. A minor collection first compacts the state, so the full one
@@ -2177,6 +2201,10 @@ in 14 pairs of processes, with and without the floor, on an M2 Max that was not 
 was the lower in all 14 pairs. At 1000 ms the two read 860 ns and 863 ns. No report set holds those
 readings. The floor costs a case at most half a second.
 
+In WebKit, every per-call warmup stops on the 3000 ms limit. A sample there spans 200 clock steps of
+20 µs, 4 ms, so 3000 ms held only 363 to 716 samples on the bodies tried. A process takes about 5.5
+s for a per-call case, against about 2.4 s for a shared-state one.
+
 **Tried instead.** No floor, which read a Bun body 788 ns instead of 862 ns at a `minTime` of 50 ms.
 Fixed counts. A tighter budget, which moved the shortest per-call body by 7 to 8 %.
 
@@ -2269,8 +2297,9 @@ never imports a benchmark file.
 shared process that measured ten benchmarks in turn, 7 of 10 moved on at least one runtime in one of
 two orders, one by +242 % on Bun. What carries over was not isolated.
 
-In Chromium, repset launches a fresh browser, with one page, for each case, runtime and repetition,
-for the same reason. A fresh page server, browser and page took 160 to 181 ms to start.
+In Chromium and WebKit, repset launches a fresh browser, with one page, for each case, runtime and
+repetition, for the same reason. In Chromium, a fresh page server, browser and page took 160 to 181
+ms to start.
 
 **Tried instead.** Measuring several benchmarks in one shared process.
 
@@ -2296,7 +2325,7 @@ descriptor 3, with a synchronous write.
 **Why.** A synchronous write needs no callback before the child exits, so a child that ends at once
 still delivers. A benchmark file's `console.log` goes to stdout and never mixes with the result.
 
-In Chromium there is no file descriptor 3. The parent calls `page.evaluate`, which imports the page
+In a browser there is no file descriptor 3. The parent calls `page.evaluate`, which imports the page
 entry, runs the request and returns the result as JSON. The page entry catches a module that fails
 to load and returns a `load` failure at once, so nothing waits for a load timeout. What the page
 logs reaches the parent through Playwright's console events and never mixes with the result.
@@ -2309,9 +2338,11 @@ how `page.evaluate` returns a value.
 
 ### 19. Every child runs with `--expose-gc`
 
-repset starts every child process with `--expose-gc`. A child that measures fails when it finds no
-collector (`exposedGc`, `src/measure/measure.ts:532`). A child that runs a case once, without timing
-it, needs none (`runOnce`, `src/answer.ts:158`).
+repset starts every child process with `--expose-gc`, and Chromium with the same flag for its V8.
+WebKit has no such flag, so there the parent process exposes the collector to the page, as
+[record 9](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive) says. A child
+that measures fails when it finds no collector (`exposedGc`, `src/measure/measure.ts:547`). A child
+that runs a case once, without timing it, needs none (`runOnce`, `src/answer.ts:158`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)
@@ -2341,13 +2372,13 @@ minor mark-sweep, and full mark-compacts. Incremental-marking steps and weak-cal
 parts of a collection, not collections of their own, so it leaves them out
 (`src/measure/collections.ts:8-22,94-97`). Under Bun, it counts none.
 
-In Chromium, it counts none either, and `time.gc` is `null`.
+In Chromium and WebKit, it counts none either, and `time.gc` is `null`.
 
 **Why.** The count tells a body that allocated from one that did not. Bun lists no `gc` entry type,
 and a page delivers no `gc` performance entries, so repset starts no observer there and reports no
 collections.
 
-**Revisit when** Bun or Chromium delivers `gc` entries.
+**Revisit when** Bun or a browser delivers `gc` entries.
 
 ### 22. Top-level `await` is allowed
 
@@ -2500,12 +2531,16 @@ runtime's baseline the per-sample shape too.
 
 ### 24. A page loads each module unbundled
 
-In Chromium, repset's page server sends the benchmark file and each module it imports as they are,
+In a browser, repset's page server sends the benchmark file and each module it imports as they are,
 one file per module. It strips TypeScript types with `node:module`'s `stripTypeScriptTypes`, finds
 the imports with `es-module-lexer`, and resolves them with `import-meta-resolve` under the
 `browser`, `import` and `default` conditions (`src/browser/page-server.ts`). A module it cannot
 serve that way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, naming the
 file.
+
+The two browsers differ in one import: WebKit refuses a CSS file, whatever the import's attributes.
+Its error names neither the file nor the module that imported it. So the page server refuses the CSS
+file itself in WebKit, with a message that names both.
 
 **Why.** The page then runs the code the file holds, as Node does. A bundler rewrites it: esbuild's
 `keepNames` wraps every named function, which slows bodies that create functions, as tsx's does on

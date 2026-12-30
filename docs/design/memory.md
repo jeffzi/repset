@@ -83,16 +83,17 @@ profiler from outside the page, over a DevTools session, with `HeapProfiler.star
 `stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so
 every call of a sample falls inside the profile. repset counts only the bytes allocated under the
 sample loop's function, so the awaits around a sample and the page's own messaging add nothing. A
-Bun child returns `memory: null` and `retained: null`. When a run measures `memory` or `retained`
-without `time`, a Bun child would have nothing to read, so repset starts none to measure. The run
-measures on Node and in Chromium alone, and its report holds no Bun result. When no runtime of such
-a run can read memory, the run exits with an error.
+Bun child and a WebKit page return `memory: null` and `retained: null`. When a run measures `memory`
+or `retained` without `time`, either would have nothing to read, so repset starts none to measure.
+The run measures on Node and in Chromium alone, and its report holds no result for the other two.
+When no runtime of such a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body. Chromium's profiler is V8's, as on Node. Its bytes are about half of Node's, because Chromium
-compresses each pointer to 4 bytes, so bytes do not compare between the two. Over 21 pairs at 64 and
-at 640 calls, medians in bytes per call read as below. Each cell read the same median at both counts
-unless it names them.
+compresses each pointer to 4 bytes, so bytes do not compare between the two. WebKit gives repset
+nothing to read: Playwright opens a DevTools session on Chromium alone, and a WebKit page has no
+`performance.memory`. Over 21 pairs at 64 and at 640 calls, medians in bytes per call read as below.
+Each cell read the same median at both counts unless it names them.
 
 | Body                                 |   Node |                        Chromium |
 | ------------------------------------ | -----: | ------------------------------: |
@@ -106,7 +107,8 @@ unless it names them.
 profile, rather than the sample loop alone, added up to 0.06 bytes per call from `page.evaluate`
 itself.
 
-**Revisit when** Bun reports allocation between collections, or Chromium stops compressing pointers.
+**Revisit when** Bun reports allocation between collections, Chromium stops compressing pointers, or
+Playwright can drive a heap profiler in WebKit.
 
 ### 4. A forced collection before every sample
 

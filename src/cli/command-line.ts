@@ -96,6 +96,7 @@ const EXAMPLES: readonly (readonly [string, string])[] = [
   ["repset --filter '^sort/'", "Run the cases whose id starts with sort/"],
   ["repset --runtime node,bun", "Run every case on Node, then on Bun"],
   ["repset --runtime chromium", "Run every case in a headless Chromium page"],
+  ["repset --runtime webkit", "Run every case in a headless WebKit page"],
   ["repset --measure time,memory", "Measure each case's time and memory"],
   ["repset -o report.json", "Also write the JSON report to report.json"],
   ["repset --once", "Run every case once, without timing, to check it works"],

@@ -91,8 +91,14 @@ export function sourceAndServer(
   return { source: text?.includes(source), server: text?.includes(SERVER_HOST) };
 }
 
-/** Each process of the system as a line `<pid> <parent pid> <command>`. */
-export async function processLines(): Promise<string[]> {
+/** The bytes a listing with every process's environment may take: well over Node's limit of 1 MiB. */
+const MAX_LISTING_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Each process of the system as a line `<pid> <parent pid> <command>`, which `withEnvironment` ends
+ * with the process's environment, except on Windows.
+ */
+export async function processLines({ withEnvironment = false } = {}): Promise<string[]> {
   const { stdout } =
     process.platform === "win32"
       ? await run("powershell", [
@@ -100,7 +106,9 @@ export async function processLines(): Promise<string[]> {
           "-Command",
           'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name) $($_.ExecutablePath)" }',
         ])
-      : await run("ps", ["-A", "-o", "pid=,ppid=,command="]);
+      : await run("ps", [withEnvironment ? "axe" : "ax", "-ww", "-o", "pid=,ppid=,command="], {
+          maxBuffer: MAX_LISTING_BYTES,
+        });
   return stdout.split("\n");
 }
 

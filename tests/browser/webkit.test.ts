@@ -1,3 +1,5 @@
+import type { ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -20,6 +22,7 @@ import {
 import { expectConfigError } from "../config-error.js";
 import { failedMatching, type MeasureKinds, measureRequest } from "../fake-children.js";
 import { pageFixture } from "../fixture-path.js";
+import { interceptBrowsers } from "../hung-browser.js";
 import { leftOpenBy } from "../open-resources.js";
 import { parseReport } from "../report-file.js";
 import { runCli } from "../run-to-end.js";
@@ -47,8 +50,8 @@ import {
 /** The version of the WebKit build the installed `playwright-core` pins. */
 const WEBKIT_VERSION = pinnedBuild("webkit").browserVersion;
 
-/** The directory of that build, which the command of each of its processes names. */
-const WEBKIT_DIR = dirname(webkit.executablePath());
+/** The environment variable that marks the processes of one test's browsers. */
+const MARK = "REPSET_TEST_MARK";
 
 const ALL_KINDS: MeasureKinds = { time: true, memory: true, retained: true };
 
@@ -63,22 +66,49 @@ async function inWebkit<R extends ChildRequest>(
   return inPageOf("webkit", request, options);
 }
 
-/** The running processes of the WebKit build, whatever their parent: on macOS launchd starts most of them. */
-async function webkitProcesses(): Promise<number[]> {
-  return (await processLines()).flatMap((line) =>
-    line.includes(WEBKIT_DIR) ? [Number.parseInt(line, 10)] : [],
-  );
+/**
+ * The running processes that `browsers` started and that hold `mark` in their environment. The mark
+ * finds the ones another process started: on macOS launchd starts most of WebKit's, and on Linux
+ * init adopts them once the browser exits. Windows lists no environment, but keeps the parent.
+ */
+async function processesOf(browsers: readonly ChildProcess[], mark: string): Promise<number[]> {
+  const started = new Set(browsers.map(({ pid }) => pid));
+  return (await processLines({ withEnvironment: true })).flatMap((line) => {
+    const [pid = Number.NaN, parent] = line.trim().split(/\s+/u, 2).map(Number);
+    const isOurs = POSIX
+      ? line.includes(`${MARK}=${mark}`)
+      : started.has(pid) || started.has(parent);
+    return isOurs ? [pid] : [];
+  });
 }
 
-/** What `act` left: this process's resources by type, and the WebKit processes not gone within {@link GONE_WITHIN_MS}, which it kills. */
+/** Runs `act`, whose browsers carry `mark` in their environment; returns those browsers with what it left open. */
+async function markedRun(
+  act: () => Promise<unknown>,
+  mark: string,
+): Promise<{ resources: string[]; browsers: readonly ChildProcess[] }> {
+  const browsers: ChildProcess[] = [];
+  const restore = interceptBrowsers((browser) => browsers.push(browser), { hang: false });
+  // macOS hands a service it starts for the browser only the variables with this prefix, without it.
+  const names = [MARK, `__XPC_${MARK}`];
+  for (const name of names) process.env[name] = mark;
+  try {
+    return { resources: await leftOpenBy(act), browsers };
+  } finally {
+    for (const name of names) Reflect.deleteProperty(process.env, name);
+    restore();
+  }
+}
+
+/** What `act` left: this process's resources by type, and its browsers' processes not gone within {@link GONE_WITHIN_MS}, which it kills. */
 async function leftBehindBy(
   act: () => Promise<unknown>,
 ): Promise<{ resources: string[]; processes: number[] }> {
-  const before = new Set(await webkitProcesses());
-  const resources = await leftOpenBy(act);
+  const mark = randomUUID();
+  const { resources, browsers } = await markedRun(act, mark);
   let processes: number[] = [];
   for (let waited = 0; waited < GONE_WITHIN_MS; waited += POLL_MS) {
-    processes = (await webkitProcesses()).filter((pid) => !before.has(pid));
+    processes = await processesOf(browsers, mark);
     if (processes.length === 0) break;
     await delay(POLL_MS);
   }
@@ -224,7 +254,8 @@ describe("a run on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
   describe("when the browser build does not start", () => {
     it.runIf(POSIX)("exits 2 before any case runs, with Playwright's reason", () => {
-      const browsers = brokenBrowsersAt(relative(dirname(WEBKIT_DIR), webkit.executablePath()));
+      const executable = webkit.executablePath();
+      const browsers = brokenBrowsersAt(relative(dirname(dirname(executable)), executable));
 
       const ended = runCli([pageFixture("fruit.ts"), "--runtime", "webkit"], {
         env: { PLAYWRIGHT_BROWSERS_PATH: browsers },

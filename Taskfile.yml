@@ -170,7 +170,7 @@ tasks:
       - "{{.MISE}} node --import tsx scripts/timing-checks/accuracy.ts {{.CLI_ARGS}}"
 
   check-memory-timing:
-    desc: Build, then compare repset's timings on Node with and without memory measured
+    desc: Build, then compare repset's timings on Node and Chromium with and without memory measured
     deps: [_deps]
     cmds:
       - task: build

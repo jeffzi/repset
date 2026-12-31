@@ -8,6 +8,9 @@
  * `@puppeteer/browsers` only to find a milestone's build, so a run on plain `chromium` or `webkit`
  * never loads it.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ChildProcess } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
@@ -87,6 +90,9 @@ const MISSING_BUILD = /Executable doesn't exist at (.+)$/mu;
 /** The line of Playwright's launch error naming the process it started; an error without one started none. */
 const LAUNCHED_PROCESS = /<launched> pid=(\d+)/u;
 
+/** The flag Playwright starts either browser with, which tells its process from any other. */
+const PIPE_FLAG = /^--(?:inspector|remote-debugging)-pipe$/u;
+
 /** A position in a module the page server sent, as a stack names it: the URL, line and column. */
 const SERVED_POSITION = /(https?:\/\/\S+):(\d+):(\d+)/gu;
 
@@ -94,6 +100,13 @@ interface BrowserBuild {
   readonly browser: BrowserRuntime;
   /** The `build` of its {@link TRAITS} for the one Playwright launches, or another build's path. */
   readonly executable: string;
+}
+
+/** A browser that started. */
+interface Launched {
+  readonly browser: Browser;
+  /** Its process id, or `undefined` when Node did not report the start. */
+  readonly pid: number | undefined;
 }
 
 type Bounded<T> =
@@ -137,7 +150,7 @@ export async function findBrowser(
   const ended = await bounded(launching, options);
   await closeAfter(ended, launching);
   if (ended.kind === "done") {
-    return { entry, runtime: browser, executable, version: ended.value.version() };
+    return { entry, runtime: browser, executable, version: ended.value.browser.version() };
   }
   if (ended.kind === "stopped") return undefined;
   if (ended.kind === "timeout") {
@@ -248,21 +261,42 @@ const LAUNCH_GRACE_MS = 1000;
  * Launches a build headless; Playwright gives up {@link LAUNCH_GRACE_MS} after `timeout` milliseconds,
  * or after {@link MAX_TIMEOUT} when that sum would pass it, since a longer timer fires after 1 ms.
  *
+ * Playwright names a browser's process only when its launch fails, so the process is read from the
+ * event Node publishes for each one it starts. Two launches can overlap, so each keeps only the
+ * processes started in its own async context.
+ *
  * @param build - The build.
  * @param timeout - How long the caller waits for the launch, in milliseconds.
- * @returns The browser.
+ * @returns The browser and its process id.
  * @throws Error What Playwright throws when the build is missing, does not start or runs past its
  *   own timeout.
  */
-async function launch({ browser, executable }: BrowserBuild, timeout: number): Promise<Browser> {
+async function launch({ browser, executable }: BrowserBuild, timeout: number): Promise<Launched> {
   const playwright: Readonly<Record<BrowserRuntime, BrowserType>> = await import("playwright-core");
   const { build, args } = TRAITS[browser];
-  return playwright[browser].launch({
-    ...SIGNALS,
-    args,
-    ...(executable === build ? {} : { executablePath: executable }),
-    timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
-  });
+  const context = new AsyncLocalStorage<ChildProcess[]>();
+  const processes: ChildProcess[] = [];
+  const onStart = (message: unknown): void => {
+    const started = property(message, "process");
+    if (started instanceof ChildProcess) context.getStore()?.push(started);
+  };
+  subscribe("child_process", onStart);
+  try {
+    const launched = await context.run(processes, async () =>
+      playwright[browser].launch({
+        ...SIGNALS,
+        args,
+        ...(executable === build ? {} : { executablePath: executable }),
+        timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
+      }),
+    );
+    // Node publishes the event before the process has its arguments and its id. The last match is the
+    // browser that runs: Playwright starts it again when the system's loader breaks the first one.
+    const own = processes.findLast(({ spawnargs }) => spawnargs.some((arg) => PIPE_FLAG.test(arg)));
+    return { browser: launched, pid: own?.pid };
+  } finally {
+    unsubscribe("child_process", onStart);
+  }
 }
 
 /**
@@ -282,7 +316,7 @@ const STOP_GRACE_MS = 5000;
  * @param launching - The launch.
  * @throws Error When the browser cannot be closed.
  */
-async function closeAfter(ended: Bounded<unknown>, launching: Promise<Browser>): Promise<void> {
+async function closeAfter(ended: Bounded<unknown>, launching: Promise<Launched>): Promise<void> {
   const closing = closeLate(launching);
   if (ended.kind !== "stopped") {
     await closing;
@@ -293,30 +327,36 @@ async function closeAfter(ended: Bounded<unknown>, launching: Promise<Browser>):
 }
 
 /**
- * Closes the browser a launch started, once the launch settled, and waits until it is gone. A launch
- * that failed can leave its process running, which is killed and waited on for up to
- * {@link KILL_WAIT_MS}.
+ * How long a browser has to close before it is killed. On Linux, WebKit does not close while its page
+ * is stuck in a loop, as after a case that timed out: it took 10 s in a container and past the 30 s
+ * Playwright waits on a CI runner. The request has ended by then, so a kill loses nothing, and
+ * Playwright still removes the browser's temporary directories. Otherwise a close takes about 0.1 s.
+ */
+const CLOSE_GRACE_MS = 1000;
+
+/**
+ * Closes the browser a launch started, once the launch settled, and waits until it is gone. One that
+ * has not closed within {@link CLOSE_GRACE_MS} is killed. A launch that failed can leave its process
+ * running, which is killed and waited on for up to {@link KILL_WAIT_MS}.
  *
  * @param launching - The launch.
  * @throws Error When the browser cannot be closed.
  */
-async function closeLate(launching: Promise<Browser>): Promise<void> {
-  let browser: Browser;
+async function closeLate(launching: Promise<Launched>): Promise<void> {
+  let launched: Launched;
   try {
-    browser = await launching;
+    launched = await launching;
   } catch (error) {
     await killLaunched(error);
     return;
   }
+  const { browser, pid } = launched;
   if (!browser.isConnected()) return;
-  // Playwright says a browser disconnected once it removed its profile directory, which it also
-  // does, in the background, for a browser that died.
-  const gone = Promise.withResolvers<undefined>();
-  browser.once("disconnected", () => {
-    gone.resolve(undefined);
-  });
-  await browser.close();
-  await gone.promise;
+  const closing = browser.close();
+  const closed = await bounded(closing, { timeout: CLOSE_GRACE_MS });
+  if (closed.kind === "timeout" && pid !== undefined) killBrowser(pid);
+  // After a close or a kill, this settles once Playwright removed its temporary directories.
+  await closing;
 }
 
 /** How long to wait for a killed browser to be gone, so one the system cannot end does not hang the call. */
@@ -334,13 +374,22 @@ async function killLaunched(error: unknown): Promise<void> {
   const launched = LAUNCHED_PROCESS.exec(thrownMessage(error));
   if (launched === null) return;
   const pid = Number(launched[1]);
-  // Playwright starts the browser as the leader of its own process group, which holds its helpers.
-  // Windows has no process groups.
-  signalled(process.platform === "win32" ? pid : -pid, "SIGKILL");
+  killBrowser(pid);
   // The process, not its group: macOS refuses to signal a group whose processes have all exited but
   // are not reaped yet, which would read as gone too early.
   const deadline = performance.now() + KILL_WAIT_MS;
   while (signalled(pid, 0) && performance.now() < deadline) await delay(KILL_POLL_MS);
+}
+
+/**
+ * Kills a browser. Playwright starts it as the leader of its own process group, so the helpers in
+ * that group die with it. The others, as WebKit's on macOS, exit once the browser is gone. Windows
+ * has no process groups, so there only the browser itself is killed.
+ *
+ * @param pid - The browser's process id.
+ */
+function killBrowser(pid: number): void {
+  signalled(process.platform === "win32" ? pid : -pid, "SIGKILL");
 }
 
 /**
@@ -366,7 +415,7 @@ interface ServedPage {
 }
 
 interface PageRun extends ServedPage {
-  readonly launching: Promise<Browser>;
+  readonly launching: Promise<Launched>;
   readonly entry: string;
   readonly request: ChildRequest;
   /** Keeps what the page logs and the errors nothing caught in it. */
@@ -384,7 +433,7 @@ interface PageRun extends ServedPage {
  */
 async function answered(run: PageRun): Promise<unknown> {
   const { browser, launching, server, entry, request, tail } = run;
-  const page = await (await launching).newPage();
+  const page = await (await launching).browser.newPage();
   page.on("console", (message) => {
     tail.add(`${message.text()}\n`);
   });

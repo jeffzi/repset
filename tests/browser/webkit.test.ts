@@ -1,11 +1,11 @@
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-import { type Page, webkit } from "playwright-core";
+import { type Browser, type Page, webkit } from "playwright-core";
 import { describe, expect, it, type MockInstance, onTestFinished, vi } from "vitest";
 
 import type { ChildRequest } from "../../src/child-protocol.js";
@@ -129,6 +129,32 @@ async function watchCollections(): Promise<MockInstance<Page["requestGC"]>> {
   return collections;
 }
 
+/** The flag Playwright starts each browser with, by the browser's name. */
+const PIPE_FLAGS = new Map([
+  ["chromium", "--remote-debugging-pipe"],
+  ["webkit", "--inspector-pipe"],
+]);
+
+/** Freezes each browser when it is asked to close, until the test ends, so that only a kill ends it. */
+async function freezeOnClose(): Promise<void> {
+  const browser = await webkit.launch();
+  // Playwright exports no class: a browser's prototype is the only way to reach the method.
+  const prototype: Browser = Object.getPrototypeOf(browser);
+  await browser.close();
+  const browsers = browsersStarted({ hang: false });
+  const close: () => Promise<void> = Reflect.get(prototype, "close");
+  const closes = vi.spyOn(prototype, "close").mockImplementation(async function (this: Browser) {
+    const flag = PIPE_FLAGS.get(this.browserType().name()) ?? "";
+    const pid = browsers.find(({ spawnargs }) => spawnargs.includes(flag))?.pid;
+    // `ChildProcess.kill` would mark the browser as killed, and Playwright would then not kill it.
+    if (pid !== undefined) process.kill(pid, "SIGSTOP");
+    await close.call(this);
+  });
+  onTestFinished(() => {
+    closes.mockRestore();
+  });
+}
+
 /** The stack of `outcome`'s failure, or `null` when it holds none. */
 function stackOf(outcome: Outcome): string | null {
   return outcome.status === "failed" ? outcome.error.stack : null;
@@ -161,6 +187,32 @@ describe("findRuntime for WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
       expect(left).toStrictEqual(NOTHING_LEFT);
     });
   });
+});
+
+describe("two lookups at once", { timeout: SPAWN_TIMEOUT_MS }, () => {
+  // Windows cannot freeze a process.
+  it.runIf(POSIX)(
+    "kill each its own browser and remove its directories when neither browser closes",
+    async () => {
+      await browserFound("chromium");
+      await browserFound("webkit");
+      await freezeOnClose();
+      // Playwright creates a browser's profile and artifacts directories here.
+      const directory = temporaryDir("repset-browsers-");
+      vi.stubEnv("TMPDIR", directory);
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+
+      const [found, elapsed] = await timed(async () =>
+        Promise.all([findRuntime("chromium", LOOKUP), findRuntime("webkit", LOOKUP)]),
+      );
+
+      expect(found).toMatchObject([{ runtime: "chromium" }, { runtime: "webkit" }]);
+      expect(readdirSync(directory)).toStrictEqual([]);
+      expect(elapsed).toBeLessThan(HUNG_STOP_MS);
+    },
+  );
 });
 
 describe("a stop while WebKit launches", { timeout: SPAWN_TIMEOUT_MS }, () => {

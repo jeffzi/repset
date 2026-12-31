@@ -2499,7 +2499,7 @@ check and the memory-timing check.
   three calibrated ones in each browser. In Chromium it times the newest milestone whose exact build
   both revisions list. It times WebKit when both revisions run it and pin the same playwright-core,
   which decides the build; otherwise it leaves WebKit out and says so. On unchanged code, no run of
-  three 12-run calibrations confirmed a regression.
+  five 12-run calibrations confirmed a regression.
 - **The timing accuracy check** asks whether repset's readings are right at all. It times two 1 µs
   bodies through repset and through a baseline loop at repset's counts, and judges them strictly. A
   shared runner's noise can tip it either way, so CI reports it without failing. Run it alone on a
@@ -2510,17 +2510,31 @@ check and the memory-timing check.
 
 In a browser, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
 steps by 5 µs in Chromium and 20 µs in WebKit, so at one call per sample a 1 µs body reads a median
-of 0 ns, and a one-call metric could never move. The two calibrations that timed Chromium drew six
-CPU models. A Chromium metric's median detectable change was 0.6 to 6.0 % per CPU, and the worst
+of 0 ns, and a one-call metric could never move. The first two calibrations that timed Chromium drew
+six CPU models. A Chromium metric's median detectable change was 0.6 to 6.0 % per CPU, and the worst
 single compare could detect 9.0 %. One first compare read a false regression on Chromium's
-`inlined8`; the second compare cleared it. No calibration has timed WebKit yet.
+`inlined8`; the second compare cleared it.
 
-The gate times no `inlined8` on Bun. In 2 runs of the first of those two calibrations, once on the
-head build and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read 7.2
-to 7.6 ns per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case leaves
-the gate with no verdict, so the required job went red on unchanged code. On Bun nothing separates
-so short a body from the empty one (record 11). The gate leaves it out there and keeps it on Node
-and in the browsers.
+Two more calibrations timed WebKit as well, on six CPU models. A WebKit metric's median detectable
+change was 0.6 to 2.7 % per CPU on five of them. On the sixth, an Intel Xeon 6973P-C that one run
+drew, it was 0.7 to 8.3 %, and 8.3 % was the worst single compare. One first compare read a false
+regression on WebKit's `inlined`, of 0.7 %, and on Chromium's, of 4.3 %; the second compare cleared
+both.
+
+One run of the first of these two gave no verdict, because a WebKit page never loaded. The headers
+that isolate the page make WebKit move it to another process. When that move comes before the first
+process has reported its request, WebKit can cancel the load and start no other. The page server now
+sends the page only once that request is reported. In ten Linux containers running side by side,
+five with that wait and five without, the move came first on 21 of 10,657 pages without it, 5 of
+which never loaded, and on none of 10,710 with it. All 12 runs of the second calibration, with the
+wait, passed at their first compare.
+
+The gate times no `inlined8` on Bun. In 2 runs of the first calibration that timed Chromium, once on
+the head build and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read
+7.2 to 7.6 ns per call against an empty body of 6.0 to 8.3 ns on an AMD EPYC 9V45. A failed case
+leaves the gate with no verdict, so the required job went red on unchanged code. On Bun nothing
+separates so short a body from the empty one (record 11). The gate leaves it out there and keeps it
+on Node and in the browsers.
 
 In Chromium, the accuracy check's first run on CI, on an AMD EPYC 7763, passed `each` and failed
 `inlined`. On `each`, repset read 2.65 % above the baseline loop, with p = 0.15. On `inlined`, it

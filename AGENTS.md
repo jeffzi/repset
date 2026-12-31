@@ -91,15 +91,19 @@ fails. Any other change to the report's keys passes the check. A pull request th
 `REPSET_CALLS_PER_SAMPLE` fails nothing, but the base build ignores the new name, so its one-call
 metrics time calibrated counts. No setting overrides the base or the runner.
 
-Three calibrations, of 12 CI runs each, ran the gate on unchanged code; the last two also timed
-Chromium. They drew six CPU models: AMD EPYC 7763, 9V45 and 9V74, and Intel Xeon Platinum 8573C,
-6975P-C and Platinum 8370C. Three first compares read a false regression, on 4 metrics in all, and
-the second compare cleared each one, so no run read `regressed`. None of them timed WebKit.
+Five calibrations, of 12 CI runs each, ran the gate on unchanged code; the last four also timed
+Chromium, and the last two WebKit. They drew seven CPU models: AMD EPYC 7763, 9V45 and 9V74, and
+Intel Xeon Platinum 8573C, 6973P-C, 6975P-C and Platinum 8370C. Four first compares read a false
+regression, on 6 metrics in all, and the second compare cleared each one, so no run read
+`regressed`. One run of the fourth calibration gave no verdict, because a WebKit page never loaded.
+The page server has since been fixed, and all 12 runs of the fifth passed.
 
-At 12 samples, a metric's median detectable change per CPU is about 1 to 6% calibrated, on Node, Bun
-and Chromium, and about 5 to 10% at one call per sample. A single compare can be far less sensitive.
-The worst could detect only 13.7% calibrated on Node and Bun, 9.0% in Chromium, and 45.0% at one
-call per sample, on Bun's `each`. So a one-call slowdown well above 10% can still pass.
+At 12 samples, a metric's median detectable change per CPU is about 1 to 8% calibrated, on every
+runtime, and about 5 to 11% at one call per sample. A single compare can be far less sensitive. The
+worst could detect only 9.0% in Chromium and 8.3% in WebKit. Calibrated on Node and Bun, one compare
+of Node's `inlined8` could detect only 136%, and the next worst 13.7%. At one call per sample, the
+worst could detect only 45.0%, on Bun's `each`, so a one-call slowdown well above 10% can still
+pass.
 
 Bun does not time `inlined8`: its body is too short for repset's optimized-away check to tell from
 an empty one. Neither the gate nor the accuracy check times a browser at one call per sample: a

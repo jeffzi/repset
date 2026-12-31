@@ -1,16 +1,22 @@
 # Empty-body ratio in WebKit: the confirmation set
 
 This set tests the two thresholds that [the decision set](../empty-body-ratio-webkit/README.md)
-gives for WebKit, 6.86 for shared-state cases and 1.42 for per-call ones. It was measured after they
-were placed. `empty_body_ratio.py`'s `confirmation` table counts, in each of the three cells, the
-processes that read on the wrong side of each. repset judges calibrated per-call cases at 1.51 on
-every runtime. The `cells` table shows that this set separates there too: `per-call-nothing` never
-reads above 1.161, and `per-call-sort` never under 27.259.
+gives for WebKit, 6.86 for shared-state cases and 1.42 for per-call ones. It confirms both: none of
+its 9 shared-state and 6 per-call counts holds a process on the wrong side. It was measured after
+the thresholds were placed. `empty_body_ratio.py`'s
+[`confirmation` table](../../tables/empty_body_ratio-empty-body-ratio-webkit-confirmation-confirmation.txt)
+counts, in each of the three cells, the processes of the removed bodies (`nothing`,
+`roots-4-unused`, `per-call-nothing`) at or above their threshold, and those of the placing bodies
+(`object-2`, `per-call-sort`) under it. It does not count `counter`, a real body that reads under
+6.86 in every process on the M2 Max and in 307 of 310 on the runner. repset judges calibrated
+per-call cases at 1.51 on every runtime. The `cells` table shows that this set separates there too:
+`per-call-nothing` never reads above 1.161, and `per-call-sort` never under 27.259.
 
 ## What ran
 
-The same command line, bodies, browser and Node version as the decision set, on the same machines.
-Its README describes them. Each cell holds 310 accepted rounds of 12 bodies on WebKit 27.2.
+This set ran the same command line, bodies, browser and Node version as the decision set, on the
+same machines. [The decision set's README](../empty-body-ratio-webkit/README.md) describes them.
+Each cell holds 310 accepted rounds of 12 bodies on WebKit 27.2.
 
 | Cell        | Commit    | Machine                                                                           | Load                                                                                                            | Argument       |
 | ----------- | --------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------- |
@@ -21,10 +27,10 @@ Its README describes them. Each cell holds 310 accepted rounds of 12 bodies on W
 `f21cda4` adds WebKit's limit to repset's optimized-away check. The measuring script turns that
 check off, so the two commits measure the same thing.
 
-Three processes failed, each because the page did not load within 30 s: `object-1` in round 82 and
-`object-4` in round 284 of `m2-load16`, and `object-8` in round 121 of `runner`. Their lines keep
-the error, and each of these cells holds 309 readings of that body. The runner's job ended as failed
-because of its one error.
+In the accepted rounds, three processes failed, each because the page did not load within 30 s. They
+are `object-1` in round 82 and `object-4` in round 284 of `m2-load16`, and `object-8` in round 121
+of `runner`. Their lines keep the error, and each of these cells holds 309 readings of that body.
+The runner's job ended as failed because of its one error.
 
 `m2-light` holds six starts, each after the first with `--resume`. The first was stopped during
 round 1, the second after round 109 and the third while it waited for a quiet machine, each time to
@@ -34,10 +40,11 @@ fallen under 2.00 when the quiet wait ran out. The sixth measured rounds 110 to 
 ## Rejected rounds
 
 Only `m2-light` rejected rounds, more than the decision set's cell did, because the machine was in
-use for much of the series. Each try a round's end load rejected is listed with its start and end
-load. Each of these rounds was accepted on its second or third try. The readings of the rejected
-tries are kept under `m2-light/rejected/`. One of them, `per-call-sort` in round 3's first try,
-failed because its browser was closed while it ran; the browser's directory is cut from its error.
+use for much of the series. The table below lists each try rejected for its end load, with its start
+and end load. Each of these rounds was accepted on its second or third try. The readings of the
+rejected tries are kept under `m2-light/rejected/`. One of them, `per-call-sort` in round 3's first
+try, failed because its browser was closed while it ran; the browser's directory is cut from its
+error.
 
 <!-- docs CODE
   src="../../tables/measure-empty-body-ratio-empty-body-ratio-webkit-confirmation-m2-light-rejected.txt"

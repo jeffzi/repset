@@ -1,19 +1,26 @@
 # Empty-body ratio in WebKit: the decision set
 
-This is the set WebKit's empty-body rule was placed from. `empty_body_ratio.py`'s `placement` table
-reads its three cells and prints, for shared-state cases in WebKit and for per-call cases, the
-threshold the fixed procedure of the record on the ratio to the empty body picks, or that none
-separates.
+WebKit's limit for
+[shared-state cases](../../../../docs/design/README.md#shared-state-and-per-call-case), 6.86, was
+placed from this set. For per-call cases the set alone would keep 1.42, but repset judges calibrated
+ones at 1.51 on every runtime, a limit placed from
+[the first decision set](../empty-body-ratio-decision/README.md). `empty_body_ratio.py`'s
+`placement` table reads the set's three cells. It prints the outcome of
+[record 11](../../../../docs/design/timing.md#11-a-body-too-close-to-the-empty-body-fails)'s fixed
+procedure, once for shared-state cases in WebKit and once for per-call cases.
+[The confirmation set](../empty-body-ratio-webkit-confirmation/README.md) holds a second run of the
+same three cells.
 
 ## What ran
 
 `scripts/design/timing/measure-empty-body-ratio.ts` with `--runtime webkit`, with a clean tree and a
-current `dist/`, driven from Node v26.15.0. Each cell holds 310 accepted rounds; each round opens
-one fresh headless browser per body of `scripts/design/timing/empty-body-ratio.bench.ts`, 12 bodies,
-and each page reads its body and the empty body of its kind without the empty-body check. The
-browser is WebKit 27.2, the build playwright-core 1.66.0 pins, and every kept line names it. Each
-cell's `header.txt` names its start, its commit and arguments, the machine, and each try's quiet
-wait and its start and end one-minute load.
+current `dist/`, driven from Node v26.15.0. Each cell holds 310 accepted rounds. Each round opens
+one fresh headless browser for each of the 12 bodies of
+`scripts/design/timing/empty-body-ratio.bench.ts`. Each browser is one process of the set. Each page
+reads its body and the empty body of its kind, without the empty-body check. The browser is WebKit
+27.2, the build playwright-core 1.66.0 pins, and every kept line names it. Each cell's `header.txt`
+names every start with its commit and arguments, the machine, and each try's quiet wait and its
+start and end one-minute load.
 
 | Cell        | Commit    | Machine                                                                           | Load                                                                                                            | Argument       |
 | ----------- | --------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | -------------- |
@@ -23,13 +30,15 @@ wait and its start and end one-minute load.
 
 The two commits differ in one figure of the code: `3da4fd6` lowered the shortest body the
 calls-per-sample cap allows for, from 0.1 ns to 0.01 ns. The runner needs it. At `a1127ac`, 3074 of
-its 3100 shared-state processes failed in `calibration`, because WebKit's empty body reads about 0.1
-ns per call there and asked for more calls per sample than the cap. That run's cell is not kept. On
-the M2 Max no process reached the old cap, and the new one changes nothing under it.
+its 3100 shared-state processes (310 rounds of 10 bodies) failed in `calibration`. WebKit's empty
+body reads about 0.1 ns per call there, so it asked for more calls per sample than the cap. That
+run's cell is not kept. On the M2 Max no process reached the old cap, and the new one changes
+nothing under it.
 
-The runner's cell is the `design-evidence-webkit-empty-body-probe` artifact of the evidence
-workflow's WebKit probe job. The job checks that the runner reports the EPYC 9V45 before it
-measures; a job that landed on another CPU stopped there and was run again.
+The runner's cell is the `design-evidence-webkit-empty-body-probe` artifact of the
+`webkit-empty-body-probe` job of `.github/workflows/design-evidence.yml`. The job checks that the
+runner reports the EPYC 9V45 before it measures; a job that landed on another CPU stopped there and
+was run again.
 
 One process failed: in `m2-load16`, round 107, `object-2`, the page did not load within 30 s. Its
 line keeps the error, and the cell holds 309 readings of that body.
@@ -41,9 +50,9 @@ eight starts measured every round, and the seven after it found nothing left to 
 
 ## Rejected rounds
 
-Only `m2-light` rejected rounds. Each try a round's end load rejected is listed with its start and
-end load. Each of these rounds was accepted on its second or third try. The readings of the rejected
-tries are kept under `m2-light/rejected/`:
+Only `m2-light` rejected rounds. Each of these rounds was accepted on its second or third try. The
+readings of the rejected tries are kept under `m2-light/rejected/`. The table lists each try
+rejected for its end load, with its start and end load:
 
 <!-- docs CODE
   src="../../tables/measure-empty-body-ratio-empty-body-ratio-webkit-m2-light-rejected.txt"

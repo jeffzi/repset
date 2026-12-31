@@ -224,8 +224,8 @@ repset's exit code tells a script how the run ended:
 
 `--runtime chromium` runs each case in a page of headless Chromium, and `--runtime webkit` in a page
 of headless WebKit. Each case gets a browser of its own. The table and the JSON report read as they
-do on Node, except that repset reads `memory` and `retained` in Chromium and not in WebKit. repset
-itself must run on Node for this: under Bun, it refuses both.
+do on Node, except that repset does not read `memory` or `retained` in WebKit. repset itself must
+run on Node for this: under Bun, it refuses both.
 
 ### Install the browser
 

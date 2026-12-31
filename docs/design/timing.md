@@ -106,18 +106,18 @@ steps by 41.67 ns, 22 314 of 22 319 lightly loaded Node and Bun processes read 4
 busy workers, 88 % of Node's processes did and 95 % of Bun's, and the largest reading was 375 ns.
 
 In a browser, the probe reads the page's clock. In a cross-origin isolated page, that clock steps by
-5 µs in Chromium and 20 µs in WebKit: all 44 640 Chromium processes and all 22 316 WebKit ones read
-exactly that, on both machines. repset's page server sends the headers that isolate the page, and a
-case on a page that is not isolated fails in phase `child` rather than be timed on a coarser clock.
+5 µs in Chromium and 20 µs in WebKit. All 44 640 Chromium processes and all 22 316 WebKit ones read
+exactly that, on both machines. repset's page server sends the headers that isolate the page. A case
+on a page that is not isolated fails in phase `child` rather than be timed on a coarser clock.
 Calibration needs no change. At 200 steps, a sample spans 1 ms in Chromium, where an 80 µs body
 takes 14 calls per sample and an 8 µs body about 141. In WebKit a sample spans 4 ms.
 
-A short body is another matter. Two clock reads around an empty body read 94 ns in Chromium 160 and
-32 ns in WebKit, against 20 ns on Node: each is the median of the empty per-call runs of
-`per-call-nothing` in those sets, on the M2 Max lightly loaded. Under the empty-body check, a
-`setupPerCall` body must therefore read above about 142 ns in Chromium and 48 ns in WebKit, against
-about 31 ns on Node. On the EPYC 9V45 runner, WebKit's two reads take 47 ns, so the body must read
-above about 71 ns.
+A short body is another matter. Two clock reads around an empty body read 94 ns in Chromium 160, 32
+ns in WebKit and 20 ns on Node. Each figure is the median empty reading of `per-call-nothing` in the
+empty-body check's sets, on the M2 Max lightly loaded. Under the empty-body check, a `setupPerCall`
+body must therefore read above about 142 ns in Chromium and 48 ns in WebKit, against about 31 ns on
+Node. On the EPYC 9V45 runner, WebKit's two reads take 47 ns, so the body must read above about 71
+ns.
 
 **Tried instead.** Probing again when the result looks too coarse. A clock step read too coarse
 raises only the calls per sample, so each sample spans more true clock steps than the rule asks.
@@ -134,7 +134,7 @@ nearest whole step.
 flags a reading under 200 clock steps as quantized, and 0.5 % is the floor of its noise band. For a
 shared-state case at a calibrated count, the rule holds for the median sample of a kept attempt (see
 [timing again](#6-a-timing-attempt-that-falls-short-is-timed-again)). repset rounds a span to the
-nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:236-238`), so
+nearest whole clock step before it compares (`resolutionsIn`, `src/measure/sampler.ts:229-231`), so
 a median of 199.6 steps counts as 200. A per-call case at a calibrated count reaches the rule only
 through warmup, and repset never checks it again. A fixed count runs as the user set it, so its
 samples span 200 clock steps only when the count is large enough.
@@ -159,7 +159,7 @@ every count, but its interval reached +1.40 % at 1, 4 and 7 calls, so a shift un
 ruled out there.
 
 A sample that reads no clock change gives no span to scale the count by, so warmup multiplies the
-count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:264-278`). The next sample
+count by 100 and tries again (`calibratedCount`, `src/measure/sampler.ts:257-271`). The next sample
 that reads a clock change scales the count straight to 200 steps, rounded up, and a count never
 shrinks. `timing-loop-variants.ts` ran the factors 10, 100 and 1000 on two bodies sized for Node's
 clock step, 12 rounds each. On Node, they took 0.065 and 0.360 clock steps per call; on Bun, 0.367
@@ -600,7 +600,7 @@ clock steps during timing. The
 known to do that, and this rule catches one that speeds up later. repset checks each attempt after
 it ends, outside the timing loop. An attempt whose median sample spans under 200 clock steps is
 discarded. So is one that filled its buffer before both `minTime` and `minSampleCount` had passed;
-an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:537-539`). The count grows
+an attempt that fills it later is kept (`isKept`, `src/measure/sampler.ts:530-532`). The count grows
 from that attempt's shortest sample, and repset collects and times again. A third short attempt
 fails the case in phase `calibration`. So does a count that would pass a cap set by the shortest
 body repset can time, 0.01 ns per call.
@@ -609,7 +609,7 @@ That shortest body must be well under what the shared-state empty body reads. re
 empty body after every shared-state case at a calibrated count, so on a runtime where the empty body
 passes the cap, each of those cases fails. A case at a fixed count skips the cap. The fastest empty
 body measured is WebKit's. On the EPYC 9V45 runner, WebKit 27.2 ran the empty loop in 0.084 to 0.117
-ns per call, against 0.14 to 0.15 ns on the M2 Max. The cap must also stay under 2^31, so that the
+ns per call, against 0.14 to 0.15 ns on the M2 Max. The cap must also stay under 2³¹, so that the
 loop's counter fits an int32. At 0.01 ns, WebKit's 20 µs clock step, the coarsest of any runtime,
 gives a cap of 400 million calls.
 
@@ -634,7 +634,7 @@ discarded no attempt in 100 Node processes each, in
   processes failed in `calibration`.
 
 **Revisit when** a Node major changes when the optimizer tiers up, users report `calibration`
-failures, or a runtime's clock step nears 107 µs, where the cap reaches 2^31.
+failures, or a runtime's clock step nears 107 µs, where the cap reaches 2³¹.
 
 **Evidence.** The figures in this record come from
 `node --import tsx scripts/design/contests/analyze-aa.ts` on `aa-m2-light-1` and `aa-runner`, its
@@ -772,16 +772,16 @@ For a per-call case, collecting with no state alive made the first 16 timed samp
 read 4.7 and 3.6 times slower on Node. With one state alive, nothing moved.
 
 In WebKit, the collection answers later. No launch flag gives a WebKit page a collector, so the
-parent process exposes a `gc` function to the page, which asks Playwright's `page.requestGC()` for a
-full collection and returns a promise. repset waits for that promise before each timing attempt and
-before the empty run's timed samples. Without the wait, the first samples would run while the
-collection is still to come, and one of them would pay for it. On Linux on x64, one such call freed
-100 of 100 objects that nothing referenced. On Node, on Bun and in Chromium the collector answers at
-once, and [nothing waits](#1-nothing-encloses-the-timed-calls).
+parent process exposes a `gc` function to the page. That function asks Playwright's
+`page.requestGC()` for a full collection and returns a promise. repset waits for that promise before
+each timing attempt and before the empty run's timed samples. Without the wait, the first samples
+would run while the collection is still to come, and one of them would pay for it. On Linux on x64,
+one such call freed 100 of 100 objects that nothing referenced. On Node, on Bun and in Chromium the
+collector answers at once, and [nothing waits](#1-nothing-encloses-the-timed-calls).
 
 **Tried instead.** Collecting with no state alive. Collecting after the loop warmup, which read the
 allocating body +0.58 % slower and left the discards in place. In WebKit, the engine's debugging
-global `$vm`, whose `gc` answers at once: only a variable of macOS's process launcher turns it on,
+global `$vm`, whose `gc` answers at once. Only a variable of macOS's process launcher turns it on,
 and repset runs WebKit on Linux and Windows too.
 
 **Revisit when** a Node major changes how a full collection treats young objects, or WebKit gives a
@@ -985,21 +985,21 @@ Chromium 143, the do-nothing body's median ratio reads 0.998 against 0.999 light
 Only the two ends of the window were measured. A milestone between them, or one released after 160,
 uses the same rule.
 
-WebKit has a set of its own too:
+WebKit has a set of its own too.
 [`empty-body-ratio-webkit`](../../scripts/design/reports/empty-body-ratio-webkit/README.md) holds
 the same 12 bodies, 310 processes each, in the same three machine states, on WebKit 27.2, the one
 build repset runs. The procedure places WebKit's shared-state cases at 6.86, on medians. 1.42 does
 not fit there. WebKit drops most of the work of four square roots whose sum goes unused
-(`roots-4-unused`), but the body still reads about twice the empty body: 1.998 on the M2 Max and
-2.357 on the runner, at the median, and never above 2.585. `object-2` never reads under 18.186. The
-threshold is the geometric mean of the two bounds, as far from one as from the other in ratio. The
-difference of the medians does not qualify.
+(`roots-4-unused`), but the body still reads about twice the empty body. At the median it reads
+1.998 on the M2 Max and 2.357 on the runner, and it never reads above 2.585. `object-2` never reads
+under 18.186. The threshold is the geometric mean of the two bounds, as far from one as from the
+other in ratio. The difference of the medians does not qualify.
 
 The cost is `counter`, the one real body of the set that fails at 6.86. It fails in every process on
 the M2 Max, where it reads 4.051 to 4.315, and in 302 of 310 on the runner. No threshold with any
 margin would keep it: on the runner it reads as low as 2.646, against the 2.585 a removed body
-reaches. So in WebKit, a shared-state case that costs a few tenths of a nanosecond above the loop,
-such as an increment, fails. The next cheapest body, `roots-1`, never reads under 10.989.
+reaches. So WebKit fails a shared-state case that costs only a few tenths of a nanosecond above the
+loop. An increment is one. The next cheapest body, `roots-1`, never reads under 10.989.
 
 WebKit's set alone would keep 1.42 for per-call cases, as Chromium's would: its removed side reaches
 1.141, and `per-call-sort` never reads under 28.175. 1.51 separates WebKit's per-call bodies as
@@ -1008,7 +1008,7 @@ at the median, against 1.998 lightly loaded, and `object-2` 22.610 against 19.14
 
 A second run of the same three cells,
 [`empty-body-ratio-webkit-confirmation`](../../scripts/design/reports/empty-body-ratio-webkit-confirmation/README.md),
-confirms the WebKit set's thresholds, 6.86 for shared-state cases and 1.42 for per-call ones: none
+confirms the WebKit set's thresholds, 6.86 for shared-state cases and 1.42 for per-call ones. None
 of its 9 shared-state and 6 per-call counts holds a process on the wrong side. Its removed
 shared-state side reaches 2.451, and `object-2` never reads under 17.510. 1.51 separates its
 per-call bodies as well: the removed side reaches 1.161, and `per-call-sort` never reads under
@@ -1784,6 +1784,242 @@ per-call               160-runner     chromium  per-call-sort     0      310    
 
 <!-- /docs -->
 
+Each body's ratios per cell in Chromium's confirmation:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-chromium-confirmation-cells.txt"
+  lang="text"
+-->
+
+```text
+Ratio of medians, measured median / empty median per process; bounds at 95 %
+dir            runtime   body              n    failed  lowest  p1 bound  median  p99 bound  highest
+143-m2-light   chromium  counter           310  0       1.903   1.903     2.127   2.151      2.151
+143-m2-light   chromium  nothing           310  0       0.898   0.898     0.998   1.070      1.070
+143-m2-light   chromium  object-1          310  0       8.093   8.093     9.144   9.432      9.432
+143-m2-light   chromium  object-2          310  0       8.310   8.310     9.310   9.464      9.464
+143-m2-light   chromium  object-4          310  0       8.886   8.886     10.028  10.195     10.195
+143-m2-light   chromium  object-8          310  0       10.806  10.806    12.090  12.758     12.758
+143-m2-light   chromium  per-call-nothing  310  0       0.959   0.959     1.002   1.074      1.074
+143-m2-light   chromium  per-call-sort     310  0       28.291  28.291    29.625  30.923     30.923
+143-m2-light   chromium  roots-1           310  0       3.246   3.246     3.721   3.759      3.759
+143-m2-light   chromium  roots-2           310  0       3.345   3.345     3.721   3.890      3.890
+143-m2-light   chromium  roots-4           310  0       3.328   3.328     3.723   3.753      3.753
+143-m2-light   chromium  roots-4-unused    310  0       0.961   0.961     1.072   1.082      1.082
+143-m2-load16  chromium  counter           310  0       1.983   1.983     2.132   2.148      2.148
+143-m2-load16  chromium  nothing           310  0       0.930   0.930     0.998   1.057      1.057
+143-m2-load16  chromium  object-1          310  0       8.338   8.338     8.938   9.435      9.435
+143-m2-load16  chromium  object-2          310  0       8.174   8.174     9.134   9.778      9.778
+143-m2-load16  chromium  object-4          310  0       8.718   8.718     9.704   10.270     10.270
+143-m2-load16  chromium  object-8          310  0       10.472  10.472    11.646  12.677     12.677
+143-m2-load16  chromium  per-call-nothing  310  0       0.977   0.977     1.034   1.120      1.120
+143-m2-load16  chromium  per-call-sort     310  0       28.575  28.575    29.771  31.589     31.589
+143-m2-load16  chromium  roots-1           310  0       3.476   3.476     3.726   3.763      3.763
+143-m2-load16  chromium  roots-2           310  0       3.466   3.466     3.727   3.751      3.751
+143-m2-load16  chromium  roots-4           310  0       3.470   3.470     3.726   3.758      3.758
+143-m2-load16  chromium  roots-4-unused    310  0       0.953   0.953     1.074   1.081      1.081
+143-runner     chromium  counter           310  0       2.745   2.745     3.003   25.840     25.840
+143-runner     chromium  nothing           310  0       0.933   0.933     1.000   1.061      1.061
+143-runner     chromium  object-1          310  0       14.819  14.819    15.962  25.214     25.214
+143-runner     chromium  object-2          310  0       14.874  14.874    16.410  24.016     24.016
+143-runner     chromium  object-4          310  0       15.866  15.866    17.694  43.354     43.354
+143-runner     chromium  object-8          310  0       19.720  19.720    21.579  43.015     43.015
+143-runner     chromium  per-call-nothing  310  0       0.939   0.939     1.065   1.210      1.210
+143-runner     chromium  per-call-sort     310  0       21.444  21.444    23.566  24.996     24.996
+143-runner     chromium  roots-1           310  0       3.837   3.837     4.534   5.037      5.037
+143-runner     chromium  roots-2           310  0       4.058   4.058     4.500   4.922      4.922
+143-runner     chromium  roots-4           310  0       4.229   4.229     4.502   5.009      5.009
+143-runner     chromium  roots-4-unused    310  0       0.909   0.909     1.000   1.073      1.073
+160-m2-light   chromium  counter           310  0       1.904   1.904     2.134   2.151      2.151
+160-m2-light   chromium  nothing           310  0       0.892   0.892     0.995   1.059      1.059
+160-m2-light   chromium  object-1          310  0       8.585   8.585     9.674   10.005     10.005
+160-m2-light   chromium  object-2          310  0       8.856   8.856     9.992   10.305     10.305
+160-m2-light   chromium  object-4          310  0       9.277   9.277     10.671  10.985     10.985
+160-m2-light   chromium  object-8          310  0       10.626  10.626    11.834  12.382     12.382
+160-m2-light   chromium  per-call-nothing  310  0       0.946   0.946     1.005   1.098      1.098
+160-m2-light   chromium  per-call-sort     310  0       23.495  23.495    25.649  27.024     27.024
+160-m2-light   chromium  roots-1           310  0       3.336   3.336     3.723   3.762      3.762
+160-m2-light   chromium  roots-2           310  0       3.319   3.319     3.726   3.751      3.751
+160-m2-light   chromium  roots-4           310  0       3.275   3.275     3.728   3.757      3.757
+160-m2-light   chromium  roots-4-unused    310  0       0.891   0.891     0.999   1.081      1.081
+160-m2-load16  chromium  counter           310  0       1.983   1.983     2.133   2.147      2.147
+160-m2-load16  chromium  nothing           310  0       0.924   0.924     0.995   1.059      1.059
+160-m2-load16  chromium  object-1          310  0       8.613   8.613     9.253   9.579      9.579
+160-m2-load16  chromium  object-2          310  0       8.846   8.846     9.515   9.850      9.850
+160-m2-load16  chromium  object-4          310  0       9.378   9.378     10.073  10.392     10.392
+160-m2-load16  chromium  object-8          310  0       9.989   9.989     10.981  11.488     11.488
+160-m2-load16  chromium  per-call-nothing  310  0       0.964   0.964     1.022   1.091      1.091
+160-m2-load16  chromium  per-call-sort     310  0       24.429  24.429    25.891  28.346     28.346
+160-m2-load16  chromium  roots-1           310  0       3.468   3.468     3.729   3.761      3.761
+160-m2-load16  chromium  roots-2           310  0       3.479   3.479     3.728   3.755      3.755
+160-m2-load16  chromium  roots-4           310  0       3.452   3.452     3.728   3.778      3.778
+160-m2-load16  chromium  roots-4-unused    310  0       0.935   0.935     1.001   1.073      1.073
+160-runner     chromium  counter           310  0       2.791   2.791     3.021   3.238      3.238
+160-runner     chromium  nothing           310  0       0.953   0.953     1.000   1.050      1.050
+160-runner     chromium  object-1          310  0       15.679  15.679    16.199  38.380     38.380
+160-runner     chromium  object-2          310  0       15.020  15.020    17.105  37.512     37.512
+160-runner     chromium  object-4          310  0       15.609  15.609    17.721  36.062     36.062
+160-runner     chromium  object-8          310  0       18.604  18.604    19.933  46.829     46.829
+160-runner     chromium  per-call-nothing  310  0       0.732   0.732     1.003   1.063      1.063
+160-runner     chromium  per-call-sort     310  0       20.620  20.620    22.456  23.933     23.933
+160-runner     chromium  roots-1           310  0       4.014   4.014     4.498   24.523     24.523
+160-runner     chromium  roots-2           310  0       4.275   4.275     4.499   24.474     24.474
+160-runner     chromium  roots-4           310  0       4.249   4.249     4.497   4.766      4.766
+160-runner     chromium  roots-4-unused    310  0       0.881   0.881     1.000   1.036      1.036
+
+Ratio of means, measured mean / empty mean per process; bounds at 95 %
+dir            runtime   body              lowest  p1 bound  median  p99 bound  highest
+143-m2-light   chromium  counter           2.694   2.694     2.952   3.038      3.038
+143-m2-light   chromium  nothing           0.925   0.925     0.999   1.065      1.065
+143-m2-light   chromium  object-1          8.218   8.218     8.949   9.283      9.283
+143-m2-light   chromium  object-2          8.522   8.522     9.123   9.381      9.381
+143-m2-light   chromium  object-4          8.983   8.983     9.805   10.125     10.125
+143-m2-light   chromium  object-8          10.907  10.907    11.809  12.512     12.512
+143-m2-light   chromium  per-call-nothing  0.958   0.958     1.003   1.070      1.070
+143-m2-light   chromium  per-call-sort     28.563  28.563    29.622  30.954     30.954
+143-m2-light   chromium  roots-1           3.296   3.296     3.645   3.730      3.730
+143-m2-light   chromium  roots-2           3.383   3.383     3.647   3.782      3.782
+143-m2-light   chromium  roots-4           3.391   3.391     3.642   3.734      3.734
+143-m2-light   chromium  roots-4-unused    0.948   0.948     1.025   1.054      1.054
+143-m2-load16  chromium  counter           2.595   2.595     2.739   2.804      2.804
+143-m2-load16  chromium  nothing           0.964   0.964     0.996   1.032      1.032
+143-m2-load16  chromium  object-1          8.382   8.382     8.783   9.321      9.321
+143-m2-load16  chromium  object-2          8.391   8.391     8.955   9.551      9.551
+143-m2-load16  chromium  object-4          8.946   8.946     9.498   10.094     10.094
+143-m2-load16  chromium  object-8          10.675  10.675    11.400  12.340     12.340
+143-m2-load16  chromium  per-call-nothing  0.983   0.983     1.033   1.117      1.117
+143-m2-load16  chromium  per-call-sort     28.575  28.575    29.811  31.493     31.493
+143-m2-load16  chromium  roots-1           3.506   3.506     3.643   3.728      3.728
+143-m2-load16  chromium  roots-2           3.492   3.492     3.644   3.721      3.721
+143-m2-load16  chromium  roots-4           3.520   3.520     3.645   3.719      3.719
+143-m2-load16  chromium  roots-4-unused    0.988   0.988     1.025   1.048      1.048
+143-runner     chromium  counter           4.748   4.748     5.636   25.982     25.982
+143-runner     chromium  nothing           0.918   0.918     1.002   1.071      1.071
+143-runner     chromium  object-1          14.543  14.543    16.031  25.150     25.150
+143-runner     chromium  object-2          15.282  15.282    16.453  23.532     23.532
+143-runner     chromium  object-4          14.811  14.811    17.715  42.587     42.587
+143-runner     chromium  object-8          18.199  18.199    21.578  43.085     43.085
+143-runner     chromium  per-call-nothing  0.939   0.939     1.067   1.216      1.216
+143-runner     chromium  per-call-sort     20.234  20.234    23.569  25.200     25.200
+143-runner     chromium  roots-1           3.571   3.571     4.569   4.988      4.988
+143-runner     chromium  roots-2           3.781   3.781     4.506   4.920      4.920
+143-runner     chromium  roots-4           4.201   4.201     4.508   5.154      5.154
+143-runner     chromium  roots-4-unused    0.928   0.928     1.001   1.079      1.079
+160-m2-light   chromium  counter           2.246   2.246     2.443   2.487      2.487
+160-m2-light   chromium  nothing           0.929   0.929     0.994   1.047      1.047
+160-m2-light   chromium  object-1          8.703   8.703     9.551   9.875      9.875
+160-m2-light   chromium  object-2          9.031   9.031     9.842   10.212     10.212
+160-m2-light   chromium  object-4          9.562   9.562     10.535  10.845     10.845
+160-m2-light   chromium  object-8          10.607  10.607    11.678  12.152     12.152
+160-m2-light   chromium  per-call-nothing  0.960   0.960     1.006   1.099      1.099
+160-m2-light   chromium  per-call-sort     23.518  23.518    25.707  26.882     26.882
+160-m2-light   chromium  roots-1           3.395   3.395     3.676   3.749      3.749
+160-m2-light   chromium  roots-2           3.384   3.384     3.677   3.755      3.755
+160-m2-light   chromium  roots-4           3.330   3.330     3.681   3.739      3.739
+160-m2-light   chromium  roots-4-unused    0.902   0.902     1.001   1.066      1.066
+160-m2-load16  chromium  counter           2.273   2.273     2.367   2.395      2.395
+160-m2-load16  chromium  nothing           0.947   0.947     0.990   1.029      1.029
+160-m2-load16  chromium  object-1          8.691   8.691     9.158   9.491      9.491
+160-m2-load16  chromium  object-2          8.939   8.939     9.418   9.769      9.769
+160-m2-load16  chromium  object-4          9.417   9.417     9.975   10.296     10.296
+160-m2-load16  chromium  object-8          10.054  10.054    10.869  11.399     11.399
+160-m2-load16  chromium  per-call-nothing  0.970   0.970     1.022   1.083      1.083
+160-m2-load16  chromium  per-call-sort     24.493  24.493    25.916  28.297     28.297
+160-m2-load16  chromium  roots-1           3.482   3.482     3.676   3.727      3.727
+160-m2-load16  chromium  roots-2           3.517   3.517     3.674   3.717      3.717
+160-m2-load16  chromium  roots-4           3.512   3.512     3.675   3.734      3.734
+160-m2-load16  chromium  roots-4-unused    0.954   0.954     0.999   1.034      1.034
+160-runner     chromium  counter           3.070   3.070     3.646   3.783      3.783
+160-runner     chromium  nothing           0.948   0.948     1.000   1.050      1.050
+160-runner     chromium  object-1          15.511  15.511    16.281  38.409     38.409
+160-runner     chromium  object-2          13.750  13.750    17.179  37.508     37.508
+160-runner     chromium  object-4          15.227  15.227    17.809  36.126     36.126
+160-runner     chromium  object-8          18.643  18.643    20.035  46.743     46.743
+160-runner     chromium  per-call-nothing  0.781   0.781     1.004   1.072      1.072
+160-runner     chromium  per-call-sort     18.916  18.916    22.503  24.119     24.119
+160-runner     chromium  roots-1           3.775   3.775     4.497   24.378     24.378
+160-runner     chromium  roots-2           4.284   4.284     4.497   24.487     24.487
+160-runner     chromium  roots-4           3.848   3.848     4.498   4.760      4.760
+160-runner     chromium  roots-4-unused    0.886   0.886     1.000   1.036      1.036
+
+Medians over processes in ns, and d = (body median - empty median) / larger sample SD
+dir            runtime   body              body ns  empty ns  lowest d  highest d
+143-m2-light   chromium  counter           0.9      0.4       0.25      0.29
+143-m2-light   chromium  nothing           0.4      0.4       -2.20     1.65
+143-m2-light   chromium  object-1          3.7      0.4       29.69     59.89
+143-m2-light   chromium  object-2          3.8      0.4       29.23     64.07
+143-m2-light   chromium  object-4          4.1      0.4       29.65     69.96
+143-m2-light   chromium  object-8          4.9      0.4       21.23     77.15
+143-m2-light   chromium  per-call-nothing  93.5     93.4      -0.86     1.11
+143-m2-light   chromium  per-call-sort     2765.4   93.4      18.92     23.71
+143-m2-light   chromium  roots-1           1.5      0.4       14.99     75.80
+143-m2-light   chromium  roots-2           1.5      0.4       16.68     75.42
+143-m2-light   chromium  roots-4           1.5      0.4       15.93     78.56
+143-m2-light   chromium  roots-4-unused    0.4      0.4       -0.84     2.18
+143-m2-load16  chromium  counter           0.9      0.4       0.30      0.33
+143-m2-load16  chromium  nothing           0.4      0.4       -2.16     1.42
+143-m2-load16  chromium  object-1          3.9      0.4       23.02     67.00
+143-m2-load16  chromium  object-2          3.9      0.4       24.61     65.25
+143-m2-load16  chromium  object-4          4.2      0.4       22.24     66.84
+143-m2-load16  chromium  object-8          5.0      0.4       21.60     80.35
+143-m2-load16  chromium  per-call-nothing  100.1    96.8      -0.38     2.26
+143-m2-load16  chromium  per-call-sort     2882.2   96.9      19.38     24.60
+143-m2-load16  chromium  roots-1           1.6      0.4       29.00     151.88
+143-m2-load16  chromium  roots-2           1.6      0.4       69.07     153.56
+143-m2-load16  chromium  roots-4           1.6      0.4       68.19     126.78
+143-m2-load16  chromium  roots-4-unused    0.5      0.4       -1.28     2.58
+143-runner     chromium  counter           0.7      0.2       0.26      732.85
+143-runner     chromium  nothing           0.2      0.2       -9.50     2.35
+143-runner     chromium  object-1          3.6      0.2       5.40      103.96
+143-runner     chromium  object-2          3.7      0.2       4.35      77.03
+143-runner     chromium  object-4          4.0      0.2       4.83      78.77
+143-runner     chromium  object-8          4.9      0.2       3.72      100.27
+143-runner     chromium  per-call-nothing  107.1    100.5     -1.00     2.55
+143-runner     chromium  per-call-sort     2357.7   100.4     6.13      23.12
+143-runner     chromium  roots-1           1.1      0.2       6.36      227.14
+143-runner     chromium  roots-2           1.0      0.2       5.72      242.57
+143-runner     chromium  roots-4           1.0      0.2       2.50      241.17
+143-runner     chromium  roots-4-unused    0.2      0.2       -6.71     2.76
+160-m2-light   chromium  counter           0.9      0.4       1.45      1.77
+160-m2-light   chromium  nothing           0.4      0.4       -1.95     1.54
+160-m2-light   chromium  object-1          3.9      0.4       22.36     56.72
+160-m2-light   chromium  object-2          4.0      0.4       22.82     59.64
+160-m2-light   chromium  object-4          4.3      0.4       25.31     57.18
+160-m2-light   chromium  object-8          4.8      0.4       21.46     60.60
+160-m2-light   chromium  per-call-nothing  95.8     95.2      -0.92     1.84
+160-m2-light   chromium  per-call-sort     2440.7   95.1      14.63     23.64
+160-m2-light   chromium  roots-1           1.5      0.4       16.68     77.26
+160-m2-light   chromium  roots-2           1.5      0.4       18.55     83.54
+160-m2-light   chromium  roots-4           1.5      0.4       25.86     74.69
+160-m2-light   chromium  roots-4-unused    0.4      0.4       -3.83     2.74
+160-m2-load16  chromium  counter           0.9      0.4       1.63      1.90
+160-m2-load16  chromium  nothing           0.4      0.4       -2.69     1.65
+160-m2-load16  chromium  object-1          4.0      0.4       23.47     58.40
+160-m2-load16  chromium  object-2          4.1      0.4       25.65     53.62
+160-m2-load16  chromium  object-4          4.3      0.4       17.96     52.43
+160-m2-load16  chromium  object-8          4.7      0.4       26.66     50.27
+160-m2-load16  chromium  per-call-nothing  100.7    98.4      -0.60     1.52
+160-m2-load16  chromium  per-call-sort     2544.2   98.3      17.52     23.23
+160-m2-load16  chromium  roots-1           1.6      0.4       65.35     213.48
+160-m2-load16  chromium  roots-2           1.6      0.4       71.91     122.13
+160-m2-load16  chromium  roots-4           1.6      0.4       69.96     124.79
+160-m2-load16  chromium  roots-4-unused    0.4      0.4       -2.70     1.96
+160-runner     chromium  counter           0.7      0.2       2.12      3.09
+160-runner     chromium  nothing           0.2      0.2       -3.90     1.61
+160-runner     chromium  object-1          3.6      0.2       3.56      73.93
+160-runner     chromium  object-2          3.8      0.2       3.58      71.97
+160-runner     chromium  object-4          3.9      0.2       3.70      54.42
+160-runner     chromium  object-8          4.4      0.2       3.50      47.80
+160-runner     chromium  per-call-nothing  96.9     96.8      -1.84     0.99
+160-runner     chromium  per-call-sort     2164.5   96.6      3.99      22.66
+160-runner     chromium  roots-1           1.0      0.2       7.59      318.64
+160-runner     chromium  roots-2           1.0      0.2       6.83      299.67
+160-runner     chromium  roots-4           1.0      0.2       7.09      170.61
+160-runner     chromium  roots-4-unused    0.2      0.2       -7.10     2.08
+```
+
+<!-- /docs -->
+
 Each body's processes that failed in `optimized-away` on the runner:
 
 <!-- docs CODE
@@ -2058,6 +2294,134 @@ per-call             m2-load16  webkit   per-call-nothing  0      310        10 
 per-call             m2-load16  webkit   per-call-sort     0      310        10  15      confirms
 per-call             runner     webkit   per-call-nothing  0      310        10  15      confirms
 per-call             runner     webkit   per-call-sort     0      310        10  15      confirms
+```
+
+<!-- /docs -->
+
+Each body's ratios per cell in WebKit's confirmation:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-webkit-confirmation-cells.txt"
+  lang="text"
+-->
+
+```text
+Ratio of medians, measured median / empty median per process; bounds at 95 %
+dir        runtime  body              n    failed  lowest  p1 bound  median  p99 bound  highest
+m2-light   webkit   counter           310  0       4.087   4.087     4.195   4.373      4.373
+m2-light   webkit   nothing           310  0       0.958   0.958     0.998   1.044      1.044
+m2-light   webkit   object-1          310  0       18.484  18.484    19.168  19.933     19.933
+m2-light   webkit   object-2          310  0       17.510  17.510    19.188  19.905     19.905
+m2-light   webkit   object-4          310  0       23.307  23.307    24.645  25.467     25.467
+m2-light   webkit   object-8          310  0       34.259  34.259    36.326  37.208     37.208
+m2-light   webkit   per-call-nothing  310  0       0.924   0.924     1.055   1.161      1.161
+m2-light   webkit   per-call-sort     310  0       35.897  35.897    40.507  42.490     42.490
+m2-light   webkit   roots-1           310  0       12.228  12.228    12.982  13.575     13.575
+m2-light   webkit   roots-2           310  0       11.989  11.989    12.978  13.471     13.471
+m2-light   webkit   roots-4           310  0       32.515  32.515    33.948  35.871     35.871
+m2-light   webkit   roots-4-unused    310  0       1.882   1.882     1.997   2.187      2.187
+m2-load16  webkit   counter           310  0       4.176   4.176     4.191   4.209      4.209
+m2-load16  webkit   nothing           310  0       0.996   0.996     1.000   1.005      1.005
+m2-load16  webkit   object-1          310  1       18.512  18.512    22.554  23.545     23.545
+m2-load16  webkit   object-2          310  0       18.510  18.510    22.580  23.542     23.542
+m2-load16  webkit   object-4          310  1       23.430  23.430    25.302  30.200     30.200
+m2-load16  webkit   object-8          310  0       34.029  34.029    35.320  45.348     45.348
+m2-load16  webkit   per-call-nothing  310  0       0.918   0.918     1.028   1.106      1.106
+m2-load16  webkit   per-call-sort     310  0       35.823  35.823    39.718  42.140     42.140
+m2-load16  webkit   roots-1           310  0       12.940  12.940    12.999  13.058     13.058
+m2-load16  webkit   roots-2           310  0       12.943  12.943    12.998  13.064     13.064
+m2-load16  webkit   roots-4           310  0       33.829  33.829    34.006  34.155     34.155
+m2-load16  webkit   roots-4-unused    310  0       1.991   1.991     2.000   2.009      2.009
+runner     webkit   counter           310  0       2.597   2.597     3.066   13.068     13.068
+runner     webkit   nothing           310  0       0.854   0.854     1.005   1.058      1.058
+runner     webkit   object-1          310  0       26.645  26.645    32.277  38.032     38.032
+runner     webkit   object-2          310  0       26.979  26.979    32.935  38.711     38.711
+runner     webkit   object-4          310  0       38.511  38.511    47.836  56.551     56.551
+runner     webkit   object-8          310  1       58.798  58.798    78.861  94.521     94.521
+runner     webkit   per-call-nothing  310  0       0.981   0.981     1.016   1.100      1.100
+runner     webkit   per-call-sort     310  0       27.259  27.259    29.561  45.216     45.216
+runner     webkit   roots-1           310  0       11.144  11.144    13.138  13.724     13.724
+runner     webkit   roots-2           310  0       11.110  11.110    13.123  13.752     13.752
+runner     webkit   roots-4           310  0       32.509  32.509    38.255  40.607     40.607
+runner     webkit   roots-4-unused    310  0       2.000   2.000     2.321   2.451      2.451
+
+Ratio of means, measured mean / empty mean per process; bounds at 95 %
+dir        runtime  body              lowest  p1 bound  median  p99 bound  highest
+m2-light   webkit   counter           4.082   4.082     4.207   4.379      4.379
+m2-light   webkit   nothing           0.953   0.953     1.008   1.048      1.048
+m2-light   webkit   object-1          18.688  18.688    19.316  20.061     20.061
+m2-light   webkit   object-2          17.980  17.980    19.313  20.052     20.052
+m2-light   webkit   object-4          23.527  23.527    24.765  25.638     25.638
+m2-light   webkit   object-8          34.074  34.074    36.288  37.250     37.250
+m2-light   webkit   per-call-nothing  0.930   0.930     1.053   1.170      1.170
+m2-light   webkit   per-call-sort     35.988  35.988    40.558  42.116     42.116
+m2-light   webkit   roots-1           12.547  12.547    13.054  13.730     13.730
+m2-light   webkit   roots-2           12.202  12.202    13.042  13.472     13.472
+m2-light   webkit   roots-4           32.369  32.369    33.980  35.324     35.324
+m2-light   webkit   roots-4-unused    1.926   1.926     2.009   2.211      2.211
+m2-load16  webkit   counter           4.169   4.169     4.203   4.226      4.226
+m2-load16  webkit   nothing           1.004   1.004     1.008   1.015      1.015
+m2-load16  webkit   object-1          18.979  18.979    22.246  25.438     25.438
+m2-load16  webkit   object-2          19.154  19.154    22.179  25.237     25.237
+m2-load16  webkit   object-4          23.821  23.821    27.527  31.305     31.305
+m2-load16  webkit   object-8          35.071  35.071    39.765  45.524     45.524
+m2-load16  webkit   per-call-nothing  0.915   0.915     1.029   1.113      1.113
+m2-load16  webkit   per-call-sort     35.845  35.845    39.750  42.052     42.052
+m2-load16  webkit   roots-1           13.023  13.023    13.054  13.121     13.121
+m2-load16  webkit   roots-2           5.515   5.515     13.048  13.406     13.406
+m2-load16  webkit   roots-4           33.769  33.769    34.004  34.261     34.261
+m2-load16  webkit   roots-4-unused    1.987   1.987     2.008   2.019      2.019
+runner     webkit   counter           1.795   1.795     5.945   13.676     13.676
+runner     webkit   nothing           0.864   0.864     1.011   1.082      1.082
+runner     webkit   object-1          26.931  26.931    32.362  39.195     39.195
+runner     webkit   object-2          27.231  27.231    32.877  38.926     38.926
+runner     webkit   object-4          34.268  34.268    47.534  56.076     56.076
+runner     webkit   object-8          59.394  59.394    78.954  94.506     94.506
+runner     webkit   per-call-nothing  0.952   0.952     1.019   1.126      1.126
+runner     webkit   per-call-sort     27.419  27.419    29.592  45.048     45.048
+runner     webkit   roots-1           10.688  10.688    13.239  14.094     14.094
+runner     webkit   roots-2           11.304  11.304    13.215  14.127     14.127
+runner     webkit   roots-4           32.871  32.871    38.419  41.185     41.185
+runner     webkit   roots-4-unused    2.013   2.013     2.329   2.578      2.578
+
+Medians over processes in ns, and d = (body median - empty median) / larger sample SD
+dir        runtime  body              body ns  empty ns  lowest d  highest d
+m2-light   webkit   counter           0.6      0.1       11.85     58.26
+m2-light   webkit   nothing           0.1      0.1       -0.50     0.49
+m2-light   webkit   object-1          2.8      0.1       17.59     40.89
+m2-light   webkit   object-2          2.8      0.1       18.55     39.75
+m2-light   webkit   object-4          3.6      0.1       9.40      42.44
+m2-light   webkit   object-8          5.2      0.1       18.95     35.09
+m2-light   webkit   per-call-nothing  33.8     31.9      -1.28     2.98
+m2-light   webkit   per-call-sort     1284.6   31.7      17.84     51.48
+m2-light   webkit   roots-1           1.9      0.1       8.38      81.94
+m2-light   webkit   roots-2           1.9      0.1       8.70      55.20
+m2-light   webkit   roots-4           4.9      0.1       15.57     167.68
+m2-light   webkit   roots-4-unused    0.3      0.1       4.34      42.58
+m2-load16  webkit   counter           0.6      0.2       8.22      76.67
+m2-load16  webkit   nothing           0.2      0.2       -0.05     0.05
+m2-load16  webkit   object-1          3.5      0.2       2.96      10.74
+m2-load16  webkit   object-2          3.5      0.2       2.99      8.42
+m2-load16  webkit   object-4          3.9      0.2       2.74      14.16
+m2-load16  webkit   object-8          5.4      0.2       2.87      14.98
+m2-load16  webkit   per-call-nothing  35.0     34.0      -1.45     1.79
+m2-load16  webkit   per-call-sort     1327.6   33.4      18.39     57.28
+m2-load16  webkit   roots-1           2.0      0.2       7.73      22.86
+m2-load16  webkit   roots-2           2.0      0.2       2.06      27.09
+m2-load16  webkit   roots-4           5.2      0.2       8.12      768.08
+m2-load16  webkit   roots-4-unused    0.3      0.2       4.60      9.08
+runner     webkit   counter           0.3      0.1       0.40      261.81
+runner     webkit   nothing           0.1      0.1       -2.13     1.29
+runner     webkit   object-1          3.1      0.1       2.87      45.73
+runner     webkit   object-2          3.1      0.1       2.95      49.55
+runner     webkit   object-4          4.5      0.1       3.45      43.25
+runner     webkit   object-8          7.5      0.1       3.10      49.72
+runner     webkit   per-call-nothing  45.3     44.5      -0.33     0.94
+runner     webkit   per-call-sort     1311.8   44.4      3.56      49.72
+runner     webkit   roots-1           1.2      0.1       5.26      23.62
+runner     webkit   roots-2           1.2      0.1       3.99      75.33
+runner     webkit   roots-4           3.6      0.1       5.32      38.58
+runner     webkit   roots-4-unused    0.2      0.1       2.15      38.96
 ```
 
 <!-- /docs -->
@@ -2510,7 +2874,7 @@ check and the memory-timing check.
 
 In a browser, the gate and the accuracy check time bodies only at a calibrated count. A page's clock
 steps by 5 µs in Chromium and 20 µs in WebKit, so at one call per sample a 1 µs body reads a median
-of 0 ns, and a one-call metric could never move. The first two calibrations that timed Chromium drew
+of 0 ns. So a one-call metric could never move. The first two calibrations that timed Chromium drew
 six CPU models. A Chromium metric's median detectable change was 0.6 to 6.0 % per CPU, and the worst
 single compare could detect 9.0 %. One first compare read a false regression on Chromium's
 `inlined8`; the second compare cleared it.
@@ -2524,10 +2888,10 @@ both.
 One run of the first of these two gave no verdict, because a WebKit page never loaded. The headers
 that isolate the page make WebKit move it to another process. When that move comes before the first
 process has reported its request, WebKit can cancel the load and start no other. The page server now
-sends the page only once that request is reported. In ten Linux containers running side by side,
-five with that wait and five without, the move came first on 21 of 10,657 pages without it, 5 of
-which never loaded, and on none of 10,710 with it. All 12 runs of the second calibration, with the
-wait, passed at their first compare.
+sends the page only once that request is reported. Ten Linux containers ran side by side, five with
+that wait and five without. Without it, the move came first on 21 of 10 657 pages, and 5 of those
+never loaded. With it, the move came first on none of 10 710. All 12 runs of the second calibration,
+with the wait, passed at their first compare.
 
 The gate times no `inlined8` on Bun. In 2 runs of the first calibration that timed Chromium, once on
 the head build and once on the base, repset's optimized-away check failed Bun's `inlined8`. It read
@@ -2558,12 +2922,12 @@ on the M2 Max, at one-minute loads of 2.6 to 4.9. On Chromium's `inlined`, repse
 against the baseline's 1147.5 ns, with p = 0.46.
 
 In WebKit, a collection answers later than it is asked for, and the body of a case cannot wait for
-it. So WebKit's baseline is no case: the page's module warms the body, waits for the collection to
+it. So WebKit's baseline is no case. The page's module warms the body, waits for the collection to
 answer, and times the samples while the page loads, through a sample function called once per
-sample. On the M2 Max, in WebKit 27.2, the accuracy check passed both WebKit bodies, in a run of all
-12 scenarios that passed, at a one-minute load of 2.5 before it and 1.9 after. On `each`, repset
-read 892.2 ns against the baseline's 893.1 ns, with p = 0.13. On `inlined`, both read 892.5 ns, with
-p = 0.92.
+sample. On the M2 Max, in WebKit 27.2, the accuracy check passed both WebKit bodies. It did so in a
+run of all 12 scenarios that passed, at a one-minute load of 2.5 before it and 1.9 after. On `each`,
+repset read 892.2 ns against the baseline's 893.1 ns, with p = 0.13. On `inlined`, both read 892.5
+ns, with p = 0.92.
 
 **Tried instead.**
 

@@ -13,8 +13,10 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task lock-tools` — write the exact version and checksum of every tool in `mise.toml` to
   `mise.lock`, for each platform `Taskfile.yml` lists, taking no release younger than 3 days.
   Arguments after `--` go to `mise lock`; `--bump` raises the versions within their ranges.
-- `task browser` — install the Chromium and WebKit builds the installed playwright-core pins.
-  Milestones after `--` also install the build `src/chromium-versions.json` lists for each, under
+- `task browser` — install the Chromium and WebKit builds the installed playwright-core pins. On
+  Linux, WebKit also needs system packages, which no task installs: run
+  `mise exec -- npx --no-install playwright-core install-deps webkit`, which needs root. Milestones
+  after `--` also install the build `src/chromium-versions.json` lists for each, under
   `~/.cache/puppeteer`. `REPSET_TEST_CHROMIUM=<milestone>` runs the browser tests on that build.
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
@@ -56,12 +58,12 @@ this file. It is gitignored for personal, machine-specific preferences and never
   All 15 time metrics gate, at 12 samples (`gymrat.toml`). Without `-x`, Task replaces every failing
   status with its own 201. The gate exits 0 when no regression is confirmed, 1 only when the same
   metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
-  revision is unknown, has no `src/chromium-versions.json` or pins no playwright-core, a document
-  could not be saved, an earlier run's could not be removed, or the arguments were wrong.
-  `TIMING_GATE_OUTPUT_DIR` names a directory to keep each compare's JSON document in, and the
-  verdict, `pass` or `regressed`, in `verdict.txt`; a run first removes those files of an earlier
-  run. gymrat is not in `mise.toml` or on PyPI: install it with
-  `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
+  revision is unknown, has no `src/chromium-versions.json`, pins no playwright-core or has a
+  `src/measure/runtime.ts` with no `RUNTIMES` array, a document could not be saved, an earlier run's
+  could not be removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a directory to
+  keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in `verdict.txt`; a
+  run first removes those files of an earlier run. gymrat is not in `mise.toml` or on PyPI: install
+  it with `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
   `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
@@ -95,8 +97,7 @@ Five calibrations, of 12 CI runs each, ran the gate on unchanged code; the last 
 Chromium, and the last two WebKit. They drew seven CPU models: AMD EPYC 7763, 9V45 and 9V74, and
 Intel Xeon Platinum 8573C, 6973P-C, 6975P-C and Platinum 8370C. Four first compares read a false
 regression, on 6 metrics in all, and the second compare cleared each one, so no run read
-`regressed`. One run of the fourth calibration gave no verdict, because a WebKit page never loaded.
-The page server has since been fixed, and all 12 runs of the fifth passed.
+`regressed`.
 
 At 12 samples, a metric's median detectable change per CPU is about 1 to 8% calibrated, on every
 runtime, and about 5 to 11% at one call per sample. A single compare can be far less sensitive. The
@@ -159,7 +160,15 @@ Playwright's build and on the oldest listed milestone.
 repset runs WebKit on one build alone, the one the installed playwright-core pins, so a
 playwright-core bump changes it. The same weekly run tests that build in each Node and Bun version's
 job, with no line of its own. After a bump that changes WebKit's version, measure its empty-body
-limit again, as record 11 of `docs/design/timing.md` says.
+limit again (record 11 of `docs/design/timing.md`). For the runner's readings, start the
+`Design evidence` workflow from the Actions tab with `webkit-probe` checked. For the local ones, run
+`task build` and `task browser`, then run this command once with `--wait-quiet` and once with
+`--load 16`, each with its own `<directory>`:
+
+```sh
+mise exec -- node --import tsx scripts/design/timing/measure-empty-body-ratio.ts \
+  --runtime webkit --out <directory>
+```
 
 It comments the results on the pull request. It never merges: approve the pull request's CI run,
 review it, then merge. A manual run on another branch only tests that branch.

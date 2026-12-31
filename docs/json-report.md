@@ -194,8 +194,8 @@ A process can stop timing before `minTime`: it stops when its sample buffer fill
 samples run shorter than 200 clock steps.
 
 A run that does not measure `time` measures nothing on Bun or in WebKit, whose heap repset cannot
-read. `options.runtimes` still lists them, and `results` and `contests` hold no entry for them. Both
-must still be installed.
+read. When `runtimes` names either one, `options.runtimes` still lists it, `results` and `contests`
+hold no entry for it, and it must still be installed.
 
 `interrupted` is `true` when a stop signal, or a failed write to stdout or stderr, ended the run
 early. `results` and `contests` then hold only the cases and contests that finished before it. The
@@ -255,9 +255,9 @@ In Chromium and WebKit, the case runs in a page rather than a process:
 
 - Phase `load` also covers a module the page cannot load. `message` names the module, the file that
   imported it, and why. Common causes are a CommonJS module, a `node:` built-in, a missing file, a
-  file that is not JavaScript, a JSON import without `{ type: "json" }`, a `.ts` file imported by
-  its `.js` name, and TypeScript that needs more than its types removed. In WebKit, so is any CSS
-  import.
+  file that is not JavaScript, a JSON import without `{ type: "json" }`, a CSS import without
+  `{ type: "css" }`, a `.ts` file imported by its `.js` name, and TypeScript that needs more than
+  its types removed. WebKit cannot import CSS at all, so any CSS import fails there.
 - Phase `child` covers a browser that could not start or died, and a page that passed its `timeout`
   or gave no usable answer. It also covers a page that is not cross-origin isolated, since its timer
   is then too coarse to time a case, and an error that nothing in the page caught.

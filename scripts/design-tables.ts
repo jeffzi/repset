@@ -316,6 +316,12 @@ const TABLES: readonly DesignTable[] = [
     ["--from", { set: "empty-body-ratio-webkit", path: "m2-light" }],
   ),
   ...cellTables(["cells", "placement"], "empty-body-ratio-webkit"),
+  ...tablesOf(
+    `${TIMING}/measure-empty-body-ratio.ts`,
+    ["rejected"],
+    "empty-body-ratio-webkit-confirmation-m2-light",
+    ["--from", { set: "empty-body-ratio-webkit-confirmation", path: "m2-light" }],
+  ),
   ...cellTables(
     ["cells", "placement", "confirmation"],
     "empty-body-ratio-webkit-confirmation",

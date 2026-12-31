@@ -1005,6 +1005,14 @@ WebKit's set alone would keep 1.42 for per-call cases, as Chromium's would: its 
 well. Load does not pull the two sides together: under 16 busy workers `roots-4-unused` reads 2.000
 at the median, against 1.998 lightly loaded, and `object-2` 22.610 against 19.147.
 
+A second run of the same three cells,
+[`empty-body-ratio-webkit-confirmation`](../../scripts/design/reports/empty-body-ratio-webkit-confirmation/README.md),
+confirms the WebKit set's thresholds, 6.86 for shared-state cases and 1.42 for per-call ones: none
+of its 9 shared-state and 6 per-call counts holds a process on the wrong side. Its removed
+shared-state side reaches 2.451, and `object-2` never reads under 17.510. 1.51 separates its
+per-call bodies as well: the removed side reaches 1.161, and `per-call-sort` never reads under
+27.259. `counter` fails there too, in every process on the M2 Max and in 307 of 310 on the runner.
+
 **Tried instead.** A check that only warns. The ratio of means at 1.42 for per-call cases too, and
 for shared-state cases on Node and in Chromium.
 
@@ -1018,7 +1026,8 @@ playwright-core pins another WebKit version: rerun the WebKit probe.
 `uv run scripts/design/timing/empty_body_ratio.py` on `empty-body-ratio-decision`,
 `empty-body-ratio-confirmation`, `empty-body-ratio-warmup-confirmation`,
 `empty-body-ratio-chromium`, `empty-body-ratio-chromium-confirmation`, `empty-body-ratio-webkit`,
-`empty-body-ratio-bench-m2` and `empty-body-ratio-bench-runner`.
+`empty-body-ratio-webkit-confirmation`, `empty-body-ratio-bench-m2` and
+`empty-body-ratio-bench-runner`.
 
 <details>
 <summary>Tables for record 11</summary>
@@ -2019,6 +2028,35 @@ runner     webkit   roots-1           1.3      0.1       3.13      115.15
 runner     webkit   roots-2           1.3      0.1       3.15      112.92
 runner     webkit   roots-4           3.8      0.1       3.63      110.19
 runner     webkit   roots-4-unused    0.2      0.1       2.00      77.04
+```
+
+<!-- /docs -->
+
+WebKit's confirmation counts at the decision's thresholds:
+
+<!-- docs CODE
+  src="../../scripts/design/tables/empty_body_ratio-empty-body-ratio-webkit-confirmation-confirmation.txt"
+  lang="text"
+-->
+
+```text
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind                 dir        runtime  body              count  processes  k   counts  verdict
+shared-state webkit  m2-light   webkit   nothing           0      310        10  15      confirms
+shared-state webkit  m2-light   webkit   roots-4-unused    0      310        10  15      confirms
+shared-state webkit  m2-light   webkit   object-2          0      310        10  15      confirms
+shared-state webkit  m2-load16  webkit   nothing           0      310        10  15      confirms
+shared-state webkit  m2-load16  webkit   roots-4-unused    0      310        10  15      confirms
+shared-state webkit  m2-load16  webkit   object-2          0      310        10  15      confirms
+shared-state webkit  runner     webkit   nothing           0      310        10  15      confirms
+shared-state webkit  runner     webkit   roots-4-unused    0      310        10  15      confirms
+shared-state webkit  runner     webkit   object-2          0      310        10  15      confirms
+per-call             m2-light   webkit   per-call-nothing  0      310        10  15      confirms
+per-call             m2-light   webkit   per-call-sort     0      310        10  15      confirms
+per-call             m2-load16  webkit   per-call-nothing  0      310        10  15      confirms
+per-call             m2-load16  webkit   per-call-sort     0      310        10  15      confirms
+per-call             runner     webkit   per-call-nothing  0      310        10  15      confirms
+per-call             runner     webkit   per-call-sort     0      310        10  15      confirms
 ```
 
 <!-- /docs -->

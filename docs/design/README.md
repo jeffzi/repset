@@ -100,10 +100,10 @@ M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Eight sets ran on No
 1.4.5, on the M2 Max. Six of them measure the loop warmup and the per-call warmup's floor, or were
 measured again because of them. The other two, behind memory records 4 and 5, were measured again
 because the memory pass changed. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
-160.0.8195.19, and the WebKit empty-body set on WebKit 27.2. All three were driven from Node 26.15,
-on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2 Max, a lightly loaded
-run waited for a one-minute load under 2.0 before it started; other runs ran beside 8 or 16 busy
-workers.
+160.0.8195.19, and the two WebKit empty-body sets on WebKit 27.2. All four were driven from Node
+26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2 Max, a lightly
+loaded run waited for a one-minute load under 2.0 before it started; other runs ran beside 8 or 16
+busy workers.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each

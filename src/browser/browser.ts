@@ -237,10 +237,12 @@ export async function startPage<R extends ChildRequest>(
   if (options.signal?.aborted === true) return { status: "stopped", output: tail.text() };
   const entry = options.entry ?? PAGE_ENTRY;
   const { browser } = build;
-  const server = await startPageServer({ file: request.file, cwd: process.cwd(), browser, entry });
+  const asked = Promise.withResolvers<undefined>();
+  const served = { file: request.file, cwd: process.cwd(), browser, entry };
+  const server = await startPageServer({ ...served, mayLoad: asked.promise });
   const launching = launch(build, options.timeout);
   try {
-    const answering = answered({ browser, launching, server, entry, request, tail });
+    const answering = answered({ browser, launching, server, asked, entry, request, tail });
     const ended = await bounded(answering, options);
     // Closed before the outcome is built, so a timeout or a stop has ended the page's work first.
     await closeAfter(ended, launching);
@@ -416,6 +418,8 @@ interface ServedPage {
 
 interface PageRun extends ServedPage {
   readonly launching: Promise<Launched>;
+  /** Lets the server send the blank page, once the page has asked for it. */
+  readonly asked: PromiseWithResolvers<undefined>;
   readonly entry: string;
   readonly request: ChildRequest;
   /** Keeps what the page logs and the errors nothing caught in it. */
@@ -432,7 +436,7 @@ interface PageRun extends ServedPage {
  *   collector or the heap profiler could not be exposed to it, or when the page entry fails to load.
  */
 async function answered(run: PageRun): Promise<unknown> {
-  const { browser, launching, server, entry, request, tail } = run;
+  const { browser, launching, server, asked, entry, request, tail } = run;
   const page = await (await launching).browser.newPage();
   page.on("console", (message) => {
     tail.add(`${message.text()}\n`);
@@ -443,6 +447,12 @@ async function answered(run: PageRun): Promise<unknown> {
   if (browser === "webkit") await exposeCollector(page);
   const readsHeap = request.mode === "measure" && (request.memory || request.retained);
   if (readsHeap && hasHeapReading(browser)) await exposeProfiler(page);
+  // The answer's isolation headers make WebKit move the page to another process. In every load that
+  // hung, that move came before the first process reported its request, and WebKit cancelled the load
+  // without starting it again. So the answer waits for that report.
+  page.once("request", () => {
+    asked.resolve(undefined);
+  });
   await page.goto(server.origin);
   // An expression, not a function: Playwright sends a function's source to the page, and a
   // coverage tool's counters inside it name variables the page does not have.

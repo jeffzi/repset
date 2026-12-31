@@ -83,6 +83,8 @@ export interface PageServerOptions {
   readonly browser: BrowserRuntime;
   /** A module the page imports beside the benchmark file, served wherever it lies. */
   readonly entry?: string | undefined;
+  /** What the blank page waits for before it is sent; without it, the page is sent at once. */
+  readonly mayLoad?: Promise<unknown> | undefined;
 }
 
 /** A server on the loopback address that sends a benchmark file and its imports to a page, unbundled. */
@@ -254,6 +256,7 @@ class Site {
   readonly origin: string;
   private readonly tools: ModuleTools;
   private readonly browser: BrowserRuntime;
+  private readonly mayLoad: Promise<unknown> | undefined;
   private readonly entry: string | undefined;
   /**
    * The directories the page may read: the working directory, and the package directory of each
@@ -269,6 +272,7 @@ class Site {
   constructor(tools: ModuleTools, options: PageServerOptions, port: number) {
     this.tools = tools;
     this.browser = options.browser;
+    this.mayLoad = options.mayLoad;
     this.entry = options.entry === undefined ? undefined : realOrSelf(options.entry);
     this.host = `${LOOPBACK}:${String(port)}`;
     this.origin = `http://${this.host}`;
@@ -306,7 +310,10 @@ class Site {
     if (request.headers.host !== this.host) return empty(403);
     const url = request.url ?? "/";
     const { pathname } = new URL(url, this.origin);
-    if (pathname === "/") return PAGE;
+    if (pathname === "/") {
+      await this.mayLoad;
+      return PAGE;
+    }
     if (pathname.startsWith(UNRESOLVED)) {
       const error = this.unresolved[Number(pathname.slice(UNRESOLVED.length))];
       return error === undefined ? empty(404) : this.fail(500, error);

@@ -32,6 +32,9 @@ const STYLE_CSS = "body { color: red; }\n";
  */
 const CLOSE_WAIT_MS = 1000;
 
+/** How long a page the server holds back is watched before it counts as waiting. */
+const PAGE_WAIT_MS = 100;
+
 /** A directory name holding every character a URL path encodes differently from a file path. */
 const AWKWARD_DIR = "a b#c%d'e é";
 
@@ -873,6 +876,34 @@ describe("startPageServer", () => {
       const status = await statusWithHost(server.urlOf(entry), `example.com:${port}`);
 
       expect(status).toBe(403);
+    });
+  });
+
+  describe("when the page may not load yet", () => {
+    it("sends the blank page only once it may", async () => {
+      const dir = project({ "entry.js": EMPTY_MODULE });
+      const mayLoad = Promise.withResolvers<undefined>();
+      const server = await startPageServer({
+        file: join(dir, "entry.js"),
+        cwd: dir,
+        browser: "webkit",
+        mayLoad: mayLoad.promise,
+      });
+      onTestFinished(async () => {
+        await server.close();
+      });
+      const page = fetch(server.origin).then(({ status }) => status);
+
+      // A file the same server sends meanwhile shows that it is the page that waits.
+      const file = await fetch(server.urlOf(join(dir, "entry.js")));
+      const early = await Promise.race([page, delay(PAGE_WAIT_MS, "waiting")]);
+      mayLoad.resolve(undefined);
+
+      expect({ file: file.status, early, page: await page }).toStrictEqual({
+        file: 200,
+        early: "waiting",
+        page: 200,
+      });
     });
   });
 

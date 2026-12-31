@@ -27,7 +27,6 @@ import {
   milestonesFor,
   milestonesWithout,
   NEWEST_MILESTONE,
-  OLDEST_MILESTONE,
 } from "../chromium-versions.js";
 import { expectConfigError, namesWholeNumber } from "../config-error.js";
 import {
@@ -244,11 +243,11 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
     it("throws a ConfigError naming the install command's version, build and quoted directory", async () => {
       const directory = emptyHome();
 
-      const found = findRuntime(chromiumAt(OLDEST_MILESTONE), LOOKUP);
+      const found = findRuntime(chromiumAt(NEWEST_MILESTONE), LOOKUP);
 
       await expectConfigError(found, [
         String(PUPPETEER_BROWSERS_VERSION),
-        buildOf(OLDEST_MILESTONE),
+        buildOf(NEWEST_MILESTONE),
         `"${directory}"`,
       ]);
     });

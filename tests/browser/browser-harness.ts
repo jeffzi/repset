@@ -95,8 +95,13 @@ export function sourceAndServer(
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 
 /**
- * Each process of the system as a line `<pid> <parent pid> <command>`, which `withEnvironment` ends
- * with the process's environment, except on Windows.
+ * Lists the processes of the system.
+ *
+ * @param options - What the listing shows.
+ * @param options.withEnvironment - Ends each line with the process's environment, except on Windows.
+ * @returns The lines of the process listing, each process as `<pid> <parent pid> <command>`. On
+ *   Windows, the command is the process's name and executable path.
+ * @throws If the listing command fails or its output exceeds the buffer limit.
  */
 export async function processLines({ withEnvironment = false } = {}): Promise<string[]> {
   const { stdout } =
@@ -112,13 +117,19 @@ export async function processLines({ withEnvironment = false } = {}): Promise<st
   return stdout.split("\n");
 }
 
-/** Kills `pid`, unless it has already exited. */
-export function killUnlessGone(pid: number): void {
+/** Sends `signal` to `pid`: `false` when it has already exited; any other failure throws. */
+function signalled(pid: number, signal: NodeJS.Signals | 0): boolean {
   try {
-    process.kill(pid, "SIGKILL");
+    return process.kill(pid, signal);
   } catch (error) {
     if (property(error, "code") !== "ESRCH") throw error;
+    return false;
   }
+}
+
+/** Kills `pid`, unless it has already exited. */
+export function killUnlessGone(pid: number): void {
+  signalled(pid, "SIGKILL");
 }
 
 /** The browsers this process starts until the test ends, which then kills those still running. */
@@ -145,12 +156,7 @@ export function hasExited(browser: ChildProcess): boolean {
 
 /** Whether the process `pid` exists. */
 export function isRunning(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch (error) {
-    if (property(error, "code") !== "ESRCH") throw error;
-    return false;
-  }
+  return signalled(pid, 0);
 }
 
 /** Whether the system still runs `browser`, which Windows denies before this process hears of its exit. */

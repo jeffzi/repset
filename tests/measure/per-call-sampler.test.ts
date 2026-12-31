@@ -90,7 +90,7 @@ interface PerCallRunOptions extends RunOptions {
  *
  * @param fake - The harness whose clock and lifecycle the sampler runs.
  * @param options - The timer resolution; `minTime` and `minSamples`, 1000 ms and 64 unless given;
- *   `callsPerSample`, forwarded only when set; `warmupFloorMs`, the sampler's default unless given;
+ *   `callsPerSample`, calibrated unless given; `warmupFloorMs`, the sampler's default unless given;
  *   and `inFlight`, a fresh holder unless given.
  * @returns What the sampler returned.
  * @throws Whatever the sampler throws.

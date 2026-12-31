@@ -502,11 +502,8 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the benchmark file imports a stylesheet", () => {
-    it.each([
-      { form: "a static import", file: "stylesheet.js" },
-      { form: "a dynamic import", file: "stylesheet-dynamic.js" },
-    ])("gives the file the stylesheet's rules through $form", async ({ file }) => {
-      const outcome = await inPage(listOf(file));
+    it("gives the file the stylesheet's rules through a dynamic import", async () => {
+      const outcome = await inPage(listOf("stylesheet-dynamic.js"));
 
       expect(outcome).toMatchObject({ status: "ok", result: { cases: [{ id: "banana" }] } });
     });

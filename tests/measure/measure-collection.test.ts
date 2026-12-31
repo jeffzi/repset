@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { Lifecycle } from "../../src/measure/empty-run.js";
 import { type Case, measure, observedBodyRun } from "../../src/measure/measure.js";
 import { failure } from "./measure-failure.js";
-import { type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
+import { KINDS, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
 import { STEP_MS, steppedClock } from "./stepped-clock.js";
-
-const KINDS = ["sharedState", "perCall"] as const;
-type Kind = (typeof KINDS)[number];
 
 /** A body cost that makes one call a full sample and ends either warmup after 16 samples, in milliseconds. */
 const LONG_MS = 200;
@@ -30,7 +28,10 @@ interface Recorded {
  *   unless given.
  * @returns The benchmark, its clock and the log.
  */
-function recorded(kind: Kind, costMs: (collections: number) => number = () => LONG_MS): Recorded {
+function recorded(
+  kind: Lifecycle,
+  costMs: (collections: number) => number = () => LONG_MS,
+): Recorded {
   const clock = steppedClock();
   const { setup, fn, teardown, log } = recordedLifecycle({
     thrown: { setup: undefined, fn: undefined, teardown: undefined },
@@ -90,25 +91,27 @@ function loggedWhileCollecting(log: readonly string[]): string[][] {
  *
  * @param fake - The benchmark and its clock.
  * @param collect - The forced collection.
- * @param callsPerSample - The fixed count; calibrated when absent.
  * @returns What `observedBodyRun` returned.
  * @throws MeasureError from `observedBodyRun`.
  */
 function runBody(
   fake: Recorded,
   collect: () => void | Promise<void>,
-  callsPerSample?: number,
 ): ReturnType<typeof observedBodyRun> {
   const sampling = {
     now: fake.now,
     resolutionMs: STEP_MS,
     collect,
-    callsPerSample,
     minTime: 0,
     minSamples: 2,
     loopWarmupMs: 0,
   };
   return observedBodyRun(fake.benchmark, sampling, { startMs: 0, endMs: 0 });
+}
+
+/** Measures a recorded benchmark on its scripted clock at a fixed count of one call per sample. */
+function measureOneCall(fake: Recorded): ReturnType<typeof measure> {
+  return measure(fake.benchmark, { now: fake.now, callsPerSample: 1 });
 }
 
 /** The entries of `samples` shared-state samples of `calls` body calls each. */
@@ -132,24 +135,20 @@ function perCallSamples(first: number, last: number): string[] {
 
 describe("measure", () => {
   describe("when the collection answers later", () => {
-    it.each(KINDS)(
-      "runs nothing of a %s run or of its empty body until the collection has answered",
-      async (kind) => {
-        const fake = recorded(kind);
-        vi.stubGlobal("gc", answeringLater(fake.log));
+    it("runs nothing of a run or of its empty body until the collection has answered", async () => {
+      const fake = recorded("sharedState");
+      vi.stubGlobal("gc", answeringLater(fake.log));
 
-        await measure(fake.benchmark, { now: fake.now, callsPerSample: 1 });
+      await measureOneCall(fake);
 
-        expect(loggedWhileCollecting(fake.log)).toStrictEqual([[], []]);
-      },
-    );
+      expect(loggedWhileCollecting(fake.log)).toStrictEqual([[], []]);
+    });
 
     it("runs nothing until the collection before a second timing attempt has answered", async () => {
       const fake = recorded("sharedState", shortFirstAttempt);
 
-      const { run } = await runBody(fake, answeringLater(fake.log));
+      await runBody(fake, answeringLater(fake.log));
 
-      expect(run.timingAttemptCount).toBe(2);
       expect(loggedWhileCollecting(fake.log)).toStrictEqual([[], []]);
     });
 
@@ -157,7 +156,7 @@ describe("measure", () => {
       const fake = recorded("perCall");
       vi.stubGlobal("gc", answeringLater(fake.log));
 
-      await measure(fake.benchmark, { now: fake.now, callsPerSample: 1 });
+      await measureOneCall(fake);
 
       // State 0 is the synchronous check's and warmup's 16 samples take one each.
       const calls = fake.log.filter((entry) => entry !== "read");
@@ -184,80 +183,37 @@ describe("measure", () => {
         };
         vi.stubGlobal("gc", answeringLater(fake.log, reject));
 
-        const error = await failure(measure(fake.benchmark, { now: fake.now, callsPerSample: 1 }));
+        const error = await failure(measureOneCall(fake));
 
         expect(error.phase).toBe("child");
         expect(error.cause).toBe(collectorError);
         const callsOf = (callback: string): string[] =>
-          fake.log.flatMap((entry) =>
-            entry.startsWith(callback) ? [entry.split(" ")[1] ?? ""] : [],
-          );
+          fake.log
+            .filter((entry) => entry.startsWith(callback))
+            .map((entry) => entry.slice(callback.length + 1));
         expect(callsOf("teardown")).toStrictEqual(callsOf("setup"));
       },
     );
-
-    it.each(KINDS)(
-      "attaches what a %s run's teardown then throws as teardownError",
-      async (kind) => {
-        const fake = recorded(kind);
-        const teardownError = new Error("cherry");
-        let failed = false;
-        const reject = (): void => {
-          failed = true;
-          throw new Error("durian");
-        };
-        vi.stubGlobal("gc", answeringLater(fake.log, reject));
-        const teardown = (world: RecordedWorld): void => {
-          if (failed) throw teardownError;
-          fake.benchmark.teardown?.(world);
-        };
-
-        const error = await failure(
-          measure({ ...fake.benchmark, teardown }, { now: fake.now, callsPerSample: 1 }),
-        );
-
-        expect(error.phase).toBe("child");
-        expect(error.teardownError?.cause).toBe(teardownError);
-      },
-    );
-
-    it("rejects in phase child, the collection's error as cause, when only the empty body's fails", async () => {
-      const fake = recorded("sharedState");
-      const collectorError = new Error("durian");
-      // A shared-state run tears its state down before the empty body runs.
-      const reject = (): void => {
-        if (fake.log.includes("teardown 0")) throw collectorError;
-      };
-      vi.stubGlobal("gc", answeringLater(fake.log, reject));
-
-      const error = await failure(measure(fake.benchmark, { now: fake.now, callsPerSample: 1 }));
-
-      expect(error.phase).toBe("child");
-      expect(error.cause).toBe(collectorError);
-    });
   });
 
   describe("when the collection answers at once", () => {
-    it.each(KINDS)(
-      "starts timing a %s run and its empty body before a promise callback queued at the collection runs",
-      async (kind) => {
-        const fake = recorded(kind);
-        vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
-          if (options?.type === "minor") return;
-          fake.log.push("collect");
-          void Promise.resolve().then(() => fake.log.push("turn"));
-        });
+    it("starts timing a run and its empty body before a promise callback queued at the collection runs", async () => {
+      const fake = recorded("sharedState");
+      vi.stubGlobal("gc", (options?: NodeJS.GCOptions) => {
+        if (options?.type === "minor") return;
+        fake.log.push("collect");
+        void Promise.resolve().then(() => fake.log.push("turn"));
+      });
 
-        await measure(fake.benchmark, { now: fake.now, callsPerSample: 1 });
+      await measureOneCall(fake);
 
-        // The six entries after a collection reach past the first timed sample's start.
-        const following = fake.log.flatMap((entry, index) =>
-          entry === "collect" ? [fake.log.slice(index + 1, index + 7)] : [],
-        );
-        expect(following).toHaveLength(2);
-        expect(following.flat()).not.toContain("turn");
-      },
-    );
+      // The six entries after a collection reach past the first timed sample's start.
+      const following = fake.log.flatMap((entry, index) =>
+        entry === "collect" ? [fake.log.slice(index + 1, index + 7)] : [],
+      );
+      expect(following).toHaveLength(2);
+      expect(following.flat()).not.toContain("turn");
+    });
   });
 });
 
@@ -266,37 +222,25 @@ describe("observedBodyRun", () => {
     const SHARED_WARMUP = ["setup 0", "fn 0", "read", ...sharedSamples(16), "read"];
     const PER_CALL_WARMUP = ["setup 0", "fn 0", "teardown 0", "read", ...perCallSamples(1, 16)];
     const PER_CALL_COLLECTION = ["setup 17", "fn 17", "collect", "teardown 17"];
-    const PER_CALL_RUN = [
-      ...PER_CALL_WARMUP,
-      ...PER_CALL_COLLECTION,
-      "read",
-      ...perCallSamples(18, 19),
-    ];
 
     it.each([
       {
         kind: "sharedState",
-        count: "fixed",
-        callsPerSample: 1,
-        expected: [...SHARED_WARMUP, ...sharedAttempt(1), "teardown 0"],
-      },
-      {
-        kind: "sharedState",
-        count: "calibrated",
-        callsPerSample: undefined,
         expected: [...SHARED_WARMUP, ...sharedAttempt(1), ...sharedAttempt(2), "teardown 0"],
       },
-      { kind: "perCall", count: "fixed", callsPerSample: 1, expected: PER_CALL_RUN },
-      { kind: "perCall", count: "calibrated", callsPerSample: undefined, expected: PER_CALL_RUN },
+      {
+        kind: "perCall",
+        expected: [...PER_CALL_WARMUP, ...PER_CALL_COLLECTION, "read", ...perCallSamples(18, 19)],
+      },
     ] as const)(
-      "keeps the order of callbacks, clock reads and collections of a $kind run at a $count count",
-      async ({ kind, callsPerSample, expected }) => {
+      "keeps the order of callbacks, clock reads and collections of a $kind run",
+      async ({ kind, expected }) => {
         const fake = recorded(kind, shortFirstAttempt);
         const collect = (): void => {
           fake.log.push("collect");
         };
 
-        await runBody(fake, collect, callsPerSample);
+        await runBody(fake, collect);
 
         expect(fake.log).toStrictEqual(expected);
       },

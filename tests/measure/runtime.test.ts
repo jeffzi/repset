@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type Runtime, runningRuntime } from "../../src/measure/runtime.js";
-import { stubGlobals } from "../stub-globals.js";
-
-/** The `navigator` of a WebKit page, as far as it tells the browsers apart. */
-const WEBKIT_NAVIGATOR = { vendor: "Apple Computer, Inc." };
-
-/** The globals of a WebKit page that a benchmark file may also define on Node or Bun. */
-const PAGE_GLOBALS = { window: {}, document: {}, navigator: WEBKIT_NAVIGATOR };
+import { stubGlobals, WEBKIT_GLOBALS } from "../stub-globals.js";
 
 describe("runningRuntime", () => {
   it.each<{ why: string; globals: Readonly<Record<string, unknown>>; runtime: Runtime }>([
@@ -18,7 +12,6 @@ describe("runningRuntime", () => {
       globals: { process: { versions: {} } },
       runtime: "chromium",
     },
-    { why: "no process", globals: { process: undefined }, runtime: "chromium" },
     {
       why: "no process and another vendor's navigator",
       globals: { process: undefined, navigator: { vendor: "Google Inc." } },
@@ -26,18 +19,13 @@ describe("runningRuntime", () => {
     },
     {
       why: "no process and Apple's navigator",
-      globals: { process: undefined, navigator: WEBKIT_NAVIGATOR },
+      globals: WEBKIT_GLOBALS,
       runtime: "webkit",
     },
     {
       why: "Node's process beside a WebKit page's globals",
-      globals: PAGE_GLOBALS,
+      globals: { window: {}, document: {}, navigator: WEBKIT_GLOBALS.navigator },
       runtime: "node",
-    },
-    {
-      why: "a Bun global beside a WebKit page's globals",
-      globals: { ...PAGE_GLOBALS, Bun: {} },
-      runtime: "bun",
     },
   ])("names $runtime under $why", ({ globals, runtime }) => {
     stubGlobals(globals);

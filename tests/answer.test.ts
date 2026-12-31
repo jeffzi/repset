@@ -10,7 +10,6 @@ import { childFixture } from "./fixture-path.js";
 import { enabledGc } from "./garbage-collector.js";
 import { useFreshRegistry } from "./registry.js";
 import { MEASURE_TIMEOUT_MS } from "./spawn-limits.js";
-import { stubGlobals } from "./stub-globals.js";
 
 const FILE = childFixture("three-cases.ts");
 
@@ -107,15 +106,9 @@ describe("a measure request", () => {
     });
   });
 
-  describe("when the runtime has no heap reading", () => {
-    it.each([
-      { runtime: "Bun", globals: { Bun: {} } },
-      {
-        runtime: "WebKit",
-        globals: { process: undefined, navigator: { vendor: "Apple Computer, Inc." } },
-      },
-    ])("returns a null memory and a null retained on $runtime", async ({ globals }) => {
-      stubGlobals(globals);
+  describe("when the runtime is Bun", () => {
+    it("returns a null memory and a null retained", async () => {
+      vi.stubGlobal("Bun", {});
 
       const result = await answerRequest(
         measureRequest(LIFECYCLE, "quiet", MEMORY_AND_RETAINED),

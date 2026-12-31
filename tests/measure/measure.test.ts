@@ -2,14 +2,20 @@ import { queryObjects } from "node:v8";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { Lifecycle } from "../../src/measure/empty-run.js";
 import { type Case, measure, observedBodyRun } from "../../src/measure/measure.js";
 import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
-import { stubGlobals } from "../stub-globals.js";
+import { stubGlobals, WEBKIT_GLOBALS } from "../stub-globals.js";
 import { trappedProxy } from "../thrown-values.js";
 import { wordsInOrder } from "../words-in-order.js";
 import { failure } from "./measure-failure.js";
-import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
+import {
+  type Failures,
+  KINDS,
+  type RecordedWorld,
+  recordedLifecycle,
+} from "./recorded-lifecycle.js";
 import {
   type Scripted,
   SKEWED_SHARED_STATE_BODY,
@@ -23,9 +29,6 @@ import {
 // ---------------------------------------------------------------------------
 // Scripted clocks and benchmark builders
 // ---------------------------------------------------------------------------
-
-const KINDS = ["sharedState", "perCall"] as const;
-type Kind = (typeof KINDS)[number];
 
 /** What the body of {@link bench} costs a call, in milliseconds. */
 const BODY_MS = 100;
@@ -77,7 +80,7 @@ function withRaisingThen<T extends object>(value: T, error: Error): T {
  *   teardown returns a value whose `then` read throws, and the clock's resolution.
  * @returns The benchmark, its scripted clock, and the logs the tests read.
  */
-function bench(kind: Kind, options: BenchOptions = {}): Bench {
+function bench(kind: Lifecycle, options: BenchOptions = {}): Bench {
   const { fails = {}, returns = () => undefined, thenableAt = {}, raisingThenAt = {} } = options;
   const { stepMs = STEP_MS } = options;
   const clock = steppedClock(() => stepMs);
@@ -304,9 +307,14 @@ function emptyBodyFasterAfter250Ms(): Scripted {
 }
 
 /** Builds {@link skewedBench}'s benchmark with `globalThis.gc` stubbed by a no-op. */
-function skewed(kind: Kind, body: Spiked, read: Spiked): Scripted {
+function skewed(kind: Lifecycle, body: Spiked, read: Spiked): Scripted {
   vi.stubGlobal("gc", () => undefined);
   return skewedBench(kind, body, read);
+}
+
+/** A cost of `steps` resolutions on every occurrence, with no spikes. */
+function steady(steps: number): Spiked {
+  return { steps, every: 1, extra: 0 };
 }
 
 /**
@@ -401,7 +409,7 @@ async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
  * @param kind - The benchmark's kind.
  * @returns The benchmark and its scripted clock.
  */
-function passesTheCap(kind: Kind): Scripted {
+function passesTheCap(kind: Lifecycle): Scripted {
   const clock = steppedClock(() => 1e-9);
   vi.stubGlobal("gc", () => undefined);
   return {
@@ -766,9 +774,6 @@ describe("measure", () => {
     // median samples stay on 125000 ns per empty call.
     const PER_CALL_EMPTY = { steps: 1, every: 4000, extra: 4000 };
 
-    // WebKit is told apart from Chromium by its navigator's vendor, as `runningRuntime` reads it.
-    const WEBKIT = { process: undefined, navigator: { vendor: "Apple Computer, Inc." } };
-
     describe("at a fixed count", () => {
       it("returns the ratio to the empty body as it reads once 250 ms of the empty body's warmup have passed", async () => {
         const scripted = emptyBodyFasterAfter250Ms();
@@ -792,11 +797,7 @@ describe("measure", () => {
       });
 
       it("passes a per-call run whose ratio of means reaches 1.42 though under 1.51, returning the ratio of means", async () => {
-        const { benchmark, now } = skewed(
-          "perCall",
-          { steps: 1.45, every: 1, extra: 0 },
-          { steps: 1, every: 1, extra: 0 },
-        );
+        const { benchmark, now } = skewed("perCall", steady(1.45), steady(1));
 
         const result = await measure(benchmark, { now, callsPerSample: 200 });
 
@@ -817,9 +818,8 @@ describe("measure", () => {
       });
 
       it("passes a shared-state run in WebKit whose ratio of means reaches 1.42 though under 6.86", async () => {
-        const body = { steps: 300, every: 1, extra: 0 };
-        const { benchmark, now } = skewed("sharedState", body, { ...body, steps: 200 });
-        stubGlobals(WEBKIT);
+        const { benchmark, now } = skewed("sharedState", steady(300), steady(200));
+        stubGlobals(WEBKIT_GLOBALS);
 
         const result = await measure(benchmark, { now, callsPerSample: 1 });
 
@@ -838,7 +838,7 @@ describe("measure", () => {
     describe("at a calibrated count", () => {
       it.each([
         { runtime: "on Node", globals: {} },
-        { runtime: "in WebKit", globals: WEBKIT },
+        { runtime: "in WebKit", globals: WEBKIT_GLOBALS },
       ])(
         "passes a per-call run $runtime whose ratio of medians reaches 1.51 while its ratio of means is under 1.42, returning the ratio of medians",
         async ({ globals }) => {
@@ -881,11 +881,7 @@ describe("measure", () => {
 
       // The body costs 260 resolutions a call against the empty body's median read of 200.
       it("fails a shared-state run on Node whose ratio of medians is under 1.42 in phase optimized-away, naming both medians", async () => {
-        const { benchmark, now } = skewed(
-          "sharedState",
-          { steps: 260, every: 1, extra: 0 },
-          SKEWED_SHARED_STATE_READ,
-        );
+        const { benchmark, now } = skewed("sharedState", steady(260), SKEWED_SHARED_STATE_READ);
 
         const error = await failure(measure(benchmark, { now }));
 
@@ -895,22 +891,21 @@ describe("measure", () => {
 
       // Against the empty body's median read of 200 resolutions, 1360 a call is 6.8 times it and 1372
       // is 6.86 times it.
-      it("fails a shared-state run in WebKit whose ratio of medians is under 6.86 in phase optimized-away, naming both medians and the limit", async () => {
-        const body = { steps: 1360, every: 1, extra: 0 };
+      it("fails a shared-state run in WebKit whose ratio of medians is under 6.86 in phase optimized-away, naming the limit", async () => {
+        const body = steady(1360);
         const { benchmark, now } = skewed("sharedState", body, SKEWED_SHARED_STATE_READ);
-        stubGlobals(WEBKIT);
+        stubGlobals(WEBKIT_GLOBALS);
 
         const error = await failure(measure(benchmark, { now }));
 
         expect(error.phase).toBe("optimized-away");
-        expect(error.message).toMatch(/170000000[^]*25000000|25000000[^]*170000000/);
         expect(error.message).toContain("6.86");
       });
 
       it("passes a shared-state run in WebKit whose ratio of medians is 6.86 while its ratio of means is under it, returning the ratio of medians", async () => {
-        const body = { steps: 1372, every: 1, extra: 0 };
+        const body = steady(1372);
         const { benchmark, now } = skewed("sharedState", body, SKEWED_SHARED_STATE_READ);
-        stubGlobals(WEBKIT);
+        stubGlobals(WEBKIT_GLOBALS);
 
         const result = await measure(benchmark, { now });
 

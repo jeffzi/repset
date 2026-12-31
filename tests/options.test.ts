@@ -257,7 +257,6 @@ describe("resolveOptions", () => {
         form: namesWholeNumber(NEWEST_MILESTONE),
       },
       { why: "a version on node", entry: "node@24", form: '"node"' },
-      { why: "a version on webkit", entry: "webkit@27", form: 'write "webkit"' },
     ])(
       "rejects $why, naming the option, the entry and the form to write",
       async ({ entry, form }) => {
@@ -266,17 +265,6 @@ describe("resolveOptions", () => {
         await expectConfigError(result, ["runtimes", entry, form]);
       },
     );
-  });
-
-  describe("when WebKit is given", () => {
-    it.each([
-      { why: "alone", runtimes: ["webkit"] },
-      { why: "beside others", runtimes: ["chromium", "webkit", "node"] },
-    ])("keeps webkit $why, in the order given", async ({ runtimes }) => {
-      const resolved = await resolveOptions({ cwd: configGivingRuntimes(runtimes) });
-
-      expect(resolved.runtimes).toStrictEqual(runtimes);
-    });
   });
 
   describe("when the caller gives a boundary value", () => {

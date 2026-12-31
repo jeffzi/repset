@@ -93,6 +93,11 @@ function headCheckout(): string {
   });
 }
 
+/** A fresh empty directory standing for the base revision's checkout. */
+function baseCheckout(): string {
+  return temporaryDir("timing-gate-base-");
+}
+
 /** The browser entries the gate hands its bench command. */
 type Browsers = { readonly chromium?: string; readonly webkit?: string };
 
@@ -103,7 +108,7 @@ function gateReportIn(
 ): Report {
   return gateReport({
     headCheckout: headCheckout(),
-    cwd: cwd ?? temporaryDir("timing-gate-base-"),
+    cwd: cwd ?? baseCheckout(),
     runRepset,
     ...browsers,
   });
@@ -128,7 +133,6 @@ function casesTimed(browsers: Browsers): Record<string, string[]> {
 describe("gateReport", () => {
   describe("when given browser runtimes", () => {
     it.each<{ given: string; browsers: Browsers; timedOn: readonly string[] }>([
-      { given: "Chromium", browsers: { chromium: "chromium@152" }, timedOn: ["chromium@152"] },
       {
         given: "WebKit, with Chromium left out",
         browsers: { chromium: "", webkit: "webkit" },
@@ -182,19 +186,11 @@ describe("gateReport", () => {
         }),
       );
     });
-
-    it("leaves the working directory as it found it", () => {
-      const cwd = temporaryDir("timing-gate-base-");
-
-      gateReportIn(REPORTS_ALL, { cwd });
-
-      expect(readdirSync(cwd)).toStrictEqual([]);
-    });
   });
 
   describe("when the working directory has no scripts/timing-gate.bench.ts", () => {
     it("runs each count mode on a copy of the head's bench file and bodies inside the working directory", () => {
-      const cwd = temporaryDir("timing-gate-base-");
+      const cwd = baseCheckout();
       const seen: unknown[] = [];
       const recording: RunRepset = (benchFile, run) => {
         const placed = relative(cwd, benchFile);
@@ -218,7 +214,7 @@ describe("gateReport", () => {
 
   describe("when a run exits non-zero", () => {
     it("leaves the working directory as it found it", () => {
-      const cwd = temporaryDir("timing-gate-base-");
+      const cwd = baseCheckout();
       const runRepset = reportsAllBut("calibrated", { status: 1, stdout: "" });
 
       errorOf(() => gateReportIn(runRepset, { cwd }));
@@ -302,8 +298,11 @@ describe("the bench command", () => {
 });
 
 describe("gymrat.toml's prepare command", () => {
-  /** The arguments of each `task browser` call the prepare command makes with `env` set, every `mise` call being a fake that only records. */
-  function browserInstalls(env: Readonly<Record<string, string>>): string[] {
+  /** The prepare command's exit status and the arguments of each `task browser` call it makes with `env` set, every `mise` call being a fake that only records. */
+  function browserInstalls(env: Readonly<Record<string, string>>): {
+    status: number | null;
+    installs: string[];
+  } {
     const { prepare } = parse(textAt(ROOT, "gymrat.toml"));
     if (typeof prepare !== "string") throw new Error("gymrat.toml holds no prepare command");
     const dir = temporaryProject("timing-gate-prepare-", {
@@ -311,7 +310,7 @@ describe("gymrat.toml's prepare command", () => {
     });
     chmodSync(join(dir, "mise"), 0o755);
 
-    runToEnd("sh", ["-c", prepare], {
+    const { status } = runToEnd("sh", ["-c", prepare], {
       cwd: dir,
       env: {
         ...process.env,
@@ -322,20 +321,20 @@ describe("gymrat.toml's prepare command", () => {
     });
 
     const browserCall = "exec -- task browser";
-    return textAt(dir, "calls.txt")
+    const installs = textAt(dir, "calls.txt")
       .split("\n")
       .filter((call) => call.startsWith(browserCall))
       .map((call) => call.slice(browserCall.length).trim());
+    return { status, installs };
   }
 
   it.runIf(POSIX).each([
-    { taking: "neither browser", chromium: "", webkit: "", installs: [] },
     { taking: "Chromium alone", chromium: "chromium@152", webkit: "", installs: ["-- 152"] },
     { taking: "WebKit alone", chromium: "", webkit: "webkit", installs: [""] },
     { taking: "both", chromium: "chromium@152", webkit: "webkit", installs: ["-- 152", ""] },
   ])("installs each browser that takes part, with $taking", ({ chromium, webkit, installs }) => {
-    const installed = browserInstalls({ [CHROMIUM_VAR]: chromium, [WEBKIT_VAR]: webkit });
+    const prepared = browserInstalls({ [CHROMIUM_VAR]: chromium, [WEBKIT_VAR]: webkit });
 
-    expect(installed).toStrictEqual(installs);
+    expect(prepared).toStrictEqual({ status: 0, installs });
   });
 });

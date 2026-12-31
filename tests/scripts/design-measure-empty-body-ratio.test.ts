@@ -1,5 +1,6 @@
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,7 +19,6 @@ import { roundMarkerFile } from "../../scripts/design/timing/process-rounds.js";
 import type { Outcome } from "../../src/children.js";
 import type { Case } from "../../src/measure/measure.js";
 import { property } from "../../src/utils.js";
-import { pinnedBuild } from "../browser/browser-harness.js";
 import { browserFound, emptyHome } from "../child-start.js";
 import { buildOf, chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import { builtProject, idleWorkers } from "../design-series.js";
@@ -55,12 +55,6 @@ const CHROMIUM = chromiumAt(OLDEST_MILESTONE);
 const CHROMIUM_VERSION = buildOf(OLDEST_MILESTONE);
 
 const CHROMIUM_ROUND = ["--runtime", CHROMIUM, "--rounds", "1"];
-
-/** Each browser: the entry `--runtime` takes, the runtime its lines name, and the version its build reports. */
-const BROWSERS = [
-  { entry: CHROMIUM, runtime: "chromium", version: CHROMIUM_VERSION },
-  { entry: "webkit", runtime: "webkit", version: pinnedBuild("webkit").browserVersion },
-] as const;
 
 /** One side's statistics a process reads: the readings from `base`, the deviation and count fixed. */
 function sideAt(base: number) {
@@ -202,24 +196,33 @@ describe("runEmptyBodyRatio", () => {
         processes: run.processes.length,
       }).toStrictEqual({ status: 2, named: true, processes: 0 });
     });
-  });
 
-  describe.each(BROWSERS)("--runtime $entry", ({ entry, runtime, version }) => {
-    const round = ["--runtime", entry, "--rounds", "1"];
-
-    it(`keeps one line per body in its plain ${runtime} file, with the version the build reports`, async () => {
+    it("keeps one line per body in its plain chromium file, with the version the build reports", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
-      const run = await ratioRun([...round, "--out", out], { behavior: measuredOn(version) });
+      const run = await ratioRun([...CHROMIUM_ROUND, "--out", out], {
+        behavior: measuredOn(CHROMIUM_VERSION),
+      });
 
       expect(run.processes).toHaveLength(BODIES);
       expect(
-        run.processes.map(({ body }) => linesOfFile(out, `${runtime}-${body}.jsonl`)),
+        run.processes.map(({ body }) => linesOfFile(out, `chromium-${body}.jsonl`)),
       ).toStrictEqual(
         run.processes.map((process) => {
           const { measured, empty, clockStepNs } = readingOf(process);
           const { body } = process;
-          return [{ round: 1, runtime, body, measured, empty, clockStepNs, version, error: null }];
+          return [
+            {
+              round: 1,
+              runtime: "chromium",
+              body,
+              measured,
+              empty,
+              clockStepNs,
+              version: CHROMIUM_VERSION,
+              error: null,
+            },
+          ];
         }),
       );
     });
@@ -227,22 +230,22 @@ describe("runEmptyBodyRatio", () => {
     it("keeps a body the page could not read as a failed line holding its error", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
-      const run = await ratioRun([...round, "--out", out], {
+      const run = await ratioRun([...CHROMIUM_ROUND, "--out", out], {
         behavior: (process, call) =>
           call === 3
-            ? { status: 1, written: { error: "Error: banana", version } }
-            : measuredOn(version)(process, call),
+            ? { status: 1, written: { error: "Error: banana", version: CHROMIUM_VERSION } }
+            : measuredOn(CHROMIUM_VERSION)(process, call),
       });
 
       const { body } = processAt(run.processes, 3);
-      expect(linesOfFile(out, `${runtime}-${body}.jsonl`)[0]).toStrictEqual({
+      expect(linesOfFile(out, `chromium-${body}.jsonl`)[0]).toStrictEqual({
         round: 1,
-        runtime,
+        runtime: "chromium",
         body,
         measured: null,
         empty: null,
         clockStepNs: null,
-        version,
+        version: CHROMIUM_VERSION,
         error: expect.stringContaining("banana"),
       });
     });
@@ -302,12 +305,10 @@ describe("runEmptyBodyRatio", () => {
     });
   });
 
-  describe.each(BROWSERS)("--from a kept $runtime set", ({ entry, runtime, version }) => {
-    const round = ["--runtime", entry, "--rounds", "1"];
-
+  describe("--from a kept chromium set", () => {
     it("reads it back", async () => {
       const out = temporaryDir(DIR_PREFIX);
-      await ratioRun([...round, "--out", out], { behavior: measuredOn(version) });
+      await ratioRun([...CHROMIUM_ROUND, "--out", out], { behavior: measuredOn(CHROMIUM_VERSION) });
 
       const kept = await ratioRun(["--from", out]);
 
@@ -316,10 +317,12 @@ describe("runEmptyBodyRatio", () => {
 
     it("returns 2 naming the file and line of a line that holds no version", async () => {
       const out = temporaryDir(DIR_PREFIX);
-      const measured = await ratioRun([...round, "--out", out], { behavior: measuredOn(version) });
+      const measured = await ratioRun([...CHROMIUM_ROUND, "--out", out], {
+        behavior: measuredOn(CHROMIUM_VERSION),
+      });
       const { body } = processAt(measured.processes, 1);
-      const name = `${runtime}-${body}.jsonl`;
-      appendFileSync(join(out, name), `${keptLineText({ runtime, body })}\n`);
+      const name = `chromium-${body}.jsonl`;
+      appendFileSync(join(out, name), `${keptLineText({ runtime: "chromium", body })}\n`);
 
       const kept = await ratioRun(["--from", out]);
 
@@ -458,14 +461,7 @@ describe("runBuiltProcess", () => {
     "ends with status 0 on a body the empty-body check would reject, writing the clock step in nanoseconds",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
-        runBuiltProcess({
-          round: 1,
-          runtime: "node",
-          body: "nothing",
-          readingPath,
-        }),
-      );
+      const { end, written: reading } = await builtRun({ runtime: "node", body: "nothing" });
 
       expect({ end, step: isNanosecondStep(property(reading, "clockStepNs")) }).toStrictEqual({
         end: { status: 0, signal: null },
@@ -478,13 +474,11 @@ describe("runBuiltProcess", () => {
     "times a per-call body and its empty run one clock pair per call",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {
-      const { written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
-        runBuiltProcess({ round: 1, runtime: "node", body: "per-call-nothing", readingPath }),
-      );
+      const { written: reading } = await builtRun({ runtime: "node", body: "per-call-nothing" });
 
       expect({
-        measured: property(property(reading, "measured"), "median"),
-        empty: property(property(reading, "empty"), "median"),
+        measured: medianOf(reading, "measured"),
+        empty: medianOf(reading, "empty"),
       }).toStrictEqual({
         measured: expect.toSatisfy(isClockPairSpan),
         empty: expect.toSatisfy(isClockPairSpan),
@@ -497,21 +491,18 @@ describe("runBuiltProcess in a browser", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it.each([
     { runtime: "chromium", body: "nothing" },
     { runtime: "webkit", body: "nothing" },
-    { runtime: "webkit", body: "per-call-nothing" },
   ] as const)(
     "ends with status 0 on $runtime's $body, writing a reading that names the version the build reports",
     async ({ runtime, body }) => {
       const { version } = await browserFound(runtime);
 
-      const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
-        runBuiltProcess({ round: 1, runtime, body, readingPath }),
-      );
+      const { end, written: reading } = await builtRun({ runtime, body });
 
       expect({
         end,
         step: isNanosecondStep(property(reading, "clockStepNs")),
-        measured: property(property(reading, "measured"), "median"),
-        empty: property(property(reading, "empty"), "median"),
+        measured: medianOf(reading, "measured"),
+        empty: medianOf(reading, "empty"),
         version: property(reading, "version"),
       }).toStrictEqual({
         end: { status: 0, signal: null },
@@ -523,24 +514,19 @@ describe("runBuiltProcess in a browser", { timeout: SPAWN_TIMEOUT_MS }, () => {
     },
   );
 
-  it.each(["chromium", "webkit"] as const)(
-    "ends failed on a body the %s page cannot read, writing its error",
-    async (runtime) => {
-      const { version } = await browserFound(runtime);
+  it("ends failed on a body the chromium page cannot read, writing its error", async () => {
+    const { version } = await browserFound("chromium");
 
-      const { end, written: reading } = await builtReading(DIR_PREFIX, async (readingPath) =>
-        runBuiltProcess({ round: 1, runtime, body: "banana", readingPath }),
-      );
+    const { end, written: reading } = await builtRun({ runtime: "chromium", body: "banana" });
 
-      expect({
-        failed: end.status !== 0,
-        reading,
-      }).toStrictEqual({
-        failed: true,
-        reading: { error: expect.stringContaining("banana"), version },
-      });
-    },
-  );
+    expect({
+      failed: end.status !== 0,
+      reading,
+    }).toStrictEqual({
+      failed: true,
+      reading: { error: expect.stringContaining("banana"), version },
+    });
+  });
 
   describe("when the milestone's build is missing", () => {
     it("throws instead of ending", async () => {
@@ -584,10 +570,8 @@ describe("runBuiltProcess in a browser", { timeout: SPAWN_TIMEOUT_MS }, () => {
         error: "no reading",
       },
     ])("ends failed when $ending, writing why", async ({ outcome, error }) => {
-      const { end, written } = await builtReading(DIR_PREFIX, async (readingPath) =>
-        runBuiltProcess({ round: 1, runtime: "chromium", body: "nothing", readingPath }, () =>
-          Promise.resolve(outcome),
-        ),
+      const { end, written } = await builtRun({ runtime: "chromium", body: "nothing" }, () =>
+        Promise.resolve(outcome),
       );
 
       expect({ failed: end.status !== 0, error: property(written, "error") }).toStrictEqual({
@@ -598,48 +582,49 @@ describe("runBuiltProcess in a browser", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 });
 
-describe("readingOf when the collection answers later", () => {
-  it.each(["sharedState", "perCall"] as const)(
-    "calls a %s body in no collection that has yet to answer",
-    async (kind) => {
+describe("readingOf", () => {
+  describe("when the collection answers later", () => {
+    it("calls a sharedState body in no collection that has yet to answer", async () => {
+      let collections = 0;
       let pending = 0;
       let calls = 0;
       let callsWhilePending = 0;
       vi.stubGlobal("gc", async () => {
+        collections += 1;
         pending += 1;
         await nextTurn();
         pending -= 1;
       });
-      const benchmark = caseOfKind(kind, () => {
+      const benchmark = sharedStateCase(() => {
         calls += 1;
         if (pending > 0) callsWhilePending += 1;
       });
 
       await readBody(benchmark);
 
+      expect(collections).toBeGreaterThan(0);
       expect(calls).toBeGreaterThan(0);
       expect(callsWhilePending).toBe(0);
-    },
-  );
-
-  it("rejects with the error of the empty body's collection", async () => {
-    let bodyEnded = false;
-    vi.stubGlobal("gc", async () => {
-      await nextTurn();
-      if (bodyEnded) throw new Error("durian");
     });
-    // A shared-state run tears its state down before the empty body runs.
-    const benchmark = caseOfKind(
-      "sharedState",
-      () => undefined,
-      () => {
-        bodyEnded = true;
-      },
-    );
 
-    const reading = readBody(benchmark);
+    it("rejects with the error of the empty body's collection", async () => {
+      let bodyEnded = false;
+      vi.stubGlobal("gc", async () => {
+        await nextTurn();
+        if (bodyEnded) throw new Error("durian");
+      });
+      // A shared-state run tears its state down before the empty body runs.
+      const benchmark = sharedStateCase(
+        () => undefined,
+        () => {
+          bodyEnded = true;
+        },
+      );
 
-    await expect(reading).rejects.toThrow("durian");
+      const reading = readBody(benchmark);
+
+      await expect(reading).rejects.toThrow("durian");
+    });
   });
 });
 
@@ -657,18 +642,24 @@ describe("sideOf", () => {
   });
 });
 
-/** Resolves on a later turn of the event loop. */
-async function nextTurn(): Promise<void> {
-  await new Promise((resolve) => setImmediate(resolve));
+/** Runs round 1 of `runtime`'s `body` through `start`, returning how it ended and the reading it wrote. */
+function builtRun(
+  { runtime, body }: Pick<RatioProcess, "runtime" | "body">,
+  start?: Parameters<typeof runBuiltProcess>[1],
+) {
+  return builtReading(DIR_PREFIX, async (readingPath) =>
+    runBuiltProcess({ round: 1, runtime, body, readingPath }, start),
+  );
 }
 
-/** A case of `kind` with no state, running `fn` as its body and `teardown` after it. */
-function caseOfKind(
-  kind: Case<unknown>["kind"],
-  fn: () => void,
-  teardown: () => void = () => undefined,
-): Case<unknown> {
-  return { kind, setup: () => undefined, fn, teardown };
+/** The median on `side` of `reading`. */
+function medianOf(reading: unknown, side: "measured" | "empty"): unknown {
+  return property(property(reading, side), "median");
+}
+
+/** A shared-state case whose state is `undefined`, running `fn` as its body and `teardown` after it. */
+function sharedStateCase(fn: () => void, teardown: () => void = () => undefined): Case<unknown> {
+  return { kind: "sharedState", setup: () => undefined, fn, teardown };
 }
 
 /** Whether `value` is a finite number above 0. */

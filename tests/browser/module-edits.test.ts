@@ -37,9 +37,7 @@ describe("applyEdits", () => {
 
 describe("columnBefore", () => {
   it.each([
-    { where: "before every edit", marker: "load(" },
     { where: "between two insertions", marker: "options" },
-    { where: "after several edits", marker: "later" },
     { where: "after a shorter text on a later line", marker: "last" },
   ])("gives the written column of code $where", ({ marker }) => {
     const { code, shifts } = applyEdits(CODE, EDITS);

@@ -71,7 +71,9 @@ import {
   type BrowserRuntime,
   isProcessRuntime,
   PROCESS_RUNTIMES,
+  type ProcessRuntime,
   type Runtime,
+  RUNTIMES,
 } from "../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import { RESULT_FD } from "../../src/result-fd.js";
@@ -97,8 +99,8 @@ import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } fro
 // ---------------------------------------------------------------------------
 
 /** One scenario: a runtime, how its count is chosen, and the body both sides time. */
-export interface Scenario {
-  readonly runtime: Runtime;
+export interface Scenario<R extends Runtime = Runtime> {
+  readonly runtime: R;
   readonly countMode: CountMode;
   readonly body: BodyName;
 }
@@ -147,7 +149,9 @@ export const PAIRS = 12;
 /** The case a WebKit baseline page's request runs once the page has printed its reading. */
 const WEBKIT_CASE = "timing-accuracy-baseline-read";
 
-const BROWSER_RUNTIMES: readonly BrowserRuntime[] = ["chromium", "webkit"];
+const BROWSER_RUNTIMES: readonly BrowserRuntime[] = RUNTIMES.filter(
+  (runtime): runtime is BrowserRuntime => !isProcessRuntime(runtime),
+);
 
 const SCENARIOS: readonly Scenario[] = [
   ...PROCESS_RUNTIMES.flatMap((runtime) =>
@@ -323,7 +327,11 @@ async function findRuntimes(): Promise<FoundRuntimes> {
  * @throws Error naming the scenario when the child cannot start, ends badly, writes a result line
  *   other than an ok one, or prints no finite median.
  */
-function readBaseline(executable: string, scenario: Scenario, counts: BaselineCounts): number {
+function readBaseline(
+  executable: string,
+  scenario: Scenario<ProcessRuntime>,
+  counts: BaselineCounts,
+): number {
   const { request, env } = baselineSpawn(scenario.body, counts);
   const args = [
     ...childRuntimeFlags(scenario.runtime, TS_LOADER),
@@ -366,7 +374,7 @@ function readBaseline(executable: string, scenario: Scenario, counts: BaselineCo
  * @returns The module's source, and the name of the case the page's request runs.
  */
 function pageBaseline(
-  { runtime, body }: Scenario,
+  { runtime, body }: Scenario<BrowserRuntime>,
   counts: BaselineCounts,
 ): { readonly source: string; readonly id: string } {
   const env = {
@@ -374,13 +382,16 @@ function pageBaseline(
     [BASELINE_SAMPLES_VAR]: String(counts.sampleCount),
   };
   const benchFile = JSON.stringify(pathToFileURL(resolve(BENCH_FILE)).href);
-  const { load, id } =
-    runtime === "webkit"
-      ? {
-          load: `await (await import(${benchFile})).readWhileLoading(${JSON.stringify(body)}, ${JSON.stringify(WEBKIT_CASE)});`,
-          id: WEBKIT_CASE,
-        }
-      : { load: `await import(${benchFile});`, id: baselineName(body) };
+  const baselines: Readonly<
+    Record<BrowserRuntime, { readonly load: string; readonly id: string }>
+  > = {
+    chromium: { load: `await import(${benchFile});`, id: baselineName(body) },
+    webkit: {
+      load: `await (await import(${benchFile})).readWhileLoading(${JSON.stringify(body)}, ${JSON.stringify(WEBKIT_CASE)});`,
+      id: WEBKIT_CASE,
+    },
+  };
+  const { load, id } = baselines[runtime];
   const lines = [
     "export {};",
     `globalThis.process = { env: ${JSON.stringify(env)}, stdout: { write: (text) => { console.log(text.trimEnd()); return true; } } };`,
@@ -400,14 +411,14 @@ function pageBaseline(
  * @param counts - The calls per sample and sample count to run at.
  * @param start - Starts the page and reads its outcome.
  * @returns The median the baseline printed, read from the page's output, in nanoseconds per call.
- * @throws Error naming the scenario when the baseline fails, the page gives no result or runs past
- *   its timeout, or it prints output that is not JSON or holds no finite median.
+ * @throws Error naming the scenario when the baseline fails, the page is stopped, gives no result
+ *   or runs past its timeout, or it prints output that is not JSON or holds no finite median.
  * @throws The filesystem error from creating, writing or removing the temporary module.
  * @throws Whatever `start` throws, such as the page server failing to start.
  */
 export async function readPageBaseline(
   browser: FoundRuntime,
-  scenario: Scenario,
+  scenario: Scenario<BrowserRuntime>,
   counts: BaselineCounts,
   start: StartOnce = startChild,
 ): Promise<number> {
@@ -560,8 +571,8 @@ export function cpuName(cpus: CpuLister): string {
  * Runs the timing accuracy check over every scenario, one reading at a time, printing each once
  * judged.
  *
- * @param readers - The two sides' readers; the real ones run `dist/cli.js` and the baseline case in
- *   `dist/child.js`, or in a page from `dist/page.js` on Chromium and WebKit.
+ * @param readers - The two sides' readers; the real ones run `dist/cli.js` and the baseline, in
+ *   `dist/child.js` or, on Chromium and WebKit, in a page from `dist/page.js`.
  * @param print - Where each scenario's lines go.
  * @param cpus - Lists the host's logical CPUs; each outcome line names the first one's model.
  * @returns 1 when any scenario failed or any calibrated reading's timing lasted under `minTime`, 0
@@ -599,10 +610,12 @@ if (import.meta.main) {
     {
       repset: (scenario) => Promise.resolve(readRepset(scenario)),
       // `readBaseline` throws synchronously: `async` turns that into the rejection a reader gives.
-      baseline: async (scenario, counts) =>
-        isProcessRuntime(scenario.runtime)
-          ? readBaseline(runtimes[scenario.runtime].executable, scenario, counts)
-          : await readPageBaseline(runtimes[scenario.runtime], scenario, counts),
+      baseline: async (scenario, counts) => {
+        const { runtime } = scenario;
+        return isProcessRuntime(runtime)
+          ? readBaseline(runtimes[runtime].executable, { ...scenario, runtime }, counts)
+          : await readPageBaseline(runtimes[runtime], { ...scenario, runtime }, counts);
+      },
     },
     console.log,
   );

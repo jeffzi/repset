@@ -24,8 +24,9 @@
  * A body that throws, a process that exits non-zero or leaves no reading, a page that fails, or a
  * browser that dies or does not start for one process is kept as failed with its error and does not
  * stop the series; a process that cannot start, or a browser build that cannot be found or does not
- * start at its first lookup, does. `--out` keeps, for each runtime and body, `<runtime>-<body>.jsonl`, one line per process of an accepted round, where the
- * runtime is plain `chromium` for every Chromium entry:
+ * start at its first lookup, does. `--out` keeps, for each runtime and body,
+ * `<runtime>-<body>.jsonl`, one line per process of an accepted round, where the runtime is plain
+ * `chromium` for every Chromium entry:
  *
  *   {"round": <n>, "runtime": <name>, "body": <name>, "measured": <side> | null,
  *    "empty": <side> | null, "clockStepNs": <number> | null, "error": <text> | null}

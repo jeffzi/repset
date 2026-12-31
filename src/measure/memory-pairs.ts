@@ -19,7 +19,7 @@ import type {
   MeasuredRetained,
   MeasureRequest,
 } from "../child-protocol.js";
-import { valueAt } from "../utils.js";
+import { finishSteps, valueAt } from "../utils.js";
 import {
   type Case,
   collectGarbage,
@@ -665,19 +665,10 @@ export async function readHeapAcross<State>(
     { startCalls: PASS_CALLS, budget: SAMPLE_BYTES },
     asked,
   );
-  let step = steps.next();
-  while (step.done !== true) {
-    const { sampler, sample, calls } = step.value;
-    let bytes: number;
-    try {
-      bytes = await sampler[sample](calls);
-    } catch (error) {
-      step = steps.throw(error);
-      continue;
-    }
-    step = steps.next({ bytes, flagged: false });
-  }
-  return step.value;
+  return finishSteps(steps, async ({ sampler, sample, calls }) => ({
+    bytes: await sampler[sample](calls),
+    flagged: false,
+  }));
 }
 
 /**

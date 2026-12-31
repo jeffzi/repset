@@ -277,8 +277,8 @@ class Site {
     this.host = `${LOOPBACK}:${String(port)}`;
     this.origin = `http://${this.host}`;
     this.roots = new Set([realOrSelf(options.cwd)]);
-    for (const file of [options.file, options.entry]) {
-      if (file !== undefined) this.admit(realOrSelf(file));
+    for (const file of [realOrSelf(options.file), this.entry]) {
+      if (file !== undefined) this.admit(file);
     }
   }
 
@@ -600,8 +600,8 @@ async function answer(
 /**
  * Starts a page server on a free port of the loopback address.
  *
- * @param options - The benchmark file, the working directory, the browser the page runs in and the
- *   page entry.
+ * @param options - The benchmark file, the working directory, the browser the page runs in, the
+ *   page entry, and what the blank page waits for before it is sent.
  * @returns The running server.
  * @throws Error when the lexer, the resolver or the port cannot be loaded or opened, or when the
  *   `package.json` of the benchmark file or the entry exists but cannot be resolved; no server is

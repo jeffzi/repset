@@ -38,7 +38,10 @@ const PER_CALL_WARMUP_SAMPLES = 1000;
 /** The least wall time, in milliseconds, a per-call warmup of short samples takes unless given one. */
 const PER_CALL_WARMUP_FLOOR_MS = 500;
 
-/** The wall time, in milliseconds, that stops a per-call warmup of long samples before its samples have run. */
+/**
+ * The wall time, in milliseconds, that stops a per-call warmup of long samples before its samples
+ * have run.
+ */
 const PER_CALL_WARMUP_LIMIT_MS = 3000;
 
 /** What the per-call sampler is handed beyond the lifecycle and the holder of the state in flight. */
@@ -145,9 +148,9 @@ function perCallSample<State>(perCall: PerCall<State>, count: number): number {
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
  * @param floorMs - The least wall time, in milliseconds, before the samples alone can stop warmup.
  * @returns The count warmup ended on, and the samples it ran.
- * @throws Whatever `setup`, `fn` or `teardown` throws, and CalibrationError when the calibrated count
- *   would pass `ceil(MIN_RESOLUTIONS_PER_SAMPLE × resolution / SHORTEST_BODY_MS)`, naming the count asked for and the cap, before any
- *   sample runs it.
+ * @throws Whatever `setup`, `fn` or `teardown` throws, and CalibrationError when the calibrated
+ *   count would pass the sampler's cap, naming the count asked for and the cap, before any sample
+ *   runs it.
  */
 function perCallWarmup<State>(
   perCall: PerCall<State>,

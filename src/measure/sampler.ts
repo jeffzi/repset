@@ -22,7 +22,7 @@
  * `docs/design/timing.md`.
  */
 
-import { valueAt } from "../utils.js";
+import { finishSteps, valueAt } from "../utils.js";
 
 /** Every sample spans at least this many multiples of the timer resolution once warmup calibrates its count. */
 const MIN_RESOLUTIONS_PER_SAMPLE = 200;
@@ -31,7 +31,8 @@ const MIN_RESOLUTIONS_PER_SAMPLE = 200;
 const ZERO_STEP_GROWTH = 100;
 
 /**
- * The shortest body, in milliseconds (0.01 ns), whose sample of {@link MIN_RESOLUTIONS_PER_SAMPLE} times the resolution the cap keeps reachable.
+ * The shortest body, in milliseconds (0.01 ns), whose sample of {@link MIN_RESOLUTIONS_PER_SAMPLE}
+ * times the resolution the cap keeps reachable.
  *
  * It must stay below what the shared-state empty body reads on every runtime, or every shared-state
  * case at a calibrated count fails there. It must also keep the cap under 2^31 at every runtime's
@@ -92,18 +93,10 @@ export type SamplerSteps<Result = SamplerResult> = Generator<Promise<unknown>, R
  * @returns What the steps returned.
  * @throws What the steps throw, a failed collection's error included, once the steps have handled it.
  */
-export async function finishSampling<Result>(steps: SamplerSteps<Result>): Promise<Result> {
-  let step = steps.next();
-  while (step.done !== true) {
-    try {
-      await step.value;
-    } catch (error) {
-      step = steps.throw(error);
-      continue;
-    }
-    step = steps.next();
-  }
-  return step.value;
+export function finishSampling<Result>(steps: SamplerSteps<Result>): Promise<Result> {
+  return finishSteps(steps, async (collection) => {
+    await collection;
+  });
 }
 
 /** What every sampler is handed beyond the body: the clock, its resolution, the forced GC, a fixed count. */

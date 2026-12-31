@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   describe as describeValue,
   errorStack,
+  finishSteps,
   isRecord,
   property,
   quotedList,
@@ -165,5 +166,35 @@ describe("quotedList", () => {
     const list = quotedList(["node", "bun", "deno"], "or");
 
     expect(list).toBe('"node" or "bun" or "deno"');
+  });
+});
+
+describe("finishSteps", () => {
+  it("resumes the generator with each answer and returns its result", async () => {
+    function* sum(): Generator<number, number, number> {
+      return (yield 1) + (yield 2);
+    }
+
+    const total = await finishSteps(sum(), async (value) => value * 10);
+
+    expect(total).toBe(30);
+  });
+
+  it("throws a failed answer into the generator, which can catch it and go on", async () => {
+    function* recovering(): Generator<string, string, string> {
+      try {
+        yield "first";
+      } catch (error) {
+        return `${thrownMessage(error)}, then ${yield "second"}`;
+      }
+      return "not reached";
+    }
+
+    const result = await finishSteps(recovering(), async (value) => {
+      if (value === "first") throw new Error("no answer");
+      return value;
+    });
+
+    expect(result).toBe("no answer, then second");
   });
 });

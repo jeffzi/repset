@@ -23,6 +23,7 @@ import type {
   Scenario,
 } from "../../scripts/timing-checks/accuracy.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
+import type { BrowserRuntime } from "../../src/measure/runtime.js";
 import { browserFound } from "../child-start.js";
 import { errorOf } from "../error-of.js";
 import { failedOutcome, failureLine, FN_KIWI, found, type StartChild } from "../fake-children.js";
@@ -49,8 +50,21 @@ const CLEAN_RUN: BaselineRun = {
   stderr: "",
 };
 
+/** The counts of one sample of one call. */
+const ONE_SAMPLE = { callsPerSample: 1, sampleCount: 1 };
+
 /** The once request a baseline run answers. */
-const REQUEST = baselineSpawn("inlined", { callsPerSample: 1, sampleCount: 1 }).request;
+const REQUEST = baselineSpawn("inlined", ONE_SAMPLE).request;
+
+/** The calibrated `inlined` scenario of a browser runtime. */
+function inlinedOn(runtime: BrowserRuntime): Scenario<BrowserRuntime> {
+  return { runtime, countMode: "calibrated", body: "inlined" };
+}
+
+/** The outcome of a fake page that printed `median`. */
+function printedMedian(median: number | null): Awaited<ReturnType<StartOnce>> {
+  return { status: "ok", result: { status: "ok" }, output: `${JSON.stringify({ median })}\n` };
+}
 
 describe("baselineMedian", () => {
   describe("when the run ended cleanly", () => {
@@ -101,25 +115,12 @@ describe.each(["chromium", "webkit"] as const)(
   "readPageBaseline on %s",
   { timeout: SPAWN_TIMEOUT_MS },
   (runtime) => {
-    const scenario: Scenario = { runtime, countMode: "calibrated", body: "inlined" };
+    const scenario = inlinedOn(runtime);
     const name = scenarioNameOf(scenario);
-
-    /** Reads the baseline of one sample of one call from `start`'s page. */
-    async function readOneSample(start: StartOnce): Promise<number> {
-      return readPageBaseline(
-        found(runtime),
-        scenario,
-        { callsPerSample: 1, sampleCount: 1 },
-        start,
-      );
-    }
 
     describe("when the page prints a median", () => {
       it("reads a finite median from a real page", async () => {
-        const median = await readPageBaseline(await browserFound(runtime), scenario, {
-          callsPerSample: 1,
-          sampleCount: 1,
-        });
+        const median = await readPageBaseline(await browserFound(runtime), scenario, ONE_SAMPLE);
 
         expect(Number.isFinite(median)).toBe(true);
       });
@@ -135,57 +136,58 @@ describe.each(["chromium", "webkit"] as const)(
         await expect(reading).rejects.toThrow(wordsInOrder(name, BASELINE_SAMPLES_VAR, 0));
       });
     });
-
-    describe("when the case fails", () => {
-      it("throws naming the scenario, the phase and the message", async () => {
-        const failing: StartChild = async () => failedOutcome(FN_KIWI.phase, FN_KIWI.message);
-
-        const reading = readOneSample(failing);
-
-        await expect(reading).rejects.toThrow(wordsInOrder(name, FN_KIWI.phase, FN_KIWI.message));
-      });
-    });
-
-    describe("when the page is stopped", () => {
-      it("throws naming the scenario and the stop", async () => {
-        const stopped: StartOnce = async () => ({ status: "stopped", output: "" });
-
-        const reading = readOneSample(stopped);
-
-        await expect(reading).rejects.toThrow(wordsInOrder(name, "stopped"));
-      });
-    });
-
-    describe("when the page prints no finite median", () => {
-      it("throws naming the scenario", async () => {
-        const noMedian: StartOnce = async () => ({
-          status: "ok",
-          result: { status: "ok" },
-          output: `${JSON.stringify({ median: null })}\n`,
-        });
-
-        const reading = readOneSample(noMedian);
-
-        await expect(reading).rejects.toThrow(name);
-      });
-    });
   },
 );
 
+describe("readPageBaseline on a fake page", () => {
+  const scenario = inlinedOn("chromium");
+  const name = scenarioNameOf(scenario);
+
+  /** Reads the baseline of one sample of one call from `start`'s page. */
+  async function readOneSample(start: StartOnce): Promise<number> {
+    return readPageBaseline(found("chromium"), scenario, ONE_SAMPLE, start);
+  }
+
+  describe("when the case fails", () => {
+    it("throws naming the scenario, the phase and the message", async () => {
+      const failing: StartChild = async () => failedOutcome(FN_KIWI.phase, FN_KIWI.message);
+
+      const reading = readOneSample(failing);
+
+      await expect(reading).rejects.toThrow(wordsInOrder(name, FN_KIWI.phase, FN_KIWI.message));
+    });
+  });
+
+  describe("when the page is stopped", () => {
+    it("throws naming the scenario and the stop", async () => {
+      const stopped: StartOnce = async () => ({ status: "stopped", output: "" });
+
+      const reading = readOneSample(stopped);
+
+      await expect(reading).rejects.toThrow(wordsInOrder(name, "stopped"));
+    });
+  });
+
+  describe("when the page prints no finite median", () => {
+    it("throws naming the scenario", async () => {
+      const noMedian: StartOnce = async () => printedMedian(null);
+
+      const reading = readOneSample(noMedian);
+
+      await expect(reading).rejects.toThrow(name);
+    });
+  });
+});
+
 describe("readPageBaseline's request", () => {
   /** Reads the baseline of `inlined` on a fake page, and returns the cases the page was asked for. */
-  async function casesAskedOf(runtime: "chromium" | "webkit"): Promise<string[]> {
+  async function casesAskedOf(runtime: BrowserRuntime): Promise<string[]> {
     const asked: string[] = [];
     const start: StartOnce = async (_runtime, request) => {
       asked.push(request.id);
-      return {
-        status: "ok",
-        result: { status: "ok" },
-        output: `${JSON.stringify({ median: 1234.5 })}\n`,
-      };
+      return printedMedian(1234.5);
     };
-    const scenario: Scenario = { runtime, countMode: "calibrated", body: "inlined" };
-    await readPageBaseline(found(runtime), scenario, { callsPerSample: 1, sampleCount: 1 }, start);
+    await readPageBaseline(found(runtime), inlinedOn(runtime), ONE_SAMPLE, start);
     return asked;
   }
 
@@ -540,25 +542,22 @@ describe("runCheck", () => {
     });
   });
 
-  describe.each(["each", "inlined"] as const)(
-    "when repset reads above the baseline on WebKit's calibrated %s alone",
-    (body) => {
-      it("returns 1", async () => {
-        const slower = scenarioNameOf({ runtime: "webkit", countMode: "calibrated", body });
-        const readers: Readers = {
-          repset: async (scenario) => ({
-            ...READING,
-            median: scenarioNameOf(scenario) === slower ? 1030 : 1000,
-          }),
-          baseline: async () => 1000,
-        };
+  describe("when repset reads above the baseline on WebKit's calibrated inlined alone", () => {
+    it("returns 1", async () => {
+      const slower = scenarioNameOf(inlinedOn("webkit"));
+      const readers: Readers = {
+        repset: async (scenario) => ({
+          ...READING,
+          median: scenarioNameOf(scenario) === slower ? 1030 : 1000,
+        }),
+        baseline: async () => 1000,
+      };
 
-        const { status } = await checkWith(readers);
+      const { status } = await checkWith(readers);
 
-        expect(status).toBe(1);
-      });
-    },
-  );
+      expect(status).toBe(1);
+    });
+  });
 
   describe("when the host lists a CPU", () => {
     it("ends each scenario with its name, the CPU's model and FAIL", async () => {

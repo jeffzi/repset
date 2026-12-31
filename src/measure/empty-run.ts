@@ -46,6 +46,8 @@ interface Timed {
   readonly fn: () => unknown;
 }
 
+type TakeSample = (timed: Timed, count: number) => number;
+
 /** Holds what the batched loop's last empty call returned, as the shared-state sampler does. */
 const consumed: { value: unknown } = { value: undefined };
 
@@ -92,7 +94,7 @@ function summed(timed: Timed, count: number): number {
  * Runs warmup samples until both {@link WARMUP_MIN_MS} ms on the clock and {@link WARMUP_MIN_SAMPLES}
  * samples have passed, calibrating the count unless one is fixed.
  *
- * @param span - Takes one sample, in the lifecycle's way.
+ * @param takeSample - Takes one sample, in the lifecycle's way.
  * @param timed - The clock and the empty body.
  * @param resolutionMs - The timer resolution, in milliseconds.
  * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
@@ -101,7 +103,7 @@ function summed(timed: Timed, count: number): number {
  *   the cap.
  */
 function emptyWarmup(
-  span: typeof batched,
+  takeSample: TakeSample,
   timed: Timed,
   resolutionMs: number,
   fixed: number | undefined,
@@ -110,7 +112,7 @@ function emptyWarmup(
   const progress = startWarmup(resolutionMs, fixed);
   const started = now();
   while (progress.samples < WARMUP_MIN_SAMPLES || now() - started < WARMUP_MIN_MS) {
-    recordWarmup(progress, span(timed, progress.count));
+    recordWarmup(progress, takeSample(timed, progress.count));
   }
   return progress.count;
 }
@@ -118,19 +120,19 @@ function emptyWarmup(
 /**
  * Fills `spans` with timed samples.
  *
- * @param span - Takes one sample, in the lifecycle's way.
+ * @param takeSample - Takes one sample, in the lifecycle's way.
  * @param timed - The clock and the empty body.
  * @param count - Calls per sample.
  * @param spans - Preallocated storage for the spans, in milliseconds.
  */
 function timeEmptySamples(
-  span: typeof batched,
+  takeSample: TakeSample,
   timed: Timed,
   count: number,
   spans: Float64Array,
 ): void {
   for (let stored = 0; stored < spans.length; stored++) {
-    spans[stored] = span(timed, count);
+    spans[stored] = takeSample(timed, count);
   }
 }
 
@@ -152,12 +154,12 @@ function timeEmptySamples(
  */
 export function* sampleEmpty(options: EmptyOptions): SamplerSteps<EmptyResult> {
   const { kind, now, resolutionMs, collect, callsPerSample } = options;
-  const span = kind === "sharedState" ? batched : summed;
+  const takeSample = kind === "sharedState" ? batched : summed;
   const timed: Timed = { now, fn: empty };
-  const count = emptyWarmup(span, timed, resolutionMs, callsPerSample);
+  const count = emptyWarmup(takeSample, timed, resolutionMs, callsPerSample);
   const spans = new Float64Array(TIMED_SAMPLES);
   const collected = collect();
   if (typeof collected === "object") yield collected;
-  timeEmptySamples(span, timed, count, spans);
+  timeEmptySamples(takeSample, timed, count, spans);
   return { spans, callsPerSample: count };
 }

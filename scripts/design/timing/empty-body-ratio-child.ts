@@ -36,9 +36,7 @@ import {
   timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 import { finishSampling } from "../../../dist/measure/sampler.js";
-import { summarize } from "../../../dist/measure/statistics.js";
-
-const NS_PER_MS = 1_000_000;
+import { NS_PER_MS, summarize } from "../../../dist/measure/statistics.js";
 
 /** One run's per-call readings in nanoseconds, and the calls each sample ran. */
 export interface Side {

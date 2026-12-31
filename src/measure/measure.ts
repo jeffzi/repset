@@ -646,10 +646,10 @@ export function runCaseOnce<State>(benchmark: Case<State>): void {
  *   throws, and in phase `fn` when the body throws or its first call returns either, after teardown
  *   ran; a teardown error, thenable or `then` read error then is attached to the error as its
  *   `teardownError`.
- * @throws MeasureError in phase `calibration` when the sampler refuses a count or a fourth run, and in
- *   phase `child` when the forced GC throws or the runtime cannot allocate the sample store, after
- *   teardown ran; a teardown error, thenable or `then` read error then is attached to the error as its
- *   `teardownError`.
+ * @throws MeasureError in phase `calibration` when the sampler refuses a count or a fourth run, and
+ *   in phase `child` when the forced GC throws or answers with a failure, or the runtime cannot
+ *   allocate the sample store, after teardown ran; a teardown error, thenable or `then` read error
+ *   then is attached to the error as its `teardownError`.
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
@@ -714,10 +714,10 @@ function checkFirstCalls<State>(
  * @returns What the body's sampler returned.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
  *   call returns a thenable or a value whose `then` read throws, `calibration` when the sampler
- *   refuses a count, and `child` when the forced GC throws or the runtime cannot allocate the sample
- *   store, after the state built and not torn down, if any, is torn down, save one whose teardown
- *   threw or returned either; a teardown error, thenable or `then` read error during that cleanup is
- *   attached to the error as its `teardownError`.
+ *   refuses a count, and `child` when the forced GC throws or answers with a failure, or the
+ *   runtime cannot allocate the sample store, after the state built and not torn down, if any, is
+ *   torn down, save one whose teardown threw or returned either; a teardown error, thenable or
+ *   `then` read error during that cleanup is attached to the error as its `teardownError`.
  */
 function* measurePerCall<State>(
   benchmark: Case<State>,

@@ -308,19 +308,18 @@ def test_main_when_a_kept_file_is_unreadable_does_name_it(
 
 
 @pytest.mark.parametrize(
-    ("runtime", "version"),
+    "version",
     [
-        pytest.param("chromium", {}, id="chromium-missing"),
-        pytest.param("chromium", {"version": 143}, id="chromium-not-a-string"),
-        pytest.param("webkit", {}, id="webkit-missing"),
+        pytest.param({}, id="missing"),
+        pytest.param({"version": 143}, id="not-a-string"),
     ],
 )
 def test_main_when_a_browser_line_has_no_version_string_does_name_it(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], runtime: str, version: Line
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], version: Line
 ):
     directory = kept_dir("cell", {("node", "object-1"): [_ratio(2.0)]})
-    path = directory / f"{runtime}-nothing.jsonl"
-    line = {"round": 1, "runtime": runtime, "body": "nothing", **_ratio(2.0), **version}
+    path = directory / "chromium-nothing.jsonl"
+    line = {"round": 1, "runtime": "chromium", "body": "nothing", **_ratio(2.0), **version}
     path.write_text(json.dumps(line) + "\n", encoding="utf8")
 
     empty_body_ratio.main([str(directory), "--table", "cells"])
@@ -521,12 +520,11 @@ def test_main_when_placement_table_reads_webkit_beside_node_does_place_webkits_s
     assert find_row(out, "shared-state webkit", "outcome") == ["threshold 1.73"]
 
 
-@pytest.mark.parametrize("browser", ["chromium", "webkit"])
 def test_main_when_placement_table_reads_only_a_browsers_cells_does_place_the_per_call_kind_from_them(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], browser: str
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     cells = _cells({"per-call-nothing": _spread(1.0, 2.0)})
-    directory = kept_dir("decision", _on_browser(browser, cells))
+    directory = kept_dir("decision", _on_browser("chromium", cells))
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 

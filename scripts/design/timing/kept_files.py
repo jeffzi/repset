@@ -14,12 +14,14 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
 
-KEPT_FILE = re.compile(r"^(node|bun|chromium|webkit)-(.+)\.jsonl$")
+# Each browser, whose lines name the exact version they ran on, and how its name reads in a message.
+BROWSER_NAMES = {"chromium": "Chromium", "webkit": "WebKit"}
+# Every runtime the probe's kept files are read for, in the order their thresholds are placed.
+RUNTIMES = ("node", "bun", *BROWSER_NAMES)
+KEPT_FILE = re.compile(rf"^({'|'.join(RUNTIMES)})-(.+)\.jsonl$")
 ROUND_FILE = re.compile(r"^round-(\d+)\.json$")
 SIDE_FIELDS = ("min", "p25", "median", "p75", "mean", "sd")
 LINE_FIELDS = ("round", "runtime", "body", "measured", "empty", "clockStepNs", "error")
-# Each browser, whose lines name the exact version they ran on, and how its name reads in a message.
-BROWSER_NAMES = {"chromium": "Chromium", "webkit": "WebKit"}
 
 
 @dataclass(frozen=True, slots=True)

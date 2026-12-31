@@ -53,7 +53,7 @@ import {
   timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 import { finishSampling, type SamplerResult } from "../../../dist/measure/sampler.js";
-import { summarize } from "../../../dist/measure/statistics.js";
+import { NS_PER_MS, summarize } from "../../../dist/measure/statistics.js";
 
 /**
  * The sampling every run of a process shares: the clock, its resolution and the timing minimums, then
@@ -114,8 +114,6 @@ type Written =
 
 /** The clock reads up to the end of the shared-state warmup's first sample (see {@link GrowthWarmup}). */
 const FIRST_SAMPLE_READS = 3;
-
-const NS_PER_MS = 1e6;
 
 /** Repset's own variant of every measure whose variants are not growth factors. */
 const REPSET = "repset";

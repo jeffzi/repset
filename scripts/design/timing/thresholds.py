@@ -7,6 +7,7 @@ import statistics
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from kept_files import RUNTIMES
 from scipy import stats
 
 if TYPE_CHECKING:
@@ -107,7 +108,7 @@ SHARED_STATE_KINDS = tuple(
         twin="roots-4",
         runtime=runtime,
     )
-    for runtime in ("node", "bun", "chromium", "webkit")
+    for runtime in RUNTIMES
 )
 PER_CALL = Kind("per-call", "per-call-nothing", "per-call-sort", shared_state=False)
 KINDS = (*SHARED_STATE_KINDS, PER_CALL)

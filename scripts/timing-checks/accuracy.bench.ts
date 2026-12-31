@@ -33,6 +33,14 @@ interface BunJsc {
   readonly noInline: (fn: (...args: never[]) => unknown) => void;
 }
 
+/** The calls per sample and the sample count a page reading runs at. */
+interface SampleCounts {
+  readonly calls: number;
+  readonly samples: number;
+}
+
+type TimedBody = (state: State) => void;
+
 /** Whether `value` holds a `noInline` function, as Bun's `bun:jsc` module does. */
 function isBunJsc(value: object | undefined): value is BunJsc {
   return value !== undefined && "noInline" in value && typeof value.noInline === "function";
@@ -84,7 +92,7 @@ function collectGarbage(gc: NodeJS.GCFunction): void {
  * @returns The span, in milliseconds.
  * @throws Whatever the body throws, unwrapped.
  */
-function timeSample(body: (state: State) => void, state: State, calls: number): number {
+function timeSample(body: TimedBody, state: State, calls: number): number {
   const start = performance.now();
   for (let call = 0; call < calls; call++) body(state);
   return performance.now() - start;
@@ -99,7 +107,7 @@ function timeSample(body: (state: State) => void, state: State, calls: number): 
  * @param calls - The calls per batch.
  * @throws Whatever the body throws, unwrapped.
  */
-function warmInPage(body: (state: State) => void, state: State, calls: number): void {
+function warmInPage(body: TimedBody, state: State, calls: number): void {
   const warmEnd = performance.now() + WARMUP_MIN_MS;
   let warmed = 0;
   while (warmed < WARMUP_MIN_SAMPLES || performance.now() < warmEnd) {
@@ -118,11 +126,7 @@ function warmInPage(body: (state: State) => void, state: State, calls: number): 
  * @returns Each timed sample's span, in milliseconds.
  * @throws Whatever the body throws, unwrapped.
  */
-function timedInPage(
-  body: (state: State) => void,
-  state: State,
-  counts: { readonly calls: number; readonly samples: number },
-): Float64Array {
+function timedInPage(body: TimedBody, state: State, counts: SampleCounts): Float64Array {
   const spans = new Float64Array(counts.samples);
   for (let sample = 0; sample < counts.samples; sample++) {
     spans[sample] = timeSample(body, state, counts.calls);
@@ -141,9 +145,9 @@ function timedInPage(
  * @throws Whatever the collector or the body throws, unwrapped.
  */
 function pageSpans(
-  body: (state: State) => void,
+  body: TimedBody,
   state: State,
-  counts: { readonly calls: number; readonly samples: number },
+  counts: SampleCounts,
   gc: NodeJS.GCFunction,
 ): Float64Array {
   warmInPage(body, state, counts.calls);
@@ -164,9 +168,9 @@ function pageSpans(
  * @throws Whatever the collection rejects with or the body throws, unwrapped.
  */
 export async function awaitedPageSpans(
-  body: (state: State) => void,
+  body: TimedBody,
   state: State,
-  counts: { readonly calls: number; readonly samples: number },
+  counts: SampleCounts,
   collect: () => unknown,
 ): Promise<Float64Array> {
   warmInPage(body, state, counts.calls);
@@ -210,7 +214,7 @@ function printMedian(spans: Float64Array, calls: number, state: State): void {
  * @throws Whatever the collector or the body throws, unwrapped.
  */
 // fallow-ignore-next-line complexity -- Node and Bun keep both loops inline; a Chromium page times each sample through timeSample instead, since V8's Maglev OSR inlined the body into a single-call timed loop
-function timeBare(body: (state: State) => void, state: State): void {
+function timeBare(body: TimedBody, state: State): void {
   const calls = countFromEnv(BASELINE_CALLS_VAR);
   const samples = countFromEnv(BASELINE_SAMPLES_VAR);
   const gc = exposedGc();

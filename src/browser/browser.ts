@@ -43,7 +43,6 @@ import { type PageServer, startPageServer } from "./page-server.js";
 /** The page entry, one directory up, with its extension: `page.js` built, `page.ts` from source. */
 const PAGE_ENTRY = join(import.meta.dirname, "..", `page${extname(import.meta.filename)}`);
 
-/** What sets one browser apart from the other. */
 interface BrowserTraits {
   /** The build Playwright launches headless, as its install command names it. */
   readonly build: string;
@@ -102,9 +101,8 @@ interface BrowserBuild {
   readonly executable: string;
 }
 
-/** A browser that started. */
 interface Launched {
-  readonly browser: Browser;
+  readonly instance: Browser;
   /** Its process id, or `undefined` when Node did not report the start. */
   readonly pid: number | undefined;
 }
@@ -150,7 +148,7 @@ export async function findBrowser(
   const ended = await bounded(launching, options);
   await closeAfter(ended, launching);
   if (ended.kind === "done") {
-    return { entry, runtime: browser, executable, version: ended.value.browser.version() };
+    return { entry, runtime: browser, executable, version: ended.value.instance.version() };
   }
   if (ended.kind === "stopped") return undefined;
   if (ended.kind === "timeout") {
@@ -238,8 +236,13 @@ export async function startPage<R extends ChildRequest>(
   const entry = options.entry ?? PAGE_ENTRY;
   const { browser } = build;
   const asked = Promise.withResolvers<undefined>();
-  const served = { file: request.file, cwd: process.cwd(), browser, entry };
-  const server = await startPageServer({ ...served, mayLoad: asked.promise });
+  const server = await startPageServer({
+    file: request.file,
+    cwd: process.cwd(),
+    browser,
+    entry,
+    mayLoad: asked.promise,
+  });
   const launching = launch(build, options.timeout);
   try {
     const answering = answered({ browser, launching, server, asked, entry, request, tail });
@@ -284,7 +287,7 @@ async function launch({ browser, executable }: BrowserBuild, timeout: number): P
   };
   subscribe("child_process", onStart);
   try {
-    const launched = await context.run(processes, async () =>
+    const instance = await context.run(processes, async () =>
       playwright[browser].launch({
         ...SIGNALS,
         args,
@@ -295,7 +298,7 @@ async function launch({ browser, executable }: BrowserBuild, timeout: number): P
     // Node publishes the event before the process has its arguments and its id. The last match is the
     // browser that runs: Playwright starts it again when the system's loader breaks the first one.
     const own = processes.findLast(({ spawnargs }) => spawnargs.some((arg) => PIPE_FLAG.test(arg)));
-    return { browser: launched, pid: own?.pid };
+    return { instance, pid: own?.pid };
   } finally {
     unsubscribe("child_process", onStart);
   }
@@ -352,9 +355,9 @@ async function closeLate(launching: Promise<Launched>): Promise<void> {
     await killLaunched(error);
     return;
   }
-  const { browser, pid } = launched;
-  if (!browser.isConnected()) return;
-  const closing = browser.close();
+  const { instance, pid } = launched;
+  if (!instance.isConnected()) return;
+  const closing = instance.close();
   const closed = await bounded(closing, { timeout: CLOSE_GRACE_MS });
   if (closed.kind === "timeout" && pid !== undefined) killBrowser(pid);
   // After a close or a kill, this settles once Playwright removed its temporary directories.
@@ -437,7 +440,7 @@ interface PageRun extends ServedPage {
  */
 async function answered(run: PageRun): Promise<unknown> {
   const { browser, launching, server, asked, entry, request, tail } = run;
-  const page = await (await launching).browser.newPage();
+  const page = await (await launching).instance.newPage();
   page.on("console", (message) => {
     tail.add(`${message.text()}\n`);
   });
@@ -445,8 +448,9 @@ async function answered(run: PageRun): Promise<unknown> {
     tail.add(`${sourceStack(error.stack ?? error.message, server)}\n`);
   });
   if (browser === "webkit") await exposeCollector(page);
-  const readsHeap = request.mode === "measure" && (request.memory || request.retained);
-  if (readsHeap && hasHeapReading(browser)) await exposeProfiler(page);
+  const readsHeap =
+    request.mode === "measure" && (request.memory || request.retained) && hasHeapReading(browser);
+  if (readsHeap) await exposeProfiler(page);
   // The answer's isolation headers make WebKit move the page to another process. In every load that
   // hung, that move came before the first process reported its request, and WebKit cancelled the load
   // without starting it again. So the answer waits for that report.

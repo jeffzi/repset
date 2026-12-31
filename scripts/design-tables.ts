@@ -263,6 +263,15 @@ function cellTables(
   ]);
 }
 
+/** The `rejected` table of `measure-empty-body-ratio.ts`, read from the `m2-light` cell of `set`. */
+function rejectedTables(set: string): DesignTable[] {
+  const cell = "m2-light";
+  return tablesOf(`${TIMING}/measure-empty-body-ratio.ts`, ["rejected"], `${set}-${cell}`, [
+    "--from",
+    { set, path: cell },
+  ]);
+}
+
 /**
  * The tables the design records and the sets' READMEs embed, the same tables of the other sets but the
  * pilots, and the tables of the sets still to be measured, which no document embeds yet.
@@ -283,12 +292,7 @@ const TABLES: readonly DesignTable[] = [
   ...keptTables(`${TIMING}/top-level-await.ts`, ["processes", "estimates"], "top-level-await"),
   ...keptTables(`${CONTESTS}/judge-cost.ts`, ["timings"], "judge-cost-m2"),
   ...BENCH_SETS.flatMap((set) => benchTables(set)),
-  ...tablesOf(
-    `${TIMING}/measure-empty-body-ratio.ts`,
-    ["rejected"],
-    "empty-body-ratio-decision-m2-light",
-    ["--from", { set: "empty-body-ratio-decision", path: "m2-light" }],
-  ),
+  ...rejectedTables("empty-body-ratio-decision"),
   ...cellTables(["cells", "placement"], "empty-body-ratio-decision"),
   ...cellTables(
     ["cells", "placement", "confirmation"],
@@ -309,19 +313,9 @@ const TABLES: readonly DesignTable[] = [
     CHROMIUM_EMPTY_BODY_CELLS,
     ["--decision", ...cellsOf("empty-body-ratio-chromium", CHROMIUM_EMPTY_BODY_CELLS)],
   ),
-  ...tablesOf(
-    `${TIMING}/measure-empty-body-ratio.ts`,
-    ["rejected"],
-    "empty-body-ratio-webkit-m2-light",
-    ["--from", { set: "empty-body-ratio-webkit", path: "m2-light" }],
-  ),
+  ...rejectedTables("empty-body-ratio-webkit"),
   ...cellTables(["cells", "placement"], "empty-body-ratio-webkit"),
-  ...tablesOf(
-    `${TIMING}/measure-empty-body-ratio.ts`,
-    ["rejected"],
-    "empty-body-ratio-webkit-confirmation-m2-light",
-    ["--from", { set: "empty-body-ratio-webkit-confirmation", path: "m2-light" }],
-  ),
+  ...rejectedTables("empty-body-ratio-webkit-confirmation"),
   ...cellTables(
     ["cells", "placement", "confirmation"],
     "empty-body-ratio-webkit-confirmation",

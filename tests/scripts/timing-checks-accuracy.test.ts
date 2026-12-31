@@ -173,8 +173,8 @@ describe.each(["chromium", "webkit"] as const)(
 );
 
 describe("readPageBaseline's request", () => {
-  // A case's body cannot wait for WebKit's collection, so its reading must come from outside one.
-  it("never asks a WebKit page for the body's own baseline case", async () => {
+  /** Reads the baseline of `inlined` on a fake page, and returns the cases the page was asked for. */
+  async function casesAskedOf(runtime: "chromium" | "webkit"): Promise<string[]> {
     const asked: string[] = [];
     const start: StartOnce = async (_runtime, request) => {
       asked.push(request.id);
@@ -184,9 +184,21 @@ describe("readPageBaseline's request", () => {
         output: `${JSON.stringify({ median: 1234.5 })}\n`,
       };
     };
-    const scenario: Scenario = { runtime: "webkit", countMode: "calibrated", body: "inlined" };
+    const scenario: Scenario = { runtime, countMode: "calibrated", body: "inlined" };
+    await readPageBaseline(found(runtime), scenario, { callsPerSample: 1, sampleCount: 1 }, start);
+    return asked;
+  }
 
-    await readPageBaseline(found("webkit"), scenario, { callsPerSample: 1, sampleCount: 1 }, start);
+  // repset times a body inside a case, so the baseline it is compared with must run inside one too.
+  it("asks a Chromium page for the body's own baseline case", async () => {
+    const asked = await casesAskedOf("chromium");
+
+    expect(asked).toStrictEqual([baselineName("inlined")]);
+  });
+
+  // A case's body cannot wait for WebKit's collection, so its reading must come from outside one.
+  it("never asks a WebKit page for the body's own baseline case", async () => {
+    const asked = await casesAskedOf("webkit");
 
     expect(asked).toHaveLength(1);
     expect(asked).not.toContain(baselineName("inlined"));

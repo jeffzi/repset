@@ -106,7 +106,7 @@ steps by 41.67 ns, 22 314 of 22 319 lightly loaded Node and Bun processes read 4
 busy workers, 88 % of Node's processes did and 95 % of Bun's, and the largest reading was 375 ns.
 
 In a browser, the probe reads the page's clock. In a cross-origin isolated page, that clock steps by
-5 µs in Chromium and 20 µs in WebKit: all 44 640 Chromium processes and all 11 159 WebKit ones read
+5 µs in Chromium and 20 µs in WebKit: all 44 640 Chromium processes and all 22 316 WebKit ones read
 exactly that, on both machines. repset's page server sends the headers that isolate the page, and a
 case on a page that is not isolated fails in phase `child` rather than be timed on a coarser clock.
 Calibration needs no change. At 200 steps, a sample spans 1 ms in Chromium, where an 80 µs body
@@ -969,10 +969,11 @@ keeps 1.42, on medians, as on Node. In no cell does Chromium's removed side pass
 Chromium's set alone would keep 1.42 for per-call cases too: its removed side reaches 1.118, and
 `per-call-sort` never reads under 20.769. The per-call threshold covers every runtime, and 1.51
 separates Chromium's per-call bodies as well. A second run of the six cells,
-`empty-body-ratio-chromium-confirmation`, confirms both thresholds: none of its 18 shared-state and
-12 per-call counts contradicts them. Both Chromium sets predate the 500 ms floor of a per-call
-warmup, so their per-call figures describe the code before it. Chromium gets no loop warmup, so its
-shared-state figures are unaffected.
+`empty-body-ratio-chromium-confirmation`, confirms 1.42 for both kinds: none of its 18 shared-state
+and 12 per-call counts contradicts it. 1.51 separates that set's per-call bodies too: the removed
+side reaches 1.210, and `per-call-sort` never reads under 20.620. Both Chromium sets predate the 500
+ms floor of a per-call warmup, so their per-call figures describe the code before it. Chromium gets
+no loop warmup, so its shared-state figures are unaffected.
 
 The ratio of means would separate in Chromium too. No removed shared-state process reads a ratio of
 means above 1.075, and the lowest real body, `counter`, never reads under 2.242. The rule takes

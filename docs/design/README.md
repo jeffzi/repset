@@ -96,14 +96,15 @@ machine and load, and each set's header gives every run's one-minute load. `task
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
 embeds the tables it quotes, or names the record that does. A figure no table shows comes from the
 measurements the next paragraph describes. The report sets ran on Node 26.13.1 and Bun 1.4.4, on the
-M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Eight sets ran on Node 26.15.0 and Bun
+M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Ten sets ran on Node 26.15.0 and Bun
 1.4.5, on the M2 Max. Six of them measure the loop warmup and the per-call warmup's floor, or were
-measured again because of them. The other two, behind memory records 4 and 5, were measured again
-because the memory pass changed. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
-160.0.8195.19, and the two WebKit empty-body sets on WebKit 27.2. All four were driven from Node
-26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2 Max, a lightly
-loaded run waited for a one-minute load under 2.0 before it started; other runs ran beside 8 or 16
-busy workers.
+measured again because of them. The other four, behind memory records 4, 5, 14 and 16, were measured
+again because the memory pass changed. The two Chromium empty-body sets ran on Chromium
+143.0.7499.192 and 160.0.8195.19, and the two WebKit empty-body sets on WebKit 27.2. All four were
+driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. On the M2
+Max, a lightly loaded run waited for a one-minute load under 2.0 before it started. The other runs
+there ran beside 8 or 16 busy workers, except the two sets behind memory records 14 and 16, which
+ran with neither.
 
 The other figures come from measurements kept in no report set. Each ran one process at a time.
 Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each

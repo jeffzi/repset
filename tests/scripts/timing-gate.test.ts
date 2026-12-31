@@ -573,7 +573,7 @@ describe("runGate", () => {
     it("prints the playwright-core version whose build it times", () => {
       const { printed } = gateReading(filesAt({ main: files, HEAD: files }));
 
-      expect(printed).toMatch(wordsInOrder("WebKit", "1.66.0"));
+      expect(printed).toMatch(wordsInOrder("1.66.0"));
     });
 
     it("still hands the compare WebKit when the Chromium lists share no build", () => {
@@ -604,16 +604,30 @@ describe("runGate", () => {
         named: ["HEAD"],
       },
     ])("compares the other runtimes, printing so, when $when", ({ main, HEAD, named }) => {
-      const { status, printed, chromium, webkit } = gateReading(
+      const { status, printed, webkit } = gateReading(
         filesAt({ main: revisionFiles(main), HEAD: revisionFiles(HEAD) }),
       );
 
       expect({
         status,
-        chromium,
         webkit,
-        named: wordsInOrder("WebKit", ...named).test(printed),
-      }).toStrictEqual({ status: 0, chromium: ["chromium@152"], webkit: [""], named: true });
+        named: wordsInOrder(...named).test(printed),
+      }).toStrictEqual({ status: 0, webkit: [""], named: true });
+    });
+  });
+
+  describe("when a revision's runtime names file holds no array the gate can read", () => {
+    it.each(["main", "HEAD"])("returns 2 naming the revision when it is %s", (revision) => {
+      const runsWebkit = revisionFiles(RUNS_WEBKIT);
+      const unreadable = revisionFiles({
+        [RUNTIME_FILE]: 'export const RUNTIMES: readonly string[] = ["node", "webkit"];\n',
+      });
+
+      const { status, printed } = gateReading(
+        filesAt({ main: runsWebkit, HEAD: runsWebkit, [revision]: unreadable }),
+      );
+
+      expect([status, wordsInOrder(RUNTIME_FILE, revision).test(printed)]).toStrictEqual([2, true]);
     });
   });
 

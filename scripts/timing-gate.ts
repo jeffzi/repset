@@ -35,8 +35,9 @@
  * The gate exits 0 when no regression is confirmed, 1 when one is, and 2 when it gives no verdict:
  * gymrat failed, an earlier run's file could not be removed, a document could not be saved, a
  * revision's Chromium list or playwright-core version could not be read, as when the revision is
- * unknown or has no such file, or the arguments were wrong. Run through Task, pass `-x`
- * (`task -x timing-gate`) so Task passes the status through instead of its own 201.
+ * unknown or has no such file, a revision's `src/measure/runtime.ts` holds no `RUNTIMES` array, or
+ * the arguments were wrong. Run through Task, pass `-x` (`task -x timing-gate`) so Task passes the
+ * status through instead of its own 201.
  *
  * When `TIMING_GATE_OUTPUT_DIR` names a directory, the gate writes each compare's JSON document
  * there as `first-compare.json` and `second-compare.json`, then its verdict, `pass` or
@@ -265,8 +266,9 @@ const RUNTIME_FILE = "src/measure/runtime.ts";
  * @param readRevisionFile - How to read a file at a revision.
  * @returns The reason, which names the revision and holds the error of a failed read, or `undefined`
  *   when the revision runs WebKit.
+ * @throws Error naming the revision when its runtime names file holds no `RUNTIMES` array.
  */
-function webkitMissing(revision: string, readRevisionFile: ReadRevisionFile): string | undefined {
+function whyNoWebkit(revision: string, readRevisionFile: ReadRevisionFile): string | undefined {
   const reason = `${revision} does not run it`;
   let source: string;
   try {
@@ -275,7 +277,10 @@ function webkitMissing(revision: string, readRevisionFile: ReadRevisionFile): st
     return `${reason}: ${thrownMessage(error)}`;
   }
   // The base's module cannot be imported from the head checkout, so read the names from its text.
-  const names = /\bRUNTIMES = \[([^\]]*)\]/u.exec(source)?.[1] ?? "";
+  const names = /\bRUNTIMES = \[([^\]]*)\]/u.exec(source)?.[1];
+  if (names === undefined) {
+    throw new Error(`${RUNTIME_FILE} at ${revision} holds no RUNTIMES array`);
+  }
   return names.includes('"webkit"') ? undefined : reason;
 }
 
@@ -289,17 +294,18 @@ function webkitMissing(revision: string, readRevisionFile: ReadRevisionFile): st
  * @returns The runtime entry `webkit`, or an empty string when a revision does not run WebKit or the
  *   two pin different playwright-core versions.
  * @throws Error naming the revision whose playwright-core version cannot be read.
+ * @throws Error naming the revision when its runtime names file holds no `RUNTIMES` array.
  * @throws The error `print` throws.
  */
 function gateWebkit(base: string, head: string, { readRevisionFile, print }: GateInput): string {
   const baseVersion = playwrightVersion(base, readRevisionFile);
   const headVersion = playwrightVersion(head, readRevisionFile);
-  let missing = webkitMissing(base, readRevisionFile) ?? webkitMissing(head, readRevisionFile);
-  if (missing === undefined && baseVersion !== headVersion) {
-    missing = `${base} pins playwright-core ${baseVersion}, ${head} pins ${headVersion}`;
+  let leftOutReason = whyNoWebkit(base, readRevisionFile) ?? whyNoWebkit(head, readRevisionFile);
+  if (leftOutReason === undefined && baseVersion !== headVersion) {
+    leftOutReason = `${base} pins playwright-core ${baseVersion}, ${head} pins ${headVersion}`;
   }
-  if (missing !== undefined) {
-    print(`WebKit is left out: ${missing}`);
+  if (leftOutReason !== undefined) {
+    print(`WebKit is left out: ${leftOutReason}`);
     return "";
   }
   print(`both sides time WebKit, the build playwright-core ${headVersion} pins`);
@@ -373,9 +379,9 @@ function confirmRegressions(
  *   remove an earlier run's files and where to save each compare's document and the verdict.
  * @returns 0 when no gating metric regressed in both compares, 1 when one did, and 2 when there is
  *   no verdict: an earlier run's file could not be removed, `args` does not hold exactly two
- *   revisions, a revision's Chromium list or playwright-core version could not be read, gymrat
- *   failed, or a document could not be saved. Before returning 2 it prints the usage, which compare
- *   failed and how it ended, or the error.
+ *   revisions, a revision's Chromium list or playwright-core version could not be read, a revision's
+ *   runtime names file holds no `RUNTIMES` array, gymrat failed, or a document could not be saved.
+ *   Before returning 2 it prints the usage, which compare failed and how it ended, or the error.
  * @throws The error `print` throws.
  */
 export function runGate(args: readonly string[], input: GateInput): 0 | 1 | 2 {

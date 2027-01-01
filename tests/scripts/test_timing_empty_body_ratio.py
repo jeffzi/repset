@@ -71,18 +71,17 @@ def _cells(changed: dict[str, list[Line]] | None = None) -> dict[tuple[str, str]
     return {("node", body): lines for body, lines in bodies.items()}
 
 
-def _on_browser(browser: str, cells: Cells) -> Cells:
-    """`cells` read on `browser` instead, each line naming the build it ran on."""
+def _on_chromium(cells: Cells) -> Cells:
+    """`cells` read on Chromium instead, each line naming the build it ran on."""
     return {
-        (browser, body): [{**line, "version": "143.0.7499.4"} for line in lines]
+        ("chromium", body): [{**line, "version": "143.0.7499.4"} for line in lines]
         for (_, body), lines in cells.items()
     }
 
 
-def _node_and_browser_cells(browser: str) -> Cells:
-    """Node's default cells beside cells of `browser` that place 1.73, against Node's 1.42."""
-    placed = _on_browser(
-        browser,
+def _node_and_chromium_cells() -> Cells:
+    """Node's default cells beside Chromium's, which place 1.73 against Node's 1.42."""
+    placed = _on_chromium(
         _cells(
             {
                 "nothing": _spread(1.0, 1.45),
@@ -438,48 +437,37 @@ _SEPARATED_BY_DIFFERENCE = [_reading(_side(1.6, 1.6, 0.01), _side(1.0, 1.0, 0.01
 
 
 @pytest.mark.parametrize(
-    ("kind", "changed", "outcome"),
+    ("changed", "outcome"),
     [
         pytest.param(
-            "shared-state node",
             {
                 "nothing": _spread(1.0, 1.45),
                 "roots-4-unused": _spread(1.0, 1.50),
                 "object-2": _spread(2.0, 2.5),
             },
             "threshold 1.73",
-            id="shared-threshold-at-geometric-mean",
+            id="threshold-at-geometric-mean",
         ),
         pytest.param(
-            "shared-state node",
             {"nothing": _spread(1.0, 1.70), "object-2": _SEPARATED_BY_DIFFERENCE},
             "separates by the difference only",
-            id="shared-difference-only",
+            id="difference-only",
         ),
         pytest.param(
-            "shared-state node",
             {"nothing": _spread(1.0, 1.41), "object-2": _spread(2.0, 2.5)},
             "keeps 1.42",
-            id="shared-lowest-value-at-todays",
+            id="lowest-value-at-todays",
         ),
         pytest.param(
-            "shared-state node",
             {"object-2": _spread(1.42, 2.0)},
             "keeps 1.42",
-            id="shared-highest-value-at-todays",
-        ),
-        pytest.param(
-            "per-call",
-            {"per-call-nothing": _spread(1.0, 2.0)},
-            "threshold 2.01",
-            id="per-call-threshold-above-n",
+            id="highest-value-at-todays",
         ),
     ],
 )
-def test_main_when_placement_table_is_named_does_print_each_kinds_outcome(
+def test_main_when_placement_table_is_named_does_print_the_shared_state_outcome(
     kept_dir: KeptDir,
     capsys: pytest.CaptureFixture[str],
-    kind: str,
     changed: dict[str, list[Line]],
     outcome: str,
 ):
@@ -487,7 +475,7 @@ def test_main_when_placement_table_is_named_does_print_each_kinds_outcome(
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
-    assert find_row(capsys.readouterr().out, kind, "outcome") == [outcome]
+    assert find_row(capsys.readouterr().out, "shared-state node", "outcome") == [outcome]
 
 
 def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_shared_state_cells_alone(
@@ -508,23 +496,11 @@ def test_main_when_placement_table_reads_two_runtimes_does_place_each_runtimes_s
     assert find_row(out, "shared-state bun", "outcome") == ["nothing separates"]
 
 
-def test_main_when_placement_table_reads_webkit_beside_node_does_place_webkits_shared_state_cells_alone(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
-):
-    directory = kept_dir("decision", _node_and_browser_cells("webkit"))
-
-    empty_body_ratio.main([str(directory), "--table", "placement"])
-
-    out = capsys.readouterr().out
-    assert find_row(out, "shared-state node", "outcome") == ["keeps 1.42"]
-    assert find_row(out, "shared-state webkit", "outcome") == ["threshold 1.73"]
-
-
 def test_main_when_placement_table_reads_only_a_browsers_cells_does_place_the_per_call_kind_from_them(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     cells = _cells({"per-call-nothing": _spread(1.0, 2.0)})
-    directory = kept_dir("decision", _on_browser("chromium", cells))
+    directory = kept_dir("decision", _on_chromium(cells))
 
     empty_body_ratio.main([str(directory), "--table", "placement"])
 
@@ -880,8 +856,8 @@ def test_main_when_confirmation_table_reads_chromium_cells_does_count_them_at_ch
 ):
     # The decision keeps 1.42 on Node and places 1.73 on Chromium: the 2 do-nothing processes at 1.50
     # count at Node's threshold only.
-    decision = kept_dir("decision", _node_and_browser_cells("chromium"))
-    other = kept_dir("other", _on_browser("chromium", _confirming([_ratio(1.0)] * 300)))
+    decision = kept_dir("decision", _node_and_chromium_cells())
+    other = kept_dir("other", _on_chromium(_confirming([_ratio(1.0)] * 300)))
 
     empty_body_ratio.main([str(other), "--table", "confirmation", "--decision", str(decision)])
 
@@ -909,7 +885,7 @@ def test_main_when_cells_table_is_named_does_print_only_the_cells_block(
     assert find_row(out, "per-call", "outcome") is None
 
 
-def test_main_when_no_table_is_named_does_print_the_cells_checks_and_placement_tables(
+def test_main_when_no_table_is_named_does_print_the_cells_checks_and_placement_tables_alone(
     kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
 ):
     directory = kept_dir("cell", _cells())
@@ -922,22 +898,20 @@ def test_main_when_no_table_is_named_does_print_the_cells_checks_and_placement_t
         find_rows(out, "cell", "node", "per-call-nothing") != [],
         find_row(out, "node", "per-call-nothing") is not None,
         find_row(out, "per-call", "outcome") is not None,
-    ] == [True, True, True]
+        find_rows(out, "decision") != [],
+    ] == [True, True, True, False]
 
 
-@pytest.mark.parametrize(
-    "decided", [pytest.param(False, id="no-decision"), pytest.param(True, id="decision")]
-)
-def test_main_when_no_table_is_named_does_print_the_confirmation_only_with_a_decision(
-    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str], decided: bool
+def test_main_when_a_decision_is_given_without_a_table_does_print_the_confirmation(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
     directory = kept_dir("cell", _cells())
-    decision = ["--decision", str(kept_dir("decision", _cells()))] if decided else []
+    decision = kept_dir("decision", _cells())
 
-    empty_body_ratio.main([str(directory), *decision])
+    empty_body_ratio.main([str(directory), "--decision", str(decision)])
 
     out = capsys.readouterr().out
-    assert (find_row(out, "shared-state node", "cell", "node", "nothing") is not None) == decided
+    assert find_row(out, "shared-state node", "cell", "node", "nothing") is not None
 
 
 def test_main_when_confirmation_is_named_without_a_decision_does_exit_2(kept_dir: KeptDir):

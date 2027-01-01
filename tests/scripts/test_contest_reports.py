@@ -17,34 +17,8 @@ if TYPE_CHECKING:
     from conftest import ContenderResult, ReportFile
 
 # ---------------------------------------------------------------------------
-# load
+# load and read_report
 # ---------------------------------------------------------------------------
-
-
-def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
-    contender_result: ContenderResult, report_file: ReportFile
-):
-    plain_case = contender_result("kiwi", None, [(None, None, 7.0)])
-    path = report_file(
-        [
-            contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
-            contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
-            plain_case,
-        ]
-    )
-
-    cells = reports.load([path])
-
-    assert cells == {
-        Cell("apple", "node", "a"): {
-            Repetition(0, 1): Process(10.0),
-            Repetition(0, 2): Process(12.0),
-        },
-        Cell("apple", "node", "b"): {
-            Repetition(0, 1): Process(11.0),
-            Repetition(0, 2): Process(13.0),
-        },
-    }
 
 
 def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_naming_the_path(
@@ -173,6 +147,7 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
             contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
             contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
             failed,
+            contender_result("kiwi", None, [(None, None, 7.0)]),
         ]
     )
 
@@ -345,7 +320,7 @@ def test_load_when_timer_resolution_is_zero_does_raise_naming_the_path(
 
 
 # ---------------------------------------------------------------------------
-# build_tables
+# run and build_tables
 # ---------------------------------------------------------------------------
 
 

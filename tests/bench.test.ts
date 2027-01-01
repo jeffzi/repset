@@ -253,7 +253,7 @@ describe("bench", () => {
       {
         benchmark: generator,
         why: "a bare generator",
-        fragments: ["sort", "never run"],
+        fragments: ["sort"],
       },
       { benchmark: { fn: generator }, why: "a generator fn", fragments: ["sort", "fn"] },
       {

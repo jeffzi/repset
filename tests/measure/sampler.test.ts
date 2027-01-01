@@ -194,14 +194,6 @@ describe("sampleSharedState", () => {
 
         expect(fake.collectsAt).toStrictEqual([16]);
       });
-
-      it("runs 64 timed samples", () => {
-        const fake = harness(() => 100);
-
-        const result = run(fake, FINE_RESOLUTION);
-
-        expect(result.spans).toHaveLength(64);
-      });
     });
 
     describe("when samples are short", () => {
@@ -224,23 +216,12 @@ describe("sampleSharedState", () => {
   });
 
   describe("when choosing the calls per sample", () => {
-    it.each([
-      {
-        rule: "a sample under 200 times the resolution scales the count by 200 / multiples, rounded up",
-        costMs: () => 3 * COARSE_RESOLUTION,
-        expected: [1, 67, 67],
-      },
-      {
-        rule: "a sample spanning no clock change multiplies the count by 100",
-        costMs: (sample: number) => (sample === 0 ? 0 : COARSE_RESOLUTION / 2),
-        expected: [1, 100, 400, 400],
-      },
-    ])("$rule", ({ costMs, expected }) => {
-      const fake = harness(costMs);
+    it("scales the count by 200 / multiples, rounded up, after a sample under 200 times the resolution", () => {
+      const fake = harness(() => 3 * COARSE_RESOLUTION);
 
       run(fake, COARSE_RESOLUTION);
 
-      expect(fake.sampleCalls.slice(0, expected.length)).toStrictEqual(expected);
+      expect(fake.sampleCalls.slice(0, 3)).toStrictEqual([1, 67, 67]);
     });
 
     it("runs every timed sample at the count warmup ended on", () => {

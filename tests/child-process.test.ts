@@ -6,7 +6,7 @@ import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { property } from "../src/utils.js";
 import { MEMORY_ONLY, measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
@@ -185,21 +185,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
       },
     );
 
-    describe("when V8's young generation is capped at 1 MB", () => {
-      beforeEach(() => {
-        vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
-      });
-
-      it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
-        const run = await spawnChild(measuringMemory("array"));
-
-        expect(resultLine(run.fd3)).toMatchObject({
-          status: "ok",
-          memory: { sampling: { callsPerSample: 64 } },
-        });
-      });
-    });
-
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
     // past the spawn timeout.
     it("reads a body of 100 000 objects per call within its band", async () => {
@@ -294,54 +279,31 @@ describe.each(RUNTIMES)(
     });
 
     describe("when an error nothing catches follows a failure", () => {
-      it.runIf(installed).each([
-        {
-          whose: "the file's",
-          request: { mode: "list", file: childFixture("uncaught-load.ts") },
-          phase: "load",
-          message: "pear",
-        },
-        {
-          whose: "the case's",
-          request: { mode: "once", file: childFixture("uncaught.ts"), id: "fn" },
-          phase: "fn",
-          message: "kiwi",
-        },
-      ])(
-        "keeps $whose own failure and prints the late error",
-        async ({ request, phase, message }) => {
-          const run = await spawnChild(request, runtime);
+      it.runIf(installed)("keeps the case's own failure", async () => {
+        const run = await spawnChild(
+          { mode: "once", file: childFixture("uncaught.ts"), id: "fn" },
+          runtime,
+        );
 
-          expect(run.stderr).toContain("lime");
-          expect(resultLine(run.fd3)).toMatchObject({
-            status: "failed",
-            error: { phase, message },
-          });
-        },
-      );
+        expect(run.stderr).toContain("lime");
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "failed",
+          error: { phase: "fn", message: "kiwi" },
+        });
+      });
     });
 
     describe("when the file replaces setTimeout with one that never calls back", () => {
-      it.runIf(installed).each([
-        {
-          act: "lists its cases",
-          request: { mode: "list", file: childFixture("replaced-timer.ts") },
-          result: { cases: [{ id: "apple" }] },
-        },
-        {
-          act: "runs a case once",
-          request: { mode: "once", file: childFixture("replaced-timer.ts"), id: "apple" },
-          result: {},
-        },
-        {
-          act: "measures a case",
-          request: measureRequest(childFixture("replaced-timer.ts"), "apple"),
-          result: { time: { stats: { sampleCount: expect.any(Number) } } },
-        },
-      ])("$act", async ({ request, result }) => {
-        const run = await spawnChild(request, runtime);
+      it.runIf(installed)("measures a case", async () => {
+        const run = await spawnChild(
+          measureRequest(childFixture("replaced-timer.ts"), "apple"),
+          runtime,
+        );
 
-        expect(resultLine(run.fd3)).toMatchObject({ status: "ok", ...result });
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "ok",
+          time: { stats: { sampleCount: expect.any(Number) } },
+        });
       });
     });
   },

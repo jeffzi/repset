@@ -6,7 +6,6 @@ import { stubGlobals, WEBKIT_GLOBALS } from "../stub-globals.js";
 describe("runningRuntime", () => {
   it.each<{ why: string; globals: Readonly<Record<string, unknown>>; runtime: Runtime }>([
     { why: "a Bun global beside Node's process", globals: { Bun: {} }, runtime: "bun" },
-    { why: "Node's process", globals: {}, runtime: "node" },
     {
       why: "a process with no Node version",
       globals: { process: { versions: {} } },

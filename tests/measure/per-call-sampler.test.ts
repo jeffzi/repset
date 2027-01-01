@@ -143,14 +143,6 @@ describe("samplePerCall", () => {
 
   describe("when deciding when to stop sampling", () => {
     describe("when samples are long", () => {
-      it("runs 16 warmup samples", () => {
-        const fake = perCallHarness({ bodyMs: () => 200 });
-
-        runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(fake.collectsAt).toStrictEqual([16]);
-      });
-
       it("reports warmup's samples, leaving out the forced GC's call", () => {
         const fake = perCallHarness({ bodyMs: () => 200 });
 

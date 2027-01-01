@@ -7,6 +7,7 @@ import { answerPage } from "../src/page.js";
 import { errorMatching, measureRequest } from "./fake-children.js";
 import { calls, useCallList } from "./fake-memory-probe.js";
 import { childFixture, pageFixture } from "./fixture-path.js";
+import { useFreshRegistry } from "./registry.js";
 
 /** Answers `request` as the page does, importing its file by its `file:` URL. */
 async function answered(request: ChildRequest): ReturnType<typeof answerPage> {
@@ -26,6 +27,8 @@ function stubEventTarget(): void {
 }
 
 useCallList();
+
+useFreshRegistry();
 
 describe("answerPage", () => {
   describe("when the page is not cross-origin isolated", () => {

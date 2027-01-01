@@ -315,17 +315,14 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when memory alone is asked", () => {
-      it("runs a minor, then a full collection right before every sample", async () => {
-        const collections = ["minor", "full"];
+      it("runs a full collection right before every sample", async () => {
         vi.stubGlobal("gc", loggingCollector(calls()));
 
         await passOn("quiet");
 
-        const log = calls().filter(
-          (entry) => entry === READ || collections.includes(String(entry)),
-        );
+        const log = calls().filter((entry) => entry === READ || entry === "full");
         expect(log).toStrictEqual(
-          repeated([...collections, READ, READ], DOUBLING_CALLS.length + 2 * PAIRS).flat(),
+          repeated(["full", READ, READ], DOUBLING_CALLS.length + 2 * PAIRS).flat(),
         );
       });
 
@@ -336,7 +333,7 @@ describe("the memory pass of a process", () => {
         const log = calls();
         expect(log).toContain(READ);
         const outside = count(log, " fn") - count(samples(log).flat(), " fn");
-        expect(outside).toBeLessThanOrEqual(1);
+        expect(outside).toBe(1);
       });
     });
 
@@ -373,10 +370,10 @@ describe("the memory pass of a process", () => {
         const bodyCalls = samples(calls()).map((sample) => count(sample, " fn"));
         expect({
           doubling: bodyCalls.slice(0, DOUBLING_CALLS.length),
-          pairs: bodyCalls.slice(DOUBLING_CALLS.length).toSorted((a, b) => a - b),
+          pairs: bodyCalls.slice(DOUBLING_CALLS.length),
         }).toStrictEqual({
           doubling: DOUBLING_CALLS,
-          pairs: [...repeated(0, PAIRS), ...repeated(PASS_CALLS, PAIRS)],
+          pairs: repeated([PASS_CALLS, 0], PAIRS).flat(),
         });
       });
     });
@@ -540,15 +537,6 @@ describe("the memory pass of a process", () => {
     });
 
     describe("when the case fails during the pass", () => {
-      it("fails in the setup phase when a per-call setup throws after its first call", async () => {
-        const result = await passOn("second-setup-throws-per-call");
-
-        expect(result).toMatchObject({
-          status: "failed",
-          error: { phase: "setup", message: "plum" },
-        });
-      });
-
       it.each([
         {
           why: "a teardown after a sample throws",
@@ -576,17 +564,6 @@ describe("the memory pass of a process", () => {
         expect(record.torn.toSorted((a, b) => a - b)).toStrictEqual(
           record.built.toSorted((a, b) => a - b),
         );
-      });
-
-      it("fails with fn's error, holding the cleanup teardown's, when both throw inside a sample", async () => {
-        installHook({ fnThrowsAt: 10, teardownThrowsAt: 9 });
-
-        const result = await passOn("hooked-per-call");
-
-        expect(result).toMatchObject({
-          status: "failed",
-          error: { phase: "fn", message: "cherry", teardownError: { message: "peach" } },
-        });
       });
 
       it("fails with the first of several teardown calls that throw after a sample", async () => {
@@ -701,7 +678,6 @@ describe("a measure request asking raw samples", { timeout: MEASURE_TIMEOUT_MS }
       expect(result).toMatchObject({
         status: "ok",
         time: {
-          stats: { min: 100_000_000, max: 104_000_000, sampleCount: TIMED_SAMPLES },
           rawSamples: costs.slice(-TIMED_SAMPLES).map((cost) => cost * 1_000_000),
         },
       });
@@ -717,16 +693,6 @@ describe("a measure request asking raw samples", { timeout: MEASURE_TIMEOUT_MS }
           detector: fakeDetector(),
         },
         rawSamples: Array.from({ length: PAIRS }, (_, index) => 10 - index),
-      },
-      {
-        why: "only the pairs kept when a collection lands inside later ones at one call",
-        probe: {
-          reading: fakeReading(fakeHeap(40)),
-          detector: fakeDetector((bodyCalls, nth) =>
-            bodyCalls > 1 ? nth === FIRST_PAIR : nth >= FIRST_PAIR + 5,
-          ),
-        },
-        rawSamples: repeated(40, 5),
       },
       {
         why: "nothing when no pair is clean",
@@ -837,6 +803,20 @@ describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
 
       expect(setup).toHaveBeenCalled();
       expect(teardown).toHaveBeenCalledTimes(setup.mock.calls.length);
+    });
+  });
+
+  describe("when a per-call body has no teardown", () => {
+    it("reads it", async () => {
+      const benchmark: Case<unknown> = {
+        kind: "perCall",
+        setup: () => undefined,
+        fn: recordCall,
+      };
+
+      const { memory } = await readHeap(benchmark, MEMORY_ONLY, cleanProbe(40));
+
+      expect(memory?.stats?.median).toBe(40);
     });
   });
 

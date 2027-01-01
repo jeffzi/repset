@@ -26,20 +26,11 @@ describe("the describe function", () => {
     { value: [1], text: "an array" },
     { value: { apple: 1 }, text: "an object" },
     { value: 5n, text: "5n" },
+    { value: () => 1, text: "a function" },
   ])("names the value as $text", ({ value, text }) => {
     const described = describeValue(value);
 
     expect(described).toBe(text);
-  });
-
-  describe("when given a function", () => {
-    it("does not print its source", () => {
-      const value = (): number => 1;
-
-      const described = describeValue(value);
-
-      expect(described).not.toContain(String(value));
-    });
   });
 });
 

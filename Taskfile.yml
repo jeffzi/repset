@@ -399,4 +399,6 @@ tasks:
       - node_modules/.package-lock.json
     method: timestamp
     cmds:
+      # A failed install can leave npm's marker behind, and Task would take it for a finished one.
+      - '{{.MISE}} node -e "fs.rmSync(''node_modules/.package-lock.json'', { force: true })"'
       - "{{.MISE}} npm ci"

@@ -126,11 +126,7 @@ async function measureCase(request: MeasureRequest, host: Host): Promise<Measure
     const timed = request.time ? await measure(selected, request) : null;
     const readsHeap = (request.memory || request.retained) && hasHeapReading(runningRuntime());
     const blocks = readsHeap
-      ? await host.readHeap(selected, {
-          memory: request.memory,
-          retained: request.retained,
-          rawSamples: request.rawSamples,
-        })
+      ? await host.readHeap(selected, request)
       : { memory: null, retained: null };
     return { status: "ok", time: timed === null ? null : timeBlock(timed), ...blocks };
   });

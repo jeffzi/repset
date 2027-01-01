@@ -96,7 +96,7 @@ own.
 ### 3. The clock step is probed once, when timing starts
 
 Each measuring process probes the clock step once, when timing starts: after the benchmark file's
-import and before warmup (`src/measure/measure.ts:356`). It reads the clock through a discarded pass
+import and before warmup (`src/measure/measure.ts:367`). It reads the clock through a discarded pass
 of 2000 changes, then takes the smallest change across a second pass. The rules on a sample's length
 are multiples of that clock step.
 
@@ -2744,8 +2744,8 @@ how `page.evaluate` returns a value.
 repset starts every child process with `--expose-gc`, and Chromium with the same flag for its V8.
 WebKit has no such flag, so there the parent process exposes the collector to the page, as
 [record 9](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive) says. A child
-that measures fails when it finds no collector (`exposedGc`, `src/measure/measure.ts:547`). A child
-that runs a case once, without timing it, needs none (`runOnce`, `src/answer.ts:158`).
+that measures fails when it finds no collector (`exposedGc`, `src/measure/measure.ts:558`). A child
+that runs a case once, without timing it, needs none (`runOnce`, `src/answer.ts:154`).
 
 **Why.**
 [The collection before timing](#9-a-forced-collection-before-every-timing-attempt-with-one-state-alive)

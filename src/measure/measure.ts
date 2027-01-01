@@ -256,12 +256,23 @@ export function performanceNow(): number {
  */
 export async function readiedCollector<State>(benchmark: Case<State>): Promise<Collector> {
   const gc = exposedGc();
+  await inChild(async () => keepFromInlining(benchmark.fn, empty));
+  return gc;
+}
+
+/**
+ * Runs one step of repset's own, reporting its failure as the child's.
+ *
+ * @param step - The step to await.
+ * @returns What `step` resolves to.
+ * @throws MeasureError in phase `child` when `step` rejects or throws, with its value as cause.
+ */
+export async function inChild<T>(step: () => Promise<T>): Promise<T> {
   try {
-    await keepFromInlining(benchmark.fn, empty);
+    return await step();
   } catch (error) {
     throw new MeasureError("child", error);
   }
-  return gc;
 }
 
 /**
@@ -777,46 +788,32 @@ type Callback = "setup" | "fn" | "teardown";
  * Fails a callback whose call returned a thenable: the samplers time calls, not settled promises,
  * and a setup or teardown that settles later would run on the clock.
  *
- * @param returned - What the callback's call returned.
- * @param callback - The callback that returned it, which is also the phase it fails in.
- * @throws MeasureError in phase `callback` when `returned` has a callable `then`, or when reading
- *   its `then` throws, with the read's error as cause.
- */
-export function requireSynchronous(returned: unknown, callback: Callback): void {
-  const failure = thenableFailure(returned, callback);
-  if (failure !== null) throw failure;
-}
-
-/**
- * Checks a callback's return value for a thenable.
- *
  * Before failing, it settles the thenable into a promise whose rejection is handled, so that a
  * rejected thenable raises no unhandled rejection, which on Node ends the measuring process before
  * it reports the failure.
  *
  * @param returned - What the callback's call returned.
  * @param callback - The callback that returned it, which is also the phase it fails in.
- * @returns A `MeasureError` in phase `callback` when `returned` has a callable `then`, or with the
- *   read's error as cause when reading its `then` throws (a getter or a proxy trap); `null`
- *   otherwise. It never throws, so a cleanup that calls it keeps the error already in flight.
+ * @throws MeasureError in phase `callback` when `returned` has a callable `then`, or when reading
+ *   its `then` throws, with the read's error as cause.
  */
-function thenableFailure(returned: unknown, callback: Callback): MeasureError | null {
+export function requireSynchronous(returned: unknown, callback: Callback): void {
   if ((typeof returned !== "object" && typeof returned !== "function") || returned === null) {
-    return null;
+    return;
   }
   let then: unknown;
   try {
     then = Reflect.get(returned, "then");
   } catch (error) {
-    return new MeasureError(callback, error);
+    throw new MeasureError(callback, error);
   }
-  if (typeof then !== "function") return null;
+  if (typeof then !== "function") return;
   // A promise's resolve function never throws: a `then` getter or call that throws rejects the
   // new promise instead, so the thenable failure below is the one that surfaces.
   new Promise((resolve) => {
     resolve(returned);
   }).catch(() => undefined);
-  return new MeasureError(
+  throw new MeasureError(
     callback,
     new Error(`benchmark ${callback} must be synchronous: it returned a thenable`),
   );
@@ -838,13 +835,12 @@ export function tearDownCatching<State>(
   teardown: (state: State) => unknown,
   state: State,
 ): MeasureError | null {
-  let returned: unknown;
   try {
-    returned = teardown(state);
+    requireSynchronous(teardown(state), "teardown");
+    return null;
   } catch (error) {
-    return new MeasureError("teardown", error);
+    return failedIn("teardown", error);
   }
-  return thenableFailure(returned, "teardown");
 }
 
 // ---------------------------------------------------------------------------

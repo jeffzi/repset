@@ -663,6 +663,17 @@ describe("measure", () => {
       });
     });
 
+    it("rejects with the body's value when the body throws and the cleanup's teardown returns a thenable", async () => {
+      const fake = bench("sharedState", { fails: { fn: 5 }, thenableAt: { teardown: 0 } });
+
+      const error = await failure(run(fake));
+
+      expect({
+        cause: error.cause === fake.fnError,
+        cleanup: error.teardownError?.phase,
+      }).toStrictEqual({ cause: true, cleanup: "teardown" });
+    });
+
     it("keeps the cleanup's teardown failure on a per-call run whose body fails with a MeasureError", async () => {
       const fake = bench("perCall", { returns: () => PENDING_THENABLE, fails: { teardown: 0 } });
 

@@ -19,7 +19,7 @@ import {
   type Collector,
   collectGarbage,
   exposedGc,
-  MeasureError,
+  inChild,
 } from "./measure/measure.js";
 import {
   type CollectionDetector,
@@ -240,12 +240,12 @@ export async function readHeap<State>(
   probe: MemoryProbe = {},
 ): Promise<HeapBlocks> {
   const gc = exposedGc();
-  const detector = await builtInChild(probe.detector ?? gcProfilerDetector);
-  const reading = await builtInChild(probe.reading ?? sampledHeapReading);
+  const detector = await inChild(probe.detector ?? gcProfilerDetector);
+  const reading = await inChild(probe.reading ?? sampledHeapReading);
   let retainedReading: SampleReading | null = null;
   try {
     if (asked.retained) {
-      retainedReading = await builtInChild(
+      retainedReading = await inChild(
         probe.retainedReading ?? (async () => sampledHeapReading(RETAINED_SAMPLING)),
       );
     }
@@ -308,21 +308,6 @@ function answered<T>(
     return steps.throw(error);
   }
   return steps.next({ bytes: valueAt(window.lastBytes, 0), flagged });
-}
-
-/**
- * Builds what the pass reads with.
- *
- * @param build - The builder.
- * @returns What it built.
- * @throws MeasureError in phase `child` when the builder throws or rejects.
- */
-async function builtInChild<T>(build: () => Promise<T>): Promise<T> {
-  try {
-    return await build();
-  } catch (error) {
-    throw new MeasureError("child", error);
-  }
 }
 
 /**

@@ -612,6 +612,7 @@ describe("the memory pass of a process", () => {
         retained: {
           stats: { min: 40, median: 40, max: 40, sampleCount: PAIRS },
           sampling: { callsPerSample: PASS_CALLS / 2 },
+          rawSamples: null,
         },
       });
     });

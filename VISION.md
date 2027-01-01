@@ -49,10 +49,9 @@ requests it rules out.
    `suite.add()`; an option that restates another, as `warmupIterations` beside `iterations`.
 
 3. **Each step adds one idea.** A bare function is a complete benchmark. Each further need adds one
-   field to the same object: `setup` builds data off the clock, `setupPerCall` rebuilds it before
-   every call, and `params` runs the benchmark over several inputs. Rules out: anything a beginner
-   must learn before timing one function, such as a class, a required config file or a hook such as
-   `beforeAll`.
+   field to the same object: `setup` builds data off the clock, and `setupPerCall` rebuilds it
+   before every call. Rules out: anything a beginner must learn before timing one function, such as
+   a class, a required config file or a hook such as `beforeAll`.
 
 4. **Measured defaults over options.** Every default comes from a measurement. An option exists only
    when a measurement shows the default wrong for a real benchmark. An option that never changes a
@@ -109,9 +108,9 @@ on Node and Bun.
 
 For a quick look, Deno.bench, mitata or `node:bench` answer faster, because they time every function
 in one process. repset trades that speed for accuracy. Two processes running identical code can read
-up to 25 % apart on one machine, so repset runs each contender in several fresh processes before it
-calls one faster. repset is the wrong choice for async code and for whole programs, where hyperfine
-fits.
+several percent apart on one machine, so repset runs each contender in several fresh processes
+before it calls one faster. repset is the wrong choice for async code and for whole programs, where
+hyperfine fits.
 
 Principles 2 to 5 keep the API small. [Luamark][luamark], a Lua benchmark library, covers its ground
 with four measuring functions and two options. tinybench needs six hooks on two levels, ten event

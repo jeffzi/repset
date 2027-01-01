@@ -976,7 +976,7 @@ ms floor of a per-call warmup, so their per-call figures describe the code befor
 no loop warmup, so its shared-state figures are unaffected.
 
 The ratio of means would separate in Chromium too. No removed shared-state process reads a ratio of
-means above 1.075, and the lowest real body, `counter`, never reads under 2.242. The rule takes
+means above 1.079, and the lowest real body, `counter`, never reads under 2.242. The rule takes
 medians because the procedure places on them, and because a sample the system paused moves a mean
 far more than a median. Load moves Chromium's ratios far less than Node's: under 16 busy workers on
 Chromium 143, the do-nothing body's median ratio reads 0.998 against 0.999 lightly loaded, and

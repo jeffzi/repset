@@ -28,9 +28,12 @@ this file. It is gitignored for personal, machine-specific preferences and never
   `repset.config.ts` example has no snippet file: edit it in the README. The types step builds
   `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes through ruff,
   pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a coverage report
-  older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test` first.
-  `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never fail the
-  run: verify each before reporting it.
+  older than a `.ts` source under `src/` or `scripts/`, any file under `tests/`, or
+  `vitest.config.ts`: run `task test` first. Adding, deleting or renaming an entry of a directory
+  under `src/`, `tests/` or `scripts/` makes the report stale too. Editing a `.d.ts` file under
+  `src/` or `scripts/` does not, nor does any change inside a `__pycache__` directory,
+  `scripts/design/tables/` or `scripts/design/reports/`. `ONLY=<names>` runs some steps; files after
+  `--` narrow them. Security candidates never fail the run: verify each before reporting it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
 - `task design-tables` — build, then write each table the design records embed to
@@ -231,10 +234,9 @@ and never install it yourself; once it is there, run `mise exec -- task install`
 
 - Never run `git commit --no-verify`, `git commit -n`, or anything else that skips the lefthook
   hooks — the hooks are the gate, not an obstacle.
-- Fix a failing check at its source. Never weaken a test to make it pass; never widen a lint ignore
-  to silence a real finding. A test whose assertion is right but whose input is wrong (a sample
-  value that collides with a fixture, a typo, a bad import) is a test bug: fix the input and say so
-  in one line.
+- Fix a failing check at its source. Never weaken a test to make it pass. A test whose assertion is
+  right but whose input is wrong (a sample value that collides with a fixture, a typo, a bad import)
+  is a test bug: fix the input and say so in one line.
 
 ## Linter and type-checker configuration
 

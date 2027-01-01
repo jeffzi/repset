@@ -24,6 +24,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Keep a result whole on Bun when a signal interrupts its write, instead of failing the case.
 - Give equal and opposite gaps the same rank when judging a contest, which moves some p values and
   can leave a contest near the limit without a winner.
+- Count the bytes allocated deep in a recursion in Chromium, where an allocation 128 or more calls
+  deep read 0 bytes.
 
 ## [0.6.0] - 2026-12-27
 

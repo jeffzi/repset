@@ -389,6 +389,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it.each([
       { id: "object", bytes: 20 },
       { id: "object-per-call", bytes: 20 },
+      { id: "object-500-deep", bytes: 20 },
     ])("reads $id within $bytes bytes per call's band", async ({ id, bytes }) => {
       const outcome = await inPage(heapOf("memory.ts", id, MEMORY_ONLY));
 

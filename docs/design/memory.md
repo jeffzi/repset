@@ -82,11 +82,13 @@ repset reads memory on Node and in Chromium. In Chromium, the parent drives the 
 profiler from outside the page, over a DevTools session, with `HeapProfiler.startSampling` and
 `stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so
 every call of a sample falls inside the profile. repset counts only the bytes allocated under the
-sample loop's function, so the awaits around a sample and the page's own messaging add nothing. A
-Bun child and a WebKit page return `memory: null` and `retained: null`. When a run measures `memory`
-or `retained` without `time`, either would have nothing to read, so repset starts none to measure.
-The run measures on Node and in Chromium alone, and its report holds no result for the other two.
-When no runtime of such a run can read memory, the run exits with an error.
+sample loop's function, so the awaits around a sample and the page's own messaging add nothing. V8
+keeps the innermost 128 frames of an allocation's stack, so one made deep in a recursion can lose
+the sample loop's frame. An allocation whose stack V8 cut there counts for the body. A Bun child and
+a WebKit page return `memory: null` and `retained: null`. When a run measures `memory` or `retained`
+without `time`, either would have nothing to read, so repset starts none to measure. The run
+measures on Node and in Chromium alone, and its report holds no result for the other two. When no
+runtime of such a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body. Chromium's profiler is V8's, as on Node. Its bytes are about half of Node's, because Chromium
@@ -106,6 +108,16 @@ Each cell read the same median at both counts unless it names them.
 `keeps one object` also pays for the slot in the array that keeps the object. Counting the whole
 profile, rather than the sample loop alone, added up to 0.06 bytes per call from `page.evaluate`
 itself.
+
+A body that recurses 500 levels and allocates an object and an array at each level reads 36.0 kB in
+Chromium 143 and 160, against 60.1 kB on Node. Without the cut stacks it read 9.1 kB, and a body
+that allocates one array 500 levels deep read 0 B instead of 4.02 kB. Bodies of 50 and 100 levels
+read the same with and without them. The limit of the rule is that the page's own allocations would
+count too if they ran 128 or more frames deep outside the sample loop. None did in these runs: one
+array allocated 300 levels deep and 3 levels deep both read 424 B.
+
+**Tried instead.** A deeper stack. From 1000 frames, `HeapProfiler.stopSampling` fails every body of
+200 or more levels in both builds, with the error "stack limit exceeded".
 
 **Revisit when** Bun reports allocation between collections, Chromium stops compressing pointers, or
 Playwright can drive a heap profiler in WebKit.

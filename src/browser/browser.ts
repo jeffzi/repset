@@ -500,7 +500,7 @@ async function exposeProfiler(page: Page): Promise<void> {
  *
  * @param session - The page's DevTools session.
  * @param action - `allocated` or `retained` to start sampling with those options, `stop` to stop.
- * @returns The bytes recorded under the pass's sample loop on a stop, `null` on a start.
+ * @returns The bytes `functionBytes` counts for the pass's sample loop on a stop, `null` on a start.
  * @throws Error When the action is none of those, or the profiler refuses the step, or TypeError
  *   when its profile holds no tree of nodes naming their function.
  */

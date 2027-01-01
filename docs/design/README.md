@@ -114,11 +114,12 @@ Max, at one-minute loads of 7.1 to 9.6. The contests records' worked example rea
 `examples/compare.bench.ts`. The page-server figures in the Chromium parts of timing records 3, 16
 and 24 and memory records 3 and 8 ran on the M2 Max. They used Playwright 1.62.1 (Chromium 151) and
 1.66.0 (Chromium 160), at one-minute loads of 3.4 to 4.7. They show that a page reads values close
-to Node's, or about half of Node's for memory. They rank nothing against Node. Timing record 6's
-figures for WebKit's empty body ran on WebKit 27.2, driven from Node 26.15, on the M2 Max and on a
-GitHub-hosted runner with an AMD EPYC 9V45. The WebKit figures of records 5 and 14 ran on the same
-WebKit on the M2 Max. Record 9's count of freed objects ran in an emulated Linux container on the M2
-Max. Record 2's ran on the WebKit of Playwright 1.62.1.
+to Node's, or about half of Node's for memory. They rank nothing against Node. Memory record 3's
+figures for recursion ran on the M2 Max, on Chromium 143 and 160. Timing record 6's figures for
+WebKit's empty body ran on WebKit 27.2, driven from Node 26.15, on the M2 Max and on a GitHub-hosted
+runner with an AMD EPYC 9V45. The WebKit figures of records 5 and 14 ran on the same WebKit on the
+M2 Max. Record 9's count of freed objects ran in an emulated Linux container on the M2 Max. Record
+2's ran on the WebKit of Playwright 1.62.1.
 
 Two limits apply throughout:
 

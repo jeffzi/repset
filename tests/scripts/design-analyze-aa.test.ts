@@ -51,9 +51,7 @@ function reportOfCells(cells: readonly Cell[], seed: number | null = null): Repo
 }
 
 /** What `analyzeAa` is given beside the reports. */
-interface AnalyzeOptions {
-  readonly table?: string;
-}
+type AnalyzeOptions = Omit<Parameters<typeof analyzeAa>[1], "paths">;
 
 /** The lines `analyzeAa` prints for `reports`, read from `kiwi-1.json` on. */
 function analyzed(reports: readonly Report[], options: AnalyzeOptions = {}): string[] {
@@ -61,7 +59,11 @@ function analyzed(reports: readonly Report[], options: AnalyzeOptions = {}): str
 }
 
 /** The cell under `column` of table `table` for the one cell of `report`, on Node. */
-function cellOfTable(report: Report, table: string, column: string): string | undefined {
+function cellOfTable(
+  report: Report,
+  table: AnalyzeOptions["table"],
+  column: string,
+): string | undefined {
   const lines = analyzed([report], { table });
   return cellAt(lines, column, "1", `node ${CONTEST}`);
 }

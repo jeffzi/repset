@@ -98,6 +98,7 @@ import {
   inRoundOrder,
   keepRound,
   type Places,
+  readingsOf,
   ROUND_FILE,
   roundMarkerFile,
   setAsideUnaccepted,
@@ -345,11 +346,6 @@ function callsCells(read: readonly ReadLine[]): [string, string] {
   if (read.length === 0) return [NOT_AVAILABLE, NOT_AVAILABLE];
   const calls = read.map(({ callsPerSample }) => callsPerSample);
   return [String(Math.min(...calls)), String(medianOf(calls))];
-}
-
-/** The readings of the lines that kept a clean pair. */
-function readingsOf(read: readonly ReadLine[]): number[] {
-  return read.flatMap(({ reading }) => (reading === null ? [] : [reading]));
 }
 
 /**

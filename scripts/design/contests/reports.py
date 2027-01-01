@@ -161,24 +161,8 @@ def _read(path: Path) -> bytes:
         raise _not_a_report(path, f"it is not gzip ({error})") from error
 
 
-def read_results(path: Path) -> list[Any]:
-    """Reads the `results` of the report at `path`.
-
-    Args:
-        path: The report file; a path ending in `.gz` is read as a gzipped report.
-
-    Returns:
-        The report's results, as its JSON holds them.
-
-    Raises:
-        ReportError: The file cannot be read, is not a repset report, or is the report of an
-            interrupted run.
-    """
-    return read_report(path)["results"]
-
-
 def read_report(path: Path) -> dict[str, Any]:
-    """Reads the report at `path`, for a script that reads more of it than its `results`.
+    """Reads the report at `path`.
 
     Args:
         path: The report file; a path ending in `.gz` is read as a gzipped report.
@@ -358,7 +342,7 @@ def load(paths: Sequence[Path]) -> Processes:
     cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
     for index, path in enumerate(paths):
         with fields_of(path):
-            for result in read_results(path):
+            for result in read_report(path)["results"]:
                 for cell, repetition, process in _processes(result, index):
                     cells[cell][repetition] = process
     return dict(cells)

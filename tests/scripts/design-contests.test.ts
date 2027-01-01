@@ -8,7 +8,6 @@ import {
   readWindows,
   runAnalysis,
   standardDeviation,
-  tableNames,
 } from "../../scripts/design/contests/report.js";
 import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../../src/report.js";
 import {
@@ -163,20 +162,6 @@ describe("readWindows", () => {
   });
 });
 
-describe("tableNames", () => {
-  it("returns only the table asked for", () => {
-    const names = tableNames(["kiwi", "fig"], "fig");
-
-    expect(names).toStrictEqual(["fig"]);
-  });
-
-  it("returns every table when none is asked for", () => {
-    const names = tableNames(["kiwi", "fig"], undefined);
-
-    expect(names).toStrictEqual(["kiwi", "fig"]);
-  });
-});
-
 describe("standardDeviation", () => {
   it("divides by one less than the count, as the sample standard deviation does", () => {
     const spread = standardDeviation([1, 3]);
@@ -218,7 +203,10 @@ function reportOn(report: Report, runtime: Result["runtime"]): Report {
 }
 
 /** The lines `analyzeGaps` prints for `reports`, read from `kiwi-1.json` on. */
-function analyzedGaps(reports: readonly Report[], table?: string): string[] {
+function analyzedGaps(
+  reports: readonly Report[],
+  table?: Parameters<typeof analyzeGaps>[1]["table"],
+): string[] {
   return analyzeGaps(readReports(reports), { paths: [], table });
 }
 

@@ -57,11 +57,11 @@ export interface ReadReport {
 }
 
 /** The options every analysis script's command line holds. */
-export interface AnalysisOptions {
+export interface AnalysisOptions<Name extends string> {
   /** The report files to read. */
   readonly paths: readonly string[];
   /** The one table to print; `undefined` prints them all. */
-  readonly table?: string | undefined;
+  readonly table?: Name | undefined;
 }
 
 /** A runtime as any report set holds it: the oldest sets have no `entry`. */
@@ -146,15 +146,6 @@ export function positionRatios(report: Report, contest: Contest): number[] {
   return ratios;
 }
 
-/** The disjoint windows of {@link WINDOW} ratios, from the first, the remainder dropped. */
-function windowsOf(ratios: readonly number[]): number[][] {
-  const windows: number[][] = [];
-  for (let start = 0; start + WINDOW <= ratios.length; start += WINDOW) {
-    windows.push(ratios.slice(start, start + WINDOW));
-  }
-  return windows;
-}
-
 /**
  * Reads the disjoint windows of {@link WINDOW} log ratios, each as a contest of its own would be.
  *
@@ -163,11 +154,16 @@ function windowsOf(ratios: readonly number[]): number[][] {
  * @returns Each window's estimate, and whether it can pass and passes `p ≤ ALPHA`.
  */
 export function readWindows(ratios: readonly number[]): Window[] {
-  return windowsOf(ratios).map((slice) => ({
-    estimate: hodgesLehmann(slice),
-    passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
-    passing: signedRankP(slice) <= ALPHA,
-  }));
+  const windows: Window[] = [];
+  for (let start = 0; start + WINDOW <= ratios.length; start += WINDOW) {
+    const slice = ratios.slice(start, start + WINDOW);
+    windows.push({
+      estimate: hodgesLehmann(slice),
+      passable: slice.filter((ratio) => ratio !== 0).length >= MIN_WINDOW,
+      passing: signedRankP(slice) <= ALPHA,
+    });
+  }
+  return windows;
 }
 
 /** Whether a window passes and its gap exceeds `factor` timer resolutions per call. */
@@ -185,34 +181,19 @@ export function clearsFloor(window: Window, factor: number, resolution: number):
  * @throws Error saying no report is named when there is no path.
  * @throws Error listing `tables` when `--table` names none of them.
  */
-export function analysisOptions(
-  tables: readonly string[],
+export function analysisOptions<Name extends string>(
+  tables: readonly Name[],
   args: readonly string[],
-): AnalysisOptions {
+): AnalysisOptions<Name> {
   const parsed = parseArgs({
     args: [...args],
     allowPositionals: true,
     options: { table: { type: "string" } },
   });
-  const { table } = parsed.values;
-  if (table !== undefined) choiceOption("--table", table, tables);
+  const { table: asked } = parsed.values;
+  const table = asked === undefined ? undefined : choiceOption("--table", asked, tables);
   if (parsed.positionals.length === 0) throw new Error("no report named");
   return { paths: parsed.positionals, table };
-}
-
-/**
- * Selects the tables to print.
- *
- * @param names - The script's table names.
- * @param table - The one table asked for, `undefined` for all of them.
- * @returns `names`, or the one name asked for.
- * @throws Error listing `names` when `table` is none of them.
- */
-export function tableNames<Name extends string>(
-  names: readonly Name[],
-  table: string | undefined,
-): readonly Name[] {
-  return table === undefined ? names : [choiceOption("--table", table, names)];
 }
 
 /**
@@ -315,11 +296,11 @@ function completeReport(script: string, path: string): Report {
  *   usage, the error naming a file that is not a readable repset report or is an interrupted run's,
  *   or why `analyze` rejected the reports.
  */
-export function runAnalysis(
+export function runAnalysis<Name extends string>(
   script: string,
   usage: string,
-  tables: readonly string[],
-  analyze: (reports: readonly ReadReport[], options: AnalysisOptions) => readonly string[],
+  tables: readonly Name[],
+  analyze: (reports: readonly ReadReport[], options: AnalysisOptions<Name>) => readonly string[],
 ): 0 | 2 {
   return runCommand(
     {

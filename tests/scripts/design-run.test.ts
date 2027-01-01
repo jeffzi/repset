@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +67,6 @@ function stoppableWorkers() {
     stopped: stop.promise,
     start: (): Promise<Workers> =>
       Promise.resolve({
-        processIds: [],
         stop: () => {
           stop.resolve();
           return Promise.resolve();
@@ -260,10 +260,12 @@ describe("runSeries", () => {
   describe("when a run fails under load", () => {
     it("returns 2 with every busy worker stopped", async () => {
       const processIds: number[] = [];
-      const recordingWorkers = async (count: number): Promise<Workers> => {
-        const workers = await startWorkers(count);
-        processIds.push(...workers.processIds);
-        return workers;
+      const recordingWorkers = (count: number): Promise<Workers> => {
+        return startWorkers(count, (command, args, options) => {
+          const child = spawn(command, args, options);
+          if (child.pid !== undefined) processIds.push(child.pid);
+          return child;
+        });
       };
 
       const status = await runSeries(seriesArgs("--load", "2"), {
@@ -305,6 +307,47 @@ describe("runSeries", () => {
     });
   });
 
+  describe("when a second stop signal follows the first", () => {
+    it("names the first alone", async () => {
+      const signals = new EventEmitter();
+
+      const { stderr } = await seriesStreams(seriesArgs("--load", "2"), repsetExiting(0), {
+        startWorkers: () => {
+          signals.emit("SIGTERM");
+          signals.emit("SIGINT");
+          return idleWorkers();
+        },
+        signals,
+      });
+
+      expect(["SIGTERM", "SIGINT"].filter((signal) => errorNames(stderr, signal))).toStrictEqual([
+        "SIGTERM",
+      ]);
+    });
+  });
+
+  it.each([
+    { load: "0", heard: false },
+    { load: "2", heard: true },
+  ])("under a load of $load, hears a stop signal during a run: $heard", async ({ load, heard }) => {
+    const signals = new EventEmitter();
+    const heardDuringRun: boolean[] = [];
+
+    await seriesStreams(
+      seriesArgs("--load", load),
+      (args) => {
+        if (!args.includes("--list")) heardDuringRun.push(signals.listenerCount("SIGTERM") > 0);
+        return repsetExiting(0)(args);
+      },
+      { startWorkers: idleWorkers, signals },
+    );
+
+    expect({
+      duringRun: new Set(heardDuringRun),
+      after: signals.eventNames(),
+    }).toStrictEqual({ duringRun: new Set([heard]), after: [] });
+  });
+
   describe("when the busy workers fail to stop after SIGTERM", () => {
     it("returns 2 naming their error", async () => {
       const signals = new EventEmitter();
@@ -316,8 +359,7 @@ describe("runSeries", () => {
           return repsetExiting(0)(args);
         },
         {
-          startWorkers: () =>
-            Promise.resolve({ processIds: [], stop: () => Promise.reject(new Error("kiwi")) }),
+          startWorkers: () => Promise.resolve({ stop: () => Promise.reject(new Error("kiwi")) }),
           signals,
         },
       );

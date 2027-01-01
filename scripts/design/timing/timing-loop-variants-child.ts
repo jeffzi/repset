@@ -115,8 +115,11 @@ type Written =
 /** The clock reads up to the end of the shared-state warmup's first sample (see {@link GrowthWarmup}). */
 const FIRST_SAMPLE_READS = 3;
 
-/** Repset's own variant of every measure whose variants are not growth factors. */
-const REPSET = "repset";
+/**
+ * Repset's own variant of every measure whose variants are not growth factors, which every other
+ * variant is compared with.
+ */
+export const REPSET = "repset";
 
 /** The variants of `order`, each a body run after what its name says comes first. */
 const ORDERS: ReadonlySet<string> = new Set([REPSET, "empty-first", "collection-first"]);

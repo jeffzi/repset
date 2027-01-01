@@ -10,8 +10,8 @@ import {
   inRoundOrder,
   keepRound,
   keptLinesIn,
-  markRound,
   parsedKeptLine,
+  roundMarkerFile,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
@@ -98,7 +98,7 @@ describe("keptLinesIn", () => {
     it("reads only the lines of marked rounds", () => {
       const dir = temporaryDir(DIR_PREFIX);
       writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":2}\n');
-      markRound(dir, 1, 1);
+      writeFileSync(join(dir, roundMarkerFile(1)), "");
 
       const lines = keptLinesIn(dir, /\.jsonl$/u, roundOf, "kept");
 

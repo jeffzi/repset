@@ -214,7 +214,7 @@ def load_checks(paths: Sequence[Path]) -> dict[Key, CheckedCell]:
     cells: defaultdict[Key, CheckedCell] = defaultdict(CheckedCell)
     for path in paths:
         with reports.fields_of(path):
-            for result in reports.read_results(path):
+            for result in reports.read_report(path)["results"]:
                 _checked(result, cells[reports.runtime_entry(result), result["name"]])
     return dict(cells)
 

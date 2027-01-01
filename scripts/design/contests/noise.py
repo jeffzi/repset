@@ -166,12 +166,6 @@ def critical_correlation(bodies: int) -> float:
     return float(unlikely[0] / scale) if len(unlikely) else math.nan
 
 
-def _log_residuals(medians: Sequence[float]) -> list[float]:
-    logs = [math.log(median) for median in medians]
-    center = statistics.median(logs)
-    return [log - center for log in logs]
-
-
 def slowest(cells: Iterable[Sequence[float]]) -> float:
     """The largest ln(process median / its cell's median) over every cell's process medians.
 
@@ -184,7 +178,9 @@ def slowest(cells: Iterable[Sequence[float]]) -> float:
     Raises:
         ValueError: `cells` is empty, or a cell holds no medians.
     """
-    return max(max(_log_residuals(medians)) for medians in cells)
+    return max(
+        math.log(max(medians)) - statistics.median(map(math.log, medians)) for medians in cells
+    )
 
 
 def slow_shape(log_ratios: Sequence[float]) -> SlowShape | None:

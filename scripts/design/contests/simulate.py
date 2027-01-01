@@ -227,11 +227,6 @@ def holm_rejects(p_values: Sequence[float]) -> list[bool]:
     return rejects
 
 
-def false_claim(claims: Iterable[Claim], gaps: Sequence[float]) -> bool:
-    """Whether any (faster, slower) claim names a faster contender that is not truly faster."""
-    return any(gaps[faster] >= gaps[slower] for faster, slower in claims)
-
-
 def found_share(
     claims: set[Claim], gaps: Sequence[float], tested: Iterable[Claim] | None = None
 ) -> float:
@@ -370,12 +365,11 @@ def _point_cells(
         found share over every truly ordered pair and over the pairs it tests.
     """
     cells: dict[str, list[str]] = {rule: [] for rule in RULES}
-    identical = [0.0] * CONTENDERS
     verdicts = dict.fromkeys(RULES, 0)
     for _ in range(options.simulations):
         readings = noise.draw(rng, (GROUP_REPETITIONS, CONTENDERS))
         for rule, claims in contest_claims(readings).items():
-            verdicts[rule] += false_claim(claims, identical)
+            verdicts[rule] += bool(claims)
     for rule in RULES:
         cells[rule].append(reports.percent(verdicts[rule] / options.simulations, 1))
     for step in STEPS:

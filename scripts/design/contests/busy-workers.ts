@@ -24,7 +24,6 @@ export interface SignalSource {
 
 /** Busy worker processes that load the machine while the series runs. */
 export interface Workers {
-  readonly processIds: readonly number[];
   /** Kills every worker and resolves once each has exited. */
   readonly stop: () => Promise<void>;
 }
@@ -120,55 +119,28 @@ function holdLoad(load: number, input: LoadInput): LoadHold {
     if (workers !== undefined) stopping ??= workers.stop();
     return stopping;
   };
-  const listener = load > 0 ? listenForStop(input.signals ?? process, stopWorkers) : undefined;
-  return {
-    start: async () => {
-      if (load > 0) workers = await input.startWorkers(load);
-    },
-    signal: () => listener?.signal(),
-    release: async () => {
-      try {
-        await stopWorkers();
-      } finally {
-        listener?.close();
-      }
-    },
-  };
-}
-
-/** A series' hold on {@link STOP_SIGNALS}. */
-interface StopListener {
-  /** The first signal heard; `undefined` while none has come. */
-  readonly signal: () => StopSignal | undefined;
-  readonly close: () => void;
-}
-
-/**
- * Listens for {@link STOP_SIGNALS}, stopping the busy workers at the first one heard, while the run
- * in flight goes on.
- *
- * @param signals - Where the signals are heard.
- * @param stopWorkers - Starts stopping the workers, returning the stop under way, or `undefined`
- *   while none has started; the series waits for that same stop later, where its error surfaces.
- * @returns Which signal was heard, and how to stop listening.
- */
-function listenForStop(
-  signals: SignalSource,
-  stopWorkers: () => Promise<void> | undefined,
-): StopListener {
   let heard: StopSignal | undefined;
-  const listeners = STOP_SIGNALS.map((signal) => {
+  const signals = input.signals ?? process;
+  const listeners = (load > 0 ? STOP_SIGNALS : []).map((signal) => {
     const listener = (): void => {
       heard ??= signal;
+      // The release waits for this same stop, where its error surfaces.
       void stopWorkers()?.catch(() => undefined);
     };
     signals.on(signal, listener);
     return { signal, listener };
   });
   return {
+    start: async () => {
+      if (load > 0) workers = await input.startWorkers(load);
+    },
     signal: () => heard,
-    close: () => {
-      for (const { signal, listener } of listeners) signals.off(signal, listener);
+    release: async () => {
+      try {
+        await stopWorkers();
+      } finally {
+        for (const { signal, listener } of listeners) signals.off(signal, listener);
+      }
     },
   };
 }
@@ -185,20 +157,6 @@ async function killed(child: ChildProcess): Promise<void> {
   });
   child.kill("SIGKILL");
   await exited;
-}
-
-/**
- * Waits until `child` has started.
- *
- * @param child - A process just spawned.
- * @returns The process id once the process has started.
- * @throws The error `child` emitted when it could not start.
- * @throws Error when the process started without a process id.
- */
-async function processIdOnceStarted(child: ChildProcess): Promise<number> {
-  await once(child, "spawn");
-  if (child.pid === undefined) throw new Error("the process started without a process id");
-  return child.pid;
 }
 
 /**
@@ -220,13 +178,11 @@ export async function startWorkers(
   ) => ChildProcess = spawn,
 ): Promise<Workers> {
   const children: ChildProcess[] = [];
-  const processIds: number[] = [];
   const errors: Error[] = [];
   for (let index = 0; index < count; index++) {
     const child = spawnProcess(process.execPath, ["-e", BUSY_LOOP], { stdio: "ignore" });
-    let processId: number;
     try {
-      processId = await processIdOnceStarted(child);
+      await once(child, "spawn");
     } catch (error) {
       await Promise.all(children.map(killed));
       throw new Error(
@@ -238,10 +194,8 @@ export async function startWorkers(
       errors.push(error);
     });
     children.push(child);
-    processIds.push(processId);
   }
   return {
-    processIds,
     stop: async () => {
       await Promise.all(children.map(killed));
       const [first] = errors;

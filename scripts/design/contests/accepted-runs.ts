@@ -192,10 +192,7 @@ interface QuietWait {
  * @param clock - Where the load and the time come from, and how a poll waits.
  * @returns How the wait ended.
  */
-async function waitForQuiet(
-  print: (text: string) => void,
-  clock: QuietClock = SYSTEM_CLOCK,
-): Promise<QuietWait> {
+async function waitForQuiet(print: (text: string) => void, clock: QuietClock): Promise<QuietWait> {
   const deadline = clock.now() + QUIET_WAIT_MS;
   let load = clock.load();
   while (load >= QUIET_LOAD && clock.now() < deadline) {

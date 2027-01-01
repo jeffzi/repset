@@ -52,17 +52,17 @@ function processCell(
   column: string,
   variant: string,
 ): string | undefined {
-  return cellAt(analysisTables(readings, REPSET).processes, column, BODY, "node", variant);
+  return cellAt(analysisTables(readings).processes(), column, BODY, "node", variant);
 }
 
 /** The cell under `column` of the comparison table `table`, in `variant`'s row for `body` on Node. */
 function comparisonCell(
   readings: readonly VariantReading[],
-  table: "estimates" | "slowCounts",
+  table: "estimates" | "slow-counts",
   column: string,
   { variant = VARIANT, body = BODY }: { variant?: string; body?: string } = {},
 ): string | undefined {
-  return cellAt(analysisTables(readings, REPSET)[table], column, body, "node", variant);
+  return cellAt(analysisTables(readings)[table](), column, body, "node", variant);
 }
 
 /** Repset's readings for ten rounds: three of them more than 10 % above the fastest, 100 ns. */
@@ -186,7 +186,7 @@ describe("analysisTables' discards table", () => {
       [{ mean: 500, timingAttemptCount: 1 }, { mean: 500, timingAttemptCount: 2 }, null],
     );
 
-    const table = analysisTables(readings, REPSET).discards;
+    const table = analysisTables(readings).discards();
 
     const cells = ["processes", "discarded"].map((column) =>
       cellAt(table, column, BODY, "node", REPSET),
@@ -198,11 +198,11 @@ describe("analysisTables' discards table", () => {
 describe("analysisTables", () => {
   describe("when the processes keep no body run", () => {
     it("prints neither a discards table nor a mean column", () => {
-      const { processes, discards } = analysisTables(readingsOf(REPSET, [10, 11]), REPSET);
+      const { processes, discards } = analysisTables(readingsOf(REPSET, [10, 11]));
 
       expect({
-        discards,
-        mean: processes.some((line) => /\bmean\b/u.test(line)),
+        discards: discards(),
+        mean: processes().some((line) => /\bmean\b/u.test(line)),
       }).toStrictEqual({ discards: [], mean: false });
     });
   });
@@ -243,14 +243,14 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
 
     it("prints each side's slow count out of its processes", () => {
       const counts = ["slow", "repset"].map((column) =>
-        comparisonCell(readings, "slowCounts", column),
+        comparisonCell(readings, "slow-counts", column),
       );
 
       expect(counts).toStrictEqual(["9 of 10", "3 of 10"]);
     });
 
     it("prints Fisher's exact p of the two slow counts", () => {
-      const p = comparisonCell(readings, "slowCounts", "p");
+      const p = comparisonCell(readings, "slow-counts", "p");
 
       expect(Number(p)).toBeCloseTo(0.019766611097880443, 3);
     });
@@ -264,13 +264,13 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
     ];
 
     it("prints the power at 0.05 over the comparisons", () => {
-      const power = comparisonCell(readings, "slowCounts", "power");
+      const power = comparisonCell(readings, "slow-counts", "power");
 
       expect(Number(power)).toBeCloseTo(fisherPower(0.9, 0.3, 10, 0.05 / 2), 2);
     });
 
     it("prints the rounds for 80 % power at 0.05 over the comparisons", () => {
-      const rounds = comparisonCell(readings, "slowCounts", "rounds");
+      const rounds = comparisonCell(readings, "slow-counts", "rounds");
 
       expect(rounds).toBe(String(roundsForPower(0.9, 0.3, 0.05 / 2)));
     });
@@ -283,7 +283,7 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
         ...readingsOf(VARIANT, REPSET_THREE_SLOW),
       ];
 
-      const rounds = comparisonCell(readings, "slowCounts", "rounds");
+      const rounds = comparisonCell(readings, "slow-counts", "rounds");
 
       expect(rounds).toBe(`>${ROUNDS_CAP}`);
     });
@@ -302,7 +302,7 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
         ),
       ];
 
-      const power = comparisonCell(readings, "slowCounts", "power");
+      const power = comparisonCell(readings, "slow-counts", "power");
 
       expect(Number(power)).toBeCloseTo(fisherPower(8 / 9, 3 / 9, 10, 0.05), 2);
     });
@@ -334,7 +334,9 @@ describe("analysisTables' comparison tables", { timeout: POWER_CACHE_TIMEOUT_MS 
     ])("prints n/a for what $side cannot give", ({ readings }) => {
       const printed = [
         ...["ratio", "low", "high"].map((column) => comparisonCell(readings, "estimates", column)),
-        ...["p", "power", "rounds"].map((column) => comparisonCell(readings, "slowCounts", column)),
+        ...["p", "power", "rounds"].map((column) =>
+          comparisonCell(readings, "slow-counts", column),
+        ),
       ];
 
       expect(printed).toStrictEqual(["n/a", "n/a", "n/a", "n/a", "n/a", "n/a"]);

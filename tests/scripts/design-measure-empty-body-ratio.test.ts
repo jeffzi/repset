@@ -435,7 +435,6 @@ describe("runEmptyBodyRatio", () => {
         startWorkers: (count) => {
           events.push(`start ${count}`);
           return Promise.resolve({
-            processIds: [],
             stop: () => Promise.resolve(),
           });
         },

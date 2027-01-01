@@ -51,7 +51,6 @@ import {
   readWindows,
   runAnalysis,
   runtimeEntryOf,
-  tableNames,
   tableSections,
   timedContender,
   timedContenders,
@@ -323,12 +322,14 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * @param reports - The reports, each with the path it was read from.
  * @param options - The one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
- * @throws Error listing the tables' names when the table asked for is none of them.
  * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
  *   few for an interval at its level, or its two contenders ran different repetitions.
  */
-export function analyzeAa(reports: readonly ReadReport[], options: AnalysisOptions): string[] {
-  const names = tableNames(TABLES, options.table);
+export function analyzeAa(
+  reports: readonly ReadReport[],
+  options: AnalysisOptions<TableName>,
+): string[] {
+  const names = options.table === undefined ? TABLES : [options.table];
   const read = reports.map((report, index) => reportCells(report, index + 1));
   const cells = read.flatMap((report) => report.cells);
   const tables: Record<TableName, () => string[]> = {

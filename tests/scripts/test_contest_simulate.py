@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import scipy.stats
 import simulate
-from simulate import Claim, Floats, Noise
+from simulate import Floats, Noise
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -126,24 +126,6 @@ def test_holm_rejects_when_a_step_fails_does_stop_there():
     rejects = simulate.holm_rejects(p_values)
 
     assert rejects == [False, True, False]
-
-
-@pytest.mark.parametrize(
-    ("claims", "expected"),
-    [
-        pytest.param({(0, 2)}, False, id="faster-claimed-faster"),
-        pytest.param({(2, 0)}, True, id="slower-claimed-faster"),
-        pytest.param({(0, 2), (0, 1)}, True, id="equal-claimed-faster"),
-    ],
-)
-def test_false_claim_when_a_contender_is_claimed_faster_does_say_whether_it_is_not_truly_faster(
-    claims: set[Claim], expected: bool
-):
-    gaps = [0.0, 0.0, 0.1]
-
-    claimed_falsely = simulate.false_claim(claims, gaps)
-
-    assert claimed_falsely is expected
 
 
 def test_found_share_when_some_pairs_truly_differ_does_count_the_claimed_share():

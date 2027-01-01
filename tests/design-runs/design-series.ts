@@ -141,7 +141,7 @@ export function fakeClock(loads: readonly number[]): QuietClock {
 
 /** Busy workers that start no process. */
 export function idleWorkers(): Promise<Workers> {
-  return Promise.resolve({ processIds: [], stop: () => Promise.resolve() });
+  return Promise.resolve({ stop: () => Promise.resolve() });
 }
 
 /** Runs git in `dir` with the user's configuration replaced by an empty file, since git on Windows cannot read the null device as one. */

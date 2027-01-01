@@ -1,4 +1,4 @@
-import { ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -19,18 +19,6 @@ async function startWithSecondMissing(spawned: ChildProcess[]): Promise<Workers>
 }
 
 describe("startWorkers", () => {
-  describe("when a worker starts without a process id", () => {
-    it("rejects naming the worker out of those asked for", async () => {
-      const workers = startWorkers(2, () => {
-        const child = new ChildProcess();
-        setImmediate(() => child.emit("spawn"));
-        return child;
-      });
-
-      await expect(workers).rejects.toThrow(wordsInOrder(1, 2));
-    });
-  });
-
   describe("when a worker emits an error once started", () => {
     it("rejects the stop naming the error, with it as the cause", async () => {
       const spawned: ChildProcess[] = [];
@@ -67,7 +55,9 @@ describe("startWorkers", () => {
 
       await workers.stop();
 
-      expect(workers.processIds.filter(isAlive)).toStrictEqual([]);
+      expect(
+        spawned.filter((child) => child.pid !== undefined && isAlive(child.pid)),
+      ).toStrictEqual([]);
     });
   });
 

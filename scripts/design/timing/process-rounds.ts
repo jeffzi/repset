@@ -264,7 +264,13 @@ export async function keepRound<Planned extends object>(
     rmSync(readingPath, { force: true });
     appendFileSync(join(dir, fileOf(planned)), `${JSON.stringify(line)}\n`);
   }
-  markRound(dir, round, processes.length);
+  const marker = { round, processes: processes.length };
+  writeFileSync(join(dir, roundMarkerFile(round)), `${JSON.stringify(marker)}\n`);
+}
+
+/** The readings of the lines that hold one. */
+export function readingsOf(lines: readonly { readonly reading: number | null }[]): number[] {
+  return lines.flatMap(({ reading }) => (reading === null ? [] : [reading]));
 }
 
 /**
@@ -288,18 +294,6 @@ export function failuresIn<Line extends { readonly round: number; readonly error
 /** The rounds `dir` keeps as accepted, by their marker files. */
 export function acceptedRounds(dir: string): Set<number> {
   return new Set(roundsIn(dir, ROUND_FILE));
-}
-
-/**
- * Marks a round as accepted, once every one of its processes kept its line.
- *
- * @param dir - The directory that keeps the lines.
- * @param round - The round.
- * @param processes - How many processes the round ran.
- * @throws The filesystem error from writing the marker.
- */
-export function markRound(dir: string, round: number, processes: number): void {
-  writeFileSync(join(dir, roundMarkerFile(round)), `${JSON.stringify({ round, processes })}\n`);
 }
 
 /**
@@ -375,11 +369,8 @@ export function runtimeLookup(
 ): (entry: RuntimeEntry) => Promise<FoundRuntime> {
   const lookups = new Map<RuntimeEntry, Promise<FoundRuntime>>();
   return async (entry) => {
-    let lookup = lookups.get(entry);
-    if (lookup === undefined) {
-      lookup = find(entry, { timeout: DEFAULT_TIMEOUT });
-      lookups.set(entry, lookup);
-    }
+    const lookup = lookups.get(entry) ?? find(entry, { timeout: DEFAULT_TIMEOUT });
+    lookups.set(entry, lookup);
     return lookup;
   };
 }

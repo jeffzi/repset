@@ -269,6 +269,14 @@ module, with TypeScript types stripped as Node strips them. A file loads in a pa
 An import by package name resolves with the `browser`, `import` and `default` conditions. A file
 that does not load names the file, the file that imported it and the reason.
 
+A dynamic import can compute what it names when it runs, as `import(name)` does. A relative or
+absolute path, a `file:` URL, a package name or a `#` subpath then loads the file a quoted string
+would. The import fails, with the same three facts, when:
+
+- the file does not exist;
+- the file lies outside the directories a page's `fetch` reads, listed at the end of this section;
+- it names a `node:` built-in, or a package or `#` subpath that does not resolve.
+
 repset loads each benchmark file on the run's first runtime to find its cases. When that runtime is
 a browser, a file that does not load there ends the run with exit code 2 before any case runs. When
 another runtime comes first, each of the file's cases fails in the browser in `load`.

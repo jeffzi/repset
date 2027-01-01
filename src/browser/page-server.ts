@@ -1,17 +1,25 @@
 import { once } from "node:events";
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, isAbsolute, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import type { DynamicImport, Import, StaticImport } from "es-module-lexer";
+import type { Import } from "es-module-lexer";
 
 import type { BrowserRuntime } from "../measure/runtime.js";
 import { thrownMessage } from "../utils.js";
 import { contentType, HTML, JAVASCRIPT, TEXT } from "./content-types.js";
+import { computedImportEdits, cssTypeEdits } from "./dynamic-imports.js";
+import { COMMONJS_CAUSE, MODULES, refusalCause, staticRefusal } from "./import-refusals.js";
 import { applyEdits, columnBefore, type Edit, type Shift } from "./module-edits.js";
 import { type ModuleTools, moduleTools } from "./module-tools.js";
 import {
@@ -29,11 +37,7 @@ const LOOPBACK = "127.0.0.1";
 /** A `Set`, not a `ReadonlySet`, because `moduleResolve` takes one; nothing adds to it. */
 const BROWSER_CONDITIONS = new Set(["browser", "import", "default"]);
 
-const MODULES: ReadonlySet<string> = new Set([".js", ".mjs", ".ts", ".mts"]);
-
 const TYPESCRIPT: ReadonlySet<string> = new Set([".ts", ".mts"]);
-
-const COMMONJS_EXTENSIONS: ReadonlySet<string> = new Set([".cjs", ".cts"]);
 
 /** The `Sec-Fetch-Dest` values of a load that runs JavaScript. */
 const SCRIPT_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
@@ -49,24 +53,11 @@ const NOT_BARE = /^(?:\.{0,2}\/|[a-z][a-z\d+.-]*:)/iu;
 
 const COMMONJS = /\bmodule\.exports\b|\bexports\.\w|(?<![.\w$])require\s*\(/u;
 
-const COMMONJS_CAUSE = "it is a CommonJS module, and a browser loads only ES modules";
-
-const NOT_JAVASCRIPT_CAUSE = "it is not JavaScript, so a browser cannot import it";
-
-const WEBKIT_CSS_CAUSE = "it is a stylesheet, and WebKit cannot import CSS";
-
 /** The path prefix of the URL that stands for a dynamic import that does not resolve and names no path. */
 const UNRESOLVED = "/@unresolved/";
 
-/** Takes a dynamic import's options, and drops the ones that ask for the `css` type. */
-const WITHOUT_CSS_TYPE = '((options) => (options?.with?.type === "css" ? undefined : options))';
-
-/** The files a browser imports only with a `type` attribute, by extension: the type, and what the file is. */
-const TYPED_IMPORTS: ReadonlyMap<string, { readonly type: string; readonly what: string }> =
-  new Map([
-    [".css", { type: "css", what: "a stylesheet" }],
-    [".json", { type: "json", what: "JSON" }],
-  ]);
+/** The path of the URL a module asks where to load a computed import's specifier from. */
+const RESOLVE = "/@resolve";
 
 /** A browser shares `SharedArrayBuffer` and fine timers only with a cross-origin isolated page. */
 const ISOLATION = {
@@ -151,7 +142,8 @@ type Edited = ReturnType<typeof applyEdits>;
 
 type Access =
   | { readonly kind: "found"; readonly real: string }
-  | { readonly kind: "missing" | "refused" };
+  | { readonly kind: "missing" }
+  | { readonly kind: "refused" };
 
 /**
  * Carries the failing file and its importer so `fail` can record a sentence naming both; the
@@ -166,75 +158,6 @@ class LoadError extends Error {
     this.file = file;
     this.importer = importer;
   }
-}
-
-function hasType(entry: StaticImport, type: string): boolean {
-  return entry.attributes?.some(([key, value]) => key === "type" && value === type) ?? false;
-}
-
-/** Whether `extension` is `.css` and `browser` cannot import a stylesheet, even with `type: "css"`. */
-function lacksCssImport(extension: string, browser: BrowserRuntime): boolean {
-  return extension === ".css" && browser === "webkit";
-}
-
-/**
- * Why a browser cannot import a file as JavaScript.
- *
- * @param extension - The file's extension, one not in `MODULES`.
- * @param browser - The browser.
- * @returns The cause, naming the `type` attribute the import lacks when one would make it load.
- */
-function refusalCause(extension: string, browser: BrowserRuntime): string {
-  if (lacksCssImport(extension, browser)) return WEBKIT_CSS_CAUSE;
-  const typed = TYPED_IMPORTS.get(extension);
-  if (typed !== undefined) {
-    return `it is ${typed.what}, which a browser imports only with { type: "${typed.type}" }`;
-  }
-  return COMMONJS_EXTENSIONS.has(extension) ? COMMONJS_CAUSE : NOT_JAVASCRIPT_CAUSE;
-}
-
-/**
- * Refuses a static import a browser cannot load as written.
- *
- * @param entry - The import.
- * @param target - The real path of the file it resolves to.
- * @param importer - The real path of the module holding it.
- * @param browser - The browser.
- * @throws LoadError naming `target` and `importer` when `target` is not a `.js`, `.mjs`, `.ts`,
- *   `.mts`, `.json` or `.css` file, is a `.json` or `.css` file and `entry` lacks the matching
- *   `type` attribute, or is a `.css` file and `browser` is WebKit.
- */
-function checkStaticTarget(
-  entry: StaticImport,
-  target: string,
-  importer: string,
-  browser: BrowserRuntime,
-): void {
-  const extension = extname(target);
-  if (MODULES.has(extension)) return;
-  const typed = TYPED_IMPORTS.get(extension);
-  const loads = typed !== undefined && hasType(entry, typed.type);
-  if (loads && !lacksCssImport(extension, browser)) return;
-  throw new LoadError(target, importer, refusalCause(extension, browser));
-}
-
-/**
- * Drops the `css` type from a dynamic import's options when the import runs.
- *
- * WebKit rejects an import of that type before it asks for the file, with an error that names neither
- * the file nor its importer. Without the type it asks for the file, whose refusal names both.
- *
- * @param entry - The import.
- * @returns The edits, none when the import has no options.
- */
-function cssTypeEdits(entry: DynamicImport): Edit[] {
-  const { attributesStart: start, importEnd } = entry;
-  if (start === -1) return [];
-  const close = importEnd - 1;
-  return [
-    { start, end: start, text: `${WITHOUT_CSS_TYPE}(` },
-    { start: close, end: close, text: ")" },
-  ];
 }
 
 /**
@@ -265,6 +188,7 @@ class Site {
    * module the page may load (the benchmark file, the page entry and each file an import resolved to).
    */
   private readonly roots: Set<string>;
+  /** The first module found to import each file, for a failure to name. */
   private readonly importers = new Map<string, string>();
   /** Why each dynamic import sent to an `UNRESOLVED` URL fails, at the index its URL ends with. */
   private readonly unresolved: LoadError[] = [];
@@ -280,7 +204,7 @@ class Site {
     this.origin = `http://${this.host}`;
     this.roots = new Set([realOrSelf(options.cwd)]);
     for (const file of [realOrSelf(options.file), this.entry]) {
-      if (file !== undefined) this.admit(file);
+      if (file !== undefined) this.roots.add(packageDir(file));
     }
   }
 
@@ -308,10 +232,21 @@ class Site {
     return parsed?.origin === this.origin ? pathOf(parsed.pathname) : undefined;
   }
 
+  /**
+   * Answers one request of the page: for the blank page, an `UNRESOLVED` URL, where to load a
+   * computed import from, or a file.
+   *
+   * Refuses a request whose `host` header is not the server's, and records why a module cannot be
+   * sent.
+   *
+   * @param request - The request.
+   * @returns The answer.
+   * @throws Error When the request's URL does not parse, or when `mayLoad` or {@link load} rejects.
+   */
   async respond(request: IncomingMessage): Promise<Answer> {
     if (request.headers.host !== this.host) return empty(403);
     const url = request.url ?? "/";
-    const { pathname } = new URL(url, this.origin);
+    const { pathname, searchParams } = new URL(url, this.origin);
     if (pathname === "/") {
       await this.mayLoad;
       return PAGE;
@@ -320,11 +255,25 @@ class Site {
       const error = this.unresolved[Number(pathname.slice(UNRESOLVED.length))];
       return error === undefined ? empty(404) : this.fail(500, error);
     }
+    if (pathname === RESOLVE) return this.resolution(searchParams);
+    return this.load(url, request.headers);
+  }
+
+  /** Answers a module that asks where to load a computed specifier from with the URL, as text. */
+  private resolution(query: URLSearchParams): Answer {
+    const importer = pathOf(query.get("importer") ?? "");
+    if (importer === undefined) return empty(404);
+    const body = this.computedUrl(query.get("specifier") ?? "", importer);
+    return { status: 200, type: TEXT, body };
+  }
+
+  /** Answers a request for a file: as a module when the page imports it, and as it is otherwise. */
+  private async load(url: string, headers: IncomingHttpHeaders): Promise<Answer> {
     const path = pathOf(url);
     if (path === undefined) return empty(404);
-    const destination = request.headers["sec-fetch-dest"];
+    const destination = headers["sec-fetch-dest"];
     if (typeof destination === "string") {
-      const { referer } = request.headers;
+      const { referer } = headers;
       if (SCRIPT_DESTINATIONS.has(destination)) return this.module(path, "script", referer);
       if (TYPED_DESTINATIONS.has(destination)) return this.module(path, "typed", referer);
     }
@@ -366,28 +315,27 @@ class Site {
     kind: "script" | "typed",
     referer: string | undefined,
   ): Promise<Answer> {
-    const noted = this.importers.get(path);
-    // Only for the failure to name: what a request says of itself gives no access to a file.
-    const importer = noted ?? this.computedImporter(referer);
+    // Only for a failure to name: neither source of it gives the page access to a file.
+    const importer = this.importers.get(path) ?? this.computedImporter(referer);
     let access: Access;
     try {
-      access = noted === undefined ? this.access(path) : { kind: "found", real: path };
+      access = this.access(path);
     } catch (error) {
       return this.fail(500, new LoadError(path, importer, thrownMessage(error)));
+    }
+    if (access.kind === "missing") {
+      return this.fail(404, new LoadError(path, importer, "the file does not exist"));
     }
     if (access.kind === "refused") {
       const cause = "it lies outside the working directory and every imported package";
       return this.fail(403, new LoadError(path, importer, cause));
     }
-    const file = access.kind === "found" ? access.real : path;
+    const file = access.real;
     let text: string;
     try {
       text = await readFile(file, "utf8");
     } catch (error) {
-      if (!isMissing(error)) {
-        return this.fail(500, new LoadError(file, importer, thrownMessage(error)));
-      }
-      return this.fail(404, new LoadError(file, importer, "the file does not exist"));
+      return this.fail(500, new LoadError(file, importer, thrownMessage(error)));
     }
     if (kind === "typed") return { status: 200, type: contentType(file), body: text };
     const extension = extname(file);
@@ -426,7 +374,7 @@ class Site {
    * The module the page gets for a file: its types removed, and the imports the server answers
    * rewritten to its URLs.
    *
-   * Lets the page read the package directory of each file imported.
+   * Records who imports each file, and lets the page read the file's package directory.
    *
    * @param file - The module's real path.
    * @param text - The file's text.
@@ -449,33 +397,38 @@ class Site {
     if (!hasModuleSyntax && COMMONJS.test(code)) {
       throw new LoadError(file, importer, COMMONJS_CAUSE);
     }
-    const { edits, targets } = this.importEdits(file, imports);
-    // Only a module that is sent lets the page read its imports' package directories.
-    for (const target of targets) {
+    const { edits, targets } = this.importEdits(file, code, imports);
+    const packageDirs = targets.map((target) => {
       try {
-        this.admit(target);
+        return packageDir(target);
       } catch (error) {
         throw new LoadError(target, file, thrownMessage(error));
       }
-    }
+    });
+    // Only a module that is sent lets the page read the package directories of its imports.
+    for (const dir of packageDirs) this.roots.add(dir);
+    for (const target of targets) this.noteImporter(target, file);
     return applyEdits(code, edits);
   }
 
   /**
    * The edits that make the page load a module's imports from this server.
    *
-   * Records who imports each file, and each failure to answer with an `UNRESOLVED` URL.
+   * Records who imports each missing file, and each failure to answer with an `UNRESOLVED` URL.
    *
    * @param file - The module's real path.
+   * @param code - The module's code, its types removed.
    * @param imports - The module's imports.
    * @returns The edits, and the real files the rewritten imports load.
    * @throws LoadError when an import is refused.
    */
   private importEdits(
     file: string,
+    code: string,
     imports: readonly Import[],
   ): { readonly edits: readonly Edit[]; readonly targets: readonly string[] } {
-    const edits: Edit[] = [];
+    const question = `${this.origin}${RESOLVE}?importer=${encodeURIComponent(servedPath(file))}&`;
+    const edits: Edit[] = computedImportEdits(code, imports, question);
     const targets: string[] = [];
     for (const entry of imports) {
       if (entry.type === "dynamic" && this.browser === "webkit") edits.push(...cssTypeEdits(entry));
@@ -493,7 +446,7 @@ class Site {
   /**
    * What one import of a module is rewritten to.
    *
-   * Records who imports the file, or the failure an `UNRESOLVED` URL stands for.
+   * Records who imports a missing file, or the failure an `UNRESOLVED` URL stands for.
    *
    * @param file - The importing module's real path.
    * @param entry - The import.
@@ -515,31 +468,58 @@ class Site {
       const failure = new LoadError(named, file, thrownMessage(error));
       if (entry.type !== "dynamic") throw failure;
       // A guarded import may never run, so only the page's own request for it fails, naming `file`.
-      if (!isAbsolute(named)) {
-        // The page would ask for no such name, so it gets a URL to ask for instead, with the name
-        // in its query for the browser's own message to quote.
-        const index = this.unresolved.push(failure) - 1;
-        return { url: `${this.origin}${UNRESOLVED}${String(index)}?${named}` };
-      }
+      if (!isAbsolute(named)) return { url: this.unresolvedUrl(failure) };
       this.noteImporter(named, file);
       // The browser resolves a relative path to this server itself, but no absolute path or `file:` URL.
       if (entry.specifier.startsWith(".")) return undefined;
       return { url: `${this.origin}${servedPath(named)}${quotable(suffix)}` };
     }
-    if (entry.type !== "dynamic") checkStaticTarget(entry, resolved.target, file, this.browser);
     const { target, suffix } = resolved;
-    this.noteImporter(target, file);
+    if (entry.type !== "dynamic") {
+      const cause = staticRefusal(entry, target, this.browser);
+      if (cause !== undefined) throw new LoadError(target, file, cause);
+    }
     return { url: `${this.urlOf(target)}${quotable(suffix)}`, target };
   }
 
   /**
-   * Lets the page read every file under the package directory of `file`.
+   * The URL the page loads a computed import from: the one a quoted import of the specifier gets.
    *
-   * @param file - A real path.
-   * @throws Error when a `package.json` above `file` exists but cannot be resolved.
+   * Records no importer and lets the page read no directory, so a specifier the page computed gives
+   * it no file it could not read.
+   *
+   * @param specifier - The specifier, as the page computed it.
+   * @param importer - The path of the module holding the import.
+   * @returns The URL, an `UNRESOLVED` one when the specifier does not resolve and names no file. A
+   *   file that does not exist or that the page cannot read still gets its URL, whose answer fails.
    */
-  private admit(file: string): void {
-    this.roots.add(packageDir(file));
+  private computedUrl(specifier: string, importer: string): string {
+    let cause: unknown;
+    try {
+      const { target, suffix } = this.resolve(specifier, importer);
+      return `${this.urlOf(target)}${quotable(suffix)}`;
+    } catch (error) {
+      cause = error;
+    }
+    try {
+      const { target, suffix } = this.namedFile(specifier, importer);
+      if (isAbsolute(target)) return `${this.origin}${servedPath(target)}${quotable(suffix)}`;
+    } catch (error) {
+      cause = error;
+    }
+    return this.unresolvedUrl(new LoadError(specifier, importer, thrownMessage(cause)));
+  }
+
+  /**
+   * A URL to ask for in place of a name the page would ask for under no URL.
+   *
+   * @param failure - Why the import fails.
+   * @returns The URL, whose answer records `failure`. Its query holds the name, for the browser's own
+   *   message to quote.
+   */
+  private unresolvedUrl(failure: LoadError): string {
+    const index = this.unresolved.push(failure) - 1;
+    return `${this.origin}${UNRESOLVED}${String(index)}?${failure.file}`;
   }
 
   private noteImporter(target: string, importer: string): void {

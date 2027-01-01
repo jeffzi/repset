@@ -91,6 +91,13 @@ export function sourceAndServer(
   return { source: text?.includes(source), server: text?.includes(SERVER_HOST) };
 }
 
+/** How a failure names `file` and, when one is given, the module that imported it. */
+export function loadOf(file: string, importer?: string): string {
+  return importer === undefined
+    ? `cannot load ${file}`
+    : `cannot load ${file}, imported from ${importer}`;
+}
+
 /** The bytes a listing with every process's environment may take: well over Node's limit of 1 MiB. */
 const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 

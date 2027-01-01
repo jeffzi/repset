@@ -2955,6 +2955,15 @@ the imports with `es-module-lexer`, and resolves them with `import-meta-resolve`
 serve that way, such as CommonJS or a `node:` built-in, fails the case in phase `load`, naming the
 file.
 
+The server cannot resolve a dynamic import whose specifier the code computes, as `import(name)`
+does, before the page runs it. So it wraps that specifier in a small function, which the page calls
+each time the import runs (`src/browser/dynamic-imports.ts`). The function passes three kinds of
+specifier on as they are: a relative path, a URL the browser loads itself, and a path the server
+gave, such as the `pathname` of a module's URL. It asks the server to resolve any other string or
+`URL`, once for each specifier in each importing module. The request is synchronous, so the import
+also works in a function that is not `async`. A computed import never lets the page read another
+directory.
+
 The two browsers differ in one import: WebKit refuses a CSS file, whatever the import's attributes.
 Its error names neither the file nor the module that imported it. So the page server refuses the CSS
 file itself in WebKit, with a message that names both.
@@ -2965,6 +2974,13 @@ Node. repset's page server follows the one in pmndrs/labs (0.14.0, `src/browser-
 labs server bundled with esbuild first, then dropped it for that reason in its pull request #49.
 Served unbundled, the page read values in line with Node's. A binary search read 10.2 to 10.4 ns per
 call against 10.8 ns on Node. A loop that concatenates strings read 2549 to 2630 ns against 2552 ns.
+
+The wrapper adds work to every run of a computed import. In ten alternating pairs, a body that runs
+one computed relative import, of a module already loaded, read a median of 3142 ns without the
+wrapper and 3160 ns with it in Chromium, and 3089 ns and 3142 ns in WebKit. The median gap within a
+pair was 13 ns in Chromium and 49 ns in WebKit. Single pairs differed by -79 to 71 ns in Chromium
+and by -86 to 134 ns in WebKit, so these runs put the cost under about 5 % of such an import without
+resolving it further. A body with no computed import runs the code the file holds.
 
 **Tried instead.** Bundling with esbuild, ruled out without a trial of repset's own, on the
 pmndrs/labs measurement.

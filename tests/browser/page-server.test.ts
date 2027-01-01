@@ -1,14 +1,14 @@
 import { once } from "node:events";
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { stripTypeScriptTypes } from "node:module";
+import { stripTypeScriptTypes, syncBuiltinESMExports } from "node:module";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { init, parse } from "es-module-lexer";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   type PageServer,
@@ -20,15 +20,13 @@ import { pageFixture, ROOT } from "../fixture-path.js";
 import { leftOpenBy } from "../open-resources.js";
 import { runToEnd } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
-import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
-import { temporaryProject } from "../temporary-dir.js";
-import { inPageOf } from "./browser-harness.js";
+import { POSIX, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
+import { loadOf } from "./browser-harness.js";
+import { AWKWARD_DIR, EMPTY_MODULE, project, projectEntry, spreadProject } from "./page-project.js";
 
 const DOUBLE_JS = "export function double(value) {\n  return value * 2;\n}\n";
 
 const ENUM_TS = "export enum Color {\n  Red,\n}\n";
-
-const EMPTY_MODULE = "export {};\n";
 
 const STYLE_CSS = "body { color: red; }\n";
 
@@ -41,9 +39,6 @@ const CLOSE_WAIT_MS = 1000;
 /** How long a page the server holds back is watched before it counts as waiting. */
 const PAGE_WAIT_MS = 100;
 
-/** A directory name holding every character a URL path encodes differently from a file path. */
-const AWKWARD_DIR = "a b#c%d'e é";
-
 type Destination = "document" | "empty" | "json" | "script" | "style";
 
 /** What a browser requests an import as, by the import's `type` attribute; any other import is a `script`. */
@@ -55,11 +50,6 @@ const TYPED_DESTINATIONS: ReadonlyMap<string, Destination> = new Map([
 beforeAll(async () => {
   await init();
 });
-
-/** A fresh project holding `files`, at its real path, since the server names files by the real path. */
-function project(files: Readonly<Record<string, string>>): string {
-  return realpathSync(temporaryProject("repset-page-", files));
-}
 
 /** Starts a server with `options`, closed when the test ends. */
 async function serveWith(options: PageServerOptions): Promise<PageServer> {
@@ -84,8 +74,7 @@ async function serveEntry(
   files: Readonly<Record<string, string>>,
   browser?: BrowserRuntime,
 ): Promise<{ dir: string; entry: string; server: PageServer }> {
-  const dir = project(files);
-  const entry = join(dir, "entry.js");
+  const { dir, entry } = projectEntry(files);
   return { dir, entry, server: await serve(entry, dir, browser) };
 }
 
@@ -162,13 +151,6 @@ function failedLoads(server: PageServer): string[] {
   return server.failures.map((failure) => failure.slice(0, failure.indexOf(": ")));
 }
 
-/** How a failure names `file` and, when one is given, the module that imported it. */
-function loadOf(file: string, importer?: string): string {
-  return importer === undefined
-    ? `cannot load ${file}`
-    : `cannot load ${file}, imported from ${importer}`;
-}
-
 /** The message `stripTypeScriptTypes` throws for `code`; throws when it strips the code. */
 function strippingError(code: string): string {
   try {
@@ -197,25 +179,22 @@ function selfLink(path: string): void {
   symlinkSync(path, path);
 }
 
-/** A working directory, a benchmark file's directory, a linked package and a file outside all three, each apart. */
-function spreadProject(): string {
-  const root = project({
-    "cwd/notes.txt": "cwd",
-    "bench/entry.js": 'import "fruit";\n',
-    "bench/sibling.txt": "bench",
-    "store/fruit/package.json": JSON.stringify({
-      name: "fruit",
-      type: "module",
-      exports: "./dist/index.js",
-    }),
-    "store/fruit/dist/index.js": EMPTY_MODULE,
-    "store/fruit/assets/seed.txt": "fruit",
-    "outside/secret.txt": "secret",
+/** Creates an empty module at `path` as soon as a lookup of its real path finds no file there, as another process could. */
+function createAfterLookup(path: string): void {
+  const { realpathSync } = fs;
+  const lookup = vi.spyOn(fs, "realpathSync").mockImplementation((...args) => {
+    try {
+      return realpathSync(...args);
+    } catch (error) {
+      if (args[0] === path) writeFileSync(path, EMPTY_MODULE);
+      throw error;
+    }
   });
-  mkdirSync(join(root, "bench/node_modules"));
-  symlinkSync(join(root, "store/fruit"), join(root, "bench/node_modules/fruit"), "junction");
-  symlinkSync(join(root, "outside/secret.txt"), join(root, "bench/escape.txt"));
-  return root;
+  syncBuiltinESMExports();
+  onTestFinished(() => {
+    lookup.mockRestore();
+    syncBuiltinESMExports();
+  });
 }
 
 /** Serves `spreadProject`'s benchmark file from its working directory, after the page loaded the benchmark's imports. */
@@ -284,12 +263,12 @@ describe("startPageServer", () => {
   describe("when a module imports what no local file answers", () => {
     it.each([
       {
-        form: "a non-literal dynamic import",
-        code: 'const name = "./double.js";\nexport const loaded = import(name);\n',
+        form: "a template-literal dynamic import that starts as relative",
+        code: 'const name = "double";\nexport const loaded = import(`./${name}.js`);\n',
       },
       {
-        form: "a template-literal dynamic import",
-        code: 'const name = "double";\nexport const loaded = import(`./${name}.js`);\n',
+        form: "a template-literal dynamic import that starts as an http: URL",
+        code: 'const name = "double";\nexport const loaded = import(`http://example.com/${name}.js`);\n',
       },
       { form: "an http: import", code: 'import "http://example.com/banana.js";\n' },
       { form: "a data: import", code: 'import "data:text/javascript,export default 1";\n' },
@@ -577,6 +556,42 @@ describe("startPageServer", () => {
 
       expect(failedLoads(server)).toStrictEqual([loadOf(join(dir, "missing.json"), entry)]);
     });
+
+    describe.each([
+      { outcome: "is sent", rest: "" },
+      { outcome: "fails to load", rest: 'import "./gone.js";\n' },
+    ])("and its importer $outcome", ({ rest }) => {
+      /** Serves a benchmark file that imports `specifier`, after the page asked for it. */
+      async function serveImporting(root: string, specifier: string): Promise<PageServer> {
+        const entry = join(root, "bench/entry.js");
+        writeFileSync(entry, `export const load = () => import("${specifier}");\n${rest}`);
+        const server = await serve(entry, join(root, "cwd"));
+        await get(server.urlOf(entry), "script");
+        return server;
+      }
+
+      it("refuses a file created since outside the directories the page may read", async () => {
+        const root = spreadProject();
+        const server = await serveImporting(root, "../outside/late.js");
+        const late = join(root, "outside/late.js");
+        writeFileSync(late, EMPTY_MODULE);
+
+        const response = await get(server.urlOf(late), "script");
+
+        expect(response.status).toBe(403);
+      });
+
+      it.runIf(POSIX)("refuses a file outside them whose name holds a backslash", async () => {
+        const root = spreadProject();
+        const file = join(root, "outside/a\\b.js");
+        writeFileSync(file, EMPTY_MODULE);
+        const server = await serveImporting(root, "../outside/a%5Cb.js");
+
+        const response = await get(server.urlOf(file), "script");
+
+        expect(response.status).toBe(403);
+      });
+    });
   });
 
   describe("when a literal dynamic import names a package the page cannot load", () => {
@@ -630,6 +645,21 @@ describe("startPageServer", () => {
       );
 
       expect(response.status).toBe(403);
+    });
+
+    it("sends no file that appears once the server has found none", async () => {
+      const root = spreadProject();
+      const server = await serveSpread(root);
+      const late = join(root, "outside/late.js");
+      const url = server.urlOf(late);
+      createAfterLookup(late);
+
+      const response = await get(url, "script");
+
+      expect({ status: response.status, text: await response.text() }).toStrictEqual({
+        status: 404,
+        text: "",
+      });
     });
   });
 
@@ -742,17 +772,29 @@ describe("startPageServer", () => {
       });
     });
 
-    it("refuses a file under the package directory of an import whose module failed to load", async () => {
-      const root = spreadProject();
-      const entry = join(root, "bench/entry.js");
-      writeFileSync(entry, 'import "fruit";\nimport "./gone.js";\n');
-      const server = await serve(entry, join(root, "cwd"));
-      await loadGraph(server.urlOf(entry));
+    it.each([
+      { failure: "a later import is missing", later: "./gone.js" },
+      { failure: "a later import's package.json cannot be read", later: "../outside/lemon.js" },
+    ])(
+      "refuses an import of a module that failed to load, and its package directory, when $failure",
+      async ({ later }) => {
+        const root = spreadProject();
+        writeFileSync(join(root, "outside/lemon.js"), EMPTY_MODULE);
+        selfLink(join(root, "outside/package.json"));
+        const entry = join(root, "bench/entry.js");
+        writeFileSync(entry, `import "fruit";\nimport "${later}";\n`);
+        const server = await serve(entry, join(root, "cwd"));
+        await loadGraph(server.urlOf(entry));
 
-      const response = await get(server.urlOf(join(root, "store/fruit/assets/seed.txt")), "empty");
+        const module = await get(server.urlOf(join(root, "store/fruit/dist/index.js")), "script");
+        const asset = await get(server.urlOf(join(root, "store/fruit/assets/seed.txt")), "empty");
 
-      expect(response.status).toBe(403);
-    });
+        expect({ module: module.status, asset: asset.status }).toStrictEqual({
+          module: 403,
+          asset: 403,
+        });
+      },
+    );
 
     it("refuses a file above the nearest package.json of an imported module", async () => {
       const root = project({
@@ -934,55 +976,3 @@ describe("startPageServer", () => {
     SPAWN_TIMEOUT_MS,
   );
 });
-
-describe.each(["chromium", "webkit"] as const)(
-  "a dynamic import in a page of %s",
-  { timeout: SPAWN_TIMEOUT_MS },
-  (browser) => {
-    const missingImports = [
-      {
-        form: "an absolute path",
-        load: (missing: string): string => `await import(${JSON.stringify(missing)});\n`,
-      },
-      {
-        form: "a file: URL",
-        load: (missing: string): string =>
-          `await import(${JSON.stringify(pathToFileURL(missing).href)});\n`,
-      },
-    ];
-
-    it.each(missingImports)(
-      "fails in load naming the missing file, its importer and the reason for $form",
-      async ({ load }) => {
-        const dir = project({ "entry.js": 'import "./fruit.js";\n' });
-        const importer = join(dir, "fruit.js");
-        const missing = join(dir, "missing.js");
-        writeFileSync(importer, load(missing));
-
-        const outcome = await inPageOf(browser, { mode: "list", file: join(dir, "entry.js") });
-
-        expect(outcome).toMatchObject({
-          status: "failed",
-          error: {
-            phase: "load",
-            message: expect.stringContaining(`${loadOf(missing, importer)}: `),
-          },
-        });
-      },
-    );
-
-    it("lets the file continue after it catches the error of a missing file", async () => {
-      const dir = project({});
-      const entry = join(dir, "entry.js");
-      const missing = pathToFileURL(join(dir, "missing.js")).href;
-      writeFileSync(
-        entry,
-        `await import(${JSON.stringify(missing)}).catch(() => undefined);\nconsole.log("plum");\n`,
-      );
-
-      const outcome = await inPageOf(browser, { mode: "list", file: entry });
-
-      expect(outcome).toMatchObject({ status: "ok", output: expect.stringContaining("plum") });
-    });
-  },
-);

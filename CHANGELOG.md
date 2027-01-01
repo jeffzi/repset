@@ -16,9 +16,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Write a `--raw-samples` report whole when its JSON is longer than one string can hold, instead of
   ending the run with an error.
+- Load a dynamic import whose absolute path, `file:` URL, package name or `#` subpath a browser
+  benchmark computes when it runs, as on Node and Bun.
 - Name the file, its importer and the reason when a browser benchmark imports a missing absolute
-  path or `file:` URL, and give the written position of an error in a module imported through a
-  symbolic link.
+  path or `file:` URL, or when an import it computes fails, and give the written position of an
+  error in a module imported through a symbolic link.
+- Refuse every import of a file outside the directories a browser benchmark's page may read, where a
+  file created during the run could load.
 - Pass a browser benchmark whose handlers prevent the event of an uncaught error or rejection, as on
   Node and Bun, instead of failing it.
 - Keep a result whole on Bun when a signal interrupts its write, instead of failing the case.

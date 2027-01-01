@@ -13,7 +13,7 @@ import {
 } from "../../scripts/timing-gate.js";
 import type { ReadRevisionFile, RunGymrat } from "../../scripts/timing-gate.js";
 import { chromiumListJson } from "../chromium-versions.js";
-import { git } from "../design-series.js";
+import { git } from "../design-runs/design-series.js";
 import { errorOf } from "../error-of.js";
 import { ROOT } from "../fixture-path.js";
 import { temporaryDir, temporaryProject, textAt } from "../temporary-dir.js";

@@ -27,8 +27,8 @@ import {
   runFilesIn,
   seriesArgs,
   seriesStreams,
-} from "../design-series.js";
-import { fakeMachine, QUIET } from "../round-series.js";
+} from "../design-runs/design-series.js";
+import { fakeMachine, QUIET } from "../design-runs/round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

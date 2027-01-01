@@ -6,7 +6,7 @@ import { answerRequest } from "../src/answer.js";
 import type { ChildResult } from "../src/child-protocol.js";
 import { type MemoryProbe, parseRequest, processHost, readHeap } from "../src/child.js";
 import { type Case, collectGarbage } from "../src/measure/measure.js";
-import type { SampleReading } from "../src/measure/memory-pairs.js";
+import { PASS_CALLS, type SampleReading } from "../src/measure/memory-pairs.js";
 import { property } from "../src/utils.js";
 import {
   MEMORY_AND_RETAINED,
@@ -31,7 +31,6 @@ import {
   PAIRS,
   READ,
   samples,
-  START_CALLS,
   useCallList,
 } from "./fake-memory-probe.js";
 import { childFixture } from "./fixture-path.js";
@@ -119,16 +118,16 @@ const FIRST_PAIR = 1;
 /** The `nth` of the doubling sample at a count: it comes before the count's first pair. */
 const DOUBLING_SAMPLE = 0;
 
-/** Flags the first pair at START_CALLS calls. */
+/** Flags the first pair at PASS_CALLS calls. */
 function firstPairAtStart(bodyCalls: number, nth: number): boolean {
-  return bodyCalls === START_CALLS && nth === FIRST_PAIR;
+  return bodyCalls === PASS_CALLS && nth === FIRST_PAIR;
 }
 
 /** What the fake retained reading records in the call list at each reading. */
 const RETAINED_READ = "retained read";
 
-/** The calls of each doubling sample of a pass starting at `START_CALLS`: 1, 2, 4 up to it. */
-const DOUBLING_CALLS = Array.from({ length: Math.log2(START_CALLS) + 1 }, (_, power) => 2 ** power);
+/** The calls of each doubling sample of a pass starting at `PASS_CALLS`: 1, 2, 4 up to it. */
+const DOUBLING_CALLS = Array.from({ length: Math.log2(PASS_CALLS) + 1 }, (_, power) => 2 ** power);
 
 /** A fake retained reading that records each read as `RETAINED_READ` and reads bytes per sample. */
 function retainedByCalls(
@@ -309,7 +308,7 @@ describe("the memory pass of a process", () => {
           time: { stats: { sampleCount: expect.any(Number) } },
           memory: {
             stats: { median: 0, sampleCount: PAIRS },
-            sampling: { callsPerSample: START_CALLS },
+            sampling: { callsPerSample: PASS_CALLS },
           },
         });
       });
@@ -377,7 +376,7 @@ describe("the memory pass of a process", () => {
           pairs: bodyCalls.slice(DOUBLING_CALLS.length).toSorted((a, b) => a - b),
         }).toStrictEqual({
           doubling: DOUBLING_CALLS,
-          pairs: [...repeated(0, PAIRS), ...repeated(START_CALLS, PAIRS)],
+          pairs: [...repeated(0, PAIRS), ...repeated(PASS_CALLS, PAIRS)],
         });
       });
     });
@@ -392,7 +391,7 @@ describe("the memory pass of a process", () => {
         await passOn("quiet-per-call", probe);
 
         expect(liveAtReads(calls()).slice(-4 * PAIRS)).toStrictEqual(
-          repeated(START_CALLS / 2, 4 * PAIRS),
+          repeated(PASS_CALLS / 2, 4 * PAIRS),
         );
       });
 
@@ -408,7 +407,7 @@ describe("the memory pass of a process", () => {
 
         expect({
           status: result.status,
-          checked: record.torn.length > START_CALLS,
+          checked: record.torn.length > PASS_CALLS,
           kept: record.kept.length,
         }).toStrictEqual({ status: "ok", checked: true, kept: 0 });
       });
@@ -417,7 +416,7 @@ describe("the memory pass of a process", () => {
     describe("when no sample is flagged", () => {
       it("summarizes every pair's signed difference per call", async () => {
         const probe = {
-          reading: fakeReading(fakeHeap(10, (emptyIndex) => emptyIndex * START_CALLS)),
+          reading: fakeReading(fakeHeap(10, (emptyIndex) => emptyIndex * PASS_CALLS)),
           detector: fakeDetector(),
         };
 
@@ -426,7 +425,7 @@ describe("the memory pass of a process", () => {
         expect(result).toMatchObject({
           memory: {
             stats: { min: -10, median: 0, max: 10, sampleCount: PAIRS },
-            sampling: { callsPerSample: START_CALLS },
+            sampling: { callsPerSample: PASS_CALLS },
           },
         });
       });
@@ -453,7 +452,7 @@ describe("the memory pass of a process", () => {
         const result = await passOn("quiet", probe);
 
         expect(result).toMatchObject({
-          memory: { stats: { sampleCount: PAIRS }, sampling: { callsPerSample: START_CALLS / 2 } },
+          memory: { stats: { sampleCount: PAIRS }, sampling: { callsPerSample: PASS_CALLS / 2 } },
         });
       });
 
@@ -461,7 +460,7 @@ describe("the memory pass of a process", () => {
         const probe = {
           reading: fakeReading(fakeHeap(40, () => 640)),
           detector: fakeDetector(
-            (bodyCalls, nth) => bodyCalls === START_CALLS && nth === FIRST_PAIR + 12,
+            (bodyCalls, nth) => bodyCalls === PASS_CALLS && nth === FIRST_PAIR + 12,
           ),
         };
 
@@ -470,7 +469,7 @@ describe("the memory pass of a process", () => {
         expect(result).toMatchObject({
           memory: {
             stats: { min: 20, max: 20, sampleCount: PAIRS },
-            sampling: { callsPerSample: START_CALLS / 2 },
+            sampling: { callsPerSample: PASS_CALLS / 2 },
           },
         });
       });
@@ -516,7 +515,7 @@ describe("the memory pass of a process", () => {
       it("stops doubling once twice the last sample's bytes make exactly the budget", async () => {
         const probe = {
           reading: bytesByCalls((bodyCalls) =>
-            bodyCalls === START_CALLS ? BUDGET - 1_000_000 : (bodyCalls * BUDGET) / START_CALLS,
+            bodyCalls === PASS_CALLS ? BUDGET - 1_000_000 : (bodyCalls * BUDGET) / PASS_CALLS,
           ),
           detector: fakeDetector(),
           sampleBytes: BUDGET,
@@ -553,7 +552,7 @@ describe("the memory pass of a process", () => {
       it.each([
         {
           why: "a teardown after a sample throws",
-          options: { teardownThrowsAt: START_CALLS + 6 },
+          options: { teardownThrowsAt: PASS_CALLS + 6 },
           phase: "teardown",
         },
         {
@@ -591,7 +590,7 @@ describe("the memory pass of a process", () => {
       });
 
       it("fails with the first of several teardown calls that throw after a sample", async () => {
-        installHook({ teardownThrowsAt: START_CALLS + 6, laterTeardownThrowsAt: START_CALLS + 7 });
+        installHook({ teardownThrowsAt: PASS_CALLS + 6, laterTeardownThrowsAt: PASS_CALLS + 7 });
 
         const result = await passOn("hooked-per-call");
 
@@ -635,7 +634,7 @@ describe("the memory pass of a process", () => {
         memory: null,
         retained: {
           stats: { min: 40, median: 40, max: 40, sampleCount: PAIRS },
-          sampling: { callsPerSample: START_CALLS / 2 },
+          sampling: { callsPerSample: PASS_CALLS / 2 },
         },
       });
     });
@@ -665,7 +664,7 @@ describe("the memory pass of a process", () => {
         memory: { stats: null, sampling: { callsPerSample: 1 } },
         retained: {
           stats: { median: 40, sampleCount: PAIRS },
-          sampling: { callsPerSample: START_CALLS / 2 },
+          sampling: { callsPerSample: PASS_CALLS / 2 },
         },
       });
     });
@@ -714,7 +713,7 @@ describe("a measure request asking raw samples", { timeout: MEASURE_TIMEOUT_MS }
       {
         why: "every pair's bytes per call in the order taken",
         probe: {
-          reading: fakeReading(fakeHeap(10, (emptyIndex) => emptyIndex * START_CALLS)),
+          reading: fakeReading(fakeHeap(10, (emptyIndex) => emptyIndex * PASS_CALLS)),
           detector: fakeDetector(),
         },
         rawSamples: Array.from({ length: PAIRS }, (_, index) => 10 - index),
@@ -747,8 +746,8 @@ describe("a measure request asking raw samples", { timeout: MEASURE_TIMEOUT_MS }
       // Each reading's larger body sample keeps one byte per call less than the reading before it.
       const falling = (sampleCalls: number, empty: boolean): number => {
         const bytes = fortyPerCall(sampleCalls, empty);
-        if (empty || sampleCalls !== START_CALLS) return bytes;
-        return bytes - (START_CALLS / 2) * doubledSamples++;
+        if (empty || sampleCalls !== PASS_CALLS) return bytes;
+        return bytes - (PASS_CALLS / 2) * doubledSamples++;
       };
 
       const result = await rawPassOn(
@@ -811,7 +810,7 @@ describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
 
       const { memory } = await readHeap(ARRAY_BODY, MEMORY_ONLY, {
         collect,
-        startCalls: START_CALLS,
+        startCalls: PASS_CALLS,
       });
 
       expect(Math.abs((memory?.stats?.median ?? Number.NaN) - ARRAY_BYTES)).toBeLessThanOrEqual(
@@ -853,7 +852,7 @@ describe("readHeap", { timeout: MEASURE_TIMEOUT_MS }, () => {
       expect({
         callsPerSample: memory?.sampling.callsPerSample,
         samples: samples(calls()).length,
-      }).toStrictEqual({ callsPerSample: START_CALLS, samples: 2 * PAIRS });
+      }).toStrictEqual({ callsPerSample: PASS_CALLS, samples: 2 * PAIRS });
     });
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { buildLine, buildOf } from "../../scripts/design/contests/build-state.js";
-import { builtProject, makeDistStale } from "../design-series.js";
+import { builtProject, makeDistStale } from "../design-runs/design-series.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

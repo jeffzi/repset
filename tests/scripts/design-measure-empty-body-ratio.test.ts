@@ -21,7 +21,7 @@ import type { Case } from "../../src/measure/measure.js";
 import { property } from "../../src/utils.js";
 import { browserFound, emptyHome } from "../child-start.js";
 import { buildOf, chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
-import { builtProject, idleWorkers } from "../design-series.js";
+import { builtProject, idleWorkers } from "../design-runs/design-series.js";
 import {
   type Behavior as BehaviorOf,
   fakeMachine,
@@ -36,7 +36,7 @@ import {
   writingEnd,
   builtReading,
   keptLinesIn,
-} from "../round-series.js";
+} from "../design-runs/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";

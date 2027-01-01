@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
-import { isAlive } from "../design-series.js";
+import { isAlive } from "../design-runs/design-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

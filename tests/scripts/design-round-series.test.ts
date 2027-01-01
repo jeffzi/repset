@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { triesOf } from "../../scripts/design/contests/count-tables.js";
 import { runRounds } from "../../scripts/design/contests/round-series.js";
 import type { RoundScript } from "../../scripts/design/contests/round-series.js";
-import { builtProject, idleWorkers } from "../design-series.js";
-import { capturedRun, errorNames, fakeMachine, headerLines } from "../round-series.js";
+import { builtProject, idleWorkers } from "../design-runs/design-series.js";
+import { capturedRun, errorNames, fakeMachine, headerLines } from "../design-runs/round-series.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

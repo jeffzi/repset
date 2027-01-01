@@ -27,10 +27,10 @@ import {
   seriesArgs,
   type SeriesInput,
   seriesStreams,
-} from "../design-series.js";
+} from "../design-runs/design-series.js";
+import { errorNames } from "../design-runs/round-series.js";
 import { ROOT } from "../fixture-path.js";
 import { reportAt } from "../report-file.js";
-import { errorNames } from "../round-series.js";
 import { runToEnd } from "../run-to-end.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";

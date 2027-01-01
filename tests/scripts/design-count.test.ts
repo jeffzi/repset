@@ -8,8 +8,7 @@ import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
 import { rowAt, tableRows } from "../contest-scripts.js";
-import { builtProject, git } from "../design-series.js";
-import { flatStats, measured, reportOf } from "../report-results.js";
+import { builtProject, git } from "../design-runs/design-series.js";
 import {
   afterHeader,
   compressMatching,
@@ -20,7 +19,8 @@ import {
   processRun,
   QUIET,
   tablesIn,
-} from "../round-series.js";
+} from "../design-runs/round-series.js";
+import { flatStats, measured, reportOf } from "../report-results.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

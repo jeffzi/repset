@@ -10,9 +10,7 @@ import {
 } from "../../scripts/design/timing/top-level-await.js";
 import type { Result } from "../../src/report.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
-import { builtProject } from "../design-series.js";
-import { reportAt } from "../report-file.js";
-import { failed, flatStats, measured, reportOf, type Runtime } from "../report-results.js";
+import { builtProject } from "../design-runs/design-series.js";
 import {
   compressMatching,
   filesUnder,
@@ -20,7 +18,9 @@ import {
   processAt,
   processesOf,
   processRun,
-} from "../round-series.js";
+} from "../design-runs/round-series.js";
+import { reportAt } from "../report-file.js";
+import { failed, flatStats, measured, reportOf, type Runtime } from "../report-results.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";

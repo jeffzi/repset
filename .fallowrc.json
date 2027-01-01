@@ -61,6 +61,18 @@
       {
         "name": "lib",
         "patterns": ["src/**"]
+      },
+      {
+        "name": "design-runs",
+        "patterns": ["tests/design-runs/**"]
+      },
+      {
+        "name": "script-tests",
+        "patterns": ["tests/scripts/**"]
+      },
+      {
+        "name": "tests",
+        "patterns": ["tests/**"]
       }
     ],
     "rules": [
@@ -111,6 +123,23 @@
       {
         "from": "lib",
         "allow": ["children"]
+      },
+      {
+        "from": "tests",
+        "allow": [
+          "timing-gate",
+          "supported-versions",
+          "design-timing",
+          "design-memory",
+          "design",
+          "prepare-design-reports",
+          "scripts",
+          "cli-modules",
+          "cli",
+          "browser",
+          "children",
+          "lib"
+        ]
       }
     ]
   },

@@ -14,7 +14,7 @@ import {
 import { budgetsAround } from "../../scripts/design/memory/sample-budgets.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
-import { builtProject } from "../design-series.js";
+import { builtProject } from "../design-runs/design-series.js";
 import {
   type Behavior as BehaviorOf,
   errorNames,
@@ -31,7 +31,7 @@ import {
   writingEnd,
   builtReading,
   rewriteFirstKeptLine,
-} from "../round-series.js";
+} from "../design-runs/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";

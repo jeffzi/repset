@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runJudgeCost } from "../../scripts/design/contests/judge-cost.js";
-import { builtProject } from "../design-series.js";
-import { capturedRun, type Machine } from "../round-series.js";
+import { builtProject } from "../design-runs/design-series.js";
+import { capturedRun, type Machine } from "../design-runs/round-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 

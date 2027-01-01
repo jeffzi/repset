@@ -35,8 +35,6 @@ export function calls(): unknown[] {
  */
 export const PAIRS = 21;
 
-export { PASS_CALLS as START_CALLS } from "../src/measure/memory-pairs.js";
-
 /** What the fake heap records in the call list at each reading. */
 export const READ = "read";
 

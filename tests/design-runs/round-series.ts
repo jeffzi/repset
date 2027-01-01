@@ -3,11 +3,11 @@ import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-import type { RunEnd } from "../scripts/command-run.js";
-import type { QuietClock } from "../scripts/design/contests/accepted-runs.js";
-import { isRecord, property } from "../src/utils.js";
+import type { RunEnd } from "../../scripts/command-run.js";
+import type { QuietClock } from "../../scripts/design/contests/accepted-runs.js";
+import { isRecord, property } from "../../src/utils.js";
+import { temporaryDir } from "../temporary-dir.js";
 import { fakeClock } from "./design-series.js";
-import { temporaryDir } from "./temporary-dir.js";
 
 /** A one-minute load under the quiet threshold. */
 export const QUIET = 0.5;

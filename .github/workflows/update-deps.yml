@@ -200,12 +200,7 @@ jobs:
       - name: Check memory timing on the build
         env:
           MILESTONE: ${{ matrix.milestone }}
-        run: |
-          if [ -n "$MILESTONE" ]; then
-            task check-memory-timing -- "$MILESTONE"
-          else
-            task check-memory-timing
-          fi
+        run: task check-memory-timing -- ${MILESTONE:+"$MILESTONE"}
 
   report:
     name: Report the results

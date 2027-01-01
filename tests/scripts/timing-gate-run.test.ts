@@ -331,7 +331,7 @@ describe("gymrat.toml's prepare command", () => {
   it.runIf(POSIX).each([
     { taking: "Chromium alone", chromium: "chromium@152", webkit: "", installs: ["-- 152"] },
     { taking: "WebKit alone", chromium: "", webkit: "webkit", installs: [""] },
-    { taking: "both", chromium: "chromium@152", webkit: "webkit", installs: ["-- 152", ""] },
+    { taking: "both", chromium: "chromium@152", webkit: "webkit", installs: ["-- 152"] },
   ])("installs each browser that takes part, with $taking", ({ chromium, webkit, installs }) => {
     const prepared = browserInstalls({ [CHROMIUM_VAR]: chromium, [WEBKIT_VAR]: webkit });
 

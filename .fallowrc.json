@@ -3,9 +3,7 @@
   "entry": ["src/child.ts", "src/page.ts"],
   "supportEntry": [
     "scripts/*.ts",
-    "scripts/design/contests/*.ts",
-    "scripts/design/timing/*.ts",
-    "scripts/design/memory/*.ts",
+    "scripts/design/*/*.ts",
     "examples/*.ts",
     "docs/snippets/*.ts",
     "tests/**/*.test-d.ts"

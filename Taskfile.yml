@@ -65,20 +65,14 @@ tasks:
   _playwright-browsers:
     internal: true
     deps: [_deps]
-    vars:
-      PLAYWRIGHT_VERSION:
-        sh: '{{.MISE}} node -p "require(''playwright-core/package.json'').version"'
     cmds:
-      - "{{.MISE}} npx playwright-core@{{.PLAYWRIGHT_VERSION}} install chromium-headless-shell
-        webkit"
+      - "{{.MISE}} npx --no-install playwright-core install chromium-headless-shell webkit"
 
   # Installs the build src/chromium-versions.json lists for MILESTONE where repset looks for it:
   # .cache/puppeteer under the home directory, whatever Puppeteer's own settings say.
   _milestone-browser:
     internal: true
     vars:
-      PUPPETEER_BROWSERS_VERSION:
-        sh: '{{.MISE}} node -p "require(''@puppeteer/browsers/package.json'').version"'
       BUILD:
         sh: >-
           {{.MISE}} node -p "const listed = require('./src/chromium-versions.json').find(({
@@ -91,8 +85,8 @@ tasks:
           'puppeteer')"
     cmds:
       - >-
-        {{.MISE}} npx @puppeteer/browsers@{{.PUPPETEER_BROWSERS_VERSION}} install
-        chrome-headless-shell@{{.BUILD}} --path {{shellQuote .BUILDS_DIRECTORY}}
+        {{.MISE}} npx --no-install @puppeteer/browsers install chrome-headless-shell@{{.BUILD}}
+        --path {{shellQuote .BUILDS_DIRECTORY}}
 
   build:
     desc: Compile src/ to dist/
@@ -135,6 +129,8 @@ tasks:
     desc:
       Regenerate the design records' tables under scripts/design/tables/ from the published report
       sets, when a script, a report set, src/ or a lock file changed
+    # The name `check` runs this step by.
+    aliases: [_design-tables]
     deps: [_deps]
     # sources skips an unchanged run only locally: its checksums live in the untracked .task/, so CI
     # regenerates every table whatever this list holds.
@@ -234,11 +230,6 @@ tasks:
           printf '%s\0' {{range .FILES | splitLines}}{{if .}}{{. | shellQuote}} {{end}}{{end}} |
           xargs -0 -s 65536 {{.CMD}}
         if: "{{if .FILES}}true{{else}}false{{end}}"
-
-  _design-tables:
-    internal: true
-    cmds:
-      - task: design-tables
 
   _mise-lock:
     internal: true

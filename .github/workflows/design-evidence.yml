@@ -13,22 +13,16 @@ on:
         description:
           The id of an earlier run whose memory series the memory job continues, at that run's
           commit; the other jobs skip. Empty starts every job afresh.
-        required: false
-        default: ""
       chromium-probe:
         description:
           Run the empty-body ratio probe on Chromium, on the oldest listed milestone and on
           Playwright's build at once; only the browser probes asked for run.
         type: boolean
-        required: false
-        default: false
       webkit-probe:
         description:
           Run the empty-body ratio probe on Playwright's WebKit; only the browser probes asked for
           run.
         type: boolean
-        required: false
-        default: false
   pull_request:
     types: [labeled]
 
@@ -184,7 +178,6 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
@@ -244,7 +237,6 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
 
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form

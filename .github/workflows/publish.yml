@@ -6,7 +6,6 @@ on:
 
 concurrency:
   group: publish-${{ github.ref }}
-  cancel-in-progress: false
 
 permissions: {}
 
@@ -71,6 +70,5 @@ jobs:
         with:
           name: package
       # Publishes over OIDC and attaches provenance attestations by default.
-      # --access public matters only for scoped packages; unscoped ignores it.
       - name: Publish to npm
-        run: npm publish ./*.tgz --access public
+        run: npm publish ./*.tgz

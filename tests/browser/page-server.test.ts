@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
 import { init, parse } from "es-module-lexer";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -21,6 +22,7 @@ import { runToEnd } from "../run-to-end.js";
 import { positionIn } from "../source-position.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryProject } from "../temporary-dir.js";
+import { inPageOf } from "./browser-harness.js";
 
 const DOUBLE_JS = "export function double(value) {\n  return value * 2;\n}\n";
 
@@ -346,6 +348,26 @@ describe("startPageServer", () => {
       );
 
       expect(location).toMatchObject(positionIn(CODE, "double("));
+    });
+
+    it("gives the written position in a file loaded through a link, under the link's URL", async () => {
+      const code = 'import { double } from "../double.js"; export const four = double(2);\n';
+      const { dir, entry, server } = await serveEntry({
+        "entry.js": 'const name = "./linked.js";\nawait import(name);\n',
+        "double.js": DOUBLE_JS,
+        "real/target.js": code,
+      });
+      const link = join(dir, "linked.js");
+      symlinkSync(join(dir, "real/target.js"), link);
+      const url = new URL("./linked.js", server.urlOf(entry)).href;
+      const servedAt = positionIn(await moduleText(url), "double(");
+
+      const location = server.locate(url, servedAt.line, servedAt.column);
+
+      expect(location).toStrictEqual({
+        url: pathToFileURL(link).href,
+        ...positionIn(code, "double("),
+      });
     });
 
     it("gives no position for a URL of another origin", async () => {
@@ -912,3 +934,55 @@ describe("startPageServer", () => {
     SPAWN_TIMEOUT_MS,
   );
 });
+
+describe.each(["chromium", "webkit"] as const)(
+  "a dynamic import in a page of %s",
+  { timeout: SPAWN_TIMEOUT_MS },
+  (browser) => {
+    const missingImports = [
+      {
+        form: "an absolute path",
+        load: (missing: string): string => `await import(${JSON.stringify(missing)});\n`,
+      },
+      {
+        form: "a file: URL",
+        load: (missing: string): string =>
+          `await import(${JSON.stringify(pathToFileURL(missing).href)});\n`,
+      },
+    ];
+
+    it.each(missingImports)(
+      "fails in load naming the missing file, its importer and the reason for $form",
+      async ({ load }) => {
+        const dir = project({ "entry.js": 'import "./fruit.js";\n' });
+        const importer = join(dir, "fruit.js");
+        const missing = join(dir, "missing.js");
+        writeFileSync(importer, load(missing));
+
+        const outcome = await inPageOf(browser, { mode: "list", file: join(dir, "entry.js") });
+
+        expect(outcome).toMatchObject({
+          status: "failed",
+          error: {
+            phase: "load",
+            message: expect.stringContaining(`${loadOf(missing, importer)}: `),
+          },
+        });
+      },
+    );
+
+    it("lets the file continue after it catches the error of a missing file", async () => {
+      const dir = project({});
+      const entry = join(dir, "entry.js");
+      const missing = pathToFileURL(join(dir, "missing.js")).href;
+      writeFileSync(
+        entry,
+        `await import(${JSON.stringify(missing)}).catch(() => undefined);\nconsole.log("plum");\n`,
+      );
+
+      const outcome = await inPageOf(browser, { mode: "list", file: entry });
+
+      expect(outcome).toMatchObject({ status: "ok", output: expect.stringContaining("plum") });
+    });
+  },
+);

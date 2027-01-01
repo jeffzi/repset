@@ -3,7 +3,7 @@ import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, isAbsolute } from "node:path";
+import { extname, isAbsolute, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -135,7 +135,7 @@ interface Answer {
   readonly body: string | Uint8Array;
 }
 
-/** An import's real file, and the query and hash written after it, `""` when it has none. */
+/** An import's file, and the query and hash written after it, `""` when it has none. */
 interface Resolved {
   readonly target: string;
   readonly suffix: string;
@@ -146,6 +146,8 @@ interface Rewritten {
   readonly url: string;
   readonly target?: string;
 }
+
+type Edited = ReturnType<typeof applyEdits>;
 
 type Access =
   | { readonly kind: "found"; readonly real: string }
@@ -266,7 +268,7 @@ class Site {
   private readonly importers = new Map<string, string>();
   /** Why each dynamic import sent to an `UNRESOLVED` URL fails, at the index its URL ends with. */
   private readonly unresolved: LoadError[] = [];
-  /** The places edited in each module sent, by the module's path. */
+  /** The places edited in each module sent, by the path the page asked for, which may be a link's. */
   private readonly shifts = new Map<string, readonly Shift[]>();
 
   constructor(tools: ModuleTools, options: PageServerOptions, port: number) {
@@ -393,7 +395,9 @@ class Site {
       return this.fail(500, new LoadError(file, importer, refusalCause(extension, this.browser)));
     }
     try {
-      return { status: 200, type: JAVASCRIPT, body: this.source(file, text, importer) };
+      const { code, shifts } = this.source(file, text, importer);
+      this.shifts.set(normalize(path), shifts);
+      return { status: 200, type: JAVASCRIPT, body: code };
     } catch (error) {
       if (!(error instanceof LoadError)) throw error;
       return this.fail(500, error);
@@ -422,17 +426,17 @@ class Site {
    * The module the page gets for a file: its types removed, and the imports the server answers
    * rewritten to its URLs.
    *
-   * Records the places edited, and lets the page read the package directory of each file imported.
+   * Lets the page read the package directory of each file imported.
    *
    * @param file - The module's real path.
    * @param text - The file's text.
    * @param importer - The module that asked for it, for a failure to name.
-   * @returns The JavaScript to send.
+   * @returns The JavaScript to send, and the places edited in it.
    * @throws LoadError when the types cannot be removed or the code cannot be parsed, when the module
    *   is CommonJS, when an import is refused, or when an imported file's package directory cannot be
    *   found.
    */
-  private source(file: string, text: string, importer: string | undefined): string {
+  private source(file: string, text: string, importer: string | undefined): Edited {
     let code: string;
     let imports: readonly Import[];
     let hasModuleSyntax: boolean;
@@ -454,9 +458,7 @@ class Site {
         throw new LoadError(target, file, thrownMessage(error));
       }
     }
-    const edited = applyEdits(code, edits);
-    this.shifts.set(file, edited.shifts);
-    return edited.code;
+    return applyEdits(code, edits);
   }
 
   /**
@@ -497,7 +499,7 @@ class Site {
    * @param entry - The import.
    * @returns The rewrite, or `undefined` when the import stays as written: `import.meta`, a computed
    *   or glob specifier, a URL the browser loads itself, or a dynamic import that does not resolve
-   *   but names a path.
+   *   but names a relative path.
    * @throws LoadError when a static import does not resolve or the browser cannot load its file, or
    *   when a file URL that does not resolve names no path.
    */
@@ -509,7 +511,7 @@ class Site {
     try {
       resolved = this.resolve(entry.specifier, file);
     } catch (error) {
-      const named = this.namedFile(entry.specifier, file);
+      const { target: named, suffix } = this.namedFile(entry.specifier, file);
       const failure = new LoadError(named, file, thrownMessage(error));
       if (entry.type !== "dynamic") throw failure;
       // A guarded import may never run, so only the page's own request for it fails, naming `file`.
@@ -520,7 +522,9 @@ class Site {
         return { url: `${this.origin}${UNRESOLVED}${String(index)}?${named}` };
       }
       this.noteImporter(named, file);
-      return undefined;
+      // The browser resolves a relative path to this server itself, but no absolute path or `file:` URL.
+      if (entry.specifier.startsWith(".")) return undefined;
+      return { url: `${this.origin}${servedPath(named)}${quotable(suffix)}` };
     }
     if (entry.type !== "dynamic") checkStaticTarget(entry, resolved.target, file, this.browser);
     const { target, suffix } = resolved;
@@ -556,21 +560,21 @@ class Site {
   }
 
   /**
-   * The path an import names, for a failure to name the file it could not load.
+   * The file an import that does not resolve names, for a failure to name it.
    *
    * @param specifier - The import's specifier, as written.
    * @param importer - The real path of the module holding the import.
-   * @returns The path `specifier` names from `importer`, or `specifier` itself when it names a
-   *   package or a URL that is not a file.
+   * @returns The path `specifier` names from `importer`, with its query and hash, or `specifier`
+   *   itself as the target when it names a package or a URL that is not a file.
    * @throws LoadError naming `specifier` and `importer` when its file URL names no path, such as
    *   one holding an encoded slash.
    */
-  private namedFile(specifier: string, importer: string): string {
-    if (!NOT_BARE.test(specifier)) return specifier;
+  private namedFile(specifier: string, importer: string): Resolved {
+    if (!NOT_BARE.test(specifier)) return { target: specifier, suffix: "" };
     const url = new URL(specifier, pathToFileURL(importer));
-    if (url.protocol !== "file:") return specifier;
+    if (url.protocol !== "file:") return { target: specifier, suffix: "" };
     try {
-      return fileURLToPath(url);
+      return { target: fileURLToPath(url), suffix: `${url.search}${url.hash}` };
     } catch (error) {
       throw new LoadError(specifier, importer, thrownMessage(error));
     }

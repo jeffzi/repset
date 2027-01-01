@@ -16,6 +16,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Write a `--raw-samples` report whole when its JSON is longer than one string can hold, instead of
   ending the run with an error.
+- Name the file, its importer and the reason when a browser benchmark imports a missing absolute
+  path or `file:` URL, and give the written position of an error in a module imported through a
+  symbolic link.
 
 ## [0.6.0] - 2026-12-27
 

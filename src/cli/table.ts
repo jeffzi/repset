@@ -136,17 +136,11 @@ function columnWidths(header: readonly string[], rows: readonly (readonly string
   );
 }
 
-/**
- * Pads `cell` to the width of `column` in `widths`: left-aligned in the first column, the label,
- * and right-aligned in the others.
- */
-function padCell(cell: string, column: number, widths: readonly number[]): string {
-  return padTo(cell, widths[column] ?? 0, column === 0 ? "left" : "right");
-}
-
 /** Lays out `row` in columns of `widths`. */
 function alignRow(row: readonly string[], widths: readonly number[]): string {
-  return row.map((cell, column) => padCell(cell, column, widths)).join(COLUMN_SEPARATOR);
+  return row
+    .map((cell, column) => padTo(cell, widths[column] ?? 0, column === 0 ? "left" : "right"))
+    .join(COLUMN_SEPARATOR);
 }
 
 /**
@@ -157,9 +151,7 @@ function alignRow(row: readonly string[], widths: readonly number[]): string {
  * @returns The rule, one character longer than a row whose every cell fills its column.
  */
 function rule(junction: string, widths: readonly number[]): string {
-  // An inner column's run spans the pad on each side of it. The last column has no separator after
-  // it, yet its run gets the same extra character, so the rule ends one past the row.
-  return widths.map((width, column) => "─".repeat(width + (column === 0 ? 1 : 2))).join(junction);
+  return `${widths.map((width) => "─".repeat(width)).join(`─${junction}─`)}─`;
 }
 
 /**
@@ -282,10 +274,11 @@ function boxLines(
       ? [alignRow(cells[index] ?? [], widths)]
       : failedLines(labelOf(result), result, widths[0] ?? 0, color),
   );
-  const headerCells = header.map((cell, column) =>
-    paint("dim", padCell(cell, column, widths), color),
+  const headerLine = alignRow(
+    header.map((cell) => paint("dim", cell, color)),
+    widths,
   );
-  return [rule("┬", widths), headerCells.join(COLUMN_SEPARATOR), rule("┼", widths), ...rows];
+  return [rule("┬", widths), headerLine, rule("┼", widths), ...rows];
 }
 
 /** The byte measures `measure` holds, in column order. */

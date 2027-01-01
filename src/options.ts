@@ -338,12 +338,9 @@ export const RUNTIME_ENTRIES = `${quotedList(RUNTIMES, "and")} or "chromium@<mil
  */
 export function runtimeEntry(option: string, entry: unknown): RuntimeEntry | undefined {
   if (typeof entry !== "string") return undefined;
-  const runtime = RUNTIMES.find((name) => name === entry);
-  if (runtime !== undefined) return runtime;
   const at = entry.indexOf("@");
-  if (at === -1) return undefined;
-  const named = RUNTIMES.find((name) => name === entry.slice(0, at));
-  if (named === undefined) return undefined;
+  const named = RUNTIMES.find((name) => name === (at === -1 ? entry : entry.slice(0, at)));
+  if (named === undefined || at === -1) return named;
   if (named !== "chromium") {
     throw new ConfigError(
       `${option} gives ${named} a version in ${describe(entry)}, but only chromium takes one: write ${describe(named)}`,

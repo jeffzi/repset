@@ -52,6 +52,12 @@ describe("main", () => {
         table: "plain",
       },
       {
+        why: "a terminal stdout that does not say how many colors it shows",
+        args: [],
+        io: () => ({ stdout: Object.assign(captured(), { isTTY: true as const }) }),
+        table: "colored",
+      },
+      {
         why: "a stdout that is not a terminal while stderr is one",
         args: [],
         io: () => ({ stdout: captured(), stderr: terminal() }),

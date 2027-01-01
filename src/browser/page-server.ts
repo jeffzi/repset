@@ -577,11 +577,6 @@ class Site {
   }
 }
 
-function send(response: ServerResponse, reply: Answer): void {
-  response.writeHead(reply.status, { "content-type": reply.type, ...ISOLATION });
-  response.end(reply.body);
-}
-
 /** Answers one request; an error the site throws becomes a 500 naming it, so no request goes unanswered. */
 async function answer(
   site: Site,
@@ -594,7 +589,8 @@ async function answer(
   } catch (error) {
     reply = { status: 500, type: TEXT, body: thrownMessage(error) };
   }
-  send(response, reply);
+  response.writeHead(reply.status, { "content-type": reply.type, ...ISOLATION });
+  response.end(reply.body);
 }
 
 /**

@@ -83,24 +83,7 @@ const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 type Signal = (typeof SIGNALS)[number];
 
 /** What delivers the interrupting signals: `process` fits. */
-interface SignalSource {
-  /**
-   * Listens for an interrupting signal.
-   *
-   * @param signal - The signal to listen for.
-   * @param listener - Called when the signal arrives.
-   * @returns Whatever the source returns; the command ignores it.
-   */
-  on(signal: Signal, listener: () => void): unknown;
-  /**
-   * Stops listening for an interrupting signal.
-   *
-   * @param signal - The signal to stop listening for.
-   * @param listener - The listener {@link SignalSource.on} added.
-   * @returns Whatever the source returns; the command ignores it.
-   */
-  off(signal: Signal, listener: () => void): unknown;
-}
+type SignalSource = Pick<NodeJS.EventEmitter, "on" | "off">;
 
 /**
  * What the command reads from and prints to, and the functions it starts children with; each child
@@ -121,9 +104,6 @@ const NEW_ISSUE = `${REPOSITORY}/issues/new?body=`;
 
 /** The longest crash issue link, short enough for browsers and GitHub to open. */
 const MAX_ISSUE_LINK = 6000;
-
-/** The bits per color of a terminal that does not say how many it shows. */
-const TRUE_COLOR = 24;
 
 /** Whether each stream the command prints to shows color. */
 export interface Colors {
@@ -156,7 +136,7 @@ interface Context extends ChildFunctions {
 function showsColor(output: Output): boolean {
   // The depth Node reads from the environment alone, whatever the stream is.
   if (process.env["FORCE_COLOR"] !== undefined) return WriteStream.prototype.getColorDepth() > 1;
-  return output.isTTY === true && (output.getColorDepth?.() ?? TRUE_COLOR) > 1;
+  return output.isTTY === true && output.getColorDepth?.() !== 1;
 }
 
 /**
@@ -625,14 +605,11 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
     stop ??= cause;
     controller.abort();
   };
-  const listeners = SIGNALS.map((signal) => {
-    const listener = (): void => {
-      stopWith({ signal });
-    };
-    return [signal, listener] as const;
-  });
+  const onSignal = (signal: Signal): void => {
+    stopWith({ signal });
+  };
   const signals = io.signals ?? process;
-  for (const [signal, listener] of listeners) signals.on(signal, listener);
+  for (const signal of SIGNALS) signals.on(signal, onSignal);
   const guard = (stream: WatchedOutput): GuardedOutput =>
     guardOutput(stream, (error) => {
       stopWith({ error });
@@ -654,7 +631,7 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
         startChild: io.startChild ?? realStartChild,
       });
     } finally {
-      for (const [signal, listener] of listeners) signals.off(signal, listener);
+      for (const signal of SIGNALS) signals.off(signal, onSignal);
       // Even on a crash: a write still in flight may yet fail.
       await stdout.drained();
     }

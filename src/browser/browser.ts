@@ -295,8 +295,8 @@ async function launch({ browser, executable }: BrowserBuild, timeout: number): P
         timeout: Math.min(timeout + LAUNCH_GRACE_MS, MAX_TIMEOUT),
       }),
     );
-    // Node publishes the event before the process has its arguments and its id. The last match is the
-    // browser that runs: Playwright starts it again when the system's loader breaks the first one.
+    // Node publishes the event before the process has its arguments and its id, so they are read only
+    // now that the launch is over.
     const own = processes.findLast(({ spawnargs }) => spawnargs.some((arg) => PIPE_FLAG.test(arg)));
     return { instance, pid: own?.pid };
   } finally {

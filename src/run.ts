@@ -275,11 +275,10 @@ function resultHandlers(
         return;
       }
       ran.delete(selected);
-      const { phase, message, stack, teardownError } = outcome.error;
       const result = failedResult(
         selected,
         resultRuntime(runtime),
-        { phase, message, stack, teardownError, output: outcome.output },
+        { ...outcome.error, output: outcome.output },
         [
           ...measurements,
           { repetition, orderInRepetition, time: null, memory: null, retained: null },

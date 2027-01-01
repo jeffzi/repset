@@ -673,17 +673,36 @@ describe("main", () => {
 
       const ending = command(dir, FILES, { signals, startChild: startsNoChild });
       await loading;
-      signals.emit("SIGINT");
+      signals.emit("SIGINT", "SIGINT");
       const { code, stdout, stderr } = await ending;
 
       expect({ code, stdout, stderr }).toStrictEqual({ code: 130, stdout: "", stderr: "" });
+    });
+
+    it("listens for no signal once it ended", async () => {
+      const signals = new EventEmitter();
+      let heard: (string | symbol)[] = [];
+      const recordsSignals: StartChild = async () => {
+        heard = signals.eventNames();
+        return stopped;
+      };
+
+      await command(workspace(), ["--list", "sort.bench.ts"], {
+        signals,
+        startChild: recordsSignals,
+      });
+
+      expect({ heard, after: signals.eventNames() }).toStrictEqual({
+        heard: ["SIGINT", "SIGTERM", "SIGHUP"],
+        after: [],
+      });
     });
 
     it("exits 130 on SIGINT in a --list run, printing nothing on stdout", async () => {
       const dir = workspace();
       const signals = new EventEmitter();
       const stops: StartChild = async () => {
-        signals.emit("SIGINT");
+        signals.emit("SIGINT", "SIGINT");
         return stopped;
       };
 
@@ -703,7 +722,7 @@ describe("main", () => {
             return failedOutcome("fn", "kiwi");
           }
           if (!loopFailed) return measuredOutcome(4656);
-          signals.emit("SIGINT");
+          signals.emit("SIGINT", "SIGINT");
           return stopped;
         },
       );
@@ -787,7 +806,7 @@ describe("main", () => {
       const signals = new EventEmitter();
       const stdout = captured();
       const deliver = (event: string): void => {
-        if (event.startsWith("SIG")) signals.emit(event);
+        if (event.startsWith("SIG")) signals.emit(event, event);
         else stdout.fail(event);
       };
       const stopsTwice = starter(() => {

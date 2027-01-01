@@ -5,7 +5,7 @@ import { interceptBrowsers } from "../../hung-browser.ts";
 
 interceptBrowsers(
   () => {
-    process.emit("SIGINT");
+    process.emit("SIGINT", "SIGINT");
   },
   { hang: true },
 );

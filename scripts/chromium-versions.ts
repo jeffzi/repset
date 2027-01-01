@@ -85,7 +85,7 @@ function milestoneOf(version: unknown): number | undefined {
  * @returns The source's parsed body.
  * @throws Error naming `url`, with the failure as its cause, when it cannot be fetched or parsed.
  */
-async function fetched(url: string, fetchJson: FetchJson): Promise<unknown> {
+export async function fetched(url: string, fetchJson: FetchJson): Promise<unknown> {
   try {
     return await fetchJson(url);
   } catch (error) {

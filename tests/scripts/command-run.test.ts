@@ -7,7 +7,7 @@ import { wordsInOrder } from "../words-in-order.js";
 
 describe("throwSpawnError", () => {
   describe("when the command printed past spawnSync's buffer", () => {
-    it("names the subject without saying it could not start", () => {
+    it("names the subject and the spawn error without saying it could not start", () => {
       const overflow = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });
 
       const startError = errorOf(() => {
@@ -18,7 +18,7 @@ describe("throwSpawnError", () => {
         throwSpawnError("repset", overflow);
       });
 
-      expect(error.message).toMatch(wordsInOrder("repset"));
+      expect(error.message).toMatch(wordsInOrder("repset", "spawnSync node ENOBUFS"));
       expect(error.message).not.toBe(startError.message);
     });
   });
@@ -47,16 +47,6 @@ describe("throwSpawnError", () => {
 });
 
 describe("runFailure", () => {
-  describe("when the command could not start", () => {
-    it("names the subject and the spawn error", () => {
-      const error = Object.assign(new Error("spawnSync banana ENOENT"), { code: "ENOENT" });
-
-      const reason = runFailure("repset", { status: null, signal: null, error });
-
-      expect(reason).toMatch(wordsInOrder("repset", "spawnSync banana ENOENT"));
-    });
-  });
-
   describe("when the command printed past spawnSync's buffer and was then killed", () => {
     it("names the buffer error rather than the signal", () => {
       const error = Object.assign(new Error("spawnSync node ENOBUFS"), { code: "ENOBUFS" });

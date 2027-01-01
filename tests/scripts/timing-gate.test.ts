@@ -1,16 +1,11 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import type { ChildRun } from "../../scripts/command-run.js";
 import { CHROMIUM_VAR, WEBKIT_VAR } from "../../scripts/timing-gate-run.js";
-import {
-  documentRemover,
-  documentSaver,
-  revisionFileReader,
-  runGate,
-} from "../../scripts/timing-gate.js";
+import { revisionFileReader, runGate } from "../../scripts/timing-gate.js";
 import type { ReadRevisionFile, RunGymrat } from "../../scripts/timing-gate.js";
 import { chromiumListJson } from "../chromium-versions.js";
 import { git } from "../design-runs/design-series.js";
@@ -96,17 +91,16 @@ function filesAt(revisions: Readonly<Record<string, RevisionFiles>>): ReadRevisi
 /** The default reader for gate tests that do not exercise the choice of browsers: both revisions hold the same files. */
 const SAME_FILES = filesAt({ main: revisionFiles(), feature: revisionFiles() });
 
-/** Runs the gate with `runGymrat`, `save` and what `options` gives, returning its status and what it printed. */
+/** Runs the gate with `runGymrat` and what `options` gives, returning its status and what it printed. */
 function runGateWith(
   runGymrat: RunGymrat,
-  save: (file: string, content: string) => void,
   {
     args = ["main", "feature"],
-    remove = () => {},
+    outputDir,
     readRevisionFile = SAME_FILES,
   }: {
     readonly args?: readonly string[];
-    readonly remove?: (file: string) => void;
+    readonly outputDir?: string | undefined;
     readonly readRevisionFile?: ReadRevisionFile;
   } = {},
 ): { status: 0 | 1 | 2; printed: string[] } {
@@ -116,23 +110,15 @@ function runGateWith(
     print: (text) => {
       printed.push(text);
     },
-    save,
-    remove,
+    outputDir,
     readRevisionFile,
   });
   return { status, printed };
 }
 
-/** Runs the gate on `args` with its files kept in `outputDir`, returning its status and what it printed. */
-function runGateIn(
-  outputDir: string,
-  args: readonly string[],
-  ...runs: readonly ChildRun[]
-): { status: 0 | 1 | 2; printed: string[] } {
-  return runGateWith(gymratRuns(...runs).runGymrat, documentSaver(outputDir), {
-    args,
-    remove: documentRemover(outputDir),
-  });
+/** Runs the gate on `main` against `feature` with its files kept in `outputDir`, returning its status. */
+function statusIn(outputDir: string | undefined, ...runs: readonly ChildRun[]): 0 | 1 | 2 {
+  return runGateWith(gymratRuns(...runs).runGymrat, { outputDir }).status;
 }
 
 /** The content of each file directly inside `dir`, by name. */
@@ -142,19 +128,15 @@ function filesIn(dir: string): Record<string, string> {
   );
 }
 
-/** Runs the gate on `main` against `feature`, returning its status, what it printed and saved, and gymrat's calls. */
+/** Runs the gate on `main` against `feature`, returning its status, what it printed and gymrat's calls. */
 function gateWith(...runs: readonly ChildRun[]): {
   status: 0 | 1 | 2;
   printed: string;
-  saved: (readonly [string, string])[];
   calls: (readonly string[])[];
 } {
   const { runGymrat, calls } = gymratRuns(...runs);
-  const saved: (readonly [string, string])[] = [];
-  const { status, printed } = runGateWith(runGymrat, (file, content) => {
-    saved.push([file, content]);
-  });
-  return { status, printed: printed.join("\n"), saved, calls };
+  const { status, printed } = runGateWith(runGymrat);
+  return { status, printed: printed.join("\n"), calls };
 }
 
 const STEADY = compared({
@@ -173,7 +155,7 @@ function gateReading(
   webkit: (string | undefined)[];
 } {
   const { runGymrat, envs } = gymratRuns(...runs);
-  const { status, printed } = runGateWith(runGymrat, () => {}, {
+  const { status, printed } = runGateWith(runGymrat, {
     args: ["base=main", "head=HEAD"],
     readRevisionFile,
   });
@@ -213,27 +195,20 @@ describe("runGate", () => {
   });
 
   describe("when given other than two revisions", () => {
-    /** Runs the gate with `args`, recording the files it removes. */
-    function gateGiven(args: readonly string[]) {
-      const { runGymrat } = gymratRuns();
-      const removed: string[] = [];
-      const { status, printed } = runGateWith(runGymrat, () => {}, {
-        args,
-        remove: (file) => removed.push(file),
-      });
-      return { status, printed, removed };
-    }
-
     it("returns 2, printing one line, given three revisions", () => {
-      const { status, printed } = gateGiven(["main", "feature", "kiwi"]);
+      const { status, printed } = runGateWith(gymratRuns().runGymrat, {
+        args: ["main", "feature", "kiwi"],
+      });
 
       expect({ status, printed: printed.length }).toStrictEqual({ status: 2, printed: 1 });
     });
 
     it("still removes an earlier run's files", () => {
-      const { removed } = gateGiven(["main"]);
+      const outputDir = temporaryProject("timing-gate-output-", { "verdict.txt": "pass\n" });
 
-      expect(removed).toContain("verdict.txt");
+      runGateWith(gymratRuns().runGymrat, { args: ["main"], outputDir });
+
+      expect(filesIn(outputDir)).toStrictEqual({});
     });
   });
 
@@ -365,12 +340,9 @@ describe("runGate", () => {
 
     describe("when gymrat cannot start", () => {
       it("returns 2 naming the compare and the error", () => {
-        const { status, printed } = runGateWith(
-          () => {
-            throw new Error("gymrat cannot start: spawn gymrat ENOENT");
-          },
-          () => {},
-        );
+        const { status, printed } = runGateWith(() => {
+          throw new Error("gymrat cannot start: spawn gymrat ENOENT");
+        });
 
         expect({
           status,
@@ -394,12 +366,9 @@ describe("runGate", () => {
 
     describe("when gymrat throws a value with no string form", () => {
       it("returns 2 naming the compare", () => {
-        const { status, printed } = runGateWith(
-          () => {
-            throw Object.create(null);
-          },
-          () => {},
-        );
+        const { status, printed } = runGateWith(() => {
+          throw Object.create(null);
+        });
 
         expect({ status, named: printed.join("\n").includes("first") }).toStrictEqual({
           status: 2,
@@ -410,31 +379,35 @@ describe("runGate", () => {
   });
 
   describe("when saving documents", () => {
-    it("saves each compare's document under the compare's name, then the verdict", () => {
+    it("saves each compare's document under the compare's name, and the verdict", () => {
+      const outputDir = temporaryDir("timing-gate-output-");
       const first = compared({ "apple#time": { verdict: "regressed", change: 12.5 } });
       const second = compared({ "apple#time": { verdict: "no-signal", change: 0.4 } });
 
-      const { saved } = gateWith(first, second);
+      statusIn(outputDir, first, second);
 
-      expect(saved).toStrictEqual([
-        ["first-compare.json", first.stdout],
-        ["second-compare.json", second.stdout],
-        ["verdict.txt", "pass\n"],
-      ]);
+      expect(filesIn(outputDir)).toStrictEqual({
+        "first-compare.json": first.stdout,
+        "second-compare.json": second.stdout,
+        "verdict.txt": "pass\n",
+      });
     });
 
     it("saves the verdict regressed once a regression is confirmed", () => {
-      const { saved } = gateWith(regressed, regressed);
+      const outputDir = temporaryDir("timing-gate-output-");
 
-      expect(saved.at(-1)).toStrictEqual(["verdict.txt", "regressed\n"]);
+      statusIn(outputDir, regressed, regressed);
+
+      expect(filesIn(outputDir)["verdict.txt"]).toBe("regressed\n");
     });
 
-    it("returns 2 when saving throws a value with no string form", () => {
-      const { status } = runGateWith(gymratRuns(STEADY).runGymrat, () => {
-        throw Object.create(null);
-      });
+    it.each([
+      { when: "unset", outputDir: undefined },
+      { when: "empty", outputDir: "" },
+    ])("runs to its verdict with the output directory $when", ({ outputDir }) => {
+      const status = statusIn(outputDir, STEADY);
 
-      expect(status).toBe(2);
+      expect(status).toBe(0);
     });
   });
 
@@ -447,9 +420,9 @@ describe("runGate", () => {
         "notes.txt": "banana",
       });
 
-      const run = runGateIn(outputDir, ["main", "feature"], regressed, { status: 2, stdout: "" });
+      const status = statusIn(outputDir, regressed, { status: 2, stdout: "" });
 
-      expect({ status: run.status, files: filesIn(outputDir) }).toStrictEqual({
+      expect({ status, files: filesIn(outputDir) }).toStrictEqual({
         status: 2,
         files: { "first-compare.json": regressed.stdout, "notes.txt": "banana" },
       });
@@ -460,7 +433,7 @@ describe("runGate", () => {
     it("runs to its verdict", () => {
       const outputDir = join(temporaryDir("timing-gate-output-"), "documents");
 
-      const { status } = runGateIn(outputDir, ["main", "feature"], STEADY);
+      const status = statusIn(outputDir, STEADY);
 
       expect({ status, verdict: filesIn(outputDir)["verdict.txt"] }).toStrictEqual({
         status: 0,
@@ -474,7 +447,7 @@ describe("runGate", () => {
       const outputDir = join(temporaryDir("timing-gate-output-"), "banana.txt");
       writeFileSync(outputDir, "banana");
 
-      const { status } = runGateIn(outputDir, ["main", "feature"], STEADY);
+      const status = statusIn(outputDir, STEADY);
 
       expect(status).toBe(2);
     });
@@ -547,6 +520,14 @@ describe("runGate", () => {
       const { status, printed } = gateUnreadable();
 
       expect([status, printed.includes("invalid object name")]).toStrictEqual([2, true]);
+    });
+
+    it("returns 2 when the read throws a value with no string form", () => {
+      const { status } = gateReading(() => {
+        throw Object.create(null);
+      });
+
+      expect(status).toBe(2);
     });
   });
 
@@ -662,36 +643,5 @@ describe("revisionFileReader", () => {
     const error = errorOf(() => read("HEAD", CHROMIUM_LIST));
 
     expect(error.message).toMatch(wordsInOrder("HEAD", CHROMIUM_LIST));
-  });
-});
-
-describe("documentSaver", () => {
-  it.each([
-    { when: "unset", outputDir: undefined },
-    { when: "empty", outputDir: "" },
-  ])("saves nowhere when the directory is $when", ({ outputDir }) => {
-    const file = join(temporaryDir("timing-gate-output-"), "banana.json");
-    const save = documentSaver(outputDir);
-
-    save(file, '{"apple": 1}');
-
-    expect(existsSync(file)).toBe(false);
-  });
-});
-
-describe("documentRemover", () => {
-  it.each([
-    { when: "unset", outputDir: undefined },
-    { when: "empty", outputDir: "" },
-  ])("removes nothing when the directory is $when", ({ outputDir }) => {
-    const file = join(
-      temporaryProject("timing-gate-output-", { "banana.json": "{}" }),
-      "banana.json",
-    );
-    const remove = documentRemover(outputDir);
-
-    remove(file);
-
-    expect(existsSync(file)).toBe(true);
   });
 });

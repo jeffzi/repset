@@ -100,22 +100,9 @@ simulation step. The thousandth call must cost what the tenth did.
 // benchmarks/search.bench.ts
 import { bench } from "repset";
 
-function binarySearch(values: readonly number[], target: number): number {
-  let low = 0;
-  let high = values.length - 1;
-  while (low <= high) {
-    const middle = (low + high) >>> 1;
-    const value = values[middle] ?? 0;
-    if (value === target) return middle;
-    if (value < target) low = middle + 1;
-    else high = middle - 1;
-  }
-  return -1;
-}
-
-bench("search/binary", {
+bench("search/includes", {
   setup: () => Array.from({ length: 10_000 }, (_, index) => index * 2),
-  fn: (values) => binarySearch(values, 4242),
+  fn: (values) => values.includes(4242),
 });
 ```
 
@@ -177,12 +164,12 @@ took more than `p75`, so half of them lie between the two:
 
 ```text
 node 26.15.0 · Apple M2 Max
-──────────────┬─────────┬─────────┬─────────┬─────────
-case          │  median │     p25 │     p75 │ samples
-──────────────┼─────────┼─────────┼─────────┼─────────
-search/binary │ 10.8 ns │ 10.8 ns │ 10.8 ns │  115120
-sort/in-place │ 77.4 µs │ 77.1 µs │ 81.3 µs │    9290
-sort/copy     │ 75.0 µs │ 74.7 µs │ 78.4 µs │   12896
+────────────────┬─────────┬─────────┬─────────┬─────────
+case            │  median │     p25 │     p75 │ samples
+────────────────┼─────────┼─────────┼─────────┼─────────
+search/includes │  419 ns │  417 ns │  421 ns │  115279
+sort/in-place   │ 77.1 µs │ 76.8 µs │ 80.8 µs │    9337
+sort/copy       │ 75.3 µs │ 75.0 µs │ 77.3 µs │   12917
 
 To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })
 ```
@@ -417,12 +404,12 @@ npx repset --measure time,memory
 
 ```text
 node 26.15.0 · Apple M2 Max
-──────────────┬─────────┬─────────┬─────────┬─────────┬─────────
-case          │  median │     p25 │     p75 │ samples │  memory
-──────────────┼─────────┼─────────┼─────────┼─────────┼─────────
-search/binary │ 10.8 ns │ 10.8 ns │ 10.8 ns │  111430 │     0 B
-sort/in-place │ 77.3 µs │ 77.1 µs │ 81.0 µs │    9296 │ 17.4 kB
-sort/copy     │ 75.1 µs │ 74.9 µs │ 78.8 µs │   12874 │ 25.4 kB
+────────────────┬─────────┬─────────┬─────────┬─────────┬─────────
+case            │  median │     p25 │     p75 │ samples │  memory
+────────────────┼─────────┼─────────┼─────────┼─────────┼─────────
+search/includes │  409 ns │  407 ns │  411 ns │  112867 │     0 B
+sort/in-place   │ 77.4 µs │ 77.2 µs │ 80.5 µs │    9360 │ 17.4 kB
+sort/copy       │ 75.0 µs │ 74.8 µs │ 78.5 µs │   12896 │ 25.4 kB
 
 To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })
 ```

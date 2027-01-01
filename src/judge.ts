@@ -211,6 +211,20 @@ interface Verdict {
 }
 
 /**
+ * The log ratio of two medians. Only the larger over the smaller is divided, and the sign applied
+ * after: `ln(4 / 5)` and `-ln(5 / 4)` round apart, which would rank equal gaps of opposite signs as
+ * unequal. A difference of two logs can instead round one ratio differently at another scale.
+ *
+ * @param denominator - The median to divide by, above 0.
+ * @param numerator - The median to divide, above 0.
+ * @returns `ln(numerator / denominator)`, exactly negated when the two medians trade places.
+ */
+function signedLogRatio(denominator: number, numerator: number): number {
+  const size = Math.log(Math.max(numerator, denominator) / Math.min(numerator, denominator));
+  return Math.sign(numerator - denominator) * size;
+}
+
+/**
  * The per-repetition `ln(median_b / median_a)` of two contenders that ran the same repetitions.
  *
  * @param a - The contender in the denominator.
@@ -234,7 +248,7 @@ export function logRatios(a: TimedResult, b: TimedResult): number[] {
     throw new RangeError(`${a.id} and ${b.id} ran different repetitions`);
   }
   return numerators.map(({ time }, index) =>
-    Math.log(time.stats.median / valueAt(denominators, index).time.stats.median),
+    signedLogRatio(valueAt(denominators, index).time.stats.median, time.stats.median),
   );
 }
 

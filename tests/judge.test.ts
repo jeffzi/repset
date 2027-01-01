@@ -389,6 +389,46 @@ describe("contestOf", () => {
     ).toStrictEqual(repeated({ clearsTheBar: true, faster: null, tie: "repetitions" }, 3));
   });
 
+  describe("when one repetition of a steady gap reads the same gap the other way", () => {
+    it.each([
+      { scale: "at the same medians", swapped: [100, 80] },
+      { scale: "at twice the medians", swapped: [200, 160] },
+    ] as const)("ranks it level with the others $scale", ({ swapped: [join, loop] }) => {
+      const contest = judgedOf({
+        join: [...repeated(80, 6), join],
+        loop: [...repeated(100, 6), loop],
+      });
+
+      // Seven equal ranks: 8 of the 128 sign assignments hold at most one negative.
+      expect(contest.pairs.map(({ p, faster, tie }) => ({ p, faster, tie }))).toStrictEqual([
+        { p: 16 / 128, faster: null, tie: "repetitions" },
+      ]);
+    });
+
+    it.each([
+      { first: "faster", keys: ["join", "loop"] },
+      { first: "slower", keys: ["loop", "join"] },
+    ] as const)(
+      "gives the same p and winner when the $first contender is listed first",
+      ({ keys }) => {
+        const medians = {
+          join: [...repeated(80_000, 9), 100_000],
+          loop: [...repeated(100_000, 9), 80_000],
+        };
+
+        const contest = contestOf([
+          timed(keys[0], medians[keys[0]]),
+          timed(keys[1], medians[keys[1]]),
+        ]);
+
+        // Ten equal ranks: 11 of the 1024 sign assignments hold at most one negative.
+        expect(contest.pairs.map(({ p, faster }) => ({ p, faster }))).toStrictEqual([
+          { p: 22 / 1024, faster: "concat/join" },
+        ]);
+      },
+    );
+  });
+
   describe("when a contender's median was 0 in one repetition", () => {
     it("holds the medians, sorted, with no rank, ratio or pair", () => {
       const contest = judgedOf({ join: repeated(300, 7), loop: [100, 100, 0, 100, 100, 100, 100] });
@@ -516,7 +556,7 @@ describe("logRatios", () => {
 
     const ratios = judgedLogRatios(a, b);
 
-    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), Math.log(360 / 400)]);
+    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(220 / 200), -Math.log(400 / 360)]);
   });
 });
 

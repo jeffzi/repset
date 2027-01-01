@@ -221,17 +221,20 @@ describe("analyze-aa's cells table", () => {
     expect(ratio).toMatch(/^\+/u);
   });
 
-  it.each<{ verdict: string; pair: ContestPair }>([
-    { verdict: "a faster", pair: pairCalling(A) },
-    { verdict: "b faster", pair: pairCalling(B) },
-    { verdict: "tie repetitions", pair: pairCalling(null) },
-  ])("prints the command's verdict as $verdict", ({ verdict, pair }) => {
-    const report = reportOfCells([cellOf(AGREEING, { pairs: [pair] })]);
+  it.each<{ verdict: string; ratios: readonly number[]; stored: ContestPair }>([
+    { verdict: "a faster", ratios: AGREEING, stored: pairCalling(B) },
+    { verdict: "b faster", ratios: AGREEING.map((ratio) => -ratio), stored: pairCalling(A) },
+    { verdict: "tie repetitions", ratios: FAILING_WINDOW, stored: pairCalling(A) },
+  ])(
+    "judges $verdict from the medians, whatever the report stored",
+    ({ verdict, ratios, stored }) => {
+      const report = reportOfCells([cellOf(ratios, { pairs: [stored], resolution: 0.01 })]);
 
-    const printed = cellOfTable(report, "cells", "verdict");
+      const printed = cellOfTable(report, "cells", "verdict");
 
-    expect(printed).toBe(verdict);
-  });
+      expect(printed).toBe(verdict);
+    },
+  );
 
   it("sets a cell's interval at 1 less 0.05 over the number of cells", () => {
     const report = reportOfCells([cellOf(AGREEING), cellOf(AGREEING, { runtime: "bun" })]);

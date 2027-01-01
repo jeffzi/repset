@@ -22,6 +22,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pass a browser benchmark whose handlers prevent the event of an uncaught error or rejection, as on
   Node and Bun, instead of failing it.
 - Keep a result whole on Bun when a signal interrupts its write, instead of failing the case.
+- Give equal and opposite gaps the same rank when judging a contest, which moves some p values and
+  can leave a contest near the limit without a winner.
 
 ## [0.6.0] - 2026-12-27
 

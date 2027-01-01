@@ -116,8 +116,13 @@ class Pair:
 
     @property
     def log_ratio(self) -> float:
-        """The repetition's statistic, ln(median_b / median_a)."""
-        return math.log(self.b.median / self.a.median)
+        """The repetition's statistic, ln(median_b / median_a), rounded as repset's judge rounds it.
+
+        Only the larger median over the smaller is divided, and the sign applied after, so equal
+        gaps of opposite signs have equal magnitudes and share their rank.
+        """
+        a, b = self.a.median, self.b.median
+        return math.copysign(math.log(max(a, b) / min(a, b)), b - a)
 
 
 @dataclass(frozen=True, slots=True, order=True)

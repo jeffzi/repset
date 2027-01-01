@@ -456,6 +456,22 @@ def test_signed_rank_p_when_given_a_fixture_case_does_return_the_judge_p(case: d
     assert p == case["p"]
 
 
+@pytest.mark.parametrize(
+    "swapped",
+    [
+        pytest.param(Pair(Process(100.0), Process(80.0)), id="same-medians"),
+        pytest.param(Pair(Process(200.0), Process(160.0)), id="twice-the-medians"),
+    ],
+)
+def test_signed_rank_p_when_one_pair_reads_the_same_gap_reversed_does_rank_it_level(swapped: Pair):
+    pairs = [Pair(Process(80.0), Process(100.0))] * 6 + [swapped]
+
+    p = reports.signed_rank_p(np.array([pair.log_ratio for pair in pairs]))
+
+    # Seven equal ranks: 8 of the 128 sign patterns hold at most one negative.
+    assert p == 16 / 128
+
+
 def test_signed_rank_p_when_the_signed_ranks_balance_does_cap_p_at_1():
     log_ratios = np.array([0.01, 0.02, -0.03])
 

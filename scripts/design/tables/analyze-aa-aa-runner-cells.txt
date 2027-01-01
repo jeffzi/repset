@@ -5,7 +5,7 @@
 # cells
 report  cell                    reps  b/a      low      high     p       1×  verdict
 1       node aa-50ns            100   -0.04 %  -0.40 %  +0.30 %  0.736   in  tie repetitions
-1       node aa-1us             100   -0.01 %  -0.26 %  +0.27 %  0.895   in  tie repetitions
+1       node aa-1us             100   -0.01 %  -0.26 %  +0.27 %  0.893   in  tie repetitions
 1       node aa-100us           100   -0.13 %  -0.42 %  +0.13 %  0.145   in  tie repetitions
 1       node aa-each            100   +1.15 %  -1.39 %  +3.94 %  0.192   in  tie repetitions
 1       node aa-inlined         100   -0.57 %  -2.84 %  +1.42 %  0.379   in  tie repetitions
@@ -14,6 +14,6 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 1       bun aa-50ns             100   +0.30 %  -0.38 %  +0.97 %  0.194   in  tie repetitions
 1       bun aa-1us              100   -0.53 %  -1.29 %  +0.24 %  0.0475  in  tie timer
 1       bun aa-100us            100   +0.16 %  -0.45 %  +0.84 %  0.484   in  tie repetitions
-1       bun aa-each             100   -0.13 %  -0.88 %  +0.60 %  0.498   in  tie repetitions
-1       bun aa-inlined          100   +0.23 %  -0.05 %  +0.52 %  0.0159  in  tie timer
+1       bun aa-each             100   -0.13 %  -0.88 %  +0.60 %  0.499   in  tie repetitions
+1       bun aa-inlined          100   +0.23 %  -0.05 %  +0.52 %  0.0161  in  tie timer
 1       bun aa-setup-per-call   100   -0.11 %  -0.92 %  +0.62 %  0.667   in  tie repetitions

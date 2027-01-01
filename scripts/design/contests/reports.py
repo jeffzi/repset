@@ -67,24 +67,25 @@ def signed_rank_p(log_ratios: NDArray[np.float64]) -> float:
 
     Equal magnitudes share their average rank. Every rank is doubled so those averages stay
     integers, and the null distribution of the positive ranks' sum is built over the doubled ranks
-    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Each tail is
-    summed in ascending order, as the judge sums it, so the two return the same float.
+    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Only the tail
+    at or below the smaller of the two signed rank sums is summed, from 0 up, as the judge sums it.
 
     Args:
         log_ratios: The log ratios; zeros are dropped.
 
     Returns:
-        The p value, 1 when fewer than two log ratios are nonzero.
+        The p value, 1 when fewer than two log ratios are nonzero: the same float the judge returns,
+        unchanged when every sign flips.
     """
     nonzero = log_ratios[log_ratios != 0]
     if len(nonzero) < MIN_NONZERO:
         return 1.0
     ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
-    observed = int(ranks[nonzero > 0].sum())
+    positive = int(ranks[nonzero > 0].sum())
     mass = _null_distribution(ranks)
-    lower = np.cumsum(mass[: observed + 1])[-1]
-    upper = np.cumsum(mass[observed:])[-1]
-    return float(min(1.0, 2 * min(lower, upper)))
+    total = len(mass) - 1
+    tail = np.cumsum(mass[: min(positive, total - positive) + 1])[-1]
+    return float(min(1.0, 2 * tail))
 
 
 class ReportError(Exception):

@@ -61,24 +61,27 @@ function doubledRanks(magnitudes: readonly number[]): number[] {
  * The two-sided exact signed-rank p value. Zero differences are dropped, and equal magnitudes
  * share their average rank; the null distribution is the exact one of those ranks.
  *
+ * The null distribution is symmetric, so the tail at or below the smaller of the two signed rank
+ * sums is the smaller tail. Only that one is summed, from 0 up: past 53 differences a tail's sum
+ * rounds by its order, and summing either tail would let the signs change the last digits.
+ *
  * @param differences - The paired differences.
- * @returns The p value, 1 when no difference is nonzero.
+ * @returns The p value, 1 when no difference is nonzero, and the same when every sign flips.
  */
 export function signedRankP(differences: readonly number[]): number {
   const nonzero = differences.filter((difference) => difference !== 0);
   if (nonzero.length === 0) return 1;
   const ranks = doubledRanks(nonzero.map((difference) => Math.abs(difference)));
-  const observed = ranks.reduce(
+  const positive = ranks.reduce(
     (sum, rank, index) => (valueAt(nonzero, index) > 0 ? sum + rank : sum),
     0,
   );
-  let lower = 0;
-  let upper = 0;
-  for (const [sum, probability] of nullDistribution(ranks).entries()) {
-    if (sum <= observed) lower += probability;
-    if (sum >= observed) upper += probability;
-  }
-  return Math.min(1, 2 * Math.min(lower, upper));
+  const mass = nullDistribution(ranks);
+  const total = mass.length - 1;
+  let tail = 0;
+  for (const probability of mass.slice(0, Math.min(positive, total - positive) + 1))
+    tail += probability;
+  return Math.min(1, 2 * tail);
 }
 
 /** The Walsh averages `(d_i + d_j) / 2`, `i ≤ j`, of `differences`, ascending. */
@@ -219,7 +222,7 @@ interface Verdict {
  * @param numerator - The median to divide, above 0.
  * @returns `ln(numerator / denominator)`, exactly negated when the two medians trade places.
  */
-function signedLogRatio(denominator: number, numerator: number): number {
+export function signedLogRatio(denominator: number, numerator: number): number {
   const size = Math.log(Math.max(numerator, denominator) / Math.min(numerator, denominator));
   return Math.sign(numerator - denominator) * size;
 }

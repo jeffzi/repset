@@ -12,6 +12,7 @@ import {
   gapOf,
   hodgesLehmann,
   isTimed,
+  signedLogRatio,
   signedRankInterval,
   signedRankP,
   type TimedResult,
@@ -126,7 +127,7 @@ export function timedContender(
  * @param report - The report holding the contest's results.
  * @param contest - The contest, on one runtime.
  * @returns The log ratios over the repetitions whose first two processes were both timed, in
- *   repetition order.
+ *   repetition order, equal and opposite gaps as exact negatives.
  */
 export function positionRatios(report: Report, contest: Contest): number[] {
   const first = new Map<number | null, number>();
@@ -141,7 +142,7 @@ export function positionRatios(report: Report, contest: Contest): number[] {
   // Every process of a contest that formed ran in a numbered repetition, so `Number` changes none.
   for (const [repetition, atFirst] of [...first].toSorted(([x], [y]) => Number(x) - Number(y))) {
     const atSecond = second.get(repetition);
-    if (atSecond !== undefined) ratios.push(Math.log(atSecond / atFirst));
+    if (atSecond !== undefined) ratios.push(signedLogRatio(atFirst, atSecond));
   }
   return ratios;
 }

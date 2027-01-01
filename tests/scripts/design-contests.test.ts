@@ -70,7 +70,21 @@ describe("positionRatios", () => {
 
     const ratios = positionRatios(report, entry);
 
-    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(120 / 100), Math.log(150 / 200)]);
+    expect(ratios).toStrictEqual([Math.log(110 / 100), Math.log(120 / 100), -Math.log(200 / 150)]);
+  });
+
+  it("gives equal and opposite gaps ratios that are exact negatives", () => {
+    const a = contenderOf("a", firstAt([80, 100]));
+    const b = contenderOf("b", [
+      { repetition: 1, order: 2, median: 100 },
+      { repetition: 2, order: 2, median: 80 },
+    ]);
+    const entry = contestOf(2);
+    const report = reportOf([a, b], { contests: [entry] });
+
+    const ratios = positionRatios(report, entry);
+
+    expect(ratios).toStrictEqual([Math.log(100 / 80), -Math.log(100 / 80)]);
   });
 
   describe("when a repetition ran only one process", () => {

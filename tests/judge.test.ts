@@ -592,6 +592,17 @@ describe("signedRankP", () => {
 
     expectRelativelyClose(p, expected);
   });
+
+  it("gives the same p when every sign flips, past the count where tail sums round", () => {
+    const differences = Array.from({ length: 60 }, (_, index) =>
+      index % 3 === 2 ? -(index + 1) : index + 1,
+    );
+    const flipped = differences.map((difference) => -difference);
+
+    const p = signedRankP(flipped);
+
+    expect(p).toBe(signedRankP(differences));
+  });
 });
 
 describe("hodgesLehmann", () => {

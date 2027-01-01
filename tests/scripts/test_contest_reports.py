@@ -472,6 +472,16 @@ def test_signed_rank_p_when_one_pair_reads_the_same_gap_reversed_does_rank_it_le
     assert p == 16 / 128
 
 
+def test_signed_rank_p_when_every_sign_flips_does_return_the_same_p():
+    # 60 differences: past 53, the sums of the two tails round.
+    log_ratios = 0.01 * np.arange(1, 61, dtype=np.float64)
+    log_ratios[2::3] *= -1
+
+    p = reports.signed_rank_p(-log_ratios)
+
+    assert p == reports.signed_rank_p(log_ratios)
+
+
 def test_signed_rank_p_when_the_signed_ranks_balance_does_cap_p_at_1():
     log_ratios = np.array([0.01, 0.02, -0.03])
 

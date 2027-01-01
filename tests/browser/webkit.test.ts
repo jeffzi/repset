@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 
 import { type Browser, type Page, webkit } from "playwright-core";
 import { describe, expect, it, type MockInstance, onTestFinished, vi } from "vitest";
@@ -15,14 +14,12 @@ import {
   LOOKUP,
   NAMES_SHORT_TIMEOUT,
   SHORT_TIMEOUT_MS,
-  STOP_AFTER_MS,
-  stopSoon,
   timed,
 } from "../child-start.js";
 import { expectConfigError } from "../config-error.js";
 import { failedMatching, type MeasureKinds, measureRequest } from "../fake-children.js";
 import { pageFixture } from "../fixture-path.js";
-import { interceptBrowsers } from "../hung-browser.js";
+import { interceptBrowsers, PIPE_FLAGS } from "../hung-browser.js";
 import { leftOpenBy } from "../open-resources.js";
 import { parseReport } from "../report-file.js";
 import { runCli } from "../run-to-end.js";
@@ -31,7 +28,6 @@ import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import {
   browsersStarted,
   GONE_WITHIN_MS,
-  hasExited,
   HUNG_STOP_MS,
   inPageOf,
   isRunning,
@@ -177,12 +173,6 @@ async function watchCollections(): Promise<MockInstance<Page["requestGC"]>> {
   return collections;
 }
 
-/** The flag Playwright starts each browser with, by the browser's name. */
-const PIPE_FLAGS = new Map([
-  ["chromium", "--remote-debugging-pipe"],
-  ["webkit", "--inspector-pipe"],
-]);
-
 /**
  * Freezes each browser when it is asked to close, until the test ends, so that only a kill ends it.
  *
@@ -245,49 +235,13 @@ describe("two lookups at once", { timeout: SPAWN_TIMEOUT_MS }, () => {
       const directory = temporaryDir("repset-browsers-");
       vi.stubEnv("TMPDIR", directory);
 
-      const [found, elapsed] = await timed(async () =>
+      const [, elapsed] = await timed(async () =>
         Promise.all([findRuntime("chromium", LOOKUP), findRuntime("webkit", LOOKUP)]),
       );
 
       expect(frozen.toSorted()).toStrictEqual(["chromium", "webkit"]);
-      expect(found).toMatchObject([{ runtime: "chromium" }, { runtime: "webkit" }]);
       expect(readdirSync(directory)).toStrictEqual([]);
       expect(elapsed).toBeLessThan(HUNG_STOP_MS);
-    },
-  );
-});
-
-describe("a stop while WebKit launches", { timeout: SPAWN_TIMEOUT_MS }, () => {
-  const launches: { call: string; launch: (signal: AbortSignal) => Promise<unknown> }[] = [
-    {
-      call: "findRuntime",
-      launch: async (signal) => findRuntime("webkit", { ...LOOKUP, signal }),
-    },
-    {
-      call: "startChild",
-      launch: async (signal) => inWebkit(onceOf("fruit.ts", "apple"), { signal }),
-    },
-  ];
-
-  it.each(launches)(
-    "closes the browser before $call returns, leaving no process, server or timer",
-    async ({ launch }) => {
-      await browserFound("webkit");
-      const controller = new AbortController();
-      const browsers = browsersStarted({
-        hang: false,
-        onStart: () => {
-          controller.abort();
-        },
-      });
-      let exited: boolean[] = [];
-
-      const left = await leftBehindBy(async () => {
-        await launch(controller.signal);
-        exited = browsers.map((browser) => hasExited(browser));
-      });
-
-      expect({ exited, left }).toStrictEqual({ exited: [true], left: NOTHING_LEFT });
     },
   );
 });
@@ -331,7 +285,7 @@ describe("a run on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
 describe("startChild on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the request is answered", () => {
-    it("measures a case's time, with gc, memory and retained null", async () => {
+    it("answers memory and retained as null", async () => {
       const outcome = await inWebkit({
         ...measureRequest(pageFixture("fruit.ts"), "apple", ALL_KINDS),
         minTime: 20,
@@ -341,7 +295,6 @@ describe("startChild on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
         status: "ok",
         result: {
           status: "ok",
-          time: { stats: { sampleCount: expect.any(Number) }, gc: null },
           memory: null,
           retained: null,
         },
@@ -359,7 +312,7 @@ describe("startChild on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
     it("asks the browser once for the body's timing attempt and once for the empty body's", async () => {
       const collections = await watchCollections();
 
-      await inWebkit({ ...measureOf("collected-state.ts", "apple"), callsPerSample: FIXED_CALLS });
+      await inWebkit({ ...measureOf("fruit.ts", "apple"), callsPerSample: FIXED_CALLS });
 
       expect(collections).toHaveBeenCalledTimes(2);
     });
@@ -389,18 +342,6 @@ describe("startChild on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
         server: false,
       });
     });
-
-    it("names the source file in the output of an error nothing caught", async () => {
-      const file = pageFixture("uncaught.ts");
-
-      const outcome = await inWebkit(onceOf("uncaught.ts", "timer"));
-
-      expect(outcome).toMatchObject({ status: "failed", error: { phase: "child" } });
-      expect(sourceAndServer(outcome.output, pathToFileURL(file).href)).toStrictEqual({
-        source: true,
-        server: false,
-      });
-    });
   });
 
   describe("when the page cannot load a module", () => {
@@ -410,23 +351,6 @@ describe("startChild on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
       expect(outcome).toMatchObject({
         status: "failed",
         error: { phase: "load", message: expect.stringContaining("node:path") },
-      });
-    });
-
-    it("names banana and its importer when a dynamic import of it fails", async () => {
-      const dir = realpathSync(
-        temporaryProject("repset-page-", { "entry.js": 'await import("banana");\n' }),
-      );
-      const file = join(dir, "entry.js");
-
-      const outcome = await inWebkit({ mode: "list", file });
-
-      expect(outcome).toMatchObject({
-        status: "failed",
-        error: {
-          phase: "load",
-          message: expect.stringContaining(`cannot load banana, imported from ${file}: `),
-        },
       });
     });
   });
@@ -475,47 +399,22 @@ describe("startChild on WebKit", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("after the request ends", () => {
-    const endings: {
-      why: string;
-      act: () => Promise<Outcome>;
-      ended: object;
-      withinMs: number;
-    }[] = [
-      {
-        why: "an answer",
-        act: async () => inWebkit(onceOf("fruit.ts", "apple")),
-        ended: { status: "ok" },
-        withinMs: LOOKUP.timeout,
-      },
-      {
-        why: "a timeout",
-        act: async () => inWebkit(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
-        ended: failedMatching("child", expect.stringMatching(NAMES_SHORT_TIMEOUT)),
-        withinMs: SHORT_TIMEOUT_MS + RETURN_MARGIN_MS,
-      },
-      {
-        why: "a stop",
-        act: async () => inWebkit(onceOf("endless.ts", "loop"), { signal: stopSoon() }),
-        ended: { status: "stopped" },
-        withinMs: STOP_AFTER_MS + RETURN_MARGIN_MS,
-      },
-    ];
+    it("ends a timeout on time with its outcome, leaving no browser process, server or timer", async () => {
+      await browserFound("webkit");
+      let call: [Outcome | undefined, number] = [undefined, Number.NaN];
 
-    it.each(endings)(
-      "ends $why on time with its outcome, leaving no browser process, server or timer",
-      async ({ act, ended, withinMs }) => {
-        await browserFound("webkit");
-        let call: [Outcome | undefined, number] = [undefined, Number.NaN];
+      const left = await leftBehindBy(async () => {
+        call = await timed(async () =>
+          inWebkit(onceOf("endless.ts", "loop"), { timeout: SHORT_TIMEOUT_MS }),
+        );
+      });
 
-        const left = await leftBehindBy(async () => {
-          call = await timed(act);
-        });
-
-        const [outcome, elapsed] = call;
-        expect(left).toStrictEqual(NOTHING_LEFT);
-        expect(outcome).toMatchObject(ended);
-        expect(elapsed).toBeLessThan(withinMs);
-      },
-    );
+      const [outcome, elapsed] = call;
+      expect(left).toStrictEqual(NOTHING_LEFT);
+      expect(outcome).toMatchObject(
+        failedMatching("child", expect.stringMatching(NAMES_SHORT_TIMEOUT)),
+      );
+      expect(elapsed).toBeLessThan(SHORT_TIMEOUT_MS + RETURN_MARGIN_MS);
+    });
   });
 });

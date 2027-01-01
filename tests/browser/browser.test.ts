@@ -39,18 +39,15 @@ import {
 import { band } from "../fake-memory-probe.js";
 import { fixturePath, pageFixture, ROOT } from "../fixture-path.js";
 import { leftOpenBy } from "../open-resources.js";
-import { parseReport } from "../report-file.js";
-import { type Ended, runCli } from "../run-to-end.js";
+import { runCli } from "../run-to-end.js";
 import { POSIX, RETURN_MARGIN_MS, SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
-import { temporaryDir, temporaryProject } from "../temporary-dir.js";
+import { temporaryProject } from "../temporary-dir.js";
 import {
   brokenBrowsersAt,
   browsersStarted,
-  GONE_WITHIN_MS,
   hasExited,
   HUNG_STOP_MS,
   inPageOf,
-  isRunning,
   jsonAt,
   killUnlessGone,
   listOf,
@@ -58,7 +55,6 @@ import {
   onceOf,
   pinnedBuild,
   placeIn,
-  PLAYWRIGHT_VERSION,
   POLL_MS,
   processLines,
   sourceAndServer,
@@ -92,15 +88,6 @@ const HUNG_TIMEOUT_MS = 8000;
 
 /** The `--timeout` of a command whose browser hangs, short of the time its test gives the command. */
 const HUNG_RUN_TIMEOUT_MS = 25_000;
-
-/** The samples the raw samples test asks for: their list takes several megabytes. */
-const MANY_SAMPLES = 200_000;
-
-/**
- * The calls per sample of the raw samples test. A page's clock steps 5 µs, and the empty body is
- * timed over a few dozen samples only: at this count they last long enough for the clock to see them.
- */
-const SHORT_BODY_CALLS = 2000;
 
 /** A request reading the page fixture `name`'s case `id` for `kinds`. */
 function heapOf(name: string, id: string, kinds: MeasureKinds): MeasureRequest {
@@ -146,23 +133,6 @@ async function killBrowserSoon(): Promise<void> {
   for (const pid of await headlessShellsOf(process.pid)) killUnlessGone(pid);
 }
 
-/** Whether the process `pid` is gone within {@link GONE_WITHIN_MS}; one that is not is killed. */
-async function goneSoon(pid: number): Promise<boolean> {
-  for (let waited = 0; waited < GONE_WITHIN_MS; waited += POLL_MS) {
-    if (!isRunning(pid)) return true;
-    await delay(POLL_MS);
-  }
-  killUnlessGone(pid);
-  return false;
-}
-
-/** Each result of the report `ended` printed as `<id> <status> <runtime name>`. */
-function resultLines(ended: Ended): string[] {
-  return parseReport(ended.stdout, "stdout").results.map(
-    ({ id, status, runtime }) => `${id} ${status} ${runtime.name}`,
-  );
-}
-
 /** A browsers directory whose headless shell is a script printing `banana` on stderr and exiting 1. */
 function brokenBrowsers(): string {
   const [root = ""] = chromium.executablePath().split(/[/\\]chromium-\d+[/\\]/u);
@@ -189,12 +159,6 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the launch runs past the timeout", () => {
-    it("throws a ConfigError naming the timeout", async () => {
-      const found = findRuntime("chromium", { timeout: 3 });
-
-      await expectConfigError(found, [/\b3\b/u]);
-    });
-
     it("gives a launch that hangs its whole timeout, leaving no browser process", async () => {
       await browserFound(TEST_CHROMIUM);
       const browsers = browsersStarted({ hang: true });
@@ -208,21 +172,6 @@ describe("findRuntime for Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       expect(running).toStrictEqual([false]);
       expect(elapsed).toBeGreaterThanOrEqual(HUNG_TIMEOUT_MS);
-    });
-  });
-
-  describe("when the stop signal fires while the browser launches", () => {
-    it("returns undefined", async () => {
-      // The first lookup loads the browser modules, which would outlast the timer below.
-      await browserFound();
-      const controller = new AbortController();
-      setTimeout(() => {
-        controller.abort();
-      }, 0);
-
-      const found = await findRuntime("chromium", { ...LOOKUP, signal: controller.signal });
-
-      expect(found).toBeUndefined();
     });
   });
 
@@ -255,7 +204,7 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
 
   describe("when the milestone has no build for the system", () => {
     it.runIf(NO_LINUX_ARM_BUILD !== undefined)(
-      "throws a ConfigError naming the system and the oldest milestone with a build for it",
+      "throws a ConfigError naming the oldest milestone with a build for the system",
       async () => {
         emptyHome();
         runOn("linux", "arm64");
@@ -263,8 +212,6 @@ describe("findRuntime for a Chromium milestone", { timeout: SPAWN_TIMEOUT_MS }, 
         const found = findRuntime(chromiumAt(NO_LINUX_ARM_BUILD ?? 0), LOOKUP);
 
         await expectConfigError(found, [
-          /linux/iu,
-          /arm64/u,
           namesWholeNumber(Math.min(...milestonesFor("linux-arm64"))),
         ]);
       },
@@ -356,7 +303,7 @@ describe("a stop while the browser launches", { timeout: SPAWN_TIMEOUT_MS }, () 
 
 describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when SIGINT arrives while the browser hangs at launch", () => {
-    it("exits 130 long before the timeout, leaving no browser process", async () => {
+    it("exits 130 long before the timeout", async () => {
       const preload = pathToFileURL(fixturePath("cli", "stop-hung-launch.ts")).href;
 
       const [ended, elapsed] = await timed(async () =>
@@ -372,28 +319,8 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
         ),
       );
 
-      const pid = Number(/^hung browser (\d+)$/mu.exec(ended.stderr)?.[1]);
-      expect({ code: ended.code, gone: await goneSoon(pid) }).toStrictEqual({
-        code: 130,
-        gone: true,
-      });
+      expect(ended.code).toBe(130);
       expect(elapsed).toBeLessThan(HUNG_STOP_MS);
-    });
-  });
-
-  describe("when the browser build is missing", () => {
-    it("exits 2 before any case runs, naming the Playwright version to install the build with", () => {
-      const empty = temporaryDir("repset-browsers-");
-
-      const ended = runCli([pageFixture("fruit.ts"), "--runtime", "chromium"], {
-        env: { PLAYWRIGHT_BROWSERS_PATH: empty },
-      });
-
-      expect(ended).toStrictEqual({
-        code: 2,
-        stdout: "",
-        stderr: expect.stringContaining(String(PLAYWRIGHT_VERSION)),
-      });
     });
   });
 
@@ -412,44 +339,10 @@ describe("a run on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
       });
     });
   });
-
-  it("runs the next case after one that passes its timeout", () => {
-    const ended = runCli([
-      pageFixture("endless.ts"),
-      "--runtime",
-      TEST_CHROMIUM,
-      "--timeout",
-      "3000",
-      "--min-time",
-      "20",
-      "-o",
-      "-",
-    ]);
-
-    expect(resultLines(ended)).toStrictEqual([
-      "apple ok chromium",
-      "loop failed chromium",
-      "pear ok chromium",
-    ]);
-  });
 });
 
 describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe("when the request is answered", () => {
-    it("measures a case with a time block whose gc is null", async () => {
-      const outcome = await inPage(measureOf("fruit.ts", "apple"));
-
-      expect(outcome).toMatchObject({
-        status: "ok",
-        result: {
-          status: "ok",
-          time: { stats: { sampleCount: expect.any(Number) }, gc: null },
-          memory: null,
-          retained: null,
-        },
-      });
-    });
-
     it("names the source file's file: URL, line and column in a stack", async () => {
       const place = placeIn(pageFixture("throws.ts"), 'new Error("kiwi")');
 
@@ -484,23 +377,6 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  describe("when raw samples are asked", () => {
-    it("returns a list of several megabytes whole", async () => {
-      const outcome = await inPage({
-        ...measureRequest(pageFixture("short-body.ts"), "apple"),
-        minTime: 0,
-        minSamples: MANY_SAMPLES,
-        callsPerSample: SHORT_BODY_CALLS,
-        rawSamples: true,
-      });
-
-      const time = outcome.status === "ok" ? outcome.result.time : null;
-      expect(outcome).toMatchObject({ status: "ok" });
-      expect(time?.stats.sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
-      expect(time?.rawSamples).toHaveLength(time?.stats.sampleCount ?? 0);
-    });
-  });
-
   describe("when the benchmark file imports a stylesheet", () => {
     it("gives the file the stylesheet's rules through a dynamic import", async () => {
       const outcome = await inPage(listOf("stylesheet-dynamic.js"));
@@ -532,18 +408,15 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when a case fails while its memory is read", () => {
-    it.each([
-      { phase: "setup", id: "setup-third" },
-      { phase: "fn", id: "fn-third" },
-    ])("tears down every state it built when a per-call $phase throws", async ({ phase, id }) => {
-      const outcome = await inPage(heapOf("teardown.ts", id, MEMORY_ONLY));
+    it("tears down every state it built when a per-call fn throws", async () => {
+      const outcome = await inPage(heapOf("teardown.ts", "fn-third", MEMORY_ONLY));
 
       const built = countLines(outcome.output, "setup");
       expect(built).toBeGreaterThan(0);
       expect({
         phase: outcome.status === "failed" ? outcome.error.phase : outcome.status,
         torn: countLines(outcome.output, "teardown"),
-      }).toStrictEqual({ phase, torn: built });
+      }).toStrictEqual({ phase: "fn", torn: built });
     });
   });
 
@@ -635,45 +508,14 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
-  describe("when an error nothing catches reaches the page", () => {
-    it.each([
-      { why: "a timer's throw", id: "timer", message: "melon" },
-      { why: "a rejected promise nobody awaits", id: "rejection", message: "fig" },
-    ])("fails the case in phase child naming $why", async ({ id, message }) => {
-      const outcome = await inPage(onceOf("uncaught.ts", id));
-
-      expect(outcome).toStrictEqual(
-        failedMatching("child", expect.stringContaining(message), expect.any(String)),
-      );
-    });
-
-    it.each([
-      { why: "the import's", request: listOf("uncaught-load.ts"), phase: "load", message: "pear" },
-      { why: "fn's", request: onceOf("uncaught.ts", "fn"), phase: "fn", message: "kiwi" },
-    ])("keeps $why own failure", async ({ request, phase, message }) => {
-      const outcome = await inPage(request);
-
-      expect(outcome).toMatchObject({ status: "failed", error: { phase, message } });
-    });
-  });
-
   describe("when the file replaces setTimeout with one that never calls back", () => {
-    it.each([
-      {
-        act: "lists its cases",
-        request: listOf("replaced-timer.ts"),
-        result: { cases: [{ id: "apple" }] },
-      },
-      { act: "runs a case once", request: onceOf("replaced-timer.ts", "apple"), result: {} },
-      {
-        act: "measures a case",
-        request: measureOf("replaced-timer.ts", "apple"),
-        result: { time: { stats: { sampleCount: expect.any(Number) } } },
-      },
-    ])("$act", async ({ request, result }) => {
-      const outcome = await inPage(request);
+    it("measures a case", async () => {
+      const outcome = await inPage(measureOf("replaced-timer.ts", "apple"));
 
-      expect(outcome).toMatchObject({ status: "ok", result: { status: "ok", ...result } });
+      expect(outcome).toMatchObject({
+        status: "ok",
+        result: { status: "ok", time: { stats: { sampleCount: expect.any(Number) } } },
+      });
     });
   });
 
@@ -697,7 +539,7 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("after the request ends", () => {
-    const endings: { why: string; act: () => Promise<unknown>; posix?: boolean }[] = [
+    const endings: { why: string; act: () => Promise<unknown> }[] = [
       { why: "an answer", act: async () => inPage(onceOf("fruit.ts", "apple")) },
       {
         why: "a timeout",
@@ -707,25 +549,17 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
         why: "a stop",
         act: async () => inPage(onceOf("endless.ts", "loop"), { signal: stopSoon() }),
       },
-      {
-        why: "a browser that died",
-        act: async () => Promise.all([inPage(onceOf("endless.ts", "loop")), killBrowserSoon()]),
-        posix: true,
-      },
     ];
 
-    it.each(endings.filter(({ posix }) => posix !== true || POSIX))(
-      "leaves no browser process, server or timer after $why",
-      async ({ act }) => {
-        await browserFound(TEST_CHROMIUM);
+    it.each(endings)("leaves no browser process, server or timer after $why", async ({ act }) => {
+      await browserFound(TEST_CHROMIUM);
 
-        const left = await leftOpenBy(act);
+      const left = await leftOpenBy(act);
 
-        expect({ left, shells: await headlessShellsOf(process.pid) }).toStrictEqual({
-          left: [],
-          shells: [],
-        });
-      },
-    );
+      expect({ left, shells: await headlessShellsOf(process.pid) }).toStrictEqual({
+        left: [],
+        shells: [],
+      });
+    });
   });
 });

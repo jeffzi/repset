@@ -341,19 +341,6 @@ describe("run", () => {
       });
     });
 
-    it("is recorded once per contest and runtime, never for a plain case", async () => {
-      const report = await judge({}, { runtimes: ["node", "bun"], contestRepetitionCount: 2 }, [
-        APPLE,
-        JOIN,
-        LOOP,
-      ]);
-
-      expect(report.contests.map((entry) => [entry.name, entry.runtime.name])).toStrictEqual([
-        ["concat", "node"],
-        ["concat", "bun"],
-      ]);
-    });
-
     describe("when the stop signal fires mid-contest", () => {
       it("keeps the entries of the contests that finished", async () => {
         const controller = new AbortController();

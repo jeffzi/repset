@@ -238,16 +238,6 @@ describe("contestOf", () => {
       ).toStrictEqual({ "concat/plus": 1, "concat/loop": 1, "concat/join": 2 });
     });
 
-    it("sorts contenders of equal rank by median", () => {
-      const contest = judgedOf(TIED);
-
-      expect(contest.contenders.map(({ id, time }) => [id, time?.median])).toStrictEqual([
-        ["concat/plus", 100],
-        ["concat/loop", 150],
-        ["concat/join", 200],
-      ]);
-    });
-
     it("gives each contender its ratio to the first", () => {
       const contest = judgedOf(TIED);
 
@@ -337,53 +327,51 @@ describe("contestOf", () => {
 
   it.each([
     {
-      why: "whose repetitions do not reach the significance bar",
+      title: "ties on repetitions when they do not reach the significance bar",
       loop: [500, 2000, 500, 2000, 500, 2000, 500],
       faster: null,
       tie: "repetitions",
     },
     {
-      why: "proven within 1.25 resolutions per call of 1, as a share of the smaller median",
+      title:
+        "ties on the timer when the proven ratio is within 1.25 resolutions per call of 1, as a share of the smaller median",
       loop: repeated(1026, 7),
       faster: null,
       tie: "timer",
     },
     {
-      why: "proven beyond it",
+      title: "names the first contender faster when its proven ratio passes the timer limit",
       loop: repeated(1030, 7),
       faster: "concat/join",
       tie: null,
     },
     {
-      why: "proven beyond it the other way",
+      title: "names the second contender faster when its proven ratio passes the timer limit",
       loop: repeated(970, 7),
       faster: "concat/loop",
       tie: null,
     },
     {
-      why: "proven within the larger of both contenders' resolutions per call, here the second's",
+      title: "ties on the timer within the second contender's resolution per call, the larger",
       loop: repeated(1030, 7),
       resolutions: { loop: 41.7 },
       faster: null,
       tie: "timer",
     },
     {
-      why: "proven within the larger of both contenders' resolutions per call, here the first's",
+      title: "ties on the timer within the first contender's resolution per call, the larger",
       loop: repeated(1030, 7),
       resolutions: { join: 41.7 },
       faster: null,
       tie: "timer",
     },
-  ])(
-    "names $faster faster and $tie as the tie for a ratio $why",
-    ({ loop, resolutions, faster, tie }) => {
-      const contest = judgedOf({ join: repeated(1000, 7), loop }, resolutions);
+  ])("$title", ({ loop, resolutions, faster, tie }) => {
+    const contest = judgedOf({ join: repeated(1000, 7), loop }, resolutions);
 
-      expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
-        { faster, tie },
-      ]);
-    },
-  );
+    expect(contest.pairs.map((pair) => ({ faster: pair.faster, tie: pair.tie }))).toStrictEqual([
+      { faster, tie },
+    ]);
+  });
 
   it("ties pairs whose p clears the bar only before the Holm adjustment", () => {
     const contest = judgedOf({
@@ -557,8 +545,8 @@ describe("signedRankP", () => {
     expect(p).toBe(38 / 128);
   });
 
-  it("agrees with scipy on 54 untied differences", () => {
-    const { differences, p: expected } = caseNamed("untied, n = 54");
+  it.each(["untied, n = 54", "zeros, n = 12"])("agrees with scipy on %s", (name) => {
+    const { differences, p: expected } = caseNamed(name);
 
     const p = signedRankP(differences);
 

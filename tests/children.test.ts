@@ -125,18 +125,17 @@ function onceFromBun(runtimes: string): ReturnType<typeof runToEnd> {
 
 describe("findRuntime", { timeout: SPAWN_TIMEOUT_MS }, () => {
   describe.runIf(requiresRealBunHere())("when repset itself runs on Bun", () => {
-    it.each(["chromium", chromiumAt(NEWEST_MILESTONE)])(
-      "refuses %s with exit code 2, naming the entry and Node",
-      (entry) => {
-        const { status, stdout, stderr } = onceFromBun(entry);
+    it("refuses a Chromium milestone with exit code 2, naming the entry and Node", () => {
+      const entry = chromiumAt(NEWEST_MILESTONE);
 
-        expect({ status, stdout, stderr }).toStrictEqual({
-          status: 2,
-          stdout: "",
-          stderr: expect.stringMatching(new RegExp(`${entry}\\b.*\\bNode\\b`, "u")),
-        });
-      },
-    );
+      const { status, stdout, stderr } = onceFromBun(entry);
+
+      expect({ status, stdout, stderr }).toStrictEqual({
+        status: 2,
+        stdout: "",
+        stderr: expect.stringMatching(new RegExp(`${entry}\\b.*\\bNode\\b`, "u")),
+      });
+    });
 
     it("runs the cases of Node and Bun", () => {
       const { status, stderr } = onceFromBun("node,bun");

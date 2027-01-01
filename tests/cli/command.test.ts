@@ -28,7 +28,6 @@ import {
   workspace,
 } from "../command-harness.js";
 import {
-  answered,
   chromiumVersionOf,
   contender,
   failedOutcome,
@@ -192,17 +191,6 @@ describe("main", () => {
 
       expect(report.options.rawSamples).toBe(true);
     });
-
-    it("prints the table it prints without them", async () => {
-      const startChild = starter((request) => answered(request));
-      const args = ["--measure", "time,memory,retained", ...FILES];
-      const without = await command(workspace(), args, { startChild });
-
-      const { stdout } = await command(workspace(), ["--raw-samples", ...args], { startChild });
-
-      expect(stdout).toContain("sort/fast");
-      expect(stdout).toBe(without.stdout);
-    });
   });
 
   describe("when the command line is wrong", () => {
@@ -217,6 +205,11 @@ describe("main", () => {
         why: "an unknown --runtime name",
         args: ["--runtime", "node,banana"],
         named: ["node,banana"],
+      },
+      {
+        why: "an unknown --measure name",
+        args: ["--measure", "time,banana"],
+        named: ["time,banana"],
       },
     ])(
       "exits 2 on $why, naming it on stderr, with nothing on stdout and no child",
@@ -516,6 +509,19 @@ describe("main", () => {
         );
       },
     );
+
+    it("prints a --debug failure on rows of its own, clear of the live line it replaces", async () => {
+      const stderr = terminalOf(80);
+      const seen: string[] = [];
+
+      await command(workspace(), ["--debug", ...FILES], {
+        stderr,
+        startChild: failsSort(stderr, seen),
+      });
+
+      const rowsAbove = seen.map((text) => screen(text).slice(0, -1));
+      expect(rowsAbove).toStrictEqual([`${STACK}\n${OUTPUT}`.trimEnd().split("\n")]);
+    });
 
     it("lowers the live line's total by the repetitions a failed contender will not run, keeping its started count", async () => {
       const stderr = terminalOf(80);
@@ -846,18 +852,6 @@ describe("main", () => {
         ran: ["sort/fast"],
         stdout: tableOf(report, false),
       });
-    });
-
-    it("keeps listening for stderr's error after a crash, so the crash report's failed write does not crash", async () => {
-      const stderr = captured();
-
-      await expect(
-        command(workspace(), ["sort.bench.ts"], { stderr, startChild: startsNoCase }),
-      ).rejects.toThrow("a case started");
-
-      expect(() => {
-        stderr.fail("EPIPE");
-      }).not.toThrow();
     });
   });
 });

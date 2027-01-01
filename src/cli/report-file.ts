@@ -1,7 +1,9 @@
 /** The report file `--output` names: where it goes, and writing it whole while the run goes on. */
 import {
+  closeSync,
   lstatSync,
   mkdirSync,
+  openSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -14,10 +16,102 @@ import { dirname } from "node:path";
 import { ConfigError, failedWith } from "../options.js";
 import type { Report } from "../report.js";
 import type { RunInput } from "../run.js";
+import { property } from "../utils.js";
 
-/** The report as a file or stdout holds it: JSON indented by two spaces, and a newline. */
-export function reportText(report: Report): string {
-  return `${JSON.stringify(report, null, 2)}\n`;
+/** The characters a piece of a report gathers before it is written, so a short report takes one write. */
+const PIECE_LENGTH = 65_536;
+
+/** How many items of a list of plain values, such as raw samples, one part of the JSON holds. */
+const PLAIN_ITEMS = 1000;
+
+/**
+ * Cuts the JSON of `value` into parts, which joined give what `JSON.stringify(value, null, 2)`
+ * does. It reads each object value, and each item of a list that holds objects, only once the parts
+ * before it are taken.
+ *
+ * @param value - A JSON value, whose objects may hold keys that are `undefined`: those are left out.
+ * @param newline - A newline and the indent of the line `value` starts on.
+ * @yields {string} The next part.
+ */
+function* jsonParts(value: unknown, newline: string): Generator<string, void, undefined> {
+  if (isPlain(value)) yield JSON.stringify(value ?? null);
+  else if (Array.isArray(value)) yield* listParts(value, newline);
+  else yield* objectParts(value, newline);
+}
+
+/** Whether `value` holds no other value. */
+function isPlain(value: unknown): value is string | number | boolean | null | undefined {
+  return typeof value !== "object" || value === null;
+}
+
+/**
+ * Cuts the JSON of a list into parts, many items in one when all of them are plain.
+ *
+ * @param items - The list's items.
+ * @param newline - A newline and the indent of the line the list starts on.
+ * @yields {string} The next part.
+ */
+function* listParts(
+  items: readonly unknown[],
+  newline: string,
+): Generator<string, void, undefined> {
+  if (items.length === 0) {
+    yield "[]";
+    return;
+  }
+  const inner = `${newline}  `;
+  const plain = items.every(isPlain);
+  const step = plain ? PLAIN_ITEMS : 1;
+  for (let start = 0; start < items.length; start += step) {
+    yield `${start === 0 ? "[" : ","}${inner}`;
+    if (plain) {
+      const taken = items.slice(start, start + step);
+      yield taken.map((item) => JSON.stringify(item ?? null)).join(`,${inner}`);
+    } else {
+      yield* jsonParts(items[start], inner);
+    }
+  }
+  yield `${newline}]`;
+}
+
+/**
+ * Cuts the JSON of an object into parts, leaving out the keys that are `undefined`.
+ *
+ * @param value - The object.
+ * @param newline - A newline and the indent of the line the object starts on.
+ * @yields {string} The next part.
+ */
+function* objectParts(value: object, newline: string): Generator<string, void, undefined> {
+  const inner = `${newline}  `;
+  let empty = true;
+  for (const key of Object.keys(value)) {
+    const item = property(value, key);
+    if (item === undefined) continue;
+    yield `${empty ? "{" : ","}${inner}${JSON.stringify(key)}: `;
+    yield* jsonParts(item, inner);
+    empty = false;
+  }
+  yield empty ? "{}" : `${newline}}`;
+}
+
+/**
+ * Cuts the report as a file or stdout holds it, JSON indented by two spaces and a newline, into
+ * pieces to write one after the other: a report with raw samples can be longer than the longest
+ * string the runtime can hold, so never join them.
+ *
+ * @param report - The report to write.
+ * @yields {string} The next piece, made only once the one before it is taken.
+ */
+export function* reportPieces(report: Report): Generator<string, void, undefined> {
+  let piece = "";
+  for (const part of jsonParts(report, "\n")) {
+    piece += part;
+    if (piece.length >= PIECE_LENGTH) {
+      yield piece;
+      piece = "";
+    }
+  }
+  yield `${piece}\n`;
 }
 
 /** What the command says first when the report file `shown` cannot be written. */
@@ -66,7 +160,12 @@ function writeReport(path: string, report: Report): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.${String(process.pid)}.tmp`;
   try {
-    writeFileSync(temporary, reportText(report));
+    const file = openSync(temporary, "w");
+    try {
+      for (const piece of reportPieces(report)) writeFileSync(file, piece);
+    } finally {
+      closeSync(file);
+    }
     renameSync(temporary, path);
   } catch (error) {
     rmSync(temporary, { force: true });

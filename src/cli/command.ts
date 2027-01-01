@@ -24,7 +24,7 @@ import {
   REPOSITORY,
 } from "./command-line.js";
 import { progressOn, type Progress } from "./progress.js";
-import { reportTarget, reportText, reportWrites, writeReportOrFail } from "./report-file.js";
+import { reportPieces, reportTarget, reportWrites, writeReportOrFail } from "./report-file.js";
 import { failureLines, formatTable, sharesVersion } from "./table.js";
 import { paint } from "./terminal-text.js";
 
@@ -115,6 +115,8 @@ export interface Colors {
 interface Context extends ChildFunctions {
   readonly cwd: string;
   readonly stdout: Output;
+  /** Waits for every write made to `stdout` so far, whether it failed or not. */
+  readonly stdoutDrained: GuardedOutput["drained"];
   readonly stderr: Output;
   readonly colors: Colors;
   readonly signal: AbortSignal;
@@ -289,7 +291,14 @@ async function measure(command: Command, context: Context): Promise<number> {
   progress.stop();
   const tableTo = toStdout ? "stderr" : "stdout";
   context[tableTo].write(formatTable(report, context.colors[tableTo]));
-  if (toStdout) stdout.write(reportText(report));
+  if (toStdout) {
+    for (const piece of reportPieces(report)) {
+      stdout.write(piece);
+      // One piece at a time: on macOS, a pipe can refuse a large report written without a pause,
+      // failing with ENOBUFS.
+      await context.stdoutDrained();
+    }
+  }
   let written = true;
   if (file !== undefined) {
     try {
@@ -623,6 +632,7 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
       code = await perform(args, {
         cwd: io.cwd ?? process.cwd(),
         stdout: stdout.output,
+        stdoutDrained: async () => stdout.drained(),
         stderr: stderr.output,
         colors,
         signal: controller.signal,

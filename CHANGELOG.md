@@ -12,6 +12,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Run benchmarks in headless WebKit with `--runtime webkit`, which measures time but not `memory` or
   `retained`.
 
+### Fixed
+
+- Write a `--raw-samples` report whole when its JSON is longer than one string can hold, instead of
+  ending the run with an error.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

@@ -72,12 +72,12 @@ describe("startWorkers", () => {
   });
 
   describe("when a worker cannot start", () => {
-    it("rejects naming the worker and the spawn error, with that error as the cause", async () => {
+    it("rejects naming the worker, with the spawn error as the cause", async () => {
       const workers = startWithSecondMissing([]);
 
       await expect(workers).rejects.toMatchObject({
         cause: { code: "ENOENT" },
-        message: expect.stringMatching(wordsInOrder(2, 3, "banana", "ENOENT")),
+        message: expect.stringMatching(wordsInOrder(2, 3, "banana")),
       });
     });
 

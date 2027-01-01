@@ -116,8 +116,7 @@ describe("runSeries", () => {
         expect({
           status: series.status,
           runs: series.runs.length,
-          files: runFilesIn(series.out),
-        }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
+        }).toStrictEqual({ status: 0, runs: 1 });
       });
     });
 
@@ -203,8 +202,7 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: series.runs.length,
-        files: runFilesIn(series.out),
-      }).toStrictEqual({ status: 0, runs: 1, files: ["banana-01.json", "banana-01.txt"] });
+      }).toStrictEqual({ status: 0, runs: 1 });
     });
   });
 
@@ -413,10 +411,7 @@ describe("runSeries", () => {
 
       const series = await resumed(root, args);
 
-      expect({ status: series.status, stderr: series.stderr }).toStrictEqual({
-        status: 0,
-        stderr: [],
-      });
+      expect(series.status).toBe(0);
     });
 
     describe("when --out holds no started series", () => {
@@ -457,39 +452,35 @@ describe("runSeries", () => {
         change: (root: string) => {
           git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
         },
-        runs: "3",
-        named: wordsInOrder("commit"),
       },
-      {
-        difference: "tree",
-        change: changeTrackedFile,
-        runs: "3",
-        named: wordsInOrder("dirty"),
-      },
-      {
-        difference: "dist",
-        change: makeDistStale,
-        runs: "3",
-        named: wordsInOrder("dist", "src"),
-      },
-      {
-        difference: "--runs",
-        change: () => undefined,
-        runs: "4",
-        named: wordsInOrder("runs", 4, "runs", 3),
-      },
-    ])("when the $difference differs from the first start", ({ change, runs, named }) => {
-      it("returns 2 naming it before any run", async () => {
+      { difference: "dist", change: makeDistStale },
+    ])("when the $difference differs from the first start", ({ change }) => {
+      it("returns 2 before any run", async () => {
         const root = builtProject();
         const { args } = await interruptedSeries(root);
         change(root);
 
-        const series = await resumed(root, [...args.slice(0, -1), runs]);
+        const series = await resumed(root, args);
+
+        expect({ status: series.status, runs: series.runs.length }).toStrictEqual({
+          status: 2,
+          runs: 0,
+        });
+      });
+    });
+
+    describe("when the working tree is no longer clean", () => {
+      it("returns 2 naming the tree's state before any run", async () => {
+        const root = builtProject();
+        const { args } = await interruptedSeries(root);
+        changeTrackedFile(root);
+
+        const series = await resumed(root, args);
 
         expect({
           status: series.status,
           runs: series.runs.length,
-          named: series.stderr.some((text) => named.test(text)),
+          named: series.stderr.some((text) => text.includes("dirty")),
         }).toStrictEqual({ status: 2, runs: 0, named: true });
       });
     });

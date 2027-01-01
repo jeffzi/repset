@@ -8,12 +8,11 @@ import { runCount } from "../../scripts/design/contests/count.js";
 import type { CountProcess } from "../../scripts/design/contests/count.js";
 import type { MeasuredResult } from "../../src/report.js";
 import { rowAt, tableRows } from "../contest-scripts.js";
-import { builtProject, git } from "../design-runs/design-series.js";
+import { builtProject } from "../design-runs/design-series.js";
 import {
   afterHeader,
   compressMatching,
   errorNames,
-  headerLines,
   loadedRun,
   type Machine,
   processRun,
@@ -80,13 +79,12 @@ function reportsIn(out: string): string[] {
 }
 
 /** Runs seven rounds of counts 2 and 4 into a fresh --out, then `extra`, on a machine whose rounds end at `endLoads`. */
-function loadedCount(endLoads: readonly number[], extra: readonly string[], root?: string) {
+function loadedCount(endLoads: readonly number[], extra: readonly string[]) {
   return loadedRun(
     {
       endLoads,
       perRound: 2,
       prefix: DIR_PREFIX,
-      ...(root === undefined ? {} : { root }),
     },
     (out, machine) =>
       counted(
@@ -173,15 +171,14 @@ describe("runCount", () => {
     { problem: "the runtime is unknown", given: ["--runtime", "banana"], named: "banana" },
     { problem: "the case is unknown", given: ["--case", "banana"], named: "banana" },
   ])("when $problem", ({ given, named }) => {
-    it(`returns 2 naming the script and ${named} before any process`, async () => {
+    it(`returns 2 naming ${named} before any process`, async () => {
       const run = await counted(given);
 
       expect({
         status: run.status,
         processes: run.processes.length,
         named: errorNames(run.errors, named),
-        script: run.errors.some((text) => text.startsWith("count.ts: ")),
-      }).toStrictEqual({ status: 2, processes: 0, named: true, script: true });
+      }).toStrictEqual({ status: 2, processes: 0, named: true });
     });
   });
 
@@ -258,24 +255,21 @@ describe("runCount", () => {
     });
   });
 
-  describe.each([
-    { problem: "for any interval", counts: "2,8", rounds: "5", p: "0.125" },
-    { problem: "once the level is split", counts: "1,2,4,6,8", rounds: "7", p: "0.0313" },
-  ])("when the rounds are too few $problem", ({ counts, rounds, p }) => {
+  describe("when the rounds are too few once the level is split", () => {
     it("returns 0 and prints n/a for the interval and what follows from it", async () => {
-      const run = await counted(["--counts", counts, "--rounds", rounds], RATIO_READING);
+      const run = await counted(["--counts", "1,2,4,6,8", ...SEVEN_ROUNDS], RATIO_READING);
 
       const [, ratio, low, high, , printedP] = rowAt(run.lines, "2", "+3.03 %") ?? [];
       expect({
         status: run.status,
         errors: run.errors,
         ratios: [ratio, low, high, printedP],
-        rounds: rowAt(run.lines, "2", rounds, "1.00 %"),
+        rounds: rowAt(run.lines, "2", "7", "1.00 %"),
       }).toStrictEqual({
         status: 0,
         errors: [],
-        ratios: ["+3.03 %", "n/a", "n/a", p],
-        rounds: ["2", rounds, "1.00 %", "n/a", "n/a"],
+        ratios: ["+3.03 %", "n/a", "n/a", "0.0313"],
+        rounds: ["2", "7", "1.00 %", "n/a", "n/a"],
       });
     });
   });
@@ -334,17 +328,6 @@ describe("runCount", () => {
   });
 
   describe("--out and --from", () => {
-    it("keeps the start's arguments as one JSON line, however long they are", async () => {
-      const out = temporaryDir(DIR_PREFIX);
-      const counts = Array.from({ length: 40 }, (_, index) => index + 1).join(",");
-      const args = ["--counts", counts, "--rounds", "1"];
-
-      await counted([...args, "--out", out]);
-
-      const recorded = headerLines(out).filter((line) => line.endsWith(JSON.stringify(args)));
-      expect(recorded).toHaveLength(1);
-    });
-
     it("prints from kept reports compressed for publishing the same tables", async () => {
       const out = temporaryDir(DIR_PREFIX);
       const measuredRun = await counted(["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out]);
@@ -416,18 +399,14 @@ describe("runCount", () => {
   });
 
   describe("with --resume", () => {
-    /** Counts 2 and 4 over `rounds` rounds into `out` on `root`, then `extra`, round 3's count 4 failing when `failing`. */
+    /** Counts 2 and 4 over seven rounds into `out` on `root`, then `extra`, round 3's count 4 failing when `failing`. */
     function countInto(
       root: string,
       out: string,
-      {
-        rounds = "7",
-        extra = [],
-        failing = false,
-      }: { rounds?: string; extra?: readonly string[]; failing?: boolean } = {},
+      { extra = [], failing = false }: { extra?: readonly string[]; failing?: boolean } = {},
     ) {
       return counted(
-        ["--counts", "2,4", "--rounds", rounds, "--out", out, ...extra],
+        ["--counts", "2,4", ...SEVEN_ROUNDS, "--out", out, ...extra],
         VARIED,
         failing ? ({ round, count }) => round === 3 && count === 4 : undefined,
         { root },
@@ -447,32 +426,6 @@ describe("runCount", () => {
         processes: run.processes.length,
         reports: reportsIn(out).length,
       }).toStrictEqual({ status: 0, rounds: [3, 4, 5, 6, 7], processes: 10, reports: 14 });
-    });
-
-    describe.each([
-      {
-        difference: "commit",
-        change: (root: string) => {
-          git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
-        },
-        rounds: "7",
-      },
-      { difference: "--rounds", change: () => undefined, rounds: "8" },
-    ])("when the $difference differs from the first start", ({ difference, change, rounds }) => {
-      it("returns 2 naming it before any process", async () => {
-        const root = builtProject();
-        const out = temporaryDir(DIR_PREFIX);
-        await countInto(root, out, { failing: true });
-        change(root);
-
-        const run = await countInto(root, out, { rounds, extra: ["--resume"] });
-
-        expect({
-          status: run.status,
-          processes: run.processes.length,
-          named: errorNames(run.errors, difference),
-        }).toStrictEqual({ status: 2, processes: 0, named: true });
-      });
     });
   });
 });

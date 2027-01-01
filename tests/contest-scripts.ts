@@ -1,6 +1,8 @@
 import type { ReadReport } from "../scripts/design/contests/report.js";
 import { signedPercent } from "../scripts/percent.js";
-import type { ContestPair, Report } from "../src/report.js";
+import type { Contest, ContestPair, MeasuredResult, Report, Result } from "../src/report.js";
+import { runtimeOf } from "./fake-children.js";
+import { contender, contenderOver, contest, onRuntime, type Runtime } from "./report-results.js";
 
 /** The contest the shared fixtures name. */
 export const CONTEST = "apple";
@@ -29,6 +31,58 @@ export function pairCalling(faster: string | null): ContestPair {
     pAdjusted: 0.0156,
     faster,
     tie: faster === null ? "repetitions" : null,
+  };
+}
+
+/** One A/A cell: a contest's entry and its two contenders' results. */
+export interface Cell {
+  readonly results: readonly [MeasuredResult, MeasuredResult];
+  readonly entry: Contest;
+}
+
+/** How a cell is built: its contest, runtime, order, timer resolution, the command's pairs, a's median and the two contenders' keys. */
+interface CellOptions {
+  readonly name?: string;
+  readonly runtime?: Runtime;
+  readonly bFirst?: boolean;
+  readonly resolution?: number;
+  readonly pairs?: readonly ContestPair[];
+  readonly base?: number;
+  readonly keys?: readonly [string, string];
+}
+
+/** A cell, its contenders keyed a and b unless told, whose b reads a's median (100 ns unless told) times e to each of `ratios`, one repetition per ratio, a first unless told. */
+export function cellOf(ratios: readonly number[], options: CellOptions = {}): Cell {
+  const {
+    name = CONTEST,
+    runtime = "node",
+    bFirst = false,
+    resolution,
+    pairs = [],
+    base = 100,
+    keys = ["a", "b"],
+  } = options;
+  const side = (key: string, median: (ratio: number) => number, ranFirst: boolean) => {
+    const processes = ratios.map((ratio, index) => ({
+      repetition: index + 1,
+      order: ranFirst ? 1 : 2,
+      median: median(ratio),
+    }));
+    const result = contenderOver(name, key, nonEmpty(processes), { resolution });
+    return { ...result, runtime: runtimeOf(runtime) };
+  };
+  const a = side(keys[0], () => base, !bFirst);
+  const b = side(keys[1], (ratio) => base * Math.exp(ratio), bFirst);
+  const contenders = [contender(a.id, base), contender(b.id, base)];
+  const entry = { ...contest(name, ratios.length, contenders, pairs), runtime: runtimeOf(runtime) };
+  return { results: [a, b], entry };
+}
+
+/** `cell` as it would read run on `runtime`. */
+export function cellOn({ results: [a, b], entry }: Cell, runtime: Result["runtime"]): Cell {
+  return {
+    results: [onRuntime(a, runtime), onRuntime(b, runtime)],
+    entry: onRuntime(entry, runtime),
   };
 }
 

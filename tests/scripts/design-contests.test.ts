@@ -15,9 +15,9 @@ import {
   A,
   B,
   cellAt,
+  cellOf,
   CONTEST,
   FAILING_WINDOW,
-  nonEmpty,
   pairCalling,
   readReports,
   steadyAt,
@@ -40,17 +40,13 @@ import type { Process } from "../report-results.js";
 import { wordsInOrder } from "../words-in-order.js";
 
 /** Contender `key` of the contest on Node, measured in `processes`, listed in the order given. */
-function contenderOf(
-  key: "a" | "b",
-  processes: readonly [Process, ...Process[]],
-  timer: Parameters<typeof contenderOver>[3] = {},
-): MeasuredResult {
-  return contenderOver(CONTEST, key, processes, timer);
+function contenderOf(key: "a" | "b", processes: readonly [Process, ...Process[]]): MeasuredResult {
+  return contenderOver(CONTEST, key, processes);
 }
 
-/** The two-contender contest entry over `repetitionCount` repetitions, judged by `pairs`. */
-function contestOf(repetitionCount: number, pairs: readonly ContestPair[] = []): Contest {
-  return contest(CONTEST, repetitionCount, [contender(A, 100), contender(B, 100)], pairs);
+/** The two-contender contest entry over `repetitionCount` repetitions, with no pair judged. */
+function contestOf(repetitionCount: number): Contest {
+  return contest(CONTEST, repetitionCount, [contender(A, 100), contender(B, 100)], []);
 }
 
 /** The processes of a contender that ran first in every repetition, at `medians` from repetition 1. */
@@ -194,27 +190,14 @@ describe("standardDeviation", () => {
  * `ratios`, one repetition per ratio, base first, at a timer resolution of 1 % of base's median.
  */
 function gapReport(ratios: readonly number[], name = CONTEST): Report {
-  const processes = (order: number, median: (ratio: number) => number) =>
-    nonEmpty(
-      ratios.map((ratio, index) => ({ repetition: index + 1, order, median: median(ratio) })),
-    );
-  const base = contenderOver(
+  const [a, b] = [`${name}/base`, `${name}/slow`];
+  const { results, entry } = cellOf(ratios, {
     name,
-    "base",
-    processes(1, () => 100),
-    { resolution: 1 },
-  );
-  const slow = contenderOver(
-    name,
-    "slow",
-    processes(2, (ratio) => 100 * Math.exp(ratio)),
-    { resolution: 1 },
-  );
-  const pair: ContestPair = { ...pairCalling(base.id), a: base.id, b: slow.id };
-  const contenders = [contender(base.id, 100), contender(slow.id, 100)];
-  return reportOf([base, slow], {
-    contests: [contest(name, ratios.length, contenders, [pair])],
+    keys: ["base", "slow"],
+    resolution: 1,
+    pairs: [{ ...pairCalling(a), a, b }],
   });
+  return reportOf(results, { contests: [entry] });
 }
 
 /** The results and contests of `reports` in one report. */
@@ -249,16 +232,11 @@ function calling(report: Report, faster: string | null | undefined): Report {
   return { ...report, contests: [{ ...entry, pairs }] };
 }
 
-/** A report of the contest between `first` and `second` over `repetitionCount` repetitions, judged by `pairs`. */
-function contestReport(
-  first: Result,
-  second: Result,
-  repetitionCount: number,
-  pairs: readonly ContestPair[] = [],
-): Report {
+/** A report of the contest between `first` and `second` over `repetitionCount` repetitions, with no pair judged. */
+function contestReport(first: Result, second: Result, repetitionCount: number): Report {
   const contenders = [contender(first.id, 100), contender(second.id, 100)];
   return reportOf([first, second], {
-    contests: [contest(CONTEST, repetitionCount, contenders, pairs)],
+    contests: [contest(CONTEST, repetitionCount, contenders, [])],
   });
 }
 
@@ -367,7 +345,7 @@ describe("analyzeGaps", () => {
         const base = contenderOver(CONTEST, "base", firstAt([100]));
         const slow = failedContender(CONTEST, "slow", []);
 
-        const error = errorOf(() => analyzedGaps([contestReport(base, slow, 1)]));
+        const error = errorOf(() => analyzedGaps([contestReport(base, slow, 1)], "calls"));
 
         expect(error).toBeInstanceOf(RangeError);
         expect(error.message).toMatch(wordsInOrder("node", CONTEST));

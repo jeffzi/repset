@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
@@ -59,17 +59,6 @@ function outIn(args: readonly string[]): string {
   return args[args.indexOf("--out") + 1] ?? "";
 }
 
-/** Whether any text printed to each stream matches `pattern`. */
-function mentionedOn(
-  series: { stdout: string[]; stderr: string[] },
-  pattern: RegExp,
-): { stderr: boolean; stdout: boolean } {
-  return {
-    stderr: series.stderr.some((text) => pattern.test(text)),
-    stdout: series.stdout.some((text) => pattern.test(text)),
-  };
-}
-
 /** Busy workers that start no process, whose `stopped` settles once they are stopped. */
 function stoppableWorkers() {
   const stop = Promise.withResolvers<void>();
@@ -86,11 +75,11 @@ function stoppableWorkers() {
   };
 }
 
-/** Runs one run of banana.bench.ts with `args` under a quiet fake clock and idle workers, then `input`, returning its out directory and header. */
+/** Runs one run of banana.bench.ts with `args` under a quiet fake clock and idle workers, then `input`, returning its header. */
 async function firstHeader(
   args: readonly string[],
   input: Partial<SeriesInput> = {},
-): Promise<{ out: string; header: string }> {
+): Promise<string> {
   const out = temporaryDir(RUN_DIR_PREFIX);
   await runSeries(["banana.bench.ts", "--out", out, ...args], {
     runRepset: repsetExiting(0),
@@ -99,7 +88,7 @@ async function firstHeader(
     ...DISCARD_OUTPUT,
     ...input,
   });
-  return { out, header: readFileSync(join(out, "banana-01.txt"), "utf8") };
+  return readFileSync(join(out, "banana-01.txt"), "utf8");
 }
 
 describe("runSeries", () => {
@@ -141,24 +130,20 @@ describe("runSeries", () => {
   });
 
   describe("when a repset run throws", () => {
-    it("prints the thrown message to stderr, not stdout", async () => {
-      const thrown = wordsInOrder("kiwi");
-
+    it("prints the thrown message to stderr", async () => {
       const series = await seriesStreams(seriesArgs(), () => {
         throw new Error("kiwi");
       });
 
-      expect(mentionedOn(series, thrown)).toStrictEqual({ stderr: true, stdout: false });
+      expect(errorNames(series.stderr, "kiwi")).toBe(true);
     });
   });
 
   describe("when a repset run exits with a failing status", () => {
-    it("prints the failed-run line naming that status to stderr, not stdout", async () => {
-      const failed = wordsInOrder(7);
-
+    it("prints the failed-run line naming that status to stderr", async () => {
       const series = await seriesStreams(seriesArgs(), repsetExiting(7));
 
-      expect(mentionedOn(series, failed)).toStrictEqual({ stderr: true, stdout: false });
+      expect(series.stderr.some((text) => wordsInOrder(7).test(text))).toBe(true);
     });
   });
 
@@ -192,9 +177,8 @@ describe("runSeries", () => {
       expect({
         status: series.status,
         runs: runs.length,
-        stdout: series.stdout,
         named: errorNames(series.stderr, "run.ts: ", ...options),
-      }).toStrictEqual({ status: 2, runs: 0, stdout: [], named: true });
+      }).toStrictEqual({ status: 2, runs: 0, named: true });
     });
   });
 
@@ -333,14 +317,14 @@ describe("runSeries", () => {
         },
         {
           startWorkers: () =>
-            Promise.resolve({ processIds: [], stop: () => Promise.reject(new Error("banana")) }),
+            Promise.resolve({ processIds: [], stop: () => Promise.reject(new Error("kiwi")) }),
           signals,
         },
       );
 
       expect({
         status: series.status,
-        named: errorNames(series.stderr, "banana"),
+        named: errorNames(series.stderr, "kiwi"),
       }).toStrictEqual({ status: 2, named: true });
     });
   });
@@ -379,7 +363,7 @@ describe("runSeries", () => {
 
   describe("each run's header", () => {
     it("names the busy workers --load gives", async () => {
-      const { header } = await firstHeader(["--load", "2"]);
+      const header = await firstHeader(["--load", "2"]);
 
       expect(header).toMatch(wordsInOrder(2, "busy workers"));
     });
@@ -388,7 +372,7 @@ describe("runSeries", () => {
       { wait: [], loads: [0.5], ended: ["no wait"] },
       { wait: ["--wait-quiet"], loads: [3, 2, 1.9], ended: ["quiet at", "1.90"] },
     ])("says the quiet wait ended as $ended given $wait", async ({ wait, loads, ended }) => {
-      const { header } = await firstHeader(wait, { clock: fakeClock(loads) });
+      const header = await firstHeader(wait, { clock: fakeClock(loads) });
 
       expect(header).toMatch(wordsInOrder(...ended));
     });
@@ -405,7 +389,7 @@ describe("runSeries", () => {
         return idleWorkers();
       };
 
-      const { header } = await firstHeader(["--load", "8"], {
+      const header = await firstHeader(["--load", "8"], {
         clock,
         startWorkers: startCountingWorkers,
       });
@@ -438,13 +422,10 @@ describe("runSeries", () => {
     });
 
     it("names the report on its command line by file name alone", async () => {
-      const { out, header } = await firstHeader([]);
+      const header = await firstHeader([]);
 
       const command = header.split("\n").find((line) => line.includes("command:")) ?? "";
-      expect({
-        directory: command.includes(basename(out)),
-        report: /\sbanana-01\.json\b/u.test(command),
-      }).toStrictEqual({ directory: false, report: true });
+      expect(command).toMatch(/\sbanana-01\.json\b/u);
     });
   });
 

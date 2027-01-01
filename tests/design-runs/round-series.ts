@@ -256,14 +256,9 @@ export function keptLineOf<Process>(
   return keptLinesIn(dir).find((line) => keys.every((key) => property(line, key) === process[key]));
 }
 
-/** Runs `run` into a fresh `--out` on a machine whose rounds of `perRound` processes end at `endLoads`, on `root` when given; returns its result, the `--out` and the sleeps. */
+/** Runs `run` into a fresh `--out` on a machine whose rounds of `perRound` processes end at `endLoads`; returns its result, the `--out` and the sleeps. */
 export async function loadedRun<Run>(
-  {
-    endLoads,
-    perRound,
-    prefix,
-    root,
-  }: { endLoads: readonly number[]; perRound: number; prefix: string; root?: string },
+  { endLoads, perRound, prefix }: { endLoads: readonly number[]; perRound: number; prefix: string },
   run: (out: string, machine: Machine) => Promise<Run>,
 ): Promise<Run & { out: string; sleeps: number[] }> {
   const machine = fakeMachine(endLoads, perRound);
@@ -271,7 +266,6 @@ export async function loadedRun<Run>(
   const result = await run(out, {
     clock: machine.clock,
     afterProcess: machine.afterProcess,
-    ...(root === undefined ? {} : { root }),
   });
   return { ...result, out, sleeps: machine.sleeps };
 }

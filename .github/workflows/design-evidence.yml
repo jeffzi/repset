@@ -3,9 +3,9 @@ name: Design evidence
 # Measures the design records' evidence on a shared runner and keeps the files as artifacts. Start
 # it from the Actions tab, or add the `design-evidence` label to a pull request. Every job reads the
 # runner's CPU first and ends red there, naming the model, on any CPU other than an AMD EPYC 9V45:
-# the records compare figures from that CPU alone. The empty-body probe of a browser runs only when a
-# dispatch asks for it, and then without the other jobs, so one dispatch measures one set's runner
-# cells of that browser.
+# the records compare figures from that CPU alone. The empty-body probe of a browser, or at a fixed
+# count of calls per sample, runs only when a dispatch asks for it, and then without the other jobs,
+# so one dispatch measures one set's runner cells.
 on:
   workflow_dispatch:
     inputs:
@@ -16,12 +16,16 @@ on:
       chromium-probe:
         description:
           Run the empty-body ratio probe on Chromium, on the oldest listed milestone and on
-          Playwright's build at once; only the browser probes asked for run.
+          Playwright's build at once; only the probes asked for run.
         type: boolean
       webkit-probe:
         description:
-          Run the empty-body ratio probe on Playwright's WebKit; only the browser probes asked for
-          run.
+          Run the empty-body ratio probe on Playwright's WebKit; only the probes asked for run.
+        type: boolean
+      fixed-count-probe:
+        description:
+          Run the empty-body ratio probe on Node and Bun at one call per sample; only the probes
+          asked for run.
         type: boolean
   pull_request:
     types: [labeled]
@@ -40,8 +44,8 @@ jobs:
     name: A/A contests and empty-body runs
     if:
       ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '' &&
-      !inputs.chromium-probe && !inputs.webkit-probe) || github.event.label.name ==
-      'design-evidence' }}
+      !inputs.chromium-probe && !inputs.webkit-probe && !inputs.fixed-count-probe) ||
+      github.event.label.name == 'design-evidence' }}
     permissions:
       contents: read
     # 7 contests of 2 contenders at 100 repetitions on 2 runtimes, then 59 runs of the empty-body
@@ -104,8 +108,8 @@ jobs:
     name: Empty-body ratio probe
     if:
       ${{ (github.event_name == 'workflow_dispatch' && inputs.resume-run == '' &&
-      !inputs.chromium-probe && !inputs.webkit-probe) || github.event.label.name ==
-      'design-evidence' }}
+      !inputs.chromium-probe && !inputs.webkit-probe && !inputs.fixed-count-probe) ||
+      github.event.label.name == 'design-evidence' }}
     permissions:
       contents: read
     # 310 rounds of 12 bodies on 2 runtimes, one process each: 3.3 to 4.3 hours, under GitHub's
@@ -267,11 +271,58 @@ jobs:
           path: ${{ runner.temp }}/webkit-empty-body-probe
           if-no-files-found: error
 
+  fixed-count-empty-body-probe:
+    name: Empty-body ratio probe at one call per sample
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.fixed-count-probe }}
+    permissions:
+      contents: read
+    # 310 rounds of 13 bodies on 2 runtimes, one process each, under GitHub's limit of 6 hours.
+    timeout-minutes: 350
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Runner CPU
+        id: cpu
+        run: |
+          model=$(grep -m1 '^model name' /proc/cpuinfo | cut -d: -f2 | xargs)
+          echo "Runner CPU: $model"
+          case "$model" in
+            *"EPYC 9V45"*) ;;
+            *) echo "::error::the runner's CPU is $model, not an AMD EPYC 9V45"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
+        with:
+          install_args: --locked node bun aqua:go-task/task
+
+      - name: Build
+        run: task build
+
+      - name: Empty-body ratio probe on Node and Bun
+        env:
+          OUT: ${{ runner.temp }}/fixed-count-empty-body-probe
+        run: >-
+          node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --calls-per-sample 1
+          --out "$OUT"
+
+      - name: Upload the kept files
+        if: ${{ !cancelled() && steps.cpu.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: design-evidence-fixed-count-empty-body-probe
+          path: ${{ runner.temp }}/fixed-count-empty-body-probe
+          if-no-files-found: error
+
   memory:
     name: Memory pass readings
     if:
       ${{ (github.event_name == 'workflow_dispatch' && !inputs.chromium-probe &&
-      !inputs.webkit-probe) || github.event.label.name == 'design-evidence' }}
+      !inputs.webkit-probe && !inputs.fixed-count-probe) || github.event.label.name ==
+      'design-evidence' }}
     permissions:
       actions: read # the earlier run's artifact, when resuming
       contents: read

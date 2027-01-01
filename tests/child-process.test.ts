@@ -211,9 +211,16 @@ function measuringManySamples(name: string, id: string): object {
   };
 }
 
-/** Fails unless `fd3` holds one result line with every raw sample its statistics count. */
+/**
+ * Fails unless `fd3` holds one result line with every raw sample its statistics count; a failed
+ * result's phase and message are in the failure.
+ */
 function expectEverySample(fd3: string): void {
-  const time = property(resultLine(fd3), "time");
+  const result = resultLine(fd3);
+  const error = property(result, "error");
+  const reason = JSON.stringify([property(error, "phase"), property(error, "message")]);
+  expect(property(result, "status"), `the child's phase and message: ${reason}`).toBe("ok");
+  const time = property(result, "time");
   const sampleCount = property(property(time, "stats"), "sampleCount");
   expect(sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
   expect(property(time, "rawSamples")).toHaveLength(Number(sampleCount));

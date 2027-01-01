@@ -24,9 +24,12 @@ import { buildOf, chromiumAt, OLDEST_MILESTONE } from "../chromium-versions.js";
 import { builtProject, idleWorkers } from "../design-runs/design-series.js";
 import {
   type Behavior as BehaviorOf,
+  afterHeader,
   fakeMachine,
+  headerLines,
   type Machine,
   processAt,
+  processesOf,
   processRun,
   QUIET,
   errorNames,
@@ -50,6 +53,11 @@ const CHROMIUM = chromiumAt(OLDEST_MILESTONE);
 
 /** The exact version that milestone's build reports. */
 const CHROMIUM_VERSION = buildOf(OLDEST_MILESTONE);
+
+/** A count per sample no other figure of a fake run holds. */
+const FIXED_COUNT = 977;
+
+const AT_FIXED_COUNT = ["--calls-per-sample", String(FIXED_COUNT)];
 
 const CHROMIUM_ROUND = ["--runtime", CHROMIUM, "--rounds", "1"];
 
@@ -178,6 +186,51 @@ describe("runEmptyBodyRatio", () => {
     });
   });
 
+  describe("--calls-per-sample", () => {
+    it("runs the bodies of a calibrated run then the microsecond body, each at that count", async () => {
+      const calibrated = await ratioRun(NODE_ROUNDS);
+
+      const fixed = await ratioRun([...NODE_ROUNDS, ...AT_FIXED_COUNT]);
+
+      const calibratedBodies = processesOf(calibrated.processes, 1).map(({ body }) => body);
+      expect(calibratedBodies).not.toContain("microsecond");
+      expect(
+        processesOf(fixed.processes, 1).map(({ body, callsPerSample }) => ({
+          body,
+          callsPerSample,
+        })),
+      ).toStrictEqual(
+        [...calibratedBodies, "microsecond"].map((body) => ({ body, callsPerSample: FIXED_COUNT })),
+      );
+    });
+
+    it("names the count in the header, beside the command line of the start", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+
+      await ratioRun([...NODE_ROUNDS, ...AT_FIXED_COUNT, "--out", out]);
+
+      const described = headerLines(out).filter((line) => !line.startsWith("# start "));
+      expect(described).toContainEqual(expect.stringMatching(wordsInOrder(FIXED_COUNT)));
+    });
+
+    it.each([
+      { problem: "a count of 0", args: ["--calls-per-sample", "0"] },
+      { problem: "a fractional count", args: ["--calls-per-sample", "1.5"] },
+      {
+        problem: "a browser beside Node",
+        args: [...AT_FIXED_COUNT, "--runtime", "node,webkit"],
+      },
+    ])("returns 2 before any process, naming the option, with $problem", async ({ args }) => {
+      const run = await ratioRun(["--rounds", "1", ...args]);
+
+      expect({
+        status: run.status,
+        named: errorNames(run.errors, "--calls-per-sample"),
+        processes: run.processes.length,
+      }).toStrictEqual({ status: 2, named: true, processes: 0 });
+    });
+  });
+
   describe("--runtime with a Chromium milestone", () => {
     it("runs its processes on that milestone's build", async () => {
       const run = await ratioRun(CHROMIUM_ROUND, { behavior: measuredOn(CHROMIUM_VERSION) });
@@ -264,6 +317,21 @@ describe("runEmptyBodyRatio", () => {
   });
 
   describe("--from", () => {
+    it.each([
+      { count: "a calibrated count", args: [] },
+      { count: "a fixed count", args: AT_FIXED_COUNT },
+    ])("prints the header and tables of a set kept at $count", async ({ args }) => {
+      const out = temporaryDir(DIR_PREFIX);
+      const measured = await ratioRun([...NODE_ROUNDS, ...args, "--out", out]);
+
+      const kept = await ratioRun(["--from", out]);
+
+      expect({ status: kept.status, lines: kept.lines }).toStrictEqual({
+        status: 0,
+        lines: [...headerLines(out), ...afterHeader(measured.lines, out)],
+      });
+    });
+
     it.each([
       {
         problem: "holds round 0",
@@ -484,6 +552,30 @@ describe("runBuiltProcess", () => {
   );
 });
 
+describe("runBuiltProcess at a fixed count", () => {
+  it(
+    "times the microsecond body and its empty run at that count",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const { written: reading } = await builtRun({
+        runtime: "node",
+        body: "microsecond",
+        callsPerSample: 4,
+      });
+
+      expect({
+        measured: property(property(reading, "measured"), "callsPerSample"),
+        empty: property(property(reading, "empty"), "callsPerSample"),
+        median: medianOf(reading, "measured"),
+      }).toStrictEqual({
+        measured: 4,
+        empty: 4,
+        median: expect.toSatisfy(isAboutOneMicrosecond),
+      });
+    },
+  );
+});
+
 describe("runBuiltProcess in a browser", { timeout: SPAWN_TIMEOUT_MS }, () => {
   it.each([
     { runtime: "chromium", body: "nothing" },
@@ -631,13 +723,13 @@ describe("sideOf", () => {
   });
 });
 
-/** Runs round 1 of `runtime`'s `body` through `start`, returning how it ended and the reading it wrote. */
+/** Runs `cell` as a process of round 1 through `start`, returning how it ended and the reading it wrote. */
 function builtRun(
-  { runtime, body }: Pick<RatioProcess, "runtime" | "body">,
+  cell: Omit<RatioProcess, "round" | "readingPath">,
   start?: Parameters<typeof runBuiltProcess>[1],
 ) {
   return builtReading(DIR_PREFIX, async (readingPath) =>
-    runBuiltProcess({ round: 1, runtime, body, readingPath }, start),
+    runBuiltProcess({ round: 1, ...cell, readingPath }, start),
   );
 }
 
@@ -664,4 +756,9 @@ function isNanosecondStep(value: unknown): boolean {
 /** Whether `value`, in nanoseconds per call, holds at least one clock pair, far above an empty loop's call. */
 function isClockPairSpan(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value) && value >= 5;
+}
+
+/** Whether `value`, in nanoseconds per call, is within a factor of 5 of 1 µs, far above an empty call. */
+function isAboutOneMicrosecond(value: unknown): boolean {
+  return typeof value === "number" && value >= 200 && value <= 5000;
 }

@@ -3,13 +3,15 @@
  * and writes it, as `measure-empty-body-ratio.ts` reads it, to a file.
  *
  *   <runtime> <repset's child flags> empty-body-ratio-child.ts <body> <reading file>
+ *     [<calls per sample>]
  *
  * It does what `measure` does up to the empty-body check, through the built package: the body run
  * of the body's kind, then the empty run of that kind, with the collector, the inlining guard, the
- * clock and the collection observer `measure` sets up, at the default `minTime` and `minSamples`. It
- * never applies the check. For each run it writes the per-call mean, median, quartiles, lowest
- * value and sample standard deviation in nanoseconds, with the calls per sample, and the clock step
- * in nanoseconds:
+ * clock and the collection observer `measure` sets up, at the default `minTime` and `minSamples`.
+ * Both runs take the calls per sample it is given, or each calibrates its own without one. It never
+ * applies the check. For each run it writes the per-call mean, median, quartiles, lowest value and
+ * sample standard deviation in nanoseconds, with the calls per sample, and the clock step in
+ * nanoseconds:
  *
  *   {"measured": <side>, "empty": <side>, "clockStepNs": <number>}
  *
@@ -85,19 +87,24 @@ export function sideOf(spansMs: Float64Array, callsPerSample: number): Side {
  * Reads one body: its run, then the empty run of its kind, as `measure` runs them.
  *
  * @param benchmark - The body's case.
+ * @param callsPerSample - The calls each sample of both runs times; each run calibrates its own
+ *   count when `undefined`.
  * @returns The reading.
  * @throws MeasureError in phase `child` when no collector is exposed, Bun's inlining guard cannot load
  *   or a forced collection fails, and from the body's run, as `measure` throws it.
  * @throws CalibrationError when the empty run's warmup count would pass its cap.
  */
-export async function readingOf(benchmark: Case<unknown>): Promise<Reading> {
+export async function readingOf(
+  benchmark: Case<unknown>,
+  callsPerSample?: number,
+): Promise<Reading> {
   const gc = await readiedCollector(benchmark);
   const resolutionMs = timerResolutionMs(performanceNow);
   const timing: TimingWindow = { startMs: 0, endMs: 0 };
   const sampling = {
     now: performanceNow,
     resolutionMs,
-    callsPerSample: undefined,
+    callsPerSample,
     collect: () => forceCollection(gc),
   };
   const minimums = { minTime: DEFAULT_MIN_TIME, minSamples: DEFAULT_MIN_SAMPLES };
@@ -138,11 +145,12 @@ export function failureOf(error: unknown): string {
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
    cannot see it. tests/scripts/design-measure-empty-body-ratio.test.ts runs this script that way. */
 if (import.meta.main) {
-  const [body = "", readingPath = ""] = process.argv.slice(2);
+  const [body = "", readingPath = "", count] = process.argv.slice(2);
+  const callsPerSample = count === undefined ? undefined : Number(count);
   const { writeFileSync } = await import("node:fs");
   try {
     await import("./empty-body-ratio.bench.js");
-    writeFileSync(readingPath, JSON.stringify(await readingOf(caseOf(body))));
+    writeFileSync(readingPath, JSON.stringify(await readingOf(caseOf(body), callsPerSample)));
   } catch (error) {
     writeFileSync(readingPath, JSON.stringify({ error: failureOf(error) }));
     process.exitCode = 1;

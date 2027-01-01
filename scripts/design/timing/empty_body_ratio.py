@@ -54,6 +54,11 @@ only when `--decision` is given:
   binomial chance P(X ≥ k) at a true share of 1 % and the cell's processes is at most 0.05 over the
   number of counts read. A kind the decision gave no threshold gets both sets' placements instead,
   each set's shared-state placement of a runtime only when that set holds a cell of it.
+- **rules**: per directory, runtime and body, the processes read (`n`) and how many of them repset
+  would fail under each of two rules: the ratio of means under 1.42, and the ratio of medians under
+  the `limit` of the body's kind, 1.51 for a per-call body and 1.42 for a shared-state one. A ratio
+  at the limit passes. A process whose empty body reads 0 on a rule's statistic fails that rule
+  whatever its body reads; those are counted again in a column of their own.
 
 Usage: uv run --locked scripts/design/timing/empty_body_ratio.py <dir>... [--table <name>]
     [--reports <report>...] [--decision <dir>...]
@@ -78,6 +83,7 @@ from thresholds import (
     CONFIDENCE,
     CONFIRMATION_LEVEL,
     KINDS,
+    PER_CALL,
     TAIL_SHARE,
     Kind,
     Placement,
@@ -98,6 +104,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 OPTIMIZED_AWAY = "optimized-away"
+
+MEANS_LIMIT = 1.42
+SHARED_STATE_MEDIANS_LIMIT = 1.42
+PER_CALL_MEDIANS_LIMIT = 1.51
 
 
 @dataclass(slots=True)
@@ -439,12 +449,50 @@ def _confirmation_table(inputs: Inputs) -> str:
     return "\n\n".join(tables)
 
 
+def _failing_columns(sides: Sequence[tuple[float, float]], limit: float) -> list[str]:
+    """How many (measured, empty) pairs fail at `limit`, and how many have an empty side of 0."""
+    failing = sum(empty == 0 or measured / empty < limit for measured, empty in sides)
+    return [str(failing), str(sum(empty == 0 for _, empty in sides))]
+
+
+def _rules_table(inputs: Inputs) -> str:
+    rows = []
+    for key, cell in sorted(load_kept(inputs.directories).items()):
+        means = [(r.measured.mean, r.empty.mean) for r in cell.readings]
+        medians = [(r.measured.median, r.empty.median) for r in cell.readings]
+        limit = PER_CALL_MEDIANS_LIMIT if PER_CALL.covers(key) else SHARED_STATE_MEDIANS_LIMIT
+        rows.append(
+            [
+                *key,
+                str(len(cell.readings)),
+                *_failing_columns(means, MEANS_LIMIT),
+                f"{limit:.2f}",
+                *_failing_columns(medians, limit),
+            ]
+        )
+    header = [
+        *CELL_HEADER,
+        "n",
+        "means fail",
+        "empty mean 0",
+        "limit",
+        "medians fail",
+        "empty median 0",
+    ]
+    title = (
+        f"Processes repset would fail: ratio of means under {MEANS_LIMIT},"
+        " ratio of medians under the kind's limit"
+    )
+    return reports.table(title, header, rows)
+
+
 CONFIRMATION = "confirmation"
 TABLES: dict[str, Callable[[Inputs], str]] = {
     "cells": _cells_table,
     "checks": _checks_table,
     "placement": _placement_table,
     CONFIRMATION: _confirmation_table,
+    "rules": _rules_table,
 }
 
 

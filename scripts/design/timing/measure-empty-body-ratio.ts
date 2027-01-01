@@ -8,7 +8,8 @@
  * prints the reading.
  *
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts [--runtime <a>,<b>]
- *     [--rounds <n>] [--load <n> | --wait-quiet] [--out <dir> [--resume]] [--table <name>]
+ *     [--calls-per-sample <n>] [--rounds <n>] [--load <n> | --wait-quiet]
+ *     [--out <dir> [--resume]] [--table <name>]
  *   node --import tsx scripts/design/timing/measure-empty-body-ratio.ts --from <dir> [--table <name>]
  *
  * `--runtime` lists the runtime entries repset accepts (default node,bun): `node`, `bun`,
@@ -16,6 +17,9 @@
  * milestone repset lists, at most one Chromium entry, whose lines share the kept files; `--rounds`
  * sets how many accepted rounds the series holds (default 310); each round runs one process per
  * runtime and body, the runtimes in the order given and the bodies in the bench file's order.
+ * `--calls-per-sample` times every body and its empty body at that many calls per sample, on Node
+ * and Bun alone, and adds the body `microsecond`, long enough to time at one call per sample;
+ * without it, each run calibrates its count and no process runs `microsecond`.
  * `--load` keeps that many busy workers running beside every round, as `run.ts` does. Rounds follow
  * the rules of `count.ts`'s rounds: `--wait-quiet` and `--resume` act on each round as they do
  * there, a round rejected for its end load runs again, and one rejected on its third try is lost and
@@ -42,9 +46,10 @@
  * absolute path: an error's paths under the repository or `--out` are cut to relative ones.
  *
  * The header, kept as `header.txt` in `--out` and printed before the table, is the one `count.ts`
- * keeps, with the busy workers and the runtimes. The one table, `rejected`, lists each try rejected
- * for its end load, and each round lost, with each try's start and end load; it prints only when a
- * round was rejected. `empty_body_ratio.py` reads the kept lines and counts each body's processes.
+ * keeps, with the busy workers, the runtimes and the fixed calls per sample, if any. The one table,
+ * `rejected`, lists each try rejected for its end load, and each round lost, with each try's start
+ * and end load; it prints only when a round was rejected. `empty_body_ratio.py` reads the kept lines
+ * and counts each body's processes.
  *
  * `--table` prints the table alone, without the header; `--from` prints the same header and table
  * from a kept directory without measuring. It exits 0 once printed, and 2 on bad arguments,
@@ -70,7 +75,7 @@ import { DEFAULT_TIMEOUT, runtimeEntry } from "../../../src/options.js";
 import { isCount, isFiniteNumber, isRecord, property, quotedList } from "../../../src/utils.js";
 import type { RunEnd } from "../../command-run.js";
 import type { StartOnce } from "../../timing-checks/accuracy.js";
-import { CONSOLE_OUTPUT, distinctOption } from "../contests/command.js";
+import { CONSOLE_OUTPUT, countOption, distinctOption } from "../contests/command.js";
 import { rejectedTable, triesOf } from "../contests/count-tables.js";
 import { type RoundScript, runRounds, type RoundsInput } from "../contests/round-series.js";
 import type { Side } from "./empty-body-ratio-child.js";
@@ -101,8 +106,8 @@ const findBrowser = runtimeLookup();
 const PROGRAM = "measure-empty-body-ratio.ts";
 
 const USAGE = [
-  `usage: ${PROGRAM} [--runtime <a>,<b>] [--rounds <n>] [--load <n> | --wait-quiet]`,
-  "         [--out <dir> [--resume]] [--table <name>]",
+  `usage: ${PROGRAM} [--runtime <a>,<b>] [--calls-per-sample <n>] [--rounds <n>]`,
+  "         [--load <n> | --wait-quiet] [--out <dir> [--resume]] [--table <name>]",
   `       ${PROGRAM} --from <dir> [--table <name>]`,
 ].join("\n");
 
@@ -120,8 +125,8 @@ const PAGE_MODULE_FILE = "reading.js";
 /** The case a page's `once` request runs, which the page module registers once it has read. */
 const PAGE_CASE = "empty-body-ratio-reading";
 
-/** The bodies of `empty-body-ratio.bench.ts`, in its order. */
-const BODIES = [
+/** The bodies of `empty-body-ratio.bench.ts` a calibrated series runs, in its order. */
+const CALIBRATED_BODIES = [
   "object-1",
   "object-2",
   "object-4",
@@ -135,6 +140,9 @@ const BODIES = [
   "per-call-sort",
   "per-call-nothing",
 ] as const;
+
+/** The bodies a series at a fixed count runs: every body of `empty-body-ratio.bench.ts`, in its order. */
+const FIXED_COUNT_BODIES = [...CALIBRATED_BODIES, "microsecond"] as const;
 
 const TABLES = ["rejected"] as const;
 
@@ -159,6 +167,8 @@ export interface RatioProcess {
   readonly round: number;
   readonly runtime: RuntimeEntry;
   readonly body: string;
+  /** The calls each sample of both runs times on Node and Bun; `undefined` calibrates them. */
+  readonly callsPerSample?: number | undefined;
   readonly readingPath: string;
 }
 
@@ -180,6 +190,8 @@ interface RatioInput extends RoundsInput {
 interface Measurement {
   /** In the order given, each different, at most one of them Chromium. */
   readonly runtimes: readonly RuntimeEntry[];
+  /** The calls per sample of every process; `undefined` when each calibrates its own. */
+  readonly callsPerSample: number | undefined;
 }
 
 /** What a kept line names: its process's round, runtime and body, and in a browser its version. */
@@ -226,12 +238,37 @@ function runtimeEntryOption(text: string): RuntimeEntry {
 }
 
 /**
+ * Reads `--calls-per-sample`.
+ *
+ * @param text - The option's value, `undefined` when absent.
+ * @param runtimes - The runtimes the series runs.
+ * @returns The count, or `undefined` when the option is absent.
+ * @throws Error naming `--calls-per-sample` when `text` is not a whole number of 1 or more, or when
+ *   `runtimes` holds a browser.
+ */
+function callsPerSampleOption(
+  text: string | undefined,
+  runtimes: readonly RuntimeEntry[],
+): number | undefined {
+  if (text === undefined) return undefined;
+  const count = countOption("--calls-per-sample", text);
+  const browsers = runtimes.filter((entry) => !isProcessRuntime(entry));
+  if (browsers.length > 0) {
+    throw new Error(
+      `--calls-per-sample runs on ${quotedList(PROCESS_RUNTIMES, "and")} alone, but --runtime names ${quotedList(browsers, "and")}`,
+    );
+  }
+  return count;
+}
+
+/**
  * Reads the series to measure from its options.
  *
  * @param valueOf - The value of each option, `undefined` when absent.
  * @returns The series.
  * @throws Error naming `--runtime` when it names an entry twice, one not known, or two Chromium
- *   entries, whose lines would share the kept files; the error {@link runtimeEntryOption} throws.
+ *   entries, whose lines would share the kept files; the errors {@link runtimeEntryOption} and
+ *   {@link callsPerSampleOption} throw.
  */
 function measurementOf(valueOf: (option: string) => string | undefined): Measurement {
   const text = valueOf("runtime") ?? PROCESS_RUNTIMES.join(",");
@@ -242,7 +279,12 @@ function measurementOf(valueOf: (option: string) => string | undefined): Measure
       `--runtime names ${quotedList(chromium, "and")}, but takes one Chromium entry: their lines would share the kept files`,
     );
   }
-  return { runtimes };
+  return { runtimes, callsPerSample: callsPerSampleOption(valueOf("calls-per-sample"), runtimes) };
+}
+
+/** The bodies each round of a series runs, in order. */
+function bodiesOf({ callsPerSample }: Measurement): readonly string[] {
+  return callsPerSample === undefined ? CALIBRATED_BODIES : FIXED_COUNT_BODIES;
 }
 
 /** Whether `value` is a side: a finite number for every field. */
@@ -318,12 +360,16 @@ function keptLineOf(ratioProcess: RatioProcess, end: RunEnd, places: Places): Ke
  * @throws The filesystem error from reading or writing the directory.
  */
 function measureRound(
-  { runtimes }: Measurement,
+  measurement: Measurement,
   dir: string,
   round: number,
   context: { readonly runProcess: RunProcess; readonly root: string },
 ): Promise<void> {
-  const processes = runtimes.flatMap((runtime) => BODIES.map((body) => ({ round, runtime, body })));
+  const { runtimes, callsPerSample } = measurement;
+  const bodies = bodiesOf(measurement);
+  const processes = runtimes.flatMap((runtime) =>
+    bodies.map((body) => ({ round, runtime, body, callsPerSample })),
+  );
   return keepRound(
     { dir, round, processes },
     { ...context, lineOf: keptLineOf, fileOf: ({ runtime, body }) => keptFile(runtime, body) },
@@ -511,9 +557,14 @@ export async function runBuiltProcess(
   ratioProcess: RatioProcess,
   start: StartOnce = startChild,
 ): Promise<RunEnd> {
-  const { round, runtime, body, readingPath } = ratioProcess;
+  const { round, runtime, body, callsPerSample, readingPath } = ratioProcess;
   if (isProcessRuntime(runtime)) {
-    return runChild(runtime, [CHILD_ENTRY, body, readingPath], processName(round, runtime, body));
+    const count = callsPerSample === undefined ? [] : [String(callsPerSample)];
+    return runChild(
+      runtime,
+      [CHILD_ENTRY, body, readingPath, ...count],
+      processName(round, runtime, body),
+    );
   }
   return runInPage(await findBrowser(runtime), ratioProcess, start);
 }
@@ -530,14 +581,19 @@ function ratioScript(input: RatioInput): RoundScript<Measurement, TableName> {
     program: PROGRAM,
     usage: USAGE,
     defaultRounds: "310",
-    options: ["runtime"],
+    options: ["runtime", "calls-per-sample"],
     measurementOf,
     tables: TABLES,
     filesOf: (_measurement, round) => [roundMarkerFile(round)],
     filePattern: ROUND_FILE,
-    headerLines: ({ runtimes }) => [
-      `# runtimes ${runtimes.join(",")}: ${String(BODIES.length)} bodies of ${BENCH_FILE}`,
-    ],
+    headerLines: (measurement) => {
+      const { runtimes, callsPerSample } = measurement;
+      const bodyCount = String(bodiesOf(measurement).length);
+      return [
+        `# runtimes ${runtimes.join(",")}: ${bodyCount} bodies of ${BENCH_FILE}`,
+        ...(callsPerSample === undefined ? [] : [`# calls per sample: ${String(callsPerSample)}`]),
+      ];
+    },
     measure: (measurement, dir, round) => measureRound(measurement, dir, round, context),
     tablesOf,
     takesLoad: true,

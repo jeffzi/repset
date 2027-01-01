@@ -1,19 +1,23 @@
 // The bodies the empty-body ratio probe times, each a plain case. `measure-empty-body-ratio.ts`
 // lists these names in this order, and `empty_body_ratio.py` places the rule from `nothing`,
 // `object-2`, `roots-4`, `roots-4-unused`, `per-call-nothing`, `per-call-sort` and the `per-call-`
-// prefix: a body renamed here must be renamed in both.
+// prefix: a body renamed here must be renamed in both. The probe alone names `microsecond`, which it
+// times only at a fixed number of calls per sample.
 //
 // Their roles in the placement: the object bodies, `roots-1` to `roots-4` and `counter` are
 // shared-state bodies no engine can remove, and `object-2` is the one that places the threshold.
 // `nothing` and `roots-4-unused` are the ones an engine may remove; `roots-4-unused` is `roots-4`'s
 // work with its result unused, so the two tell a removed body from a real one of the same cost.
 // `per-call-sort` places the per-call threshold, against `per-call-nothing` on the same `setup`.
+// `microsecond` is a shared-state body no engine can remove, long enough to time at one call per
+// sample.
 //
 // `bench` comes from the built entry, so the measuring child loads one copy of repset, the built
 // one, as a user's child does. A Chromium page loads this file too, from a server that maps no
 // `.js` name to a `.ts` file, so a repository TypeScript module is imported by its `.ts` name.
 import { bench } from "../../../dist/index.js";
 import { scatteredValues, sortValues } from "../../timing-checks/memory-bodies.ts";
+import { inputOf, sumRoots, VALUES_1US } from "../contests/square-roots.ts";
 
 /** The state an object body keeps its newest object on. */
 interface Kept {
@@ -117,4 +121,11 @@ bench("per-call-nothing", {
   setupPerCall: true,
   setup: scatteredValues,
   fn: () => undefined,
+});
+
+bench("microsecond", {
+  setup: () => ({ values: inputOf(VALUES_1US), sum: 0 }),
+  fn: (state) => {
+    state.sum += sumRoots(state.values);
+  },
 });

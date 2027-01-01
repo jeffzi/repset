@@ -869,6 +869,57 @@ def test_main_when_confirmation_table_reads_chromium_cells_does_count_them_at_ch
 
 
 # ---------------------------------------------------------------------------
+# rules
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "limit", "failing_medians"),
+    [
+        pytest.param("object-2", 1.42, 1, id="shared-state"),
+        pytest.param("microsecond", 1.42, 1, id="shared-state-at-a-fixed-count"),
+        pytest.param("per-call-sort", 1.51, 3, id="per-call"),
+    ],
+)
+def test_main_when_rules_table_is_named_does_count_the_processes_under_each_rules_limit(
+    kept_dir: KeptDir,
+    capsys: pytest.CaptureFixture[str],
+    body: str,
+    limit: float,
+    failing_medians: int,
+):
+    # Columns: the processes read, the means under 1.42, the empty means at 0, the medians' limit,
+    # the medians under it, the empty medians at 0.
+    empty = _side(1.0, 1.0, 1.0)
+    ratios = [(1.41, 1.41), (1.42, 1.41), (1.50, 1.42), (1.51, 2.0)]
+    lines = [_reading(_side(median, mean, 1.0), empty) for median, mean in ratios]
+    directory = kept_dir("cell", {("node", body): [*lines, _failure()]})
+
+    empty_body_ratio.main([str(directory), "--table", "rules"])
+
+    row = find_row(capsys.readouterr().out, "cell", "node", body)
+    assert numbers(row) == [4, 2, 0, limit, failing_medians, 0]
+
+
+def test_main_when_an_empty_body_reads_0_does_fail_the_process_under_that_statistics_rule(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    lines = [
+        _ratio(1.0),
+        _ratio(3.0),
+        _reading(_side(5.0, 5.0, 1.0), _side(0.0, 1.0, 1.0)),
+        _reading(_side(5.0, 5.0, 1.0), _side(0.0, 0.0, 0.0)),
+        _reading(_side(0.0, 0.0, 0.0), _side(0.0, 0.0, 0.0)),
+    ]
+    directory = kept_dir("cell", {("node", "object-2"): lines})
+
+    empty_body_ratio.main([str(directory), "--table", "rules"])
+
+    row = find_row(capsys.readouterr().out, "cell", "node", "object-2")
+    assert numbers(row) == [5, 3, 2, 1.42, 4, 3]
+
+
+# ---------------------------------------------------------------------------
 # tables
 # ---------------------------------------------------------------------------
 
@@ -885,7 +936,7 @@ def test_main_when_cells_table_is_named_does_print_only_the_cells_block(
     assert find_row(out, "per-call", "outcome") is None
 
 
-def test_main_when_no_table_is_named_does_print_the_cells_checks_and_placement_tables_alone(
+def test_main_when_no_table_is_named_does_print_every_table_but_the_confirmation(
     kept_dir: KeptDir, named_report_file: NamedReportFile, capsys: pytest.CaptureFixture[str]
 ):
     directory = kept_dir("cell", _cells())
@@ -898,8 +949,9 @@ def test_main_when_no_table_is_named_does_print_the_cells_checks_and_placement_t
         find_rows(out, "cell", "node", "per-call-nothing") != [],
         find_row(out, "node", "per-call-nothing") is not None,
         find_row(out, "per-call", "outcome") is not None,
+        "Processes repset would fail" in out,
         find_rows(out, "decision") != [],
-    ] == [True, True, True, False]
+    ] == [True, True, True, True, False]
 
 
 def test_main_when_a_decision_is_given_without_a_table_does_print_the_confirmation(

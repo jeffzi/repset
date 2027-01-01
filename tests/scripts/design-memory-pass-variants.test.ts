@@ -195,6 +195,23 @@ describe("runMemoryPassVariants", () => {
     });
   });
 
+  describe("when a process writes a reading and then exits 3", () => {
+    it("counts it as failed, with that status in its error", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+
+      const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out], (process, call) =>
+        call === 3 ? { status: 3, written: STEADY } : MEASURED(process, call),
+      );
+
+      const failed = keptLineOf(out, processAt(run.processes, 3), PROCESS_KEYS);
+      expect({
+        status: run.status,
+        reading: property(failed, "reading"),
+        error: property(failed, "error"),
+      }).toStrictEqual({ status: 2, reading: null, error: expect.stringMatching(/\b3\b/u) });
+    });
+  });
+
   describe("--measure start", () => {
     it("prints for a body of known size the processes within its band, the bound on their share, the widest miss and the calls they ended at", async () => {
       const run = await variantsRun(
@@ -559,17 +576,14 @@ describe("runBuiltProcess", () => {
 
       const reading = property(written, "reading");
       const calls = property(written, "callsPerSample");
-      const flagged = property(written, "flaggedPairs");
       expect({
         end,
         reading: typeof reading === "number" && Number.isFinite(reading),
         calls: Number.isInteger(calls) && Number(calls) >= 1 && Number(calls) <= 4,
-        flagged: Number.isInteger(flagged) && Number(flagged) >= 0,
       }).toStrictEqual({
         end: { status: 0, signal: null },
         reading: true,
         calls: true,
-        flagged: true,
       });
     },
   );

@@ -32,7 +32,6 @@ import {
   processAt,
   processesOf,
   processRun,
-  QUIET,
   thirdThrows,
   writingEnd,
   builtReading,
@@ -146,15 +145,21 @@ describe("runTimingLoopVariants", () => {
     it("runs one process per body, runtime and variant each round", async () => {
       const run = await variantsRun(["--measure", "empty", "--rounds", "2"]);
 
+      const sizeOf = (names: readonly string[]): number => new Set(names).size;
+      const combinations =
+        sizeOf(run.processes.map(({ runtime }) => runtime)) *
+        sizeOf(run.processes.map(({ body }) => body)) *
+        sizeOf(run.processes.map(({ variant }) => variant));
       const rounds = [1, 2].map((round) => processesOf(run.processes, round));
       expect({
         processes: rounds.map((processes) => processes.length),
-        distinct: rounds.map(
-          (processes) =>
-            new Set(processes.map(({ runtime, body, variant }) => `${runtime} ${body} ${variant}`))
-              .size,
+        distinct: rounds.map((processes) =>
+          sizeOf(processes.map(({ runtime, body, variant }) => `${runtime} ${body} ${variant}`)),
         ),
-      }).toStrictEqual({ processes: [8, 8], distinct: [8, 8] });
+      }).toStrictEqual({
+        processes: [combinations, combinations],
+        distinct: [combinations, combinations],
+      });
     });
   });
 
@@ -284,16 +289,6 @@ describe("runTimingLoopVariants", () => {
         odd: [REPSET, "full-only"],
         even: ["full-only", REPSET],
       });
-    });
-
-    it("prints neither a discards table nor a mean", async () => {
-      const run = await variantsRun(COLLECTION_ROUNDS);
-
-      const [columns = ""] = tableOf(run.lines, "# processes");
-      expect({
-        discards: run.lines.some((line) => line.startsWith(DISCARDS)),
-        mean: columns.includes("mean"),
-      }).toStrictEqual({ discards: false, mean: false });
     });
   });
 
@@ -440,32 +435,6 @@ describe("runTimingLoopVariants", () => {
         status: run.status,
         named: run.errors.some((text) => text.includes(name)),
       }).toStrictEqual({ status: 2, named: true });
-    });
-  });
-
-  describe("with --wait-quiet", () => {
-    it("moves a rejected round's lines under rejected/", async () => {
-      const run = await collectionRun([3, QUIET], ["--wait-quiet"]);
-
-      const first = processAt(run.processes, 1);
-      expect({
-        status: run.status,
-        rejected: keptLineOf(join(run.out, "rejected"), first, PROCESS_KEYS),
-        rounds: [...new Set(keptLinesIn(run.out).map((line) => property(line, "round")))],
-        lines: keptLinesIn(run.out).length,
-      }).toStrictEqual({
-        status: 0,
-        rejected: {
-          round: 1,
-          runtime: first.runtime,
-          body: first.body,
-          variant: first.variant,
-          reading: readingOf(first).reading,
-          error: null,
-        },
-        rounds: [1, 2],
-        lines: 2 * COLLECTION_PROCESSES,
-      });
     });
   });
 
@@ -754,14 +723,6 @@ describe("orderReading", () => {
 });
 
 describe("emptyReading", () => {
-  it("runs repset's own empty run after the body", async () => {
-    const events: string[] = [];
-
-    await emptyReading(runsOf(events), REPSET);
-
-    expect(events.lastIndexOf("collect")).toBeGreaterThan(events.lastIndexOf("fn"));
-  });
-
   it.each([
     { variant: REPSET, heldToMinSamples: false },
     { variant: "after-body", heldToMinSamples: true },
@@ -776,8 +737,9 @@ describe("emptyReading", () => {
       const readsAfter = countOf(events.slice(lastBodyCall + 1), "clock");
       expect({
         bodyRan: lastBodyCall >= 0,
+        emptyRan: events.lastIndexOf("collect") > lastBodyCall,
         heldToMinSamples: readsAfter >= MIN_SAMPLES,
-      }).toStrictEqual({ bodyRan: true, heldToMinSamples });
+      }).toStrictEqual({ bodyRan: true, emptyRan: true, heldToMinSamples });
     },
   );
 

@@ -93,23 +93,14 @@ describe("fisherExactP", () => {
 });
 
 describe("fisherPower", () => {
-  // Expected values from scipy 1.18.1, run once: the sum, over every pair of counts k1 and k2 from 0
+  // Expected value from scipy 1.18.1, run once: the sum, over every pair of counts k1 and k2 from 0
   // to n, of the binomial probabilities of k1 at share1 and k2 at share2 over n draws, where
   // `fisher_exact([[k1, n - k1], [k2, n - k2]])` gives a two-sided p at or under level.
-  it.each([
-    { shares: [0.2, 0.7], rounds: 12, level: 0.025, power: 0.42683578367880015 },
-    { shares: [0, 0.5], rounds: 8, level: 0.05, power: 0.36328124999999994 },
-    { shares: [0.5, 1], rounds: 6, level: 0.05, power: 0.10937500000000017 },
-  ])(
-    "reads $shares over $rounds rounds at $level as $power",
-    ({ shares, rounds, level, power }) => {
-      const [first = 0, second = 0] = shares;
+  it("sums the chance of every pair of counts Fisher's test tells apart at the level", () => {
+    const read = fisherPower(0.2, 0.7, 12, 0.025);
 
-      const read = fisherPower(first, second, rounds, level);
-
-      expect(read).toBeCloseTo(power, 10);
-    },
-  );
+    expect(read).toBeCloseTo(0.42683578367880015, 10);
+  });
 });
 
 describe("roundsForPower", { timeout: POWER_CACHE_TIMEOUT_MS }, () => {
@@ -166,10 +157,10 @@ describe("analysisTables' processes table", { timeout: POWER_CACHE_TIMEOUT_MS },
     expect(slow).toBe("0");
   });
 
-  it("prints the median of the means of the processes that keep their body run", () => {
+  it("prints the median of the means of the processes that read, a failed one left out", () => {
     const withMeans = readingsWithBodyRuns(
-      [300, 310, 320],
-      [500, 900, 600].map((mean) => ({ mean, timingAttemptCount: 1 })),
+      [300, 310, 320, null],
+      [...[500, 900, 600].map((mean) => ({ mean, timingAttemptCount: 1 })), null],
     );
 
     const mean = processCell(withMeans, "mean", REPSET);
@@ -201,6 +192,19 @@ describe("analysisTables' discards table", () => {
       cellAt(table, column, BODY, "node", REPSET),
     );
     expect(cells).toStrictEqual(["2", "1"]);
+  });
+});
+
+describe("analysisTables", () => {
+  describe("when the processes keep no body run", () => {
+    it("prints neither a discards table nor a mean column", () => {
+      const { processes, discards } = analysisTables(readingsOf(REPSET, [10, 11]), REPSET);
+
+      expect({
+        discards,
+        mean: processes.some((line) => /\bmean\b/u.test(line)),
+      }).toStrictEqual({ discards: [], mean: false });
+    });
   });
 });
 

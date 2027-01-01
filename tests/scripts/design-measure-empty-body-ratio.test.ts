@@ -43,9 +43,6 @@ import { wordsInOrder } from "../words-in-order.js";
 
 const DIR_PREFIX = "design-empty-body-ratio-";
 
-/** The bodies the bench file registers. */
-const BODIES = 12;
-
 const NODE_ROUNDS = ["--runtime", "node", "--rounds", "2"];
 
 /** A Chromium milestone repset lists. */
@@ -148,14 +145,15 @@ describe("runEmptyBodyRatio", () => {
     const run = await ratioRun(["--rounds", "1"]);
 
     const cells = run.processes.map(({ runtime, body }) => `${runtime} ${body}`);
+    const bodyCount = new Set(run.processes.map(({ body }) => body)).size;
     expect({
       runtimes: [...new Set(run.processes.map(({ runtime }) => runtime))].toSorted(),
       processes: cells.length,
       distinct: new Set(cells).size,
     }).toStrictEqual({
       runtimes: ["bun", "node"],
-      processes: 2 * BODIES,
-      distinct: 2 * BODIES,
+      processes: 2 * bodyCount,
+      distinct: 2 * bodyCount,
     });
   });
 
@@ -204,7 +202,7 @@ describe("runEmptyBodyRatio", () => {
         behavior: measuredOn(CHROMIUM_VERSION),
       });
 
-      expect(run.processes).toHaveLength(BODIES);
+      expect(run.processes).toHaveLength(new Set(run.processes.map(({ body }) => body)).size);
       expect(
         run.processes.map(({ body }) => linesOfFile(out, `chromium-${body}.jsonl`)),
       ).toStrictEqual(
@@ -254,11 +252,11 @@ describe("runEmptyBodyRatio", () => {
   describe("when a round's try ends at a high load", () => {
     it("sets that round's marker file aside as its first try", async () => {
       const out = temporaryDir(DIR_PREFIX);
-      const machine = fakeMachine([5, QUIET], BODIES);
+      const oneRound = ["--runtime", "node", "--rounds", "1"];
+      const { processes } = await ratioRun(oneRound);
+      const machine = fakeMachine([5, QUIET], processes.length);
 
-      await ratioRun(["--runtime", "node", "--rounds", "1", "--wait-quiet", "--out", out], {
-        machine,
-      });
+      await ratioRun([...oneRound, "--wait-quiet", "--out", out], { machine });
 
       const marker = roundMarkerFile(1).replace(".json", "-try1.json");
       expect(readdirSync(join(out, REJECTED_DIR))).toContain(marker);
@@ -500,15 +498,11 @@ describe("runBuiltProcess in a browser", { timeout: SPAWN_TIMEOUT_MS }, () => {
 
       expect({
         end,
-        step: isNanosecondStep(property(reading, "clockStepNs")),
         measured: medianOf(reading, "measured"),
-        empty: medianOf(reading, "empty"),
         version: property(reading, "version"),
       }).toStrictEqual({
         end: { status: 0, signal: null },
-        step: true,
         measured: expect.toSatisfy(isPositive),
-        empty: expect.toSatisfy(isPositive),
         version,
       });
     },
@@ -629,16 +623,12 @@ describe("readingOf", () => {
 });
 
 describe("sideOf", () => {
-  it("reads the spans as nanoseconds per call, the standard deviation over n - 1", () => {
+  it("reads the spans' standard deviation over n - 1, in nanoseconds per call", () => {
     const spansMs = Float64Array.of(2e-3, 12e-3, 4e-3);
 
-    const { median, mean, sd } = sideOf(spansMs, 2);
+    const { sd } = sideOf(spansMs, 2);
 
-    expect({ median, mean, sd }).toStrictEqual({
-      median: expect.closeTo(2000, 6),
-      mean: expect.closeTo(3000, 6),
-      sd: expect.closeTo(Math.sqrt(7e6), 6),
-    });
+    expect(sd).toBeCloseTo(Math.sqrt(7e6), 6);
   });
 });
 

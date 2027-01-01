@@ -7,7 +7,7 @@
  * beside the types of `child-protocol`: under Bun, module code a child loads moves the timed calls,
  * in either direction, even when it never runs.
  */
-import { writeSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -384,6 +384,10 @@ async function ended(stream: NodeJS.WriteStream, hasClosed: () => boolean): Prom
  * child during that wait does not lose the failure's own phase and message. Any other result is
  * written after the wait: a late error ends the child with no result, as it fails a case in a page.
  *
+ * The line goes out through `writeFileSync`, which writes until every byte is out. One `writeSync`
+ * can send part of it: on Bun, a signal the benchmark file handles cuts a write the pipe has no room
+ * for.
+ *
  * The explicit exit ends the child even when the file left a handle open; it waits for the output
  * streams first, since exiting loses what a piped stream still holds.
  *
@@ -397,9 +401,9 @@ async function main(): Promise<void> {
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
   const line = `${JSON.stringify(result)}\n`;
   const hasFailed = result.status === "failed";
-  if (hasFailed) writeSync(RESULT_FD, line);
+  if (hasFailed) writeFileSync(RESULT_FD, line);
   await settleAfterAnswer();
-  if (!hasFailed) writeSync(RESULT_FD, line);
+  if (!hasFailed) writeFileSync(RESULT_FD, line);
   await ended(process.stdout, stdoutClosed);
   await ended(process.stderr, stderrClosed);
   process.exit(0);

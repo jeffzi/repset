@@ -252,14 +252,17 @@ describe("embedCode", () => {
   });
 
   describe("when a CODE block's source file is missing", () => {
-    it("throws, naming the missing path", () => {
+    it("throws, naming the Markdown file and the missing path", () => {
       const dir = temporaryProject(PREFIX, {
         "README.md": `${codeBlock("./missing.ts", "stale")}\n`,
       });
 
-      const run = (): string[] => embedCode([join(dir, "README.md")]);
+      const { message } = errorOf(() => embedCode([join(dir, "README.md")]));
 
-      expect(run).toThrow(join(dir, "missing.ts"));
+      expect({
+        file: message.includes(join(dir, "README.md")),
+        src: message.includes(join(dir, "missing.ts")),
+      }).toStrictEqual({ file: true, src: true });
     });
   });
 });

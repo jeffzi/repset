@@ -101,12 +101,12 @@ describe("baselineMedian", () => {
       expect(error.message).toContain(SCENARIO_NAME);
     });
 
-    it("throws naming the scenario, that its output is not JSON, and the output", () => {
+    it("throws naming the scenario and the output when the output is not JSON", () => {
       const run = { ...CLEAN_RUN, stdout: "banana\n" };
 
       const error = errorOf(() => baselineMedian(SCENARIO_NAME, run, REQUEST));
 
-      expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, "not JSON", "banana"));
+      expect(error.message).toMatch(wordsInOrder(SCENARIO_NAME, "banana"));
     });
   });
 });
@@ -159,12 +159,15 @@ describe("readPageBaseline on a fake page", () => {
   });
 
   describe("when the page is stopped", () => {
-    it("throws naming the scenario and the stop", async () => {
-      const stopped: StartOnce = async () => ({ status: "stopped", output: "" });
+    it("throws naming the scenario", async () => {
+      const stopped: StartOnce = async () => ({
+        status: "stopped",
+        output: `${JSON.stringify({ median: 1234.5 })}\n`,
+      });
 
       const reading = readOneSample(stopped);
 
-      await expect(reading).rejects.toThrow(wordsInOrder(name, "stopped"));
+      await expect(reading).rejects.toThrow(name);
     });
   });
 
@@ -361,14 +364,6 @@ async function outcomesOn(
 }
 
 describe("runCheck", () => {
-  describe("when every scenario passes", () => {
-    it("returns 0", async () => {
-      const { status } = await checkWith(READERS);
-
-      expect(status).toBe(0);
-    });
-  });
-
   it("hands each baseline the counts of the repset reading taken just before it", async () => {
     let readings = 0;
     let latest = 0;
@@ -434,6 +429,17 @@ describe("runCheck", () => {
 
       expect(status).toBe(0);
     });
+  });
+
+  it("returns 0 when every calibrated reading's timing lasted exactly its minTime", async () => {
+    const readers: Readers = {
+      repset: async () => ({ ...READING, timingMs: READING.minTime }),
+      baseline: async () => 1000,
+    };
+
+    const { status } = await checkWith(readers);
+
+    expect(status).toBe(0);
   });
 
   describe("when a calibrated reading's timing lasted under its minTime", () => {

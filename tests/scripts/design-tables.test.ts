@@ -45,21 +45,22 @@ function fakeRunner(end: RunEnd, stdout: string): { run: RunCommand; calls: Call
   return { run, calls };
 }
 
-/** Generates `tables` under `root` with `run`, returning the status and every printed line. */
+/** Generates `tables` under `root` with `run`, returning the status and the lines printed on each output. */
 function generate(
   root: string,
   tables: readonly DesignTable[],
   run: RunCommand,
-): { status: number; printed: string[] } {
+): { status: number; printed: string[]; errors: string[] } {
   const printed: string[] = [];
+  const errors: string[] = [];
   const status = generateTables({
     root,
     tables,
     run,
     print: (line) => printed.push(line),
-    printError: (line) => printed.push(line),
+    printError: (line) => errors.push(line),
   });
-  return { status, printed };
+  return { status, printed, errors };
 }
 
 describe("generateTables", () => {
@@ -149,12 +150,13 @@ describe("generateTables", () => {
       });
       const { run, calls } = fakeRunner(EXITED_0, "");
 
-      const { status, printed } = generate(root, [table], run);
+      const { status, printed, errors } = generate(root, [table], run);
 
-      expect({ status, calls, printed }).toStrictEqual({
+      expect({ status, calls, printed, errors }).toStrictEqual({
         status: 2,
         calls: [],
-        printed: [expect.stringMatching(wordsInOrder("aa-runner"))],
+        printed: [],
+        errors: [expect.stringMatching(wordsInOrder("aa-runner"))],
       });
     });
   });
@@ -170,11 +172,12 @@ describe("generateTables", () => {
       };
       const { run, calls } = fakeRunner(EXITED_0, "");
 
-      const { status, printed } = generate(root, [table], run);
+      const { status, printed, errors } = generate(root, [table], run);
 
-      expect({ status, calls, printed }).toStrictEqual({
+      expect({ status, calls, printed, errors }).toStrictEqual({
         status: 0,
         calls: [],
+        errors: [],
         printed: [expect.stringMatching(wordsInOrder("analyze-aa-aa-m2-light-windows.txt"))],
       });
     });
@@ -185,11 +188,12 @@ describe("generateTables", () => {
       const root = temporaryProject(PREFIX, { [`${REPORTS}/aa-runner/a.json.gz`]: "" });
       const { run } = fakeRunner(EXITED_2, "half a table\n");
 
-      const { status, printed } = generate(root, [WINDOWS], run);
+      const { status, printed, errors } = generate(root, [WINDOWS], run);
 
-      expect({ status, printed }).toStrictEqual({
+      expect({ status, printed, errors }).toStrictEqual({
         status: 2,
-        printed: [
+        printed: [],
+        errors: [
           expect.stringMatching(
             wordsInOrder("analyze-aa.ts", "aa-runner", "windows", "banana failed"),
           ),
@@ -248,11 +252,12 @@ describe("generateTables", () => {
         stderr: "",
       });
 
-      const { status, printed } = generate(root, [WINDOWS], run);
+      const { status, printed, errors } = generate(root, [WINDOWS], run);
 
-      expect({ status, printed }).toStrictEqual({
+      expect({ status, printed, errors }).toStrictEqual({
         status: 2,
-        printed: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "spawnSync node ENOBUFS"))],
+        printed: [],
+        errors: [expect.stringMatching(wordsInOrder("analyze-aa.ts", "spawnSync node ENOBUFS"))],
       });
     });
   });

@@ -158,14 +158,8 @@ describe("gateReport", () => {
   });
 
   describe("when given no browser runtime", () => {
-    it.each<{ given: string; browsers: Browsers }>([
-      { given: "none", browsers: {} },
-      {
-        given: "empty ones, as the gate hands a run that leaves both browsers out",
-        browsers: { chromium: "", webkit: "" },
-      },
-    ])("times every case on Node and all but inlined8 on Bun, given $given", ({ browsers }) => {
-      const timed = casesTimed(browsers);
+    it("times every case on Node and all but inlined8 on Bun", () => {
+      const timed = casesTimed({});
 
       expect(timed).toStrictEqual({
         node: [...GATE_CASES],

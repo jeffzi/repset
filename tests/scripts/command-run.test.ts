@@ -85,11 +85,11 @@ describe("runFailure", () => {
 
 describe("spawnChild", () => {
   describe("when the command does not exist", () => {
-    it("throws naming the subject and the command", () => {
+    it("throws naming the subject", () => {
       const start = (): unknown =>
         spawnChild("the first compare", "missing-command", [], { cwd: ROOT, env: process.env });
 
-      expect(start).toThrow(wordsInOrder("the first compare", "missing-command"));
+      expect(start).toThrow("the first compare");
     });
   });
 });

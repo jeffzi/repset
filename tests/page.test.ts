@@ -47,6 +47,21 @@ describe("answerPage", () => {
     });
   });
 
+  describe("when the page's global object is not an event target", () => {
+    it("throws before the case runs", async () => {
+      vi.stubGlobal("addEventListener", undefined);
+      const request: ChildRequest = {
+        mode: "once",
+        file: childFixture("lifecycle.ts"),
+        id: "quiet",
+      };
+
+      await expect(answered(request)).rejects.toThrow(/event target/u);
+
+      expect(calls()).toStrictEqual([]);
+    });
+  });
+
   describe("when the page reports a value nothing caught", () => {
     beforeEach(() => {
       stubEventTarget();
@@ -63,6 +78,29 @@ describe("answerPage", () => {
       expect(result).toStrictEqual({
         status: "failed",
         error: errorMatching("child", expect.stringContaining(named)),
+      });
+    });
+
+    it("runs a case whose handler, added after repset's own, prevented the event", async () => {
+      const result = await answered({
+        mode: "once",
+        file: pageFixture("events.ts"),
+        id: "prevented",
+      });
+
+      expect(result).toStrictEqual({ status: "ok" });
+    });
+
+    it("fails naming the first event no handler prevented, past a prevented one", async () => {
+      const result = await answered({
+        mode: "once",
+        file: pageFixture("events.ts"),
+        id: "prevented-first",
+      });
+
+      expect(result).toStrictEqual({
+        status: "failed",
+        error: errorMatching("child", expect.stringContaining("lime")),
       });
     });
 

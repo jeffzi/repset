@@ -19,6 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Name the file, its importer and the reason when a browser benchmark imports a missing absolute
   path or `file:` URL, and give the written position of an error in a module imported through a
   symbolic link.
+- Pass a browser benchmark whose handlers prevent the event of an uncaught error or rejection, as on
+  Node and Bun, instead of failing it.
+- Keep a result whole on Bun when a signal interrupts its write, instead of failing the case.
 
 ## [0.6.0] - 2026-12-27
 

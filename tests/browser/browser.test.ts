@@ -519,6 +519,26 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
+  describe("when a handler of the page prevents an event nothing caught", () => {
+    it.each([
+      { what: "a rejection", id: "rejection" },
+      { what: "a timer's error", id: "timer" },
+    ])("runs the case that prevented $what", async ({ id }) => {
+      const outcome = await inPage(onceOf("prevented.ts", id));
+
+      expect(outcome).toMatchObject({ status: "ok" });
+    });
+
+    it("fails a case in phase child naming the error no handler prevented", async () => {
+      const outcome = await inPage(onceOf("prevented.ts", "second"));
+
+      expect(outcome).toMatchObject({
+        status: "failed",
+        error: { phase: "child", message: expect.stringContaining("lime") },
+      });
+    });
+  });
+
   describe("when the page prints", () => {
     it("keeps what the page logged", async () => {
       const outcome = await inPage(onceOf("loud.ts", "pear"));

@@ -24,8 +24,8 @@ commit.
 ## Machines and load
 
 - **The M2 Max:** Apple M2 Max, Darwin 25.6.0, Node v26.13.1 and Bun 1.4.4, or Node v26.15.0 and Bun
-  1.4.5 for the sets at `62f71c0`, `1b44363` and `1ef90dd`. Every set but the runner's was measured
-  there from a git checkout built at its commit.
+  1.4.5 for the sets at `62f71c0`, `1b44363`, `1ef90dd` and `5dc0d9d`. Every set but the runner's
+  was measured there from a git checkout built at its commit.
 - **The runner:** a GitHub Actions `ubuntu-latest` runner whose CPU read AMD EPYC 9V45 96-Core
   Processor, Linux 7.0.0-1020-azure, Node v26.13.1 and Bun 1.4.4. The evidence workflow
   (`.github/workflows/design-evidence.yml`) checks the CPU before it measures; a job that drew
@@ -36,6 +36,8 @@ commit.
 - **The WebKit sets:** `empty-body-ratio-webkit` and its confirmation ran WebKit 27.2, driven from
   Node v26.15.0, on the same M2 Max and on runners whose CPU read the same EPYC 9V45, under Linux
   7.0.0-1024-azure.
+- **The fixed-count set:** `empty-body-ratio-fixed-count` ran Node v26.15.0 and Bun 1.4.5 on the
+  same M2 Max and on a runner whose CPU read the same EPYC 9V45, under Linux 7.0.0-1024-azure.
 - **Lightly loaded** (`--wait-quiet`): before each run or round the series waits for a one-minute
   load under 2.00, and rejects a run or round that ends at 3.00 or above, the quiet load plus the
   measuring process's own busy thread. A rejected run or round is measured again; a start allows
@@ -74,6 +76,7 @@ whose runner cell ran at a different commit from their M2 Max cells:
 | `a1127ac` | #66          | the two M2 Max cells of `empty-body-ratio-webkit`                                                                                                                                                                    |
 | `3da4fd6` | #66          | the runner's cells of `empty-body-ratio-webkit` and `empty-body-ratio-webkit-confirmation`                                                                                                                           |
 | `f21cda4` | #66          | the two M2 Max cells of `empty-body-ratio-webkit-confirmation`                                                                                                                                                       |
+| `5dc0d9d` | #66          | `empty-body-ratio-fixed-count`                                                                                                                                                                                       |
 
 "Records" names the records of `docs/design/` that read each set.
 
@@ -96,6 +99,7 @@ whose runner cell ran at a different commit from their M2 Max cells:
 | `empty-body-ratio-chromium-confirmation` | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-chromium`                                                                                       | 310 rounds per cell | six cells               | Timing 11                                    |
 | `empty-body-ratio-webkit`                | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [the WebKit set's README](empty-body-ratio-webkit/README.md)                                           | 310 rounds per cell | three cells             | Timing 11                                    |
 | `empty-body-ratio-webkit-confirmation`   | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-webkit`; see [the WebKit confirmation's README](empty-body-ratio-webkit-confirmation/README.md) | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-fixed-count`           | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [the fixed-count set's README](empty-body-ratio-fixed-count/README.md)                                 | 310 rounds per cell | three cells             | Timing 11                                    |
 | `empty-body-ratio-bench-m2`              | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --wait-quiet --runtime node,bun`                                                             | 59 runs             | M2 Max, lightly loaded  | Timing 11                                    |
 | `empty-body-ratio-bench-runner`          | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --runtime node,bun`                                                                          | 59 runs             | runner                  | Timing 11                                    |
 | `timing-loop-variants-collection`        | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure collection --rounds 100 --wait-quiet`                                                                     | 100 rounds          | M2 Max, lightly loaded  | Timing 10                                    |
@@ -162,8 +166,9 @@ The A/A sets' discard and warmup counts, and `timing-loop-variants-growth`, desc
 both warmups. Timing records 4 and 6 say so. The other empty-body sets, the runner's cells included,
 were not measured again: their ratios describe the code before both warmups. A page gets no loop
 warmup, so in the two Chromium sets only the per-call floor is missing. The two WebKit sets were
-measured with it. Every other remaining set that compares contenders or variants gave them all the
-same warmup.
+measured with it. The fixed-count set was measured with both in the code, but a shared-state case at
+a fixed count gets no loop warmup. Every other remaining set that compares contenders or variants
+gave them all the same warmup.
 
 ## Rejected and interrupted rounds
 
@@ -175,11 +180,13 @@ Their headers are kept under the set's `rejected/` directory.
 | `empty-body-ratio-bench-m2` | 34  | 1   | 1.58       | 3.55     |
 | `empty-body-ratio-bench-m2` | 57  | 1   | 1.96       | 7.26     |
 
-The rejected rounds of the decision set and of the two WebKit sets are listed in their READMEs:
-[the decision set's](empty-body-ratio-decision/README.md),
-[the WebKit set's](empty-body-ratio-webkit/README.md) and
-[its confirmation's](empty-body-ratio-webkit-confirmation/README.md). The two WebKit sets keep the
-readings under `m2-light/rejected/`; the decision set's are kept outside the repository.
+The rejected rounds of the decision set, of the two WebKit sets and of the fixed-count set are
+listed in their READMEs: [the decision set's](empty-body-ratio-decision/README.md),
+[the WebKit set's](empty-body-ratio-webkit/README.md),
+[its confirmation's](empty-body-ratio-webkit-confirmation/README.md) and
+[the fixed-count set's](empty-body-ratio-fixed-count/README.md). The two WebKit sets and the
+fixed-count set keep the readings under `m2-light/rejected/`; the decision set's are kept outside
+the repository.
 
 The table below lists the rejected rounds of every other set, each with its start and end one-minute
 load; each was accepted on its next try. The set's header lists each one. The sets at `62f71c0` and
@@ -209,9 +216,9 @@ repository.
 | `pilot-top-level-await`                               | 12    | 1   | 1.97       | 3.90     |
 
 The decision set's `m2-light` cell holds ten starts, four of which measured no round; its
-`header.txt` lists each one. The READMEs of the two WebKit sets describe their own starts. Outside
-the decision set and the two WebKit sets, two starts ended early without a rejection, and the series
-continued each with `--resume`:
+`header.txt` lists each one. The READMEs of the two WebKit sets and of the fixed-count set describe
+their own starts. Outside those four sets, two starts ended early without a rejection, and the
+series continued each with `--resume`:
 
 - `timing-loop-variants-per-call-warmup`: round 19 did not start, because the one-minute load had
   not fallen under 2.00 when the quiet wait ran out. Nothing of that round was measured.

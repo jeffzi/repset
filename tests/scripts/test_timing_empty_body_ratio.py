@@ -144,6 +144,19 @@ def _checked(body: str, ratios: list[float]) -> dict[str, object]:
 # ---------------------------------------------------------------------------
 
 
+def test_main_when_an_empty_median_is_under_a_clock_step_does_keep_it_in_the_cells_ratio(
+    kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
+):
+    line = _reading(_side(0.5, 1.0, 1.0), _side(0.2, 1.0, 1.0))
+    directory = kept_dir("cell", {("node", "object-2"): [line]})
+
+    empty_body_ratio.main([str(directory), "--table", "cells"])
+
+    row = find_row(capsys.readouterr().out, "cell", "node", "object-2")
+    assert row is not None
+    assert row[2] == "2.500"
+
+
 def test_main_when_cells_are_read_from_two_directories_does_print_each_directorys_own_rows(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
@@ -289,6 +302,14 @@ def _kept_bytes(*lines: Line) -> bytes:
             ),
             ("line 2", "callsPerSample"),
             id="fractional-calls-per-sample",
+        ),
+        pytest.param(
+            _kept_bytes(
+                _ratio(2.0),
+                _reading(_side(2.0, 2.0, 1.0), {**_side(1.0, 1.0, 1.0), "callsPerSample": 0}),
+            ),
+            ("line 2", "callsPerSample"),
+            id="no-calls-per-sample",
         ),
     ],
 )
@@ -901,22 +922,25 @@ def test_main_when_rules_table_is_named_does_count_the_processes_under_each_rule
     assert numbers(row) == [4, 2, 0, limit, failing_medians, 0]
 
 
-def test_main_when_an_empty_body_reads_0_does_fail_the_process_under_that_statistics_rule(
+def test_main_when_an_empty_body_reads_under_a_clock_step_does_fail_by_mean_but_read_a_step_by_median(
     kept_dir: KeptDir, capsys: pytest.CaptureFixture[str]
 ):
+    # Each side's samples hold 100 calls, so a clock step of 41 ns reads 0.41 ns per call.
     lines = [
         _ratio(1.0),
         _ratio(3.0),
         _reading(_side(5.0, 5.0, 1.0), _side(0.0, 1.0, 1.0)),
         _reading(_side(5.0, 5.0, 1.0), _side(0.0, 0.0, 0.0)),
         _reading(_side(0.0, 0.0, 0.0), _side(0.0, 0.0, 0.0)),
+        _reading(_side(0.5, 5.0, 1.0), _side(0.0, 1.0, 1.0)),
+        _reading(_side(0.5, 5.0, 1.0), _side(0.2, 1.0, 1.0)),
     ]
     directory = kept_dir("cell", {("node", "object-2"): lines})
 
     empty_body_ratio.main([str(directory), "--table", "rules"])
 
     row = find_row(capsys.readouterr().out, "cell", "node", "object-2")
-    assert numbers(row) == [5, 3, 2, 1.42, 4, 3]
+    assert numbers(row) == [7, 3, 2, 1.42, 4, 4]
 
 
 # ---------------------------------------------------------------------------

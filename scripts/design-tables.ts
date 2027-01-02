@@ -322,6 +322,8 @@ const TABLES: readonly DesignTable[] = [
     EMPTY_BODY_CELLS,
     ["--decision", ...cellsOf("empty-body-ratio-webkit")],
   ),
+  ...rejectedTables("empty-body-ratio-fixed-count"),
+  ...cellTables(["cells", "rules"], "empty-body-ratio-fixed-count"),
   ...keptTables(LOOP_VARIANTS, ["steps", "growth"], "timing-loop-variants-growth"),
   ...keptTables(
     `${MEMORY}/memory-pass-variants.ts`,

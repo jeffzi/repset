@@ -35,10 +35,15 @@ class Side:
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """A process's reading of its body and of the empty body of its kind."""
+    """A process's reading of its body and of the empty body of its kind.
+
+    `clock_step` is the clock's step spread over the calls of one sample of the empty body, in
+    nanoseconds per call: the least the empty body can read above 0.
+    """
 
     measured: Side
     empty: Side
+    clock_step: float
 
 
 @dataclass(slots=True)
@@ -65,7 +70,10 @@ def _side(value: object, name: str) -> Side:
         msg = f"{name} {value!r} is not a side"
         raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
     numbers = {key: reports.finite(value[key], f"{name}.{key}") for key in SIDE_FIELDS}
-    reports.whole(value["callsPerSample"], f"{name}.callsPerSample")
+    calls = reports.whole(value["callsPerSample"], f"{name}.callsPerSample")
+    if calls < 1:
+        msg = f"{name}.callsPerSample {calls} is under 1"
+        raise ValueError(msg)
     return Side(numbers["median"], numbers["mean"], numbers["sd"])
 
 
@@ -85,8 +93,12 @@ def _reading(line: Mapping[str, Any]) -> Reading | None:
             msg = "a failed line holds a reading"
             raise ValueError(msg)
         return None
-    reports.finite(line["clockStepNs"], "clockStepNs")
-    return Reading(_side(line["measured"], "measured"), _side(line["empty"], "empty"))
+    clock_step = reports.finite(line["clockStepNs"], "clockStepNs")
+    return Reading(
+        _side(line["measured"], "measured"),
+        _side(line["empty"], "empty"),
+        clock_step / line["empty"]["callsPerSample"],
+    )
 
 
 def _json_object(text: str) -> dict[str, Any]:

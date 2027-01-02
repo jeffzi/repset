@@ -13,6 +13,13 @@ import { property } from "./utils.js";
  */
 export const PAGE_PROFILER = "repsetHeapProfiler";
 
+/**
+ * What a page answers in place of a result when it is ready for the memory pass and the parent has
+ * yet to expose {@link PAGE_PROFILER}. The parent exposes it only then, since a DevTools session
+ * opened before timing can move the timings.
+ */
+export const PROFILER_WANTED = "profiler-wanted";
+
 export type PageProfilerAction = "allocated" | "retained" | "stop";
 
 /**

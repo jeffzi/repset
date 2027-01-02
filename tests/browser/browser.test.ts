@@ -408,6 +408,19 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
     });
   });
 
+  describe("when time is measured with memory", () => {
+    it("exposes the heap profiler to the page only once timing is over", async () => {
+      const outcome = await inPage(
+        heapOf("profiler-exposed.ts", "apple", { time: true, memory: true, retained: true }),
+      );
+
+      expect(outcome).toMatchObject({
+        status: "ok",
+        output: "setup undefined\nteardown undefined\nsetup function\nteardown function\n",
+      });
+    });
+  });
+
   describe("when a case fails while its memory is read", () => {
     it("tears down every state it built when a per-call fn throws", async () => {
       const outcome = await inPage(heapOf("teardown.ts", "fn-third", MEMORY_ONLY));
@@ -422,13 +435,13 @@ describe("startChild on Chromium", { timeout: SPAWN_TIMEOUT_MS }, () => {
   });
 
   describe("when the page asks the heap profiler for an action it does not take", () => {
-    it("fails in load with an error naming that action", async () => {
+    it("fails in phase child with an error naming that action", async () => {
       const outcome = await inPage(heapOf("profiler-action.ts", "apple", MEMORY_ONLY));
 
       expect(outcome).toMatchObject({
         status: "failed",
         error: {
-          phase: "load",
+          phase: "child",
           message: expect.stringContaining("banana"),
         },
       });

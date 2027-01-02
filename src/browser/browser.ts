@@ -25,12 +25,17 @@ import type { ChildError, ChildRequest } from "../child-protocol.js";
 import { checkResult, howItEnded, isFailed, noResult } from "../child-result.js";
 import type { FoundRuntime, LookupOptions, Outcome, StartOptions } from "../children.js";
 import CHROMIUM_VERSIONS from "../chromium-versions.json" with { type: "json" };
-import { functionBytes, PAGE_PROFILER, RETAINED_SAMPLING, SAMPLING } from "../heap-profile.js";
+import {
+  functionBytes,
+  PAGE_PROFILER,
+  PROFILER_WANTED,
+  RETAINED_SAMPLING,
+  SAMPLING,
+} from "../heap-profile.js";
 import { SAMPLE_LOOP } from "../measure/memory-pairs.js";
 import {
   type BrowserRuntime,
   entryMilestone,
-  hasHeapReading,
   RUNTIME_NAMES,
   type RuntimeEntry,
 } from "../measure/runtime.js";
@@ -448,9 +453,6 @@ async function answered(run: PageRun): Promise<unknown> {
     tail.add(`${sourceStack(error.stack ?? error.message, server)}\n`);
   });
   if (browser === "webkit") await exposeCollector(page);
-  const readsHeap =
-    request.mode === "measure" && (request.memory || request.retained) && hasHeapReading(browser);
-  if (readsHeap) await exposeProfiler(page);
   // The answer's isolation headers make WebKit move the page to another process. In every load that
   // hung, that move came before the first process reported its request, and WebKit cancelled the load
   // without starting it again. So the answer waits for that report.
@@ -461,9 +463,14 @@ async function answered(run: PageRun): Promise<unknown> {
   // An expression, not a function: Playwright sends a function's source to the page, and a
   // coverage tool's counters inside it name variables the page does not have.
   const args = `${JSON.stringify(request)}, ${JSON.stringify(server.urlOf(request.file))}`;
-  return page.evaluate<unknown>(
-    `import(${JSON.stringify(server.urlOf(entry))}).then((entry) => entry.answerPage(${args}))`,
-  );
+  const inEntry = async (call: string): Promise<unknown> =>
+    page.evaluate<unknown>(
+      `import(${JSON.stringify(server.urlOf(entry))}).then((entry) => entry.${call})`,
+    );
+  const answer = await inEntry(`answerPage(${args})`);
+  if (answer !== PROFILER_WANTED) return answer;
+  await exposeProfiler(page);
+  return inEntry("finishAnswer()");
 }
 
 /**
@@ -485,7 +492,10 @@ async function exposeCollector(page: Page): Promise<void> {
  * Exposes the page's sampling heap profiler to it as {@link PAGE_PROFILER}, driven over a DevTools
  * session, for the memory pass that runs in the page.
  *
- * @param page - The page, before it loads.
+ * Call it only once timing is over: the session and the function it adds to the page can move the
+ * timings of the case.
+ *
+ * @param page - The page, waiting to start the memory pass.
  * @throws Error When the session cannot be opened or the function cannot be exposed.
  */
 async function exposeProfiler(page: Page): Promise<void> {

@@ -82,13 +82,15 @@ repset reads memory on Node and in Chromium. In Chromium, the parent drives the 
 profiler from outside the page, over a DevTools session, with `HeapProfiler.startSampling` and
 `stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so
 every call of a sample falls inside the profile. repset counts only the bytes allocated under the
-sample loop's function, so the awaits around a sample and the page's own messaging add nothing. V8
-keeps the innermost 128 frames of an allocation's stack, so one made deep in a recursion can lose
-the sample loop's frame. An allocation whose stack V8 cut there counts for the body. A Bun child and
-a WebKit page return `memory: null` and `retained: null`. When a run measures `memory` or `retained`
-without `time`, either would have nothing to read, so repset starts none to measure. The run
-measures on Node and in Chromium alone, and its report holds no result for the other two. When no
-runtime of such a run can read memory, the run exits with an error.
+sample loop's function, so the awaits around a sample and the page's own messaging add nothing. As
+on Node, the session connects when the pass starts: the page asks the parent for the profiler once
+timing is over, and only then does the parent open the session and add the profiler's function to
+the page. V8 keeps the innermost 128 frames of an allocation's stack, so one made deep in a
+recursion can lose the sample loop's frame. An allocation whose stack V8 cut there counts for the
+body. A Bun child and a WebKit page return `memory: null` and `retained: null`. When a run measures
+`memory` or `retained` without `time`, either would have nothing to read, so repset starts none to
+measure. The run measures on Node and in Chromium alone, and its report holds no result for the
+other two. When no runtime of such a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body. Chromium's profiler is V8's, as on Node. Its bytes are about half of Node's, because Chromium
@@ -116,8 +118,16 @@ read the same with and without them. The limit of the rule is that the page's ow
 count too if they ran 128 or more frames deep outside the sample loop. None did in these runs: one
 array allocated 300 levels deep and 3 levels deep both read 424 B.
 
-**Tried instead.** A deeper stack. From 1000 frames, `HeapProfiler.stopSampling` fails every body of
-200 or more levels in both builds, with the error "stack limit exceeded".
+**Tried instead.**
+
+- **A deeper stack.** From 1000 frames, `HeapProfiler.stopSampling` fails every body of 200 or more
+  levels in both builds, with the error "stack limit exceeded".
+- **Opening the session before the page loads.** It moved the timings on one CPU, an Intel Xeon
+  6975P-C. Over five CI runs of the memory-timing check there, `each` read more than 1.1 times its
+  run's fastest reading in 32 of 72 readings with memory measured, and in 4 of 72 with time alone.
+  In the last of the five, the gap was 11 to 12 % and failed the check. On three other Intel Xeon
+  models the same counts were 10 and 12 of 72, and on AMD EPYC 14 of 420 on both sides. Apart from
+  the request's own flags, nothing else before timing depends on whether the run measures memory.
 
 **Revisit when** Bun reports allocation between collections, Chromium stops compressing pointers, or
 Playwright can drive a heap profiler in WebKit.

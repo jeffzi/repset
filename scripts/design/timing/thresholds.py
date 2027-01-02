@@ -97,7 +97,8 @@ class Kind:
 
 
 # Each runtime's cells place its own shared-state threshold: an engine decides how much of an unused
-# body it removes, and repset judges Bun's cases by the ratio of means, the others' by medians.
+# body it removes, and at a calibrated count repset judges Bun's cases by the ratio of means, the
+# others' by medians.
 SHARED_STATE_KINDS = tuple(
     Kind(
         f"shared-state {runtime}",

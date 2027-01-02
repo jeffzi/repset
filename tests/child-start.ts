@@ -95,8 +95,8 @@ export function emptyHome(): string {
 
 const found = new Map<string, FoundRuntime>();
 
-/** The Chromium entry `entry` as the lookup finds it, looked up once per file. */
-export async function chromiumFound(
+/** The browser entry `entry` as the lookup finds it, looked up once per file. */
+export async function browserFound(
   entry: Parameters<typeof findRuntime>[0] = "chromium",
 ): Promise<FoundRuntime> {
   const cached = found.get(entry);

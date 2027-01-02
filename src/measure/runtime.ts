@@ -1,6 +1,6 @@
 import { property } from "../utils.js";
 
-export const RUNTIMES = ["node", "bun", "chromium"] as const;
+export const RUNTIMES = ["node", "bun", "chromium", "webkit"] as const;
 
 export type Runtime = (typeof RUNTIMES)[number];
 
@@ -28,6 +28,9 @@ export const PROCESS_RUNTIMES = ["node", "bun"] as const satisfies readonly Runt
 
 export type ProcessRuntime = (typeof PROCESS_RUNTIMES)[number];
 
+/** The runtimes whose children run as browser pages. */
+export type BrowserRuntime = Exclude<Runtime, ProcessRuntime>;
+
 /** Whether `value` names a runtime whose children run as processes. */
 export function isProcessRuntime(value: unknown): value is ProcessRuntime {
   return PROCESS_RUNTIMES.some((runtime) => runtime === value);
@@ -38,6 +41,7 @@ export const RUNTIME_NAMES: Readonly<Record<Runtime, string>> = {
   node: "Node",
   bun: "Bun",
   chromium: "Chromium",
+  webkit: "WebKit",
 };
 
 /** The runtimes whose measuring child reads the heap; any other returns `memory: null`. */
@@ -50,18 +54,24 @@ export function hasHeapReading(runtime: Runtime): boolean {
   return HEAP_READING_RUNTIMES.some((heapRuntime) => heapRuntime === runtime);
 }
 
+/** What `navigator.vendor` holds in a WebKit page. */
+const WEBKIT_VENDOR = "Apple Computer, Inc.";
+
 /**
  * Names the runtime running this code from the globals each runtime defines, so `measure`, which
- * loads in a browser page, needs no Node builtin to tell. A benchmark file may define `window` or
- * `document` on Node, so neither is read.
+ * loads in a browser page, needs no Node builtin to tell. A benchmark file may define `window`,
+ * `document` or `navigator` on Node or Bun, so `navigator` is read only once both are ruled out,
+ * and the other two never.
  *
  * @returns `"bun"` where the `Bun` global exists, `"node"` where `process.versions.node` is a
- *   string, `"chromium"` otherwise.
+ *   string, `"webkit"` where `navigator.vendor` is WebKit's, `"chromium"` otherwise.
  */
 export function runningRuntime(): Runtime {
   if ("Bun" in globalThis) return "bun";
   const versions = property(property(globalThis, "process"), "versions");
-  return typeof property(versions, "node") === "string" ? "node" : "chromium";
+  if (typeof property(versions, "node") === "string") return "node";
+  const vendor = property(property(globalThis, "navigator"), "vendor");
+  return vendor === WEBKIT_VENDOR ? "webkit" : "chromium";
 }
 
 /**

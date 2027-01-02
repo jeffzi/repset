@@ -1,3 +1,8 @@
+import type { Lifecycle } from "../../src/measure/empty-run.js";
+
+/** Every way a benchmark builds the state its body runs on. */
+export const KINDS = ["sharedState", "perCall"] as const satisfies readonly Lifecycle[];
+
 /** A state a recorded lifecycle builds, named by how many states were built before it. */
 export interface RecordedWorld {
   readonly id: number;

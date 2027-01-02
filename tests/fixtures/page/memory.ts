@@ -30,6 +30,18 @@ bench("object-per-call", {
   setupPerCall: true,
 });
 
+/** Builds the two-field object of the `object` body `depth` calls below this one. */
+function objectBelow(depth: number): object {
+  return depth === 0 ? { a: sum(VALUES), b: 1 } : objectBelow(depth - 1);
+}
+
+// Keep the recursion deeper than STACK_DEPTH in src/heap-profile.ts: the profiler then cuts this
+// allocation's stack before the sample loop's frame, the case under test.
+bench("object-500-deep", () => {
+  objectSink = objectBelow(500);
+  return objectSink;
+});
+
 /** The slots the `kept-object` body keeps its objects in, more than the calls of any sample. */
 const RING_SLOTS = 1024;
 

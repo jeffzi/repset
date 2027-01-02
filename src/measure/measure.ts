@@ -2,9 +2,14 @@
  * `measure`: runs one benchmark's lifecycle through its sampler and returns its per-call
  * statistics.
  *
- * The samplers are plain synchronous loops with no `try` anywhere above the timed calls; the error
- * rules (tear down every state left alive, keep the first thrown value) live here, in their
- * caller, so a `try` never reaches the compile of a sampling loop.
+ * The timing loops, and the functions they call, are plain synchronous code that holds no `try`; the
+ * error rules (tear down every state left alive, keep the first thrown value) live here, in the
+ * samplers' callers, so a `try` never reaches the compile of a sampling loop.
+ *
+ * A sampler, and the lifecycle runner around it, is a generator that yields only a collection that
+ * answers later. `finishSampling` alone waits for it, between two timing loops and never inside
+ * one; where the collection answers at once, a sampler runs from start to end with no turn in
+ * between.
  *
  * What depends on the runtime is decided here too, since the samplers read none: on Node alone, the
  * body of a shared-state case at a calibrated count gets a loop warmup.
@@ -15,78 +20,51 @@
  * `docs/design/timing.md`.
  */
 
-import { isInstance, quantile, thrownMessage } from "../utils.js";
+import { isInstance, isRecord, thrownMessage } from "../utils.js";
+import { performanceNow, timerResolutionMs } from "./clock.js";
 import { type GcDuringTiming, observeCollections, type TimingWindow } from "./collections.js";
 import { empty, type EmptyResult, type Lifecycle, sampleEmpty } from "./empty-run.js";
-import { keepFromInlining, runningRuntime } from "./runtime.js";
 import {
-  CalibrationError,
   holdInFlight,
+  holds,
   type InFlight,
   type PerCallSampling,
   releaseInFlight,
   samplePerCall,
+} from "./per-call-sampler.js";
+import { isProcessRuntime, keepFromInlining, runningRuntime } from "./runtime.js";
+import {
+  CalibrationError,
+  type CollectionAnswer,
+  finishSampling,
   sampleSharedState,
   type SamplerResult,
+  type SamplerSteps,
   SampleStoreError,
   type Sampling,
   type SharedStateSampling,
 } from "./sampler.js";
-
-const TRANSITIONS_PER_PASS = 2000;
-
-/**
- * Reads `now` until it has seen {@link TRANSITIONS_PER_PASS} transitions, reads that differ from
- * the previous one, and measures the smallest change between them.
- *
- * @param now - The clock to read, in milliseconds.
- * @returns The smallest change across the measured transitions, in milliseconds.
- */
-function smallestChange(now: () => number): number {
-  let smallest = Number.POSITIVE_INFINITY;
-  let previous = now();
-  let seen = 0;
-  while (seen < TRANSITIONS_PER_PASS) {
-    const current = now();
-    if (current !== previous) {
-      smallest = Math.min(smallest, current - previous);
-      previous = current;
-      seen += 1;
-    }
-  }
-  return smallest;
-}
+import { NS_PER_MS, type Statistics, summarize } from "./statistics.js";
 
 /**
- * Probes the resolution of a clock: the smallest change between two successive distinct reads.
- *
- * A first pass of transitions warms the loop and is discarded, since its early transitions span
- * more than one resolution; the resolution is the smallest change across the second pass. Blocks
- * until the clock has advanced through both passes, so a clock that never changes never returns.
- *
- * @param now - The clock to probe, in milliseconds.
- * @returns The clock's resolution in milliseconds.
- */
-export function timerResolutionMs(now: () => number): number {
-  smallestChange(now);
-  return smallestChange(now);
-}
-
-const NS_PER_MS = 1_000_000;
-
-/**
- * A shared-state run at a calibrated count on Node or in Chromium fails when the body's median per
- * call is below this multiple of the empty body's; every other run except a per-call run at a
- * calibrated count, a shared-state run at a calibrated count on Bun included, fails when the body's
- * mean per call is.
+ * A shared-state run fails when the body's median per call is below this multiple of the empty
+ * body's, at a calibrated count on Node or in Chromium and at a fixed count of one on Node or Bun.
+ * A shared-state run at a calibrated count on Bun, and any other run at a fixed count, fails when
+ * the body's mean per call is.
  */
 const MIN_RATIO_TO_EMPTY_BODY = 1.42;
 
 /**
- * A per-call run at a calibrated count fails when the body's median per call is below this multiple
- * of the empty body's.
+ * A per-call run at a calibrated count, or at a fixed count of one on Node or Bun, fails when the
+ * body's median per call is below this multiple of the empty body's.
  */
 const MIN_MEDIAN_RATIO_TO_EMPTY_BODY = 1.51;
+
+/**
+ * A shared-state run at a calibrated count in WebKit fails when the body's median per call is below
+ * this multiple of the empty body's.
+ */
+const MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY = 6.86;
 
 /** The time, in milliseconds, the body's timed samples span at least when `minTime` is absent. */
 export const DEFAULT_MIN_TIME = 1000;
@@ -134,18 +112,6 @@ interface MeasureOptions {
   readonly rawSamples?: boolean | undefined;
 }
 
-/** Per-call statistics of the timed samples in nanoseconds, named as the report prints them. */
-export interface Statistics {
-  readonly min: number;
-  readonly p25: number;
-  readonly median: number;
-  readonly p75: number;
-  readonly p99: number;
-  readonly max: number;
-  readonly mean: number;
-  readonly sampleCount: number;
-}
-
 /** How the body's samples were taken, named and ordered as the report prints them. */
 export interface SamplingReport {
   readonly timerResolutionNs: number;
@@ -165,9 +131,10 @@ export interface Measurement {
   readonly stats: Statistics;
   readonly sampling: SamplingReport;
   /**
-   * The body's median per call divided by the empty body's for a per-call run at a calibrated count,
-   * and for a shared-state run at a calibrated count on Node or in Chromium; the body's mean per call
-   * divided by the empty body's otherwise.
+   * The body's median per call divided by the empty body's for a per-call run at a calibrated
+   * count, for a shared-state run at a calibrated count on Node or in a page, and for any run at a
+   * fixed count of one on Node or Bun, where an empty body's median under one clock step counts as
+   * one step; the body's mean per call divided by the empty body's otherwise.
    */
   readonly checks: { readonly ratioToEmptyBody: number };
   /** The collections seen during timing, or `null` where the runtime delivers no `gc` entries. */
@@ -185,8 +152,8 @@ export interface MeasurementWithSpans extends Measurement {
  * a value whose `then` property throws when read; `optimized-away`, the body is too close to the
  * empty body to tell apart; `calibration`, a count passed the cap or a third timing attempt was
  * discarded; `child`, the runtime lacks what measuring needs, the clock is too coarse to time the
- * empty body at its count, or `minTime` or `minSamples` asks for more samples than the runtime can
- * store.
+ * empty body at any count but a fixed one of 1 on Node or Bun, or `minTime` or `minSamples` asks for
+ * more samples than the runtime can store.
  */
 export type Phase = "setup" | "fn" | "teardown" | "optimized-away" | "calibration" | "child";
 
@@ -232,17 +199,6 @@ interface BodySampling extends SharedStateSampling, PerCallSampling {}
 // ---------------------------------------------------------------------------
 
 /**
- * The default clock.
- *
- * Called on `performance`, since an unbound `now` throws on Node.
- *
- * @returns The current high-resolution time, in milliseconds.
- */
-export function performanceNow(): number {
-  return performance.now();
-}
-
-/**
  * Readies the runtime for a body before anything runs: reads the collector, and under Bun keeps the
  * engine from inlining the body and the empty body.
  *
@@ -253,12 +209,23 @@ export function performanceNow(): number {
  */
 export async function readiedCollector<State>(benchmark: Case<State>): Promise<Collector> {
   const gc = exposedGc();
+  await inChild(async () => keepFromInlining(benchmark.fn, empty));
+  return gc;
+}
+
+/**
+ * Runs one step of repset's own, reporting its failure as the child's.
+ *
+ * @param step - The step to await.
+ * @returns What `step` resolves to.
+ * @throws MeasureError in phase `child` when `step` rejects or throws, with its value as cause.
+ */
+export async function inChild<T>(step: () => Promise<T>): Promise<T> {
   try {
-    await keepFromInlining(benchmark.fn, empty);
+    return await step();
   } catch (error) {
     throw new MeasureError("child", error);
   }
-  return gc;
 }
 
 /**
@@ -266,7 +233,7 @@ export async function readiedCollector<State>(benchmark: Case<State>): Promise<C
  * inside the kept timing attempt.
  *
  * On Node, a shared-state body at a calibrated count gets a loop warmup of {@link NODE_LOOP_WARMUP_MS}
- * ms unless the caller gave a `loopWarmupMs`, 0 included; on Bun and in Chromium it gets none unless
+ * ms unless the caller gave a `loopWarmupMs`, 0 included; on Bun and in a page it gets none unless
  * the caller gave one.
  *
  * @param benchmark - The body's case.
@@ -287,10 +254,11 @@ export async function observedBodyRun<State>(
     sampling.loopWarmupMs ?? (runningRuntime() === "node" ? NODE_LOOP_WARMUP_MS : 0);
   const observer = observeCollections();
   try {
-    const run =
+    const run = await finishSampling(
       benchmark.kind === "sharedState"
         ? measureSharedState(benchmark, { ...sampling, loopWarmupMs }, timing)
-        : measurePerCall(benchmark, sampling, timing);
+        : measurePerCall(benchmark, sampling, timing),
+    );
     const gcDuringTiming = observer === undefined ? undefined : await observer.during(timing);
     return { run, gcDuringTiming };
   } finally {
@@ -315,13 +283,14 @@ export async function observedBodyRun<State>(
  *   the spans the statistics were computed from, when asked.
  * @throws MeasureError in phase `child` when no garbage collector is exposed, or when Bun is
  *   running but `bun:jsc` cannot be loaded, with the loader's value as cause, before anything runs;
- *   and when the forced GC throws, with the collector's value as cause, after every state left
- *   alive is torn down.
+ *   and when the forced GC throws or answers with a failure, with the collector's value as cause,
+ *   after every state left alive is torn down.
  * @throws MeasureError in phase `child` when `minTime` or `minSamples` asks for more samples than the
  *   runtime can store, after every state left alive is torn down.
  * @throws MeasureError in phase `child` when the empty body reads 0 ns per call while the body reads
- *   above 0, at a fixed or a calibrated count, since the clock is too coarse to time that many calls
- *   per sample, naming the zero reading, the body's reading and the empty body's count.
+ *   above 0, except at a fixed count of one on Node or Bun, since the clock is too coarse to time
+ *   that many calls per sample, naming the zero reading, the body's reading and the empty body's
+ *   count.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback's first call returns
  *   a thenable, or a value whose `then` read throws, with the read's error as cause, after every
  *   state left alive is torn down; a per-call case's later calls are not checked.
@@ -333,13 +302,16 @@ export async function observedBodyRun<State>(
  *   body's or the empty run's warmup count, or a count grown in the body's loop warmup or after a
  *   discarded body run), or when a sharedState body's third timing attempt is discarded too, naming
  *   the count a fourth would need.
- * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
- *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both medians; on a shared-state run at a calibrated count on Node or in Chromium, when
- *   the body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both medians; on any other run, a shared-state run at a calibrated count on Bun included,
- *   when the body's mean per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both means.
+ * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count or
+ *   at a fixed count of one on Node or Bun, the body's median per call is below
+ *   {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's; on a shared-state run at a
+ *   calibrated count on Node or in a page, or at a fixed count of one on Node or Bun, when the
+ *   body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, or
+ *   {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} times at a calibrated count in WebKit; on any
+ *   other run, a shared-state run at a calibrated count on Bun included, when the body's mean per
+ *   call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's; and on any run when the
+ *   body and the empty body both read 0 ns per call. It names both medians or both means, or the
+ *   clock step an empty body's median at a fixed count of one reads under.
  */
 export async function measure<State>(
   benchmark: Case<State>,
@@ -354,9 +326,7 @@ export async function measure<State>(
     now,
     resolutionMs,
     callsPerSample: options.callsPerSample,
-    collect: () => {
-      collectGarbage(gc);
-    },
+    collect: () => forceCollection(gc),
   };
 
   const bodySampling: BodySampling = {
@@ -368,7 +338,7 @@ export async function measure<State>(
   const { run, gcDuringTiming } = await observedBodyRun(benchmark, bodySampling, timing);
 
   const stats = summarize(run.spans, run.callsPerSample);
-  const ratioToEmptyBody = checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
+  const ratioToEmptyBody = await checkedRatioToEmptyBody(stats, benchmark.kind, sampling);
   const measurement: Measurement = {
     stats,
     sampling: {
@@ -385,44 +355,68 @@ export async function measure<State>(
   return options.rawSamples === true ? { ...measurement, spans: run.spans } : measurement;
 }
 
+/** Whether the optimized-away check compares medians on the running runtime, not means. */
+function comparesMedians(kind: Lifecycle, fixedCount: number | undefined): boolean {
+  const runtime = runningRuntime();
+  if (fixedCount === undefined) return kind === "perCall" || runtime !== "bun";
+  return fixedCount === 1 && isProcessRuntime(runtime);
+}
+
+/** The lowest ratio to the empty body that passes the optimized-away check on the running runtime. */
+function minRatioToEmptyBody(kind: Lifecycle, byMedian: boolean): number {
+  if (!byMedian) return MIN_RATIO_TO_EMPTY_BODY;
+  if (kind === "perCall") return MIN_MEDIAN_RATIO_TO_EMPTY_BODY;
+  return runningRuntime() === "webkit"
+    ? MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY
+    : MIN_RATIO_TO_EMPTY_BODY;
+}
+
 /**
  * Times the empty body in the benchmark's own lifecycle and divides the body's reading by its
  * reading.
  *
  * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY}.
- * A shared-state run at a calibrated count on Node or in Chromium compares medians, at
- * {@link MIN_RATIO_TO_EMPTY_BODY}: a few samples the system paused raise the empty body's mean far
- * more than its median. Every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no
- * statistic tells a shared-state body the engine removed from one it kept (timing record 11).
+ * A shared-state run at a calibrated count on Node or in a page compares medians, at
+ * {@link MIN_RATIO_TO_EMPTY_BODY}, or at {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} in WebKit: a
+ * few samples the system paused raise the empty body's mean far more than its median. A run at a
+ * fixed count of one on Node or Bun compares medians at the same limits for the same reason; the
+ * clock can read such an empty body as 0 ns, so a median under one clock step counts as one step.
+ * Every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no statistic tells a
+ * shared-state body the engine removed from one it kept (timing record 11).
  *
  * @param body - The body's per-call statistics, in nanoseconds.
  * @param kind - The benchmark's lifecycle.
  * @param sampling - The clock, its resolution, the forced GC, and the fixed count if one was given.
  * @returns The body's median or mean per call divided by the empty body's.
  * @throws MeasureError in phase `calibration` when the empty run's warmup count would pass its cap.
- * @throws MeasureError in phase `child` when the forced GC throws, or when the empty body reads 0 ns
- *   while the body reads above 0, at a fixed or a calibrated count, naming the zero reading, the
- *   body's reading and the empty body's count.
- * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, naming both
- *   medians or both means.
+ * @throws MeasureError in phase `child` when the forced GC throws or answers with a failure, or when
+ *   the empty body reads 0 ns while the body reads above 0, except at a fixed count of one on Node
+ *   or Bun, naming the zero reading, the body's reading and the empty body's count.
+ * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, or when the
+ *   body and the empty body both read 0 ns, naming both medians, both means, or the body's median
+ *   and the clock step the empty body's reads under.
  */
-function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sampling): number {
+async function checkedRatioToEmptyBody(
+  body: Statistics,
+  kind: Lifecycle,
+  sampling: Sampling,
+): Promise<number> {
   let emptyRun: EmptyResult;
   try {
-    emptyRun = sampleEmpty({ kind, ...sampling });
+    emptyRun = await finishSampling(sampleEmpty({ kind, ...sampling }));
   } catch (error) {
     // The empty body is repset's own, so `failedIn` never falls back to `child`: it keeps the forced
     // GC's MeasureError and maps the cap's CalibrationError to `calibration`.
     throw failedIn("child", error);
   }
   const emptyStats = summarize(emptyRun.spans, emptyRun.callsPerSample);
-  const calibrated = sampling.callsPerSample === undefined;
-  const byMedian = calibrated && (kind === "perCall" || runningRuntime() !== "bun");
-  const minRatio =
-    calibrated && kind === "perCall" ? MIN_MEDIAN_RATIO_TO_EMPTY_BODY : MIN_RATIO_TO_EMPTY_BODY;
+  const byMedian = comparesMedians(kind, sampling.callsPerSample);
+  const minRatio = minRatioToEmptyBody(kind, byMedian);
   const statistic = byMedian ? "median" : "mean";
   const bodyNs = body[statistic];
-  const emptyNs = emptyStats[statistic];
+  const leastEmptyNs =
+    byMedian && sampling.callsPerSample === 1 ? sampling.resolutionMs * NS_PER_MS : 0;
+  const emptyNs = Math.max(emptyStats[statistic], leastEmptyNs);
   if (emptyNs === 0 && bodyNs > 0) {
     throw new MeasureError(
       "child",
@@ -433,9 +427,12 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
   }
   const ratio = bodyNs / emptyNs;
   if (!(ratio >= minRatio)) {
-    const [bodyReading, emptyReading] = byMedian
-      ? ["the body's median", "the empty body's median"]
-      : ["the body", "the empty body's"];
+    const bodyReading = byMedian ? "the body's median" : "the body";
+    const emptyMedian =
+      emptyStats.median < leastEmptyNs
+        ? "the clock's step, which the empty body's median reads under,"
+        : "the empty body's median";
+    const emptyReading = byMedian ? emptyMedian : "the empty body's";
     throw new MeasureError(
       "optimized-away",
       new Error(
@@ -449,6 +446,12 @@ function checkedRatioToEmptyBody(body: Statistics, kind: Lifecycle, sampling: Sa
 /** The exposed collector, which a measuring child requires and hands to its forced collection. */
 export type Collector = NonNullable<typeof globalThis.gc>;
 
+/** The two calls a forced collection makes; each returns a promise where the collector answers later. */
+interface AnsweringCollector {
+  (): unknown;
+  (options: { readonly type: "minor" }): unknown;
+}
+
 /**
  * Runs the exposed collector, outside every timed sample: a minor collection, then a full one.
  *
@@ -459,15 +462,33 @@ export type Collector = NonNullable<typeof globalThis.gc>;
  * copy of this order, so a change here moves repset's reading alone.
  *
  * @param gc - The runtime's exposed collector.
+ * @returns Nothing when both collections ran at once; a promise when either answers later, which
+ *   resolves once both have answered, and rejects with a MeasureError in phase `child`, the failure
+ *   as cause, when either fails.
  * @throws MeasureError in phase `child` when the collector throws, with its value as cause.
  */
-export function collectGarbage(gc: Collector): void {
+export function forceCollection(gc: AnsweringCollector): CollectionAnswer {
   try {
-    gc({ type: "minor" });
-    gc();
+    const minor = gc({ type: "minor" });
+    const full = gc();
+    if (!isRecord(minor) && !isRecord(full)) return undefined;
+    return Promise.all([minor, full]).catch((error: unknown) => {
+      throw new MeasureError("child", error);
+    });
   } catch (error) {
     throw new MeasureError("child", error);
   }
+}
+
+/**
+ * Runs {@link forceCollection} for a caller that runs only where the collector answers at once, as the
+ * memory pass does: it does not wait for a collection that answers later.
+ *
+ * @param gc - The runtime's exposed collector.
+ * @throws MeasureError in phase `child` when the collector throws, with its value as cause.
+ */
+export function collectGarbage(gc: Collector): void {
+  void forceCollection(gc);
 }
 
 /**
@@ -529,9 +550,11 @@ export function keep(): void {
  * to `use`, then tears it down and checks the teardown is synchronous.
  *
  * Every `try` of the shared-state lifecycle lives here, so `use` holds none above its timed calls.
+ * The state stays alive while the caller waits at a collection `use` yields.
  *
  * @param benchmark - The benchmark whose `setup`, `fn` and `teardown` run.
- * @param use - Runs on the state once the body's first call has returned without a thenable.
+ * @param use - Its steps run on the state once the body's first call has returned without a thenable.
+ * @yields Each collection `use` yields.
  * @returns What `use` returned.
  * @throws MeasureError in phase `setup` when `setup` throws, before anything else runs.
  * @throws MeasureError in phase `setup` when `setup` returns a thenable or a value whose `then` read
@@ -545,10 +568,10 @@ export function keep(): void {
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
-export function withCaseState<State, Result>(
+function* withCaseState<State, Result>(
   benchmark: Case<State>,
-  use: (state: State) => Result,
-): Result {
+  use: (state: State) => SamplerSteps<Result>,
+): SamplerSteps<Result> {
   const { setup, fn } = benchmark;
   const teardown = benchmark.teardown ?? keep;
   let state: State;
@@ -561,13 +584,30 @@ export function withCaseState<State, Result>(
   try {
     requireSynchronous(state, "setup");
     requireSynchronous(fn(state), "fn");
-    result = use(state);
+    result = yield* use(state);
   } catch (error) {
     throw failedIn("fn", error, tearDownCatching(teardown, state));
   }
   const teardownFailure = tearDownCatching(teardown, state);
   if (teardownFailure !== null) throw teardownFailure;
   return result;
+}
+
+function* noSteps(): SamplerSteps<void> {
+  // The state's first body call is all its caller asks for.
+}
+
+/**
+ * Runs a benchmark's callbacks once each on one state, with no timing, and checks each is
+ * synchronous.
+ *
+ * @param benchmark - The benchmark whose `setup`, `fn` and `teardown` run.
+ * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws, returns a
+ *   thenable or returns a value whose `then` read throws, after the state, if built, is torn down; a
+ *   failure of that teardown is attached to the error as its `teardownError`.
+ */
+export function runCaseOnce<State>(benchmark: Case<State>): void {
+  withCaseState(benchmark, noSteps).next();
 }
 
 /**
@@ -580,16 +620,17 @@ export function withCaseState<State, Result>(
  *   the loop warmup's length.
  * @param timing - Receives the start of each timing attempt's samples, after the forced GC and any
  *   loop warmup, and their end, before the sampler checks the run.
- * @returns What the body's sampler returned.
+ * @returns The run's steps, which yield each collection that answers later and return what the body's
+ *   sampler returned. They throw what follows.
  * @throws MeasureError in phase `setup` when `setup` throws, before anything else runs.
  * @throws MeasureError in phase `setup` when `setup` returns a thenable or a value whose `then` read
  *   throws, and in phase `fn` when the body throws or its first call returns either, after teardown
  *   ran; a teardown error, thenable or `then` read error then is attached to the error as its
  *   `teardownError`.
- * @throws MeasureError in phase `calibration` when the sampler refuses a count or a fourth run, and in
- *   phase `child` when the forced GC throws or the runtime cannot allocate the sample store, after
- *   teardown ran; a teardown error, thenable or `then` read error then is attached to the error as its
- *   `teardownError`.
+ * @throws MeasureError in phase `calibration` when the sampler refuses a count or a fourth run, and
+ *   in phase `child` when the forced GC throws or answers with a failure, or the runtime cannot
+ *   allocate the sample store, after teardown ran; a teardown error, thenable or `then` read error
+ *   then is attached to the error as its `teardownError`.
  * @throws MeasureError in phase `teardown` when `teardown` throws, returns a thenable or returns a
  *   value whose `then` read throws, and the body succeeded.
  */
@@ -597,7 +638,7 @@ function measureSharedState<State>(
   benchmark: Case<State>,
   sampling: SharedStateSampling,
   timing: TimingWindow,
-): SamplerResult {
+): SamplerSteps {
   return withCaseState(benchmark, (state) =>
     sampleSharedState({
       ...sampling,
@@ -650,19 +691,20 @@ function checkFirstCalls<State>(
  *   `minTime` and `minSamples` the timing attempt must pass, and warmup's floor of wall time.
  * @param timing - Receives the start of the timed samples, once the forced GC's state is torn down,
  *   and their end.
+ * @yields The forced GC, when it answers later.
  * @returns What the body's sampler returned.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback throws or its first
  *   call returns a thenable or a value whose `then` read throws, `calibration` when the sampler
- *   refuses a count, and `child` when the forced GC throws or the runtime cannot allocate the sample
- *   store, after the state built and not torn down, if any, is torn down, save one whose teardown
- *   threw or returned either; a teardown error, thenable or `then` read error during that cleanup is
- *   attached to the error as its `teardownError`.
+ *   refuses a count, and `child` when the forced GC throws or answers with a failure, or the
+ *   runtime cannot allocate the sample store, after the state built and not torn down, if any, is
+ *   torn down, save one whose teardown threw or returned either; a teardown error, thenable or
+ *   `then` read error during that cleanup is attached to the error as its `teardownError`.
  */
-function measurePerCall<State>(
+function* measurePerCall<State>(
   benchmark: Case<State>,
   sampling: PerCallSampling,
   timing: TimingWindow,
-): SamplerResult {
+): SamplerSteps {
   const { setup, fn, teardown: caseTeardown } = benchmark;
   // Set only while the case's teardown runs: a throw that leaves it set came from the teardown.
   // The wrapper holds no `try` and keeps no reference to the state, and runs outside every body
@@ -680,7 +722,7 @@ function measurePerCall<State>(
   const inFlight: InFlight<State> = { held: false, state: undefined };
   try {
     checkFirstCalls(benchmark, trackedTeardown, inFlight);
-    const run = samplePerCall({
+    const run = yield* samplePerCall({
       ...sampling,
       beforeTiming: () => {
         timing.startMs = performance.now();
@@ -709,17 +751,6 @@ function measurePerCall<State>(
   }
 }
 
-/**
- * Whether `inFlight` holds a state, narrowing `state` to it: while `held` is set, the sampler
- * keeps `state` the one in flight, whatever its value.
- *
- * @param inFlight - The holder the per-call run writes.
- * @returns `held`.
- */
-function holds<State>(inFlight: InFlight<State>): inFlight is { held: true; state: State } {
-  return inFlight.held;
-}
-
 /** A case callback whose first call `measure` checks for a thenable. */
 type Callback = "setup" | "fn" | "teardown";
 
@@ -727,46 +758,32 @@ type Callback = "setup" | "fn" | "teardown";
  * Fails a callback whose call returned a thenable: the samplers time calls, not settled promises,
  * and a setup or teardown that settles later would run on the clock.
  *
- * @param returned - What the callback's call returned.
- * @param callback - The callback that returned it, which is also the phase it fails in.
- * @throws MeasureError in phase `callback` when `returned` has a callable `then`, or when reading
- *   its `then` throws, with the read's error as cause.
- */
-export function requireSynchronous(returned: unknown, callback: Callback): void {
-  const failure = thenableFailure(returned, callback);
-  if (failure !== null) throw failure;
-}
-
-/**
- * Checks a callback's return value for a thenable.
- *
  * Before failing, it settles the thenable into a promise whose rejection is handled, so that a
  * rejected thenable raises no unhandled rejection, which on Node ends the measuring process before
  * it reports the failure.
  *
  * @param returned - What the callback's call returned.
  * @param callback - The callback that returned it, which is also the phase it fails in.
- * @returns A `MeasureError` in phase `callback` when `returned` has a callable `then`, or with the
- *   read's error as cause when reading its `then` throws (a getter or a proxy trap); `null`
- *   otherwise. It never throws, so a cleanup that calls it keeps the error already in flight.
+ * @throws MeasureError in phase `callback` when `returned` has a callable `then`, or when reading
+ *   its `then` throws, with the read's error as cause.
  */
-function thenableFailure(returned: unknown, callback: Callback): MeasureError | null {
+export function requireSynchronous(returned: unknown, callback: Callback): void {
   if ((typeof returned !== "object" && typeof returned !== "function") || returned === null) {
-    return null;
+    return;
   }
   let then: unknown;
   try {
     then = Reflect.get(returned, "then");
   } catch (error) {
-    return new MeasureError(callback, error);
+    throw new MeasureError(callback, error);
   }
-  if (typeof then !== "function") return null;
+  if (typeof then !== "function") return;
   // A promise's resolve function never throws: a `then` getter or call that throws rejects the
   // new promise instead, so the thenable failure below is the one that surfaces.
   new Promise((resolve) => {
     resolve(returned);
   }).catch(() => undefined);
-  return new MeasureError(
+  throw new MeasureError(
     callback,
     new Error(`benchmark ${callback} must be synchronous: it returned a thenable`),
   );
@@ -788,62 +805,12 @@ export function tearDownCatching<State>(
   teardown: (state: State) => unknown,
   state: State,
 ): MeasureError | null {
-  let returned: unknown;
   try {
-    returned = teardown(state);
+    requireSynchronous(teardown(state), "teardown");
+    return null;
   } catch (error) {
-    return new MeasureError("teardown", error);
+    return failedIn("teardown", error);
   }
-  return thenableFailure(returned, "teardown");
-}
-
-// ---------------------------------------------------------------------------
-// Statistics
-// ---------------------------------------------------------------------------
-
-/**
- * Summarizes a sampler's timed spans as per-call statistics in nanoseconds.
- *
- * @param spansMs - Each timed sample's span in milliseconds, for `callsPerSample` body calls, in any
- *   order; the array itself is left untouched.
- * @param callsPerSample - How many body calls each span timed.
- * @returns The per-call statistics of the spans.
- * @throws RangeError when `spansMs` is empty.
- */
-export function summarize(spansMs: Float64Array, callsPerSample: number): Statistics {
-  return statisticsOfSorted(perCallNs(spansMs.toSorted(), callsPerSample));
-}
-
-/**
- * Converts a sampler's timed spans to nanoseconds per call.
- *
- * @param spansMs - Each timed sample's span in milliseconds, for `callsPerSample` body calls.
- * @param callsPerSample - How many body calls each span timed.
- * @returns The nanoseconds per call of each span, in the order of `spansMs`.
- */
-export function perCallNs(spansMs: Float64Array, callsPerSample: number): Float64Array {
-  return spansMs.map((spanMs) => (spanMs / callsPerSample) * NS_PER_MS);
-}
-
-/**
- * Summarizes values already in ascending order.
- *
- * @param sorted - The values, ascending, at least one.
- * @returns Their statistics, the quartiles and the median interpolated.
- * @throws RangeError when `sorted` is empty.
- */
-export function statisticsOfSorted(sorted: Float64Array): Statistics {
-  const total = sorted.reduce((sum, value) => sum + value, 0);
-  return {
-    min: quantile(sorted, 0),
-    p25: quantile(sorted, 0.25),
-    median: quantile(sorted, 0.5),
-    p75: quantile(sorted, 0.75),
-    p99: quantile(sorted, 0.99),
-    max: quantile(sorted, 1),
-    mean: total / sorted.length,
-    sampleCount: sorted.length,
-  };
 }
 
 // ---------------------------------------------------------------------------

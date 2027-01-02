@@ -195,9 +195,7 @@ async function listFiles(
     const outcome = await startChild(runtime, { mode: "list", file: path }, childOptions);
     if (outcome.status === "stopped") return undefined;
     if (outcome.status === "failed") throw new ListingError(file, outcome.error, outcome.output);
-    for (const { id, name, contender, setupPerCall } of outcome.result.cases) {
-      cases.push({ id, name, contender, path, file, setupPerCall });
-    }
+    for (const listed of outcome.result.cases) cases.push({ ...listed, path, file });
   }
   return cases;
 }

@@ -108,7 +108,7 @@ import {
   setAsideUnaccepted,
   writtenAt,
 } from "./process-rounds.js";
-import type { BodyRun, GrowthWarmup } from "./timing-loop-variants-child.js";
+import { type BodyRun, type GrowthWarmup, REPSET } from "./timing-loop-variants-child.js";
 import { analysisTables, type VariantReading } from "./variant-analysis.js";
 
 /** A `growth` process that read: its reading and what its warmup did. */
@@ -197,9 +197,6 @@ const USAGE = [
 const BENCH_FILE = "scripts/design/timing/timing-loop-variants.bench.ts";
 
 const CHILD_ENTRY = fileURLToPath(new URL("timing-loop-variants-child.ts", import.meta.url));
-
-/** Repset's own variant, which every other variant is compared with. */
-const REPSET = "repset";
 
 /** What a measure runs: its bodies, its variants in an odd round's order, and its runtimes. */
 interface MeasurePlan {
@@ -536,8 +533,7 @@ function keptLines(dir: string): KeptLine[] {
  */
 function tablesOf(dir: string, header: string): Record<TableName, () => string[]> {
   const kept = keptLines(dir);
-  const analysis = analysisTables(kept, REPSET);
-  const processes = (): string[] => analysis.processes;
+  const analysis = analysisTables(kept);
   const rejected = (): string[] => rejectedTable(acceptedRounds(dir), triesOf(header));
   if (GROWTH_HEADER.test(header)) {
     const grown = kept.filter(
@@ -545,7 +541,7 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
         line.reading !== null && line.growth !== null && line.growth !== undefined,
     );
     return {
-      processes,
+      processes: analysis.processes,
       estimates: () => [],
       "slow-counts": () => [],
       discards: () => [],
@@ -555,10 +551,7 @@ function tablesOf(dir: string, header: string): Record<TableName, () => string[]
     };
   }
   return {
-    processes,
-    estimates: () => analysis.estimates,
-    "slow-counts": () => analysis.slowCounts,
-    discards: () => analysis.discards,
+    ...analysis,
     steps: () => [],
     growth: () => [],
     rejected,

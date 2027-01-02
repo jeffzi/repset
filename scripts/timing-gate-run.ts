@@ -13,10 +13,13 @@
  *
  * `REPSET_CALLS_PER_SAMPLE` fixes the count for a whole run, so repset runs at least once per
  * count mode, and the command merges every run's results into one report. The calibrated cases run
- * on Node, then on Bun without `inlined8`, and the one-call cases on Node then Bun. When
- * `TIMING_GATE_CHROMIUM` names a Chromium runtime entry, such as `chromium@152`, the calibrated
- * cases run on it after Node; the gate sets it to the build both revisions list, or to empty to
- * leave Chromium out.
+ * on Node, then on Bun without `inlined8`, and the one-call cases on Node then Bun. The calibrated
+ * cases also run, after Node, on each browser the gate names, which sets a variable to empty to
+ * leave its browser out:
+ *
+ * - `TIMING_GATE_CHROMIUM` names a Chromium runtime entry, such as `chromium@152`, the build both
+ *   revisions list.
+ * - `TIMING_GATE_WEBKIT` is `webkit` when both revisions run WebKit on the same playwright-core.
  *
  * The head checkout's runner also drives the base revision's build: it checks the base build's
  * report with the head's `isReport`, which reads the `schema` number and the `results` and
@@ -43,9 +46,15 @@ export const HEAD_CHECKOUT_VAR = "TIMING_GATE_HEAD_CHECKOUT";
 
 /**
  * The environment variable naming the Chromium runtime entry the calibrated run times besides Node
- * and Bun, such as `chromium@152`; unset or empty to time Node and Bun only.
+ * and Bun, such as `chromium@152`; unset or empty to leave Chromium out.
  */
 export const CHROMIUM_VAR = "TIMING_GATE_CHROMIUM";
+
+/**
+ * The environment variable naming the WebKit runtime entry, `webkit`, the calibrated run times
+ * besides Node and Bun; unset or empty to leave WebKit out.
+ */
+export const WEBKIT_VAR = "TIMING_GATE_WEBKIT";
 
 /**
  * Runs the repset command over the gate's bench file once.
@@ -67,6 +76,8 @@ export interface GateReportInput {
   readonly runRepset: RunRepset;
   /** The Chromium runtime entry the calibrated run times besides Node and Bun; unset or empty for none. */
   readonly chromium?: string | undefined;
+  /** The WebKit runtime entry the calibrated run times besides Node and Bun; unset or empty for none. */
+  readonly webkit?: string | undefined;
 }
 
 /** One repset run of the gate: the cases of a count mode that `filter` matches, on `runtimes`. */
@@ -93,17 +104,15 @@ function countModeFilter(countMode: CountMode): string {
  * empty one there, and failed it on unchanged code. A run lists its cases on its first runtime, so
  * Bun's calibrated cases run on their own.
  *
- * @param chromium - The Chromium runtime entry the calibrated cases run on as well, if any; empty,
- *   as the gate hands a run that leaves Chromium out, means none.
- * @returns The calibrated cases on Node and `chromium` when given, then on Bun without `inlined8`,
- *   then the one-call cases on Node and Bun.
+ * @param browsers - The browser runtime entries the calibrated cases run on as well.
+ * @returns The calibrated cases on Node and each of `browsers`, then on Bun without `inlined8`, then
+ *   the one-call cases on Node and Bun.
  */
-function gateRuns(chromium: string | undefined): readonly [GateRun, ...GateRun[]] {
-  const chromiumRuntimes = chromium !== undefined && chromium !== "" ? [chromium] : [];
+function gateRuns(browsers: readonly string[]): readonly [GateRun, ...GateRun[]] {
   return [
     {
       countMode: "calibrated",
-      runtimes: ["node", ...chromiumRuntimes],
+      runtimes: ["node", ...browsers],
       filter: countModeFilter("calibrated"),
     },
     {
@@ -141,8 +150,8 @@ function runReport(name: string, run: ChildRun): Report {
  * Times the gate's bodies in each of its repset runs, on a copy of the head checkout's bench file placed
  * in a temporary directory inside `cwd`, which it removes afterwards.
  *
- * @param input - The head checkout, the working directory, the repset runner and the Chromium
- *   runtime entry the calibrated run times as well, if any.
+ * @param input - The head checkout, the working directory, the repset runner and the Chromium and
+ *   WebKit runtime entries the calibrated run times as well, if any.
  * @returns The first run's report, holding every run's results and contests in the order
  *   {@link gateRuns} lists them, calibrated first.
  * @throws Error naming the run when a run ended otherwise than with status 0, or printed
@@ -150,14 +159,23 @@ function runReport(name: string, run: ChildRun): Report {
  * @throws The error `input.runRepset` throws, such as a command that cannot start.
  * @throws The filesystem error from copying the files or creating or removing the directory.
  */
-export function gateReport({ headCheckout, cwd, runRepset, chromium }: GateReportInput): Report {
+export function gateReport({
+  headCheckout,
+  cwd,
+  runRepset,
+  chromium,
+  webkit,
+}: GateReportInput): Report {
+  const browsers = [chromium, webkit].filter(
+    (entry): entry is string => entry !== undefined && entry !== "",
+  );
   const stage = mkdtempSync(join(cwd, ".timing-gate-"));
   try {
     for (const file of GATE_FILES) cpSync(join(headCheckout, file), join(stage, file));
     const benchFile = join(stage, BENCH_FILE);
     const reportOf = (run: GateRun): Report =>
       runReport(runSubject(run.countMode, run.runtimes), runRepset(benchFile, run));
-    const [firstRun, ...laterRuns] = gateRuns(chromium);
+    const [firstRun, ...laterRuns] = gateRuns(browsers);
     const first = reportOf(firstRun);
     const reports = [first, ...laterRuns.map(reportOf)];
     return {
@@ -201,7 +219,7 @@ function spawnRepset(
 }
 
 /* istanbul ignore if -- @preserve Only a spawned process runs this block, where coverage
-   cannot see it. tests/scripts/timing-gate.test.ts runs this script that way. */
+   cannot see it. tests/scripts/timing-gate-run.test.ts runs this script that way. */
 if (import.meta.main) {
   const headCheckout = process.env[HEAD_CHECKOUT_VAR];
   if (headCheckout === undefined || headCheckout === "") {
@@ -213,6 +231,7 @@ if (import.meta.main) {
     cwd,
     runRepset: (benchFile, run) => spawnRepset(cwd, benchFile, run),
     chromium: process.env[CHROMIUM_VAR],
+    webkit: process.env[WEBKIT_VAR],
   });
   process.stdout.write(`${JSON.stringify(report)}\n`);
 }

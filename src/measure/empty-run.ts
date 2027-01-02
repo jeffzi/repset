@@ -5,7 +5,8 @@
  * Its loops are functions of their own, never `sampleSharedState` or `samplePerCall`: on Node, a
  * sampling loop that has already run the body reads the empty body about nine times slow (timing
  * record 12). The loops keep the shape of the body's samplers, so they time what the body's loops
- * cost.
+ * cost: each is plain synchronous code, and `sampleEmpty`, a generator as the samplers are, yields
+ * between two of them alone, at a collection that answers later.
  */
 
 import {
@@ -14,6 +15,7 @@ import {
   WARMUP_MIN_MS,
   WARMUP_MIN_SAMPLES,
   type SamplerResult,
+  type SamplerSteps,
   type Sampling,
 } from "./sampler.js";
 
@@ -43,6 +45,8 @@ interface Timed {
   readonly now: () => number;
   readonly fn: () => unknown;
 }
+
+type TakeSample = (timed: Timed, count: number) => number;
 
 /** Holds what the batched loop's last empty call returned, as the shared-state sampler does. */
 const consumed: { value: unknown } = { value: undefined };
@@ -87,6 +91,52 @@ function summed(timed: Timed, count: number): number {
 }
 
 /**
+ * Runs warmup samples until both {@link WARMUP_MIN_MS} ms on the clock and {@link WARMUP_MIN_SAMPLES}
+ * samples have passed, calibrating the count unless one is fixed.
+ *
+ * @param takeSample - Takes one sample, in the lifecycle's way.
+ * @param timed - The clock and the empty body.
+ * @param resolutionMs - The timer resolution, in milliseconds.
+ * @param fixed - The fixed calls per sample, or `undefined` to calibrate one.
+ * @returns The count warmup ended on.
+ * @throws CalibrationError when the count would pass the sampler's cap, naming the count asked for and
+ *   the cap.
+ */
+function emptyWarmup(
+  takeSample: TakeSample,
+  timed: Timed,
+  resolutionMs: number,
+  fixed: number | undefined,
+): number {
+  const { now } = timed;
+  const progress = startWarmup(resolutionMs, fixed);
+  const started = now();
+  while (progress.samples < WARMUP_MIN_SAMPLES || now() - started < WARMUP_MIN_MS) {
+    recordWarmup(progress, takeSample(timed, progress.count));
+  }
+  return progress.count;
+}
+
+/**
+ * Fills `spans` with timed samples.
+ *
+ * @param takeSample - Takes one sample, in the lifecycle's way.
+ * @param timed - The clock and the empty body.
+ * @param count - Calls per sample.
+ * @param spans - Preallocated storage for the spans, in milliseconds.
+ */
+function timeEmptySamples(
+  takeSample: TakeSample,
+  timed: Timed,
+  count: number,
+  spans: Float64Array,
+): void {
+  for (let stored = 0; stored < spans.length; stored++) {
+    spans[stored] = takeSample(timed, count);
+  }
+}
+
+/**
  * Times the empty body: warmup samples until both {@link WARMUP_MIN_MS} ms on the clock and
  * {@link WARMUP_MIN_SAMPLES} samples have passed, calibrating the count unless one is fixed, then
  * one collection, then {@link TIMED_SAMPLES} timed samples.
@@ -96,24 +146,20 @@ function summed(timed: Timed, count: number): number {
  *
  * @param options - The lifecycle to time it in, the clock, its resolution, the forced GC, and the
  *   fixed count if one was given.
+ * @yields The collection, when it answers later, before the first timed sample.
  * @returns The {@link TIMED_SAMPLES} timed spans and the calls per sample they ran.
- * @throws Whatever `collect` throws, and CalibrationError when warmup's count would pass
- *   the sampler's cap on a calibrated count, naming the count asked for and the cap.
+ * @throws Whatever `collect` throws or the yielded collection fails with, and CalibrationError when
+ *   warmup's count would pass the sampler's cap on a calibrated count, naming the count asked for and
+ *   the cap.
  */
-export function sampleEmpty(options: EmptyOptions): EmptyResult {
+export function* sampleEmpty(options: EmptyOptions): SamplerSteps<EmptyResult> {
   const { kind, now, resolutionMs, collect, callsPerSample } = options;
-  const span = kind === "sharedState" ? batched : summed;
+  const takeSample = kind === "sharedState" ? batched : summed;
   const timed: Timed = { now, fn: empty };
-  const progress = startWarmup(resolutionMs, callsPerSample);
-  const started = now();
-  while (progress.samples < WARMUP_MIN_SAMPLES || now() - started < WARMUP_MIN_MS) {
-    recordWarmup(progress, span(timed, progress.count));
-  }
-  const count = progress.count;
+  const count = emptyWarmup(takeSample, timed, resolutionMs, callsPerSample);
   const spans = new Float64Array(TIMED_SAMPLES);
-  collect();
-  for (let stored = 0; stored < spans.length; stored++) {
-    spans[stored] = span(timed, count);
-  }
+  const collected = collect();
+  if (typeof collected === "object") yield collected;
+  timeEmptySamples(takeSample, timed, count, spans);
   return { spans, callsPerSample: count };
 }

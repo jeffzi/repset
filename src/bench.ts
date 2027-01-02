@@ -107,12 +107,6 @@ const ASYNC_TAGS: ReadonlyMap<unknown, string> = new Map([
   ["AsyncGeneratorFunction", "an async generator function"],
 ]);
 
-/** The `Symbol.toStringTag` of a `function*` and of an `async function*`. */
-const GENERATOR_TAGS: ReadonlyMap<unknown, string> = new Map([
-  ["GeneratorFunction", "a generator function"],
-  ["AsyncGeneratorFunction", "an async generator function"],
-]);
-
 function isCaseFunction(value: unknown): value is CaseFunction {
   return typeof value === "function";
 }
@@ -169,15 +163,13 @@ function checkedFunction(subject: string, value: unknown): CaseFunction {
  *   `async function*`.
  */
 function checkedBody(subject: string, value: unknown): CaseFunction {
-  const generatorKind = isCaseFunction(value)
-    ? GENERATOR_TAGS.get(Reflect.get(value, Symbol.toStringTag))
-    : undefined;
-  if (generatorKind !== undefined) {
+  const body = checkedFunction(subject, value);
+  if (Reflect.get(body, Symbol.toStringTag) === "GeneratorFunction") {
     throw new TypeError(
-      `${subject} is ${generatorKind}: calling it only creates an iterator, so its body would never run`,
+      `${subject} is a generator function: calling it only creates an iterator, so its body would never run`,
     );
   }
-  return checkedFunction(subject, value);
+  return body;
 }
 
 /**

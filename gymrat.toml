@@ -4,7 +4,9 @@
 bench = 'mise exec -- node --import tsx "$TIMING_GATE_HEAD_CHECKOUT/scripts/timing-gate-run.ts"'
 # The gate sets `TIMING_GATE_CHROMIUM` to `chromium@<milestone>`, the newest build both revisions
 # list, or to empty when it leaves Chromium out; each revision installs that build from its own list.
-prepare = 'mise exec -- npm ci && mise exec -- task build && if [ -n "$TIMING_GATE_CHROMIUM" ]; then mise exec -- task browser -- "${TIMING_GATE_CHROMIUM#chromium@}"; fi'
+# It sets `TIMING_GATE_WEBKIT` to `webkit` when both revisions run WebKit on the same playwright-core,
+# or to empty when it leaves WebKit out; `task browser` installs the build that playwright-core pins.
+prepare = 'mise exec -- npm ci && mise exec -- task build && if [ -n "$TIMING_GATE_CHROMIUM$TIMING_GATE_WEBKIT" ]; then mise exec -- task browser ${TIMING_GATE_CHROMIUM:+-- "${TIMING_GATE_CHROMIUM#chromium@}"}; fi'
 adapter = "repset"
 # gymrat's default. It bounds the smallest slowdown the gate can see: each metric's `detectable_pct`
 # in the compare's JSON document says how small, for that run.

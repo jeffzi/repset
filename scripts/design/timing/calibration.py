@@ -76,7 +76,7 @@ def load_calibration(paths: Sequence[Path]) -> dict[Key, list[Calibrated]]:
     cells: defaultdict[Key, list[Calibrated]] = defaultdict(list)
     for path in paths:
         with reports.fields_of(path):
-            for result in reports.read_results(path):
+            for result in reports.read_report(path)["results"]:
                 processes = cells[reports.runtime_entry(result), result["name"]]
                 processes += [
                     _calibrated(m["time"]) for m in result["measurements"] if m["time"] is not None

@@ -2,11 +2,13 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   blockWrites,
+  captured,
   clearShellEnv,
+  closed,
   command,
   FILES,
   linesOf,
@@ -17,9 +19,35 @@ import {
   unblockWrites,
   workspace,
 } from "../command-harness.js";
-import { APPLE, contender, listingStarter, measuredOutcome } from "../fake-children.js";
-import { reportAt } from "../report-file.js";
+import { APPLE, contender, listingStarter, measured, measuredOutcome } from "../fake-children.js";
+import { parseReport, reportAt } from "../report-file.js";
 import { POSIX } from "../spawn-limits.js";
+
+/** The characters {@link limitStrings} lets one JSON text hold. */
+const STRING_LIMIT = 1_000_000;
+
+/** Raw samples whose JSON in a report takes more than {@link STRING_LIMIT} characters. */
+const MANY_SAMPLES = Array.from({ length: 100_000 }, (_, index) => index + 0.25);
+
+/** A child starter that measures every case with {@link MANY_SAMPLES}. */
+const measuresManySamples = starter(() => {
+  const { time, ...result } = measured(4656);
+  const withSamples = { ...result, time: { ...time, rawSamples: MANY_SAMPLES } };
+  return { status: "ok", result: withSamples, output: "" };
+});
+
+/** Makes `JSON.stringify` throw past {@link STRING_LIMIT} characters, as it does past the runtime's own limit. */
+function limitStrings(): void {
+  const { parse, stringify } = JSON;
+  vi.stubGlobal("JSON", {
+    parse,
+    stringify: (...args: Parameters<typeof stringify>): string => {
+      const text = stringify(...args);
+      if (text.length > STRING_LIMIT) throw new RangeError("Invalid string length");
+      return text;
+    },
+  });
+}
 
 describe("main", () => {
   describe("when --output names a file", () => {
@@ -197,6 +225,65 @@ describe("main", () => {
         code: 1,
         mentioned: true,
       });
+    });
+  });
+
+  describe("when the report's JSON is longer than one string can hold", () => {
+    const args = ["--raw-samples", ...FILES, "-o"];
+    const io = { startChild: measuresManySamples };
+    const whole = [MANY_SAMPLES.length, MANY_SAMPLES.length];
+
+    /** The count of raw samples each result of `report` lists. */
+    function sampleCounts(report: ReturnType<typeof reportAt>): (number | undefined)[] {
+      return report.results.map(({ measurements: [first] }) => first.time?.rawSamples?.length);
+    }
+
+    beforeEach(() => {
+      clearShellEnv();
+      limitStrings();
+    });
+
+    it("writes the whole report to the --output file, exiting 0", async () => {
+      const dir = workspace();
+
+      const { code } = await command(dir, [...args, "report.json"], io);
+
+      const report = reportAt(join(dir, "report.json"));
+      const { interrupted } = report;
+      const samples = sampleCounts(report);
+      const expected = { code: 0, interrupted: false, samples: whole };
+      expect({ code, interrupted, samples }).toStrictEqual(expected);
+    });
+
+    it("writes the whole report to stdout on -o -, in short writes made one at a time, exiting 0", async () => {
+      const stdout = captured();
+      const keep = stdout.write;
+      let inFlight = 0;
+      const atOnce: number[] = [];
+      const write = vi.spyOn(stdout, "write").mockImplementation((text, done) => {
+        atOnce.push(++inFlight);
+        return keep(text, (error) => {
+          inFlight--;
+          done?.(error);
+        });
+      });
+
+      const ended = await command(workspace(), [...args, "-"], { ...io, stdout });
+
+      const samples = sampleCounts(parseReport(ended.stdout, "stdout"));
+      const short = write.mock.calls.every(([text]) => text.length <= STRING_LIMIT);
+      const expected = { code: 0, samples: whole, short: true, atOnce: 1 };
+      expect({ code: ended.code, samples, short, atOnce: Math.max(...atOnce) }).toStrictEqual(
+        expected,
+      );
+    });
+
+    it("exits 141 on -o - when stdout's reader went away", async () => {
+      const stdout = closed("EPIPE");
+
+      const { code } = await command(workspace(), [...args, "-"], { ...io, stdout });
+
+      expect(code).toBe(141);
     });
   });
 });

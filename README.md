@@ -1,12 +1,12 @@
 # repset
 
-repset times synchronous JavaScript and TypeScript functions on Node, Bun and Chromium.
+repset times synchronous JavaScript and TypeScript functions on Node, Bun, Chromium and WebKit.
 
 - [What repset is](#what-repset-is)
 - [Install](#install)
 - [Write a benchmark](#write-a-benchmark)
 - [Run the benchmarks](#run-the-benchmarks)
-- [Run in Chromium](#run-in-chromium)
+- [Run in a browser](#run-in-a-browser)
 - [Read a timing, or fix a failed case](#read-a-timing-or-fix-a-failed-case)
 - [Measure memory](#measure-memory)
 - [Compare functions in a contest](#compare-functions-in-a-contest)
@@ -18,8 +18,8 @@ repset times synchronous JavaScript and TypeScript functions on Node, Bun and Ch
 ## What repset is
 
 You write a benchmark file that calls `bench()`. repset times each case in a fresh process of its
-own, on each runtime you name: Node, Bun, or a headless Chromium page. It prints a table and can
-write a JSON (JavaScript Object Notation) report.
+own, on each runtime you name: Node, Bun, or a page in headless Chromium or WebKit. It prints a
+table and can write a JSON (JavaScript Object Notation) report.
 
 repset keeps its own code out of the timed loop, so the numbers measure your function rather than
 the harness around it. That choice sets its limits:
@@ -33,9 +33,10 @@ the harness around it. That choice sets its limits:
 
 ## Install
 
-repset needs Node 26. Bun and Chromium are optional, as other runtimes to time the same cases on.
-Node cases run on the Node that runs repset, and Bun cases on the first `bun` on your `PATH`.
-Chromium cases need a browser build installed first (see [Run in Chromium](#run-in-chromium)).
+repset needs Node 26. Bun, Chromium and WebKit are optional, as other runtimes to time the same
+cases on. Node cases run on the Node that runs repset, and Bun cases on the first `bun` on your
+`PATH`. Chromium and WebKit cases need a browser build installed first (see
+[Run in a browser](#run-in-a-browser)).
 
 The oldest supported versions are Node 26.0 and Bun 1.4. repset does not start on an older version.
 It does not run cases on an older version, or on a newer major such as Node 27 or Bun 2.
@@ -99,22 +100,9 @@ simulation step. The thousandth call must cost what the tenth did.
 // benchmarks/search.bench.ts
 import { bench } from "repset";
 
-function binarySearch(values: readonly number[], target: number): number {
-  let low = 0;
-  let high = values.length - 1;
-  while (low <= high) {
-    const middle = (low + high) >>> 1;
-    const value = values[middle] ?? 0;
-    if (value === target) return middle;
-    if (value < target) low = middle + 1;
-    else high = middle - 1;
-  }
-  return -1;
-}
-
-bench("search/binary", {
+bench("search/includes", {
   setup: () => Array.from({ length: 10_000 }, (_, index) => index * 2),
-  fn: (values) => binarySearch(values, 4242),
+  fn: (values) => values.includes(4242),
 });
 ```
 
@@ -176,12 +164,12 @@ took more than `p75`, so half of them lie between the two:
 
 ```text
 node 26.15.0 · Apple M2 Max
-──────────────┬─────────┬─────────┬─────────┬─────────
-case          │  median │     p25 │     p75 │ samples
-──────────────┼─────────┼─────────┼─────────┼─────────
-search/binary │ 10.8 ns │ 10.8 ns │ 10.8 ns │  115120
-sort/in-place │ 77.4 µs │ 77.1 µs │ 81.3 µs │    9290
-sort/copy     │ 75.0 µs │ 74.7 µs │ 78.4 µs │   12896
+────────────────┬─────────┬─────────┬─────────┬─────────
+case            │  median │     p25 │     p75 │ samples
+────────────────┼─────────┼─────────┼─────────┼─────────
+search/includes │  419 ns │  417 ns │  421 ns │  115279
+sort/in-place   │ 77.1 µs │ 76.8 µs │ 80.8 µs │    9337
+sort/copy       │ 75.3 µs │ 75.0 µs │ 77.3 µs │   12917
 
 To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })
 ```
@@ -201,6 +189,7 @@ Common options:
 | `npx repset --filter '^sort/'`        | Run the cases whose id starts with `sort/`              |
 | `npx repset --runtime node,bun`       | Run every case on Node, then on Bun                     |
 | `npx repset --runtime chromium`       | Run every case in a headless Chromium page              |
+| `npx repset --runtime webkit`         | Run every case in a headless WebKit page                |
 | `npx repset --measure time,memory`    | Measure each case's time and memory                     |
 | `npx repset -o report.json`           | Also write the JSON report to `report.json`             |
 | `npx repset --once`                   | Run every case once, without timing, to check it works  |
@@ -218,21 +207,36 @@ repset's exit code tells a script how the run ended:
 | `141` | The reader of stdout or stderr closed it before the run ended                                                                                         |
 | `143` | `SIGTERM` stopped the run                                                                                                                             |
 
-## Run in Chromium
+## Run in a browser
 
-`--runtime chromium` runs each case in a headless Chromium page, in a browser of its own. The table,
-the JSON report, `memory` and `retained` read as they do on Node. repset itself must run on Node for
-this: under Bun, it refuses `--runtime chromium`.
+`--runtime chromium` runs each case in a page of headless Chromium, and `--runtime webkit` in a page
+of headless WebKit. Each case gets a browser of its own. The table and the JSON report read as they
+do on Node, except that repset does not read `memory` or `retained` in WebKit. repset itself must
+run on Node for this: under Bun, it refuses both.
 
 ### Install the browser
 
-`chromium` runs the headless shell of the Chromium build that repset's playwright-core pins. Install
-it after you install or upgrade repset, with the playwright-core version repset installed
-(`npm ls playwright-core` prints it):
+`chromium` and `webkit` run the builds that repset's playwright-core pins: Chromium's headless
+shell, and Playwright's own build of WebKit. Install the one you need after you install or upgrade
+repset, with the playwright-core version repset installed (`npm ls playwright-core` prints it):
 
 ```sh
 npx playwright-core@<version> install chromium-headless-shell
+npx playwright-core@<version> install webkit
 ```
+
+On Linux, WebKit also needs system packages, which `--with-deps` installs with the build. It asks
+for root access through `sudo`:
+
+```sh
+npx playwright-core@<version> install --with-deps webkit
+```
+
+Playwright's WebKit is not Safari. It is built from WebKit's source, the engine Safari uses, and
+runs on Linux and Windows too. A reading there tells you how that engine runs your code, not how a
+given Safari release does.
+
+### Choose a Chromium version
 
 repset also runs any Chromium milestone released in about the past year. Name one as
 `chromium@<milestone>`, beside or instead of `chromium`; a milestone outside that window fails with
@@ -253,29 +257,40 @@ on each version, and two runs of the same build can read several percent apart.
 ### Write a file that loads in a page
 
 repset serves the benchmark file and each module it imports to the page as they are, one file per
-module, with TypeScript types stripped as Node strips them. A file loads in Chromium when:
+module, with TypeScript types stripped as Node strips them. A file loads in a page when:
 
 - every module it imports is an ES (ECMAScript) module: no CommonJS package, no `node:` built-in;
-- it imports a JSON file with `with { type: "json" }`, and a CSS (Cascading Style Sheets) file with
-  `with { type: "css" }`;
+- it imports a JSON file with `with { type: "json" }`;
+- it imports a CSS (Cascading Style Sheets) file with `with { type: "css" }`, and runs in Chromium:
+  WebKit cannot import CSS;
 - it imports a TypeScript file by its real name, `./foo.ts`, never `./foo.js`;
 - its TypeScript needs only its types removed: an `enum`, for one, does not load.
 
 An import by package name resolves with the `browser`, `import` and `default` conditions. A file
 that does not load names the file, the file that imported it and the reason.
 
+A dynamic import can compute what it names when it runs, as `import(name)` does. A relative or
+absolute path, a `file:` URL, a package name or a `#` subpath then loads the file a quoted string
+would. The import fails, with the same three facts, when:
+
+- the file does not exist;
+- the file lies outside the directories a page's `fetch` reads, listed at the end of this section;
+- it names a `node:` built-in, or a package or `#` subpath that does not resolve.
+
 repset loads each benchmark file on the run's first runtime to find its cases. When that runtime is
-Chromium, a file that does not load ends the run with exit code 2 before any case runs. When another
-runtime comes first, each of the file's cases fails on Chromium in `load`.
+a browser, a file that does not load there ends the run with exit code 2 before any case runs. When
+another runtime comes first, each of the file's cases fails in the browser in `load`.
 
 To fix it, import the ES module build of a CommonJS package, or replace a `node:` built-in with code
-that runs in a browser. You can also keep the file out of Chromium's runs with a config of its own:
+that runs in a browser. You can also keep the file out of the browser's runs with a config of its
+own:
 [Keep files that need the DOM (Document Object Model) apart](#keep-files-that-need-the-dom-apart)
 shows the reverse case.
 
 `import sheet from "./s.css" with { type: "css" }` gives the file's rules as a `CSSStyleSheet`. Node
-cannot import CSS, so keep a benchmark file that imports it in a config that runs Chromium alone, as
-[Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart) shows.
+and WebKit cannot import CSS, so keep a benchmark file that imports it in a config whose `runtimes`
+holds Chromium alone. [Keep files that need the DOM apart](#keep-files-that-need-the-dom-apart)
+shows how to give files a config of their own.
 
 A file can `fetch`, with `await`, in its top-level code before it calls `bench()`. A body cannot:
 one that returns a promise fails its case. `fetch` reads any file under the working directory, or
@@ -293,8 +308,8 @@ under the package directory of the benchmark file or of any module it imports. S
 
 ### Keep files that need the DOM apart
 
-A body can use the DOM in Chromium, but the same file fails on Node and Bun. Give those files a
-config of their own that runs Chromium alone, and keep them out of the other config's `include`:
+A body can use the DOM in a browser, but the same file fails on Node and Bun. Give those files a
+config of their own that runs browsers alone, and keep them out of the other config's `include`:
 
 ```ts
 // repset.dom.config.ts
@@ -302,7 +317,7 @@ import { defineConfig } from "repset";
 
 export default defineConfig({
   include: ["benchmarks/dom/*.bench.ts"],
-  runtimes: ["chromium"],
+  runtimes: ["chromium", "webkit"],
 });
 ```
 
@@ -310,13 +325,24 @@ export default defineConfig({
 npx repset --config repset.dom.config.ts
 ```
 
-### Short bodies in Chromium
+### Short bodies in a browser
 
-Chromium's timer resolution is 5 µs, against well under a microsecond on Node.
-[Calibration](#read-a-timing-or-fix-a-failed-case) covers it for most cases, but two clock reads
-around an empty function take about 97 ns in a page. A `setupPerCall` body that reads under about
-147 ns per call therefore fails in [`optimized-away`](#when-a-case-fails) in Chromium, where on Node
-the limit is about 32 ns. Give such a body more work per call.
+A browser's timer is coarse: its resolution is 5 µs in Chromium and 20 µs in WebKit, against well
+under a microsecond on Node. [Calibration](#read-a-timing-or-fix-a-failed-case) covers that for most
+cases, but a body can still be too short to tell from an empty function, and then fails in
+[`optimized-away`](#when-a-case-fails). On an Apple M2 Max, a body passes when it reads above about:
+
+| Case                   |   Node | Chromium | WebKit |
+| ---------------------- | -----: | -------: | -----: |
+| With `setupPerCall`    |  31 ns |   142 ns |  48 ns |
+| Without `setupPerCall` | 0.6 ns |   0.6 ns |   1 ns |
+
+In WebKit, a body that only adds to a counter reads 0.6 ns and fails. One that adds a square root to
+a running sum reads 1.9 ns and passes. Another machine moves these figures: on an AMD EPYC server,
+WebKit's limit with `setupPerCall` is about 70 ns. Give a body that fails more work per call.
+
+A `setupPerCall` case also takes longer in WebKit: about 5.5 s for each process, against about 2.4 s
+without `setupPerCall`. The coarse timer makes each warmup sample long, so its warmup runs for 3 s.
 
 ## Read a timing, or fix a failed case
 
@@ -347,7 +373,15 @@ fails in `optimized-away` when that ratio is under a limit:
 | ----------------------------------------------------------- | ----------- | ----- |
 | With `setupPerCall`, calibrated                             | Medians     | 1.51  |
 | Without `setupPerCall`, calibrated, on Node or Chromium     | Medians     | 1.42  |
+| Without `setupPerCall`, calibrated, on WebKit               | Medians     | 6.86  |
+| With `setupPerCall`, one call per sample, on Node or Bun    | Medians     | 1.51  |
+| Without `setupPerCall`, one call per sample, on Node or Bun | Medians     | 1.42  |
 | Any other: without `setupPerCall` on Bun, or not calibrated | Means       | 1.42  |
+
+The one-call rows apply when `REPSET_CALLS_PER_SAMPLE` is 1. One call of an empty function can take
+less time than the timer can show, so repset counts an empty function's median under the timer's
+resolution as one resolution. At one call per sample on an Apple M2 Max, a body must therefore take
+more than about 60 ns.
 
 ### Compare readings
 
@@ -366,8 +400,8 @@ Some readings need care when you compare them:
   `measurements[].time.stats.mean`. Compare such bodies by their median, or compare means only
   between results with the same `timingAttemptCount`.
 - **Under Bun, every call of `fn` costs about 1 to 2 ns more**, because repset keeps the engine from
-  inlining it. Node and Chromium have no such cost, so comparing a short body across runtimes is
-  skewed against Bun by that much.
+  inlining it. Node, Chromium and WebKit have no such cost, so comparing a short body across
+  runtimes is skewed against Bun by that much.
 - **Under Bun, a benchmark file's imports can move its readings**, even when their code never runs.
   Keep each benchmark file to the imports its cases need.
 
@@ -385,12 +419,12 @@ npx repset --measure time,memory
 
 ```text
 node 26.15.0 · Apple M2 Max
-──────────────┬─────────┬─────────┬─────────┬─────────┬─────────
-case          │  median │     p25 │     p75 │ samples │  memory
-──────────────┼─────────┼─────────┼─────────┼─────────┼─────────
-search/binary │ 10.8 ns │ 10.8 ns │ 10.8 ns │  111430 │     0 B
-sort/in-place │ 77.3 µs │ 77.1 µs │ 81.0 µs │    9296 │ 17.4 kB
-sort/copy     │ 75.1 µs │ 74.9 µs │ 78.8 µs │   12874 │ 25.4 kB
+────────────────┬─────────┬─────────┬─────────┬─────────┬─────────
+case            │  median │     p25 │     p75 │ samples │  memory
+────────────────┼─────────┼─────────┼─────────┼─────────┼─────────
+search/includes │  409 ns │  407 ns │  411 ns │  112867 │     0 B
+sort/in-place   │ 77.4 µs │ 77.2 µs │ 80.5 µs │    9360 │ 17.4 kB
+sort/copy       │ 75.0 µs │ 74.8 µs │ 78.5 µs │   12896 │ 25.4 kB
 
 To rank functions, put them in a single bench call: bench("name", { fn: { a, b } })
 ```
@@ -398,7 +432,7 @@ To rank functions, put them in a single bench call: bench("name", { fn: { a, b }
 `--measure time,memory,retained` also adds a `retained` column: the bytes each further call of `fn`
 leaves alive.
 
-- repset reads memory on Node and in Chromium. Bun's tables have neither column.
+- repset reads memory on Node and in Chromium. Bun's and WebKit's tables have neither column.
 - Bytes do not compare between Node and Chromium. Chromium stores each pointer in 4 bytes, so the
   same object often reads about half the bytes it reads on Node.
 - A body that allocates nothing reads 0. repset reports the bytes and never judges them against a
@@ -502,18 +536,18 @@ export default defineConfig({
 });
 ```
 
-| Option                   | Flag                         | Type                                                          | What it sets                                                                                                                                       | Default                          |
-| ------------------------ | ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `include`                | file arguments               | `string[]`                                                    | Globs for benchmark files, relative to the config file; file arguments are relative to the working directory                                       | `["**/*.bench.{ts,mts,js,mjs}"]` |
-| `runtimes`               | `--runtime`                  | `("node" \| "bun" \| "chromium" \| "chromium@<milestone>")[]` | Runtimes to run on, in this order                                                                                                                  | `["node"]`                       |
-| `minTime`                | `--min-time`                 | number, 0 or more                                             | The fewest milliseconds to time each case for                                                                                                      | `1000`                           |
-| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more                                            | The fewest samples to take of each case                                                                                                            | `64`                             |
-| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                                            | Repetitions each contest runs; ignored without `time`                                                                                              | by contest size                  |
-| `timeout`                | `--timeout`                  | integer, 1 to 2147483647                                      | Milliseconds one process may run before its case fails                                                                                             | `600000`                         |
-| `nodeImport`             | `--node-import`              | `string`                                                      | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun and Chromium ignore it | none                             |
-| `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]`                        | What to measure of each case: any of `time`, `memory` and `retained`                                                                               | `["time"]`                       |
-| `rawSamples`             | `--raw-samples`              | `boolean`                                                     | Put every sample in the JSON report, which grows by one number per sample and process                                                              | `false`                          |
-| `debug`                  | `-d`, `--debug`              | `boolean`                                                     | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                            | `false`                          |
+| Option                   | Flag                         | Type                                                                      | What it sets                                                                                                                                           | Default                          |
+| ------------------------ | ---------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `include`                | file arguments               | `string[]`                                                                | Globs for benchmark files, relative to the config file; file arguments are relative to the working directory                                           | `["**/*.bench.{ts,mts,js,mjs}"]` |
+| `runtimes`               | `--runtime`                  | `("node" \| "bun" \| "chromium" \| "webkit" \| "chromium@<milestone>")[]` | Runtimes to run on, in this order                                                                                                                      | `["node"]`                       |
+| `minTime`                | `--min-time`                 | number, 0 or more                                                         | The fewest milliseconds to time each case for                                                                                                          | `1000`                           |
+| `minSampleCount`         | `--min-sample-count`         | integer, 1 or more                                                        | The fewest samples to take of each case                                                                                                                | `64`                             |
+| `contestRepetitionCount` | `--contest-repetition-count` | integer, 1 or more                                                        | Repetitions each contest runs; ignored without `time`                                                                                                  | by contest size                  |
+| `timeout`                | `--timeout`                  | integer, 1 to 2147483647                                                  | Milliseconds one process may run before its case fails                                                                                                 | `600000`                         |
+| `nodeImport`             | `--node-import`              | `string`                                                                  | Module Node loads first; a `./` or `../` path is relative to the config file, or to the working directory for the flag. Bun and the browsers ignore it | none                             |
+| `measure`                | `--measure`                  | `("time" \| "memory" \| "retained")[]`                                    | What to measure of each case: any of `time`, `memory` and `retained`                                                                                   | `["time"]`                       |
+| `rawSamples`             | `--raw-samples`              | `boolean`                                                                 | Put every sample in the JSON report, which grows by one number per sample and process                                                                  | `false`                          |
+| `debug`                  | `-d`, `--debug`              | `boolean`                                                                 | Print each failed case's stack and its process's output, and keep each measurement's `gc` in the report                                                | `false`                          |
 
 A case can stop before `minTime`, when its sample buffer fills. That happens to a case whose count
 `REPSET_CALLS_PER_SAMPLE` fixes, and to a calibrated `setupPerCall` case whose samples run shorter

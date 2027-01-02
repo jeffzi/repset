@@ -7,7 +7,7 @@
 
 # calls
 node floor-under-1: base called faster 4/5 (80 %), slow 0, tie 1, failed 0
-  slow/base: +0.66 %, interval +0.66 % to +0.66 % (95.00 %), p 4.22e-113, n 500
+  slow/base: +0.66 %, interval +0.66 % to +0.66 % (95.00 %), p 4.18e-113, n 500
   per-repetition sd 0.82 %, scaled MAD 0.00 %
   6 repetitions more than a factor of 1.05 from the estimate: +7.54 %, +7.39 %, +7.89 %, +7.00 %,
     -6.08 %, -6.55 %

@@ -18,9 +18,6 @@ let numberSink = 0;
 /** Where a body keeps the object it built, so the engine cannot drop the allocation. */
 export let objectSink: object = {};
 
-/** Where the `array` body keeps the array it built, so the engine cannot drop the allocation. */
-export let arraySink: readonly number[] = [];
-
 /** The two-field object a `pairs` body allocates, one per slot of its array. */
 interface Pair {
   a: number;
@@ -64,11 +61,6 @@ bench("zero", () => sum(VALUES));
 bench("object", () => {
   objectSink = { a: sum(VALUES), b: 1 };
   return objectSink;
-});
-
-bench("array", () => {
-  arraySink = Array.from({ length: 1024 }, () => 0);
-  return arraySink;
 });
 
 // The child exposes the collector, so every call runs a collection inside its sample.

@@ -17,34 +17,8 @@ if TYPE_CHECKING:
     from conftest import ContenderResult, ReportFile
 
 # ---------------------------------------------------------------------------
-# load
+# load and read_report
 # ---------------------------------------------------------------------------
-
-
-def test_load_when_report_holds_a_contest_does_return_each_contenders_processes(
-    contender_result: ContenderResult, report_file: ReportFile
-):
-    plain_case = contender_result("kiwi", None, [(None, None, 7.0)])
-    path = report_file(
-        [
-            contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
-            contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
-            plain_case,
-        ]
-    )
-
-    cells = reports.load([path])
-
-    assert cells == {
-        Cell("apple", "node", "a"): {
-            Repetition(0, 1): Process(10.0),
-            Repetition(0, 2): Process(12.0),
-        },
-        Cell("apple", "node", "b"): {
-            Repetition(0, 1): Process(11.0),
-            Repetition(0, 2): Process(13.0),
-        },
-    }
 
 
 def test_load_when_a_result_holds_a_value_of_the_wrong_type_does_raise_naming_the_path(
@@ -173,6 +147,7 @@ def test_load_when_a_contender_failed_does_drop_its_processes(
             contender_result("apple", "a", [(1, 1, 10.0), (2, 2, 12.0)]),
             contender_result("apple", "b", [(1, 2, 11.0), (2, 1, 13.0)]),
             failed,
+            contender_result("kiwi", None, [(None, None, 7.0)]),
         ]
     )
 
@@ -345,7 +320,7 @@ def test_load_when_timer_resolution_is_zero_does_raise_naming_the_path(
 
 
 # ---------------------------------------------------------------------------
-# build_tables
+# run and build_tables
 # ---------------------------------------------------------------------------
 
 
@@ -479,6 +454,32 @@ def test_signed_rank_p_when_given_a_fixture_case_does_return_the_judge_p(case: d
     p = reports.signed_rank_p(log_ratios)
 
     assert p == case["p"]
+
+
+@pytest.mark.parametrize(
+    "swapped",
+    [
+        pytest.param(Pair(Process(100.0), Process(80.0)), id="same-medians"),
+        pytest.param(Pair(Process(200.0), Process(160.0)), id="twice-the-medians"),
+    ],
+)
+def test_signed_rank_p_when_one_pair_reads_the_same_gap_reversed_does_rank_it_level(swapped: Pair):
+    pairs = [Pair(Process(80.0), Process(100.0))] * 6 + [swapped]
+
+    p = reports.signed_rank_p(np.array([pair.log_ratio for pair in pairs]))
+
+    # Seven equal ranks: 8 of the 128 sign patterns hold at most one negative.
+    assert p == 16 / 128
+
+
+def test_signed_rank_p_when_every_sign_flips_does_return_the_same_p():
+    # 60 differences: past 53, the sums of the two tails round.
+    log_ratios = 0.01 * np.arange(1, 61, dtype=np.float64)
+    log_ratios[2::3] *= -1
+
+    p = reports.signed_rank_p(-log_ratios)
+
+    assert p == reports.signed_rank_p(log_ratios)
 
 
 def test_signed_rank_p_when_the_signed_ranks_balance_does_cap_p_at_1():

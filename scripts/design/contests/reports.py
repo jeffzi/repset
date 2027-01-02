@@ -67,24 +67,25 @@ def signed_rank_p(log_ratios: NDArray[np.float64]) -> float:
 
     Equal magnitudes share their average rank. Every rank is doubled so those averages stay
     integers, and the null distribution of the positive ranks' sum is built over the doubled ranks
-    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Each tail is
-    summed in ascending order, as the judge sums it, so the two return the same float.
+    one weight at a time, so its cost grows with n times the ranks' total, not 2^n. Only the tail
+    at or below the smaller of the two signed rank sums is summed, from 0 up, as the judge sums it.
 
     Args:
         log_ratios: The log ratios; zeros are dropped.
 
     Returns:
-        The p value, 1 when fewer than two log ratios are nonzero.
+        The p value, 1 when fewer than two log ratios are nonzero: the same float the judge returns,
+        unchanged when every sign flips.
     """
     nonzero = log_ratios[log_ratios != 0]
     if len(nonzero) < MIN_NONZERO:
         return 1.0
     ranks = (2 * stats.rankdata(np.abs(nonzero))).astype(np.int64)
-    observed = int(ranks[nonzero > 0].sum())
+    positive = int(ranks[nonzero > 0].sum())
     mass = _null_distribution(ranks)
-    lower = np.cumsum(mass[: observed + 1])[-1]
-    upper = np.cumsum(mass[observed:])[-1]
-    return float(min(1.0, 2 * min(lower, upper)))
+    total = len(mass) - 1
+    tail = np.cumsum(mass[: min(positive, total - positive) + 1])[-1]
+    return float(min(1.0, 2 * tail))
 
 
 class ReportError(Exception):
@@ -116,8 +117,13 @@ class Pair:
 
     @property
     def log_ratio(self) -> float:
-        """The repetition's statistic, ln(median_b / median_a)."""
-        return math.log(self.b.median / self.a.median)
+        """The repetition's statistic, ln(median_b / median_a), rounded as repset's judge rounds it.
+
+        Only the larger median over the smaller is divided, and the sign applied after, so equal
+        gaps of opposite signs have equal magnitudes and share their rank.
+        """
+        a, b = self.a.median, self.b.median
+        return math.copysign(math.log(max(a, b) / min(a, b)), b - a)
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -161,24 +167,8 @@ def _read(path: Path) -> bytes:
         raise _not_a_report(path, f"it is not gzip ({error})") from error
 
 
-def read_results(path: Path) -> list[Any]:
-    """Reads the `results` of the report at `path`.
-
-    Args:
-        path: The report file; a path ending in `.gz` is read as a gzipped report.
-
-    Returns:
-        The report's results, as its JSON holds them.
-
-    Raises:
-        ReportError: The file cannot be read, is not a repset report, or is the report of an
-            interrupted run.
-    """
-    return read_report(path)["results"]
-
-
 def read_report(path: Path) -> dict[str, Any]:
-    """Reads the report at `path`, for a script that reads more of it than its `results`.
+    """Reads the report at `path`.
 
     Args:
         path: The report file; a path ending in `.gz` is read as a gzipped report.
@@ -358,7 +348,7 @@ def load(paths: Sequence[Path]) -> Processes:
     cells: defaultdict[Cell, dict[Repetition, Process]] = defaultdict(dict)
     for index, path in enumerate(paths):
         with fields_of(path):
-            for result in read_results(path):
+            for result in read_report(path)["results"]:
                 for cell, repetition, process in _processes(result, index):
                     cells[cell][repetition] = process
     return dict(cells)

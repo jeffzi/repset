@@ -34,7 +34,6 @@ import {
   readWindows,
   runAnalysis,
   standardDeviation,
-  tableNames,
   tableSections,
   timedContender,
   type Window,
@@ -225,12 +224,14 @@ function floorsTable(cells: ReadonlyMap<string, Cell>): string[] {
  * @param options - The one table to print.
  * @returns The run count and each run's path, then each table, or the one asked for, under its
  *   name.
- * @throws Error listing the tables' names when the table asked for is none of them.
  * @throws RangeError When a contest's repetitions, over every run, are none or too few for an
  *   interval at 95 %, or a run's two contenders ran different repetitions.
  */
-export function analyzeGaps(reports: readonly ReadReport[], options: AnalysisOptions): string[] {
-  const names = tableNames(TABLES, options.table);
+export function analyzeGaps(
+  reports: readonly ReadReport[],
+  options: AnalysisOptions<TableName>,
+): string[] {
+  const names = options.table === undefined ? TABLES : [options.table];
   const cells = cellsOf(reports);
   const tables: Record<TableName, () => string[]> = {
     calls: () => [...cells].flatMap(([key, cell]) => cellLines(key, cell)),

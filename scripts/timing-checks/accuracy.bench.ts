@@ -1,18 +1,21 @@
 // The timing accuracy check's bench file. Each body registers twice: its repset case, which repset's
 // side measures, and its baseline case, which the check runs as a `once` request on repset's own
-// child entry, `dist/child.js`. Both sides' processes load this one file; the check's header,
+// child entry, `dist/child.js`. A WebKit page takes its baseline reading through `readWhileLoading`
+// instead of the baseline case. Both sides' processes load this one file; the check's header,
 // `scripts/timing-checks/accuracy.ts`, lists how they differ.
 //
 // `bench` and the loop's helpers come from the built entry, so a child loads one copy of repset, the
 // built one, as a user's child does.
 import { bench } from "../../dist/index.js";
-import { exposedGc, summarize } from "../../dist/measure/measure.js";
+import { exposedGc } from "../../dist/measure/measure.js";
 import { WARMUP_MIN_MS, WARMUP_MIN_SAMPLES } from "../../dist/measure/sampler.js";
+import { summarize } from "../../dist/measure/statistics.js";
 import {
   BASELINE_CALLS_VAR,
   BASELINE_SAMPLES_VAR,
   BODIES,
   BODY_NAMES,
+  type BodyName,
   baselineName,
   benchName,
   buildState,
@@ -29,6 +32,14 @@ declare global {
 interface BunJsc {
   readonly noInline: (fn: (...args: never[]) => unknown) => void;
 }
+
+/** The calls per sample and the sample count a page reading runs at. */
+interface SampleCounts {
+  readonly calls: number;
+  readonly samples: number;
+}
+
+type TimedBody = (state: State) => void;
 
 /** Whether `value` holds a `noInline` function, as Bun's `bun:jsc` module does. */
 function isBunJsc(value: object | undefined): value is BunJsc {
@@ -81,18 +92,50 @@ function collectGarbage(gc: NodeJS.GCFunction): void {
  * @returns The span, in milliseconds.
  * @throws Whatever the body throws, unwrapped.
  */
-function timeSample(body: (state: State) => void, state: State, calls: number): number {
+function timeSample(body: TimedBody, state: State, calls: number): number {
   const start = performance.now();
   for (let call = 0; call < calls; call++) body(state);
   return performance.now() - start;
 }
 
 /**
- * Warms and times `body` in a Chromium page, each warmup batch and timed sample through one call of
- * `timeSample`.
+ * Warms `body` in a page, each batch through one call of `timeSample`, until both repset's warmup
+ * time and its warmup batch floor have passed.
  *
- * It warms until both repset's warmup time and warmup batch floor have passed, collects once, then
- * times the samples.
+ * @param body - The body to warm.
+ * @param state - The points the body moves.
+ * @param calls - The calls per batch.
+ * @throws Whatever the body throws, unwrapped.
+ */
+function warmInPage(body: TimedBody, state: State, calls: number): void {
+  const warmEnd = performance.now() + WARMUP_MIN_MS;
+  let warmed = 0;
+  while (warmed < WARMUP_MIN_SAMPLES || performance.now() < warmEnd) {
+    timeSample(body, state, calls);
+    warmed += 1;
+  }
+}
+
+/**
+ * Times `body` in a page, each sample through one call of `timeSample`: with both loops in one call,
+ * an engine compiles the timed loop apart from repset's.
+ *
+ * @param body - The body to time.
+ * @param state - The points the body moves.
+ * @param counts - The calls per sample and the sample count.
+ * @returns Each timed sample's span, in milliseconds.
+ * @throws Whatever the body throws, unwrapped.
+ */
+function timedInPage(body: TimedBody, state: State, counts: SampleCounts): Float64Array {
+  const spans = new Float64Array(counts.samples);
+  for (let sample = 0; sample < counts.samples; sample++) {
+    spans[sample] = timeSample(body, state, counts.calls);
+  }
+  return spans;
+}
+
+/**
+ * Warms `body` in a Chromium page, collects once, then times the samples.
  *
  * @param body - The body to time.
  * @param state - The points the body moves.
@@ -102,23 +145,37 @@ function timeSample(body: (state: State) => void, state: State, calls: number): 
  * @throws Whatever the collector or the body throws, unwrapped.
  */
 function pageSpans(
-  body: (state: State) => void,
+  body: TimedBody,
   state: State,
-  counts: { readonly calls: number; readonly samples: number },
+  counts: SampleCounts,
   gc: NodeJS.GCFunction,
 ): Float64Array {
-  const warmEnd = performance.now() + WARMUP_MIN_MS;
-  let warmed = 0;
-  while (warmed < WARMUP_MIN_SAMPLES || performance.now() < warmEnd) {
-    timeSample(body, state, counts.calls);
-    warmed += 1;
-  }
+  warmInPage(body, state, counts.calls);
   collectGarbage(gc);
-  const spans = new Float64Array(counts.samples);
-  for (let sample = 0; sample < counts.samples; sample++) {
-    spans[sample] = timeSample(body, state, counts.calls);
-  }
-  return spans;
+  return timedInPage(body, state, counts);
+}
+
+/**
+ * Warms `body` in a page whose collector answers later, as a WebKit page's does, waits until one
+ * collection has answered, then times the samples. It asks for no minor collection first: WebKit
+ * has none.
+ *
+ * @param body - The body to time.
+ * @param state - The points the body moves.
+ * @param counts - The calls per sample and the sample count.
+ * @param collect - Asks for a full collection, and returns a promise that resolves once it has run.
+ * @returns Each timed sample's span, in milliseconds.
+ * @throws Whatever the collection rejects with or the body throws, unwrapped.
+ */
+export async function awaitedPageSpans(
+  body: TimedBody,
+  state: State,
+  counts: SampleCounts,
+  collect: () => unknown,
+): Promise<Float64Array> {
+  warmInPage(body, state, counts.calls);
+  await collect();
+  return timedInPage(body, state, counts);
 }
 
 /**
@@ -157,7 +214,7 @@ function printMedian(spans: Float64Array, calls: number, state: State): void {
  * @throws Whatever the collector or the body throws, unwrapped.
  */
 // fallow-ignore-next-line complexity -- Node and Bun keep both loops inline; a Chromium page times each sample through timeSample instead, since V8's Maglev OSR inlined the body into a single-call timed loop
-function timeBare(body: (state: State) => void, state: State): void {
+function timeBare(body: TimedBody, state: State): void {
   const calls = countFromEnv(BASELINE_CALLS_VAR);
   const samples = countFromEnv(BASELINE_SAMPLES_VAR);
   const gc = exposedGc();
@@ -185,6 +242,30 @@ function timeBare(body: (state: State) => void, state: State): void {
     spans[sample] = performance.now() - start;
   }
   printMedian(spans, calls, state);
+}
+
+/**
+ * Takes a WebKit page's baseline reading while the page loads its module, and prints it as
+ * `timeBare` does. A case's `fn` returns synchronously, so it cannot wait for WebKit's collection.
+ *
+ * It then registers the case the page's `once` request runs: one that does nothing, so the request
+ * answers once the reading is printed.
+ *
+ * @param name - The body to time.
+ * @param caseName - The name of the case the `once` request runs.
+ * @throws Error naming the variable when a count in the environment is missing or not a positive
+ *   integer.
+ * @throws MeasureError when the page has no exposed collector.
+ * @throws TypeError when `bench` refuses `caseName`, such as a name the file already registered.
+ * @throws Whatever the collection rejects with or the body throws, unwrapped.
+ */
+export async function readWhileLoading(name: BodyName, caseName: string): Promise<void> {
+  const calls = countFromEnv(BASELINE_CALLS_VAR);
+  const samples = countFromEnv(BASELINE_SAMPLES_VAR);
+  const state = buildState();
+  const spans = await awaitedPageSpans(BODIES[name], state, { calls, samples }, exposedGc());
+  printMedian(spans, calls, state);
+  bench(caseName, () => undefined);
 }
 
 for (const name of BODY_NAMES) {

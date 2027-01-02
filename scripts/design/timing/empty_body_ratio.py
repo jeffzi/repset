@@ -3,12 +3,13 @@
 """Prints how each body reads against the empty body of its kind, per runtime.
 
 Give it the `--out` directories of `measure-empty-body-ratio.ts`: each holds, per runtime (`node`,
-`bun` or `chromium`) and body, `<runtime>-<body>.jsonl`, one line per process with its body's
-reading (`measured`) and the empty body's (`empty`), or the process's `error`; a Chromium line also
-names its exact Chromium build (`version`). Each directory holds one CPU and load, so a body on one
-runtime in one directory is a cell, never pooled with another directory's; a row names its
-directory by its last path component. A line counts only when its round keeps a `round-NN.json` in
-that directory, the mark of an accepted round. The header and the `rejected/` folder are not read.
+`bun`, `chromium` or `webkit`) and body, `<runtime>-<body>.jsonl`, one line per process with its
+body's reading (`measured`) and the empty body's (`empty`), or the process's `error`; a browser's
+line also names the exact version it ran on (`version`). Each directory holds one CPU and load, so a
+body on one runtime in one directory is a cell, never pooled with another directory's; a row names
+its directory by its last path component. A line counts only when its round keeps a
+`round-NN.json` in that directory, the mark of an accepted round. The header and the `rejected/`
+folder are not read.
 `--table <name>` prints one table alone; with no `--table`, every table prints, the confirmation
 only when `--decision` is given:
 
@@ -27,14 +28,14 @@ only when `--decision` is given:
   processes failed in `optimized-away` as `k of n`, with the exact one-sided 95 % upper bound on
   that share (Clopper-Pearson).
 - **placement**: the threshold the record's fixed procedure places from every cell passed, once for
-  shared-state cases on each runtime (Node, Bun and Chromium), from that runtime's cells alone, and
-  once for per-call cases (a body named `per-call-…`) from every runtime's. A runtime with no cell
-  in the directories passed prints no shared-state rows. The removed side is the kind's do-nothing
-  body and, for shared-state cases, the pure body `roots-4-unused` in each directory and runtime
-  where 299 or more of its processes count as removed: nearer, on the log scale, to the median ratio
-  of medians of the do-nothing body in that directory and runtime than to that of `roots-4` there. N
-  is the highest upper bound of the
-  99th percentile of the ratio of medians over the removed side's cells; L is the lowest lower bound
+  shared-state cases on each runtime (Node, Bun, Chromium and WebKit), from that runtime's cells
+  alone, and once for per-call cases (a body named `per-call-…`) from every runtime's. A runtime
+  with no cell in the directories passed prints no shared-state rows. The removed side is the kind's
+  do-nothing body and, for shared-state cases, the pure body `roots-4-unused` in each directory and
+  runtime where 299 or more of its processes count as removed: nearer, on the log scale, to the
+  median ratio of medians of the do-nothing body in that directory and runtime than to that of
+  `roots-4` there. N is the highest upper bound of the 99th percentile of the
+  ratio of medians over the removed side's cells; L is the lowest lower bound
   of the 1st percentile of the placing body's (`object-2`, `per-call-sort`) over its cells. The
   placing body qualifies when a two-decimal t with N < t ≤ L exists. The outcome is `keeps 1.42`
   when 1.42 is such a t; `threshold <t>` for another, the one nearest the geometric mean of N and L
@@ -53,6 +54,13 @@ only when `--decision` is given:
   binomial chance P(X ≥ k) at a true share of 1 % and the cell's processes is at most 0.05 over the
   number of counts read. A kind the decision gave no threshold gets both sets' placements instead,
   each set's shared-state placement of a runtime only when that set holds a cell of it.
+- **rules**: per directory, runtime and body, the processes read (`n`) and how many of them repset
+  would fail at one call per sample on Node and Bun under each of two rules. The first is the ratio
+  of means under 1.42; a process whose empty body's mean reads 0 fails it whatever its body reads.
+  The second is the ratio of medians under the `limit` of the body's kind, 1.51 for a per-call body
+  and 1.42 for a shared-state one, where an empty body's median under one clock step per sample
+  reads as one step. A ratio at the limit passes. `mean 0` and `median 0` count the processes whose
+  empty body reads 0 on each.
 
 Usage: uv run --locked scripts/design/timing/empty_body_ratio.py <dir>... [--table <name>]
     [--reports <report>...] [--decision <dir>...]
@@ -77,6 +85,7 @@ from thresholds import (
     CONFIDENCE,
     CONFIRMATION_LEVEL,
     KINDS,
+    PER_CALL,
     TAIL_SHARE,
     Kind,
     Placement,
@@ -96,7 +105,13 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
+    from kept_files import Reading
+
 OPTIMIZED_AWAY = "optimized-away"
+
+MEANS_LIMIT = 1.42
+SHARED_STATE_MEDIANS_LIMIT = 1.42
+PER_CALL_MEDIANS_LIMIT = 1.51
 
 
 @dataclass(slots=True)
@@ -213,7 +228,7 @@ def load_checks(paths: Sequence[Path]) -> dict[Key, CheckedCell]:
     cells: defaultdict[Key, CheckedCell] = defaultdict(CheckedCell)
     for path in paths:
         with reports.fields_of(path):
-            for result in reports.read_results(path):
+            for result in reports.read_report(path)["results"]:
                 _checked(result, cells[reports.runtime_entry(result), result["name"]])
     return dict(cells)
 
@@ -438,12 +453,52 @@ def _confirmation_table(inputs: Inputs) -> str:
     return "\n\n".join(tables)
 
 
+def _failing_by_means(readings: Sequence[Reading]) -> int:
+    return sum(r.empty.mean == 0 or r.measured.mean / r.empty.mean < MEANS_LIMIT for r in readings)
+
+
+def _failing_by_medians(readings: Sequence[Reading], limit: float) -> int:
+    return sum(r.measured.median / max(r.empty.median, r.clock_step) < limit for r in readings)
+
+
+def _rules_table(inputs: Inputs) -> str:
+    rows = []
+    for key, cell in sorted(load_kept(inputs.directories).items()):
+        limit = PER_CALL_MEDIANS_LIMIT if PER_CALL.covers(key) else SHARED_STATE_MEDIANS_LIMIT
+        rows.append(
+            [
+                *key,
+                str(len(cell.readings)),
+                str(_failing_by_means(cell.readings)),
+                str(sum(r.empty.mean == 0 for r in cell.readings)),
+                f"{limit:.2f}",
+                str(_failing_by_medians(cell.readings, limit)),
+                str(sum(r.empty.median == 0 for r in cell.readings)),
+            ]
+        )
+    header = [
+        *CELL_HEADER,
+        "n",
+        "means fail",
+        "mean 0",
+        "limit",
+        "medians fail",
+        "median 0",
+    ]
+    title = (
+        f"Processes repset would fail at one call: means under {MEANS_LIMIT};"
+        " medians, empty a step or more, under limit"
+    )
+    return reports.table(title, header, rows)
+
+
 CONFIRMATION = "confirmation"
 TABLES: dict[str, Callable[[Inputs], str]] = {
     "cells": _cells_table,
     "checks": _checks_table,
     "placement": _placement_table,
     CONFIRMATION: _confirmation_table,
+    "rules": _rules_table,
 }
 
 

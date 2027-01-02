@@ -119,9 +119,12 @@ jobs:
       # The tests start children from dist/.
       - name: Build with the pinned Node
         run: task build
-      # The Chromium tests fail when the build playwright-core pins is missing.
-      - name: Install Playwright's Chromium
-        run: task browser
+      # The browser tests fail when a build playwright-core pins is missing. On Linux, WebKit also
+      # needs system packages, installed as root.
+      - name: Install Playwright's browsers
+        run: |
+          task browser
+          mise exec -- npx --no-install playwright-core install-deps webkit
       - name: Let a newer major run
         if: ${{ matrix.allowNewerMajor }}
         run: echo "REPSET_ALLOW_NEWER_MAJOR=1" >>"$GITHUB_ENV"
@@ -172,7 +175,7 @@ jobs:
           MILESTONE: ${{ matrix.milestone }}
         run: |
           task browser -- "$MILESTONE"
-          REPSET_TEST_CHROMIUM="$MILESTONE" mise exec -- npx vitest run tests/chromium/browser.test.ts
+          REPSET_TEST_CHROMIUM="$MILESTONE" mise exec -- npx vitest run tests/browser/browser.test.ts
 
   memory-timing:
     # The summary finds each build's result by this name.
@@ -197,12 +200,7 @@ jobs:
       - name: Check memory timing on the build
         env:
           MILESTONE: ${{ matrix.milestone }}
-        run: |
-          if [ -n "$MILESTONE" ]; then
-            task check-memory-timing -- "$MILESTONE"
-          else
-            task check-memory-timing
-          fi
+        run: task check-memory-timing -- ${MILESTONE:+"$MILESTONE"}
 
   report:
     name: Report the results

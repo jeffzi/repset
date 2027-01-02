@@ -30,8 +30,9 @@ export interface Config {
   /** Globs for benchmark files, relative to the config file. `node_modules` is never searched. */
   readonly include?: readonly string[] | undefined;
   /**
-   * The runtimes to run on, in this order: `node`, `bun`, `chromium` for the build Playwright pins,
-   * or `chromium@<milestone>` for the build repset lists for that Chromium milestone.
+   * The runtimes to run on, in this order: `node`, `bun`, `webkit`, `chromium` for the build
+   * Playwright pins, or `chromium@<milestone>` for the build repset lists for that Chromium
+   * milestone.
    */
   readonly runtimes?: readonly RuntimeEntry[] | undefined;
   /** Timing lasts at least this many milliseconds. */
@@ -331,17 +332,15 @@ export const RUNTIME_ENTRIES = `${quotedList(RUNTIMES, "and")} or "chromium@<mil
  * @param option - The option or flag the entry comes from, which the errors name.
  * @param entry - The entry as given.
  * @returns The entry, or `undefined` when it is not a string or names no runtime.
- * @throws {@link ConfigError} When it gives a version to `node` or `bun`, gives `chromium` a version
- *   that is not a whole number, or names a milestone outside the ones repset lists.
+ * @throws {@link ConfigError} When it gives a version to a runtime other than `chromium`, gives
+ *   `chromium` a version that is not a whole number, or names a milestone outside the ones repset
+ *   lists.
  */
 export function runtimeEntry(option: string, entry: unknown): RuntimeEntry | undefined {
   if (typeof entry !== "string") return undefined;
-  const runtime = RUNTIMES.find((name) => name === entry);
-  if (runtime !== undefined) return runtime;
   const at = entry.indexOf("@");
-  if (at === -1) return undefined;
-  const named = RUNTIMES.find((name) => name === entry.slice(0, at));
-  if (named === undefined) return undefined;
+  const named = RUNTIMES.find((name) => name === (at === -1 ? entry : entry.slice(0, at)));
+  if (named === undefined || at === -1) return named;
   if (named !== "chromium") {
     throw new ConfigError(
       `${option} gives ${named} a version in ${describe(entry)}, but only chromium takes one: write ${describe(named)}`,

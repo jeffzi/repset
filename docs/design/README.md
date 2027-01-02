@@ -96,23 +96,35 @@ machine and load, and each set's header gives every run's one-minute load. `task
 each record's scripts on their sets and writes the tables to `scripts/design/tables/`. A record
 embeds the tables it quotes, or names the record that does. A figure no table shows comes from the
 measurements the next paragraph describes. The report sets ran on Node 26.13.1 and Bun 1.4.4, on the
-M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Eight sets ran on Node 26.15.0 and Bun
+M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Ten sets ran on Node 26.15.0 and Bun
 1.4.5, on the M2 Max. Six of them measure the loop warmup and the per-call warmup's floor, or were
-measured again because of them. The other two, behind memory records 4 and 5, were measured again
-because the memory pass changed. The two Chromium empty-body sets ran on Chromium 143.0.7499.192 and
-160.0.8195.19, driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC
-9V45. On the M2 Max, a lightly loaded run waited for a one-minute load under 2.0 before it started;
-other runs ran beside 8 or 16 busy workers.
+measured again because of them. The other four, behind memory records 4, 5, 14 and 16, were measured
+again because the memory pass changed. The two Chromium empty-body sets ran on Chromium
+143.0.7499.192 and 160.0.8195.19, and the two WebKit empty-body sets on WebKit 27.2. All four were
+driven from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. The
+fixed-count empty-body set ran on Node 26.15.0 and Bun 1.4.5, on the same two machines. On the M2
+Max, a lightly loaded run waited for a one-minute load under 2.0 before it started. The other runs
+there ran beside 8 or 16 busy workers, except the two sets behind memory records 14 and 16, which
+ran with neither.
 
-The other figures come from measurements kept in no report set. Each ran one process at a time.
-Comparisons ran in alternating back-to-back pairs, or with the order of the variants rotated each
-round. Apart from the runs meant to test noise, and timing record 14's at a `minTime` of 50 ms and
-1000 ms, nothing else heavy on the CPU ran alongside. Those of record 14 ran on Bun 1.4.5 on the M2
-Max, at one-minute loads of 7.1 to 9.6. The contests records' worked example reads one run of
-`examples/compare.bench.ts`. The page-server figures in the Chromium parts of timing records 3, 16
-and 24 and memory records 3 and 8 ran on the M2 Max. They used Playwright 1.62.1 (Chromium 151) and
-1.66.0 (Chromium 160), at one-minute loads of 3.4 to 4.7. They show that a page reads values close
-to Node's, or about half of Node's for memory. They rank nothing against Node.
+The other figures come from measurements kept in no report set. Each ran one process at a time,
+except timing record 11's counts beside 28 busy workers, which ran 14 at a time on Node 26.15 and
+Bun 1.4.5 on the M2 Max. Comparisons ran in alternating back-to-back pairs, or with the order of the
+variants rotated each round. Apart from the runs meant to test noise, and timing record 14's at a
+`minTime` of 50 ms and 1000 ms, nothing else heavy on the CPU ran alongside. Those of record 14 ran
+on Bun 1.4.5 on the M2 Max, at one-minute loads of 7.1 to 9.6. The contests records' worked example
+reads one run of `examples/compare.bench.ts`. The other page-server figures in the Chromium parts of
+timing records 3, 16 and 24 and memory records 3 and 8 ran on the M2 Max. They used Playwright
+1.62.1 (Chromium 151) and 1.66.0 (Chromium 160), at one-minute loads of 3.4 to 4.7. They show that a
+page reads values close to Node's, or about half of Node's for memory. They rank nothing against
+Node. Memory record 3's figures for recursion ran on the M2 Max, on Chromium 143 and 160. Its
+figures for timing with memory measured come from CI runs of the memory-timing check on
+GitHub-hosted runners. Timing record 6's figures for WebKit's empty body ran on WebKit 27.2, driven
+from Node 26.15, on the M2 Max and on a GitHub-hosted runner with an AMD EPYC 9V45. Timing record
+24's figures for a computed import ran on Chromium 160 and WebKit 27.2, driven from Node 26.15, on
+the M2 Max, at a one-minute load of 1.8 to 1.9. The WebKit figures of records 5 and 14 ran on the
+same WebKit on the M2 Max. Record 9's count of freed objects ran in an emulated Linux container on
+the M2 Max. Record 2's ran on the WebKit of Playwright 1.62.1.
 
 Two limits apply throughout:
 
@@ -404,7 +416,7 @@ decide most records:
   [a contest's fresh processes](contests.md#1-repetitions-of-fresh-processes-one-per-contender-back-to-back).
 - **#8, Diagnose loudly:**
   [the timing attempt that fails in `calibration`](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again),
-  [the empty-body check](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails),
+  [the empty-body check](timing.md#11-a-body-too-close-to-the-empty-body-fails),
   [`--expose-gc` in every child](timing.md#19-every-child-runs-with---expose-gc),
   [the tie on the timer](contests.md#7-a-pair-within-125-clock-steps-per-call-is-tied) and
   [memory on Node and Chromium only](memory.md#3-node-and-chromium-only).
@@ -414,8 +426,6 @@ decide most records:
 These figures and rules appear in a record with no measurement behind them. Each keeps its record
 until a measurement backs it or replaces it.
 
-- [Timing #3](timing.md#3-the-clock-step-is-probed-once-when-timing-starts): how often the probe
-  reads the true clock step. No report set holds the probe's readings.
 - [Timing #4](timing.md#4-a-sample-spans-at-least-200-clock-steps): the factor of 100 that grows a
   count whose samples read no clock change. `timing-loop-variants-growth` ran the factors 10, 100
   and 1000, but no process read a sample with no clock change, so the factor never acted. On Bun's 1
@@ -427,11 +437,12 @@ until a measurement backs it or replaces it.
   loop warmup's 100 ms was compared only with no loop warmup, not with another length.
 - [Timing #6](timing.md#6-a-timing-attempt-that-falls-short-is-timed-again): what a second attempt
   does to the median, and to the mean of a body that allocates.
-- [Timing #11](timing.md#11-a-body-under-142-or-151-times-the-empty-body-fails): the ratio of means
-  at 1.42, for shared-state cases on Bun and fixed counts, comes from pmndrs/labs. The decision set
-  found nothing that separates a removed shared-state body on Bun from a real one, and no set
-  measured a fixed count, so no table places it. Under 16 busy workers every Node ratio of medians
-  read about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
+- [Timing #11](timing.md#11-a-body-too-close-to-the-empty-body-fails): the ratio of means at 1.42,
+  for calibrated shared-state cases on Bun, for fixed counts above 1 and for any fixed count in a
+  browser, comes from pmndrs/labs. The decision set found nothing that separates a removed
+  shared-state body on Bun from a real one, and no empty-body set measured those fixed counts, so no
+  table places it. Under 16 busy workers every Node ratio of medians at a calibrated count read
+  about 0.55 times its lightly loaded value, 0.42 times for Node's per-call bodies, and no set
   measures why.
 - [Timing #14](timing.md#14-per-call-warmup-and-timing-run-on-wall-time): the per-call warmup's
   floor of 500 ms was compared only with no floor, not with another length. The readings at a

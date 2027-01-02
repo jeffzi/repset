@@ -1,0 +1,17 @@
+Counts at the decision's threshold: removed side at or above it, placing body under it
+kind                 dir        runtime  body              count  processes  k   counts  verdict
+shared-state webkit  m2-light   webkit   nothing           0      310        10  15      confirms
+shared-state webkit  m2-light   webkit   roots-4-unused    0      310        10  15      confirms
+shared-state webkit  m2-light   webkit   object-2          0      310        10  15      confirms
+shared-state webkit  m2-load16  webkit   nothing           0      310        10  15      confirms
+shared-state webkit  m2-load16  webkit   roots-4-unused    0      310        10  15      confirms
+shared-state webkit  m2-load16  webkit   object-2          0      310        10  15      confirms
+shared-state webkit  runner     webkit   nothing           0      310        10  15      confirms
+shared-state webkit  runner     webkit   roots-4-unused    0      310        10  15      confirms
+shared-state webkit  runner     webkit   object-2          0      310        10  15      confirms
+per-call             m2-light   webkit   per-call-nothing  0      310        10  15      confirms
+per-call             m2-light   webkit   per-call-sort     0      310        10  15      confirms
+per-call             m2-load16  webkit   per-call-nothing  0      310        10  15      confirms
+per-call             m2-load16  webkit   per-call-sort     0      310        10  15      confirms
+per-call             runner     webkit   per-call-nothing  0      310        10  15      confirms
+per-call             runner     webkit   per-call-sort     0      310        10  15      confirms

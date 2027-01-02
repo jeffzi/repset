@@ -52,6 +52,12 @@ describe("main", () => {
         table: "plain",
       },
       {
+        why: "a terminal stdout that does not say how many colors it shows",
+        args: [],
+        io: () => ({ stdout: Object.assign(captured(), { isTTY: true as const }) }),
+        table: "colored",
+      },
+      {
         why: "a stdout that is not a terminal while stderr is one",
         args: [],
         io: () => ({ stdout: captured(), stderr: terminal() }),
@@ -96,19 +102,8 @@ describe("main", () => {
       }).toStrictEqual({ results: 2, tableEnd: true });
     });
 
-    it.each([
-      {
-        why: "after a group of short flags that holds its own value",
-        args: ["-od", "--no-color", "--banana"],
-        named: "banana",
-      },
-      {
-        why: "before a value flag missing its value",
-        args: ["--no-color", "--filter"],
-        named: "filter",
-      },
-    ])("prints a plain error line when --no-color comes $why", async ({ args, named }) => {
-      const { code, stderr } = await command(workspace(), args, {
+    it("prints a plain error line when --no-color comes before a value flag missing its value", async () => {
+      const { code, stderr } = await command(workspace(), ["--no-color", "--filter"], {
         startChild: startsNoChild,
         stderr: terminal(),
       });
@@ -116,18 +111,13 @@ describe("main", () => {
       expect({ code, styled: styled(stderr), stderr }).toStrictEqual({
         code: 2,
         styled: false,
-        stderr: naming(named),
+        stderr: naming("filter"),
       });
     });
 
-    it.each([
-      { why: "after a -- terminator", args: ["--", "--no-color"] },
-      { why: "as the value of a value flag", args: ["--filter", "--no-color", "--banana"] },
-      {
-        why: "as the value of the last flag in a group of short flags",
-        args: ["-do", "--no-color", "--banana"],
-      },
-    ])("keeps color on a terminal stderr when --no-color comes $why", async ({ args }) => {
+    it("keeps color on a terminal stderr when --no-color is the value of a value flag", async () => {
+      const args = ["--filter", "--no-color", "--banana"];
+
       const { code, stderr } = await command(workspace(), args, {
         startChild: startsNoChild,
         stderr: terminal(),

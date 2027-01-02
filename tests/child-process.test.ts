@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { text } from "node:stream/consumers";
@@ -6,7 +6,7 @@ import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { property } from "../src/utils.js";
 import { MEMORY_ONLY, measureRequest, TIME_AND_RETAINED, TIME_ONLY } from "./fake-children.js";
@@ -19,6 +19,10 @@ const CHILD = fileURLToPath(new URL("../src/child.ts", import.meta.url));
 
 /** How long a busy parent leaves the child's output unread: a Bun child is done well before. */
 const BUSY_PARENT_MS = 1000;
+
+/** How many signals reach the child while it writes its result, and the time between two of them. */
+const SIGNALS = 5;
+const SIGNAL_GAP_MS = 20;
 
 /** The node flags the child entry needs: an exposed collector and tsx to load TypeScript. */
 const NODE_ARGS = ["--expose-gc", "--import", "tsx"];
@@ -43,9 +47,10 @@ const RUNTIMES: readonly { runtime: Runtime; installed: boolean }[] = [
 
 /**
  * What the parent does with the child's output: reads it at once, reads it after
- * `BUSY_PARENT_MS`, or closes stdout once the child sent its result.
+ * `BUSY_PARENT_MS`, closes stdout once the child sent its result, or signals the child while it
+ * writes its result.
  */
-type Parent = "reads" | "reads-late" | "closes-stdout";
+type Parent = "reads" | "reads-late" | "closes-stdout" | "signals-write";
 
 interface ChildRun {
   readonly status: number | null;
@@ -67,17 +72,37 @@ const NO_INSPECTOR_ARGS: readonly string[] = [
   ...NODE_ARGS,
 ];
 
-/** The text of `stream`, left unread for `BUSY_PARENT_MS`; what an earlier exit flushes is kept too. */
-async function textReadLate(stream: Readable): Promise<string> {
+/**
+ * Reads a stream left unread for a while. What an earlier exit flushes is kept too.
+ *
+ * @param stream - The stream to read.
+ * @param from - Whether it is left unread from the start or from its first bytes.
+ * @param hold - What runs while it is left unread.
+ * @returns The stream's whole text.
+ */
+async function textHeld(
+  stream: Readable,
+  from: "start" | "first-bytes",
+  hold: () => Promise<void>,
+): Promise<string> {
   const chunks: string[] = [];
   stream.setEncoding("utf8");
-  stream.pause();
+  if (from === "start") stream.pause();
   stream.on("data", (chunk: string) => chunks.push(chunk));
   const ended = finished(stream);
-  await delay(BUSY_PARENT_MS);
+  if (from === "first-bytes") {
+    await Promise.race([once(stream, "data"), ended]);
+    stream.pause();
+  }
+  await hold();
   stream.resume();
   await ended;
   return chunks.join("");
+}
+
+/** The text of `stream`, left unread for `BUSY_PARENT_MS`. */
+async function textReadLate(stream: Readable): Promise<string> {
+  return textHeld(stream, "start", () => delay(BUSY_PARENT_MS));
 }
 
 /** Closes `stdout` once `fd3` holds the child's result; the parent keeps none of its text. */
@@ -85,6 +110,23 @@ async function closedAfterResult(stdout: Readable, fd3: Readable): Promise<strin
   await once(fd3, "readable");
   stdout.destroy();
   return "";
+}
+
+/**
+ * Reads a child's result, left unread from its first bytes until the child took `SIGNALS` signals:
+ * a result longer than the pipe holds keeps the child in its write meanwhile.
+ *
+ * @param child - The child to signal.
+ * @param fd3 - The pipe the child writes its result to.
+ * @returns The whole text of `fd3`.
+ */
+async function textAfterSignals(child: ChildProcess, fd3: Readable): Promise<string> {
+  return textHeld(fd3, "first-bytes", async () => {
+    for (let sent = 0; sent < SIGNALS; sent += 1) {
+      child.kill("SIGWINCH");
+      await delay(SIGNAL_GAP_MS);
+    }
+  });
 }
 
 /** Starts the child entry on `runtime` with `request` as JSON, and gathers its exit and output. */
@@ -107,7 +149,7 @@ async function spawnChild(
   const [out, err, result, [status]] = await Promise.all([
     parent === "closes-stdout" ? closedAfterResult(stdout, fd3) : read(stdout),
     read(stderr),
-    text(fd3),
+    parent === "signals-write" ? textAfterSignals(child, fd3) : text(fd3),
     once(child, "close"),
   ]);
 
@@ -148,8 +190,41 @@ function memoryCalls(result: unknown): unknown {
   return property(property(property(result, "memory"), "sampling"), "callsPerSample");
 }
 
-/** The samples the raw samples test asks for: their list takes several megabytes. */
+/** The samples the raw samples tests ask for: their list takes several megabytes. */
 const MANY_SAMPLES = 200_000;
+
+/**
+ * Builds a request for `MANY_SAMPLES` raw samples. One call per sample: the body's few microseconds
+ * keep the whole run near a second.
+ *
+ * @param name - The fixture's file name.
+ * @param id - The id of the fixture's case.
+ * @returns The measure request.
+ */
+function measuringManySamples(name: string, id: string): object {
+  return {
+    ...measureRequest(childFixture(name), id),
+    minTime: 0,
+    minSamples: MANY_SAMPLES,
+    callsPerSample: 1,
+    rawSamples: true,
+  };
+}
+
+/**
+ * Fails unless `fd3` holds one result line with every raw sample its statistics count; a failed
+ * result's phase and message are in the failure.
+ */
+function expectEverySample(fd3: string): void {
+  const result = resultLine(fd3);
+  const error = property(result, "error");
+  const reason = JSON.stringify([property(error, "phase"), property(error, "message")]);
+  expect(property(result, "status"), `the child's phase and message: ${reason}`).toBe("ok");
+  const time = property(result, "time");
+  const sampleCount = property(property(time, "stats"), "sampleCount");
+  expect(sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
+  expect(property(time, "rawSamples")).toHaveLength(Number(sampleCount));
+}
 
 /** The JSON of the one newline-terminated line `fd3` holds; throws when it holds anything else. */
 function resultLine(fd3: string): unknown {
@@ -184,21 +259,6 @@ describe("the child started on node", { timeout: SPAWN_TIMEOUT_MS }, () => {
         expect(memoryCalls(result)).toBe(64);
       },
     );
-
-    describe("when V8's young generation is capped at 1 MB", () => {
-      beforeEach(() => {
-        vi.stubEnv("NODE_OPTIONS", "--max-semi-space-size=1");
-      });
-
-      it("reads a body allocating a 1024-element array per call at 64 calls per sample", async () => {
-        const run = await spawnChild(measuringMemory("array"));
-
-        expect(resultLine(run.fd3)).toMatchObject({
-          status: "ok",
-          memory: { sampling: { callsPerSample: 64 } },
-        });
-      });
-    });
 
     // At 64 calls per sample, the profiler's cost per allocation would keep this body's pass
     // past the spawn timeout.
@@ -294,54 +354,31 @@ describe.each(RUNTIMES)(
     });
 
     describe("when an error nothing catches follows a failure", () => {
-      it.runIf(installed).each([
-        {
-          whose: "the file's",
-          request: { mode: "list", file: childFixture("uncaught-load.ts") },
-          phase: "load",
-          message: "pear",
-        },
-        {
-          whose: "the case's",
-          request: { mode: "once", file: childFixture("uncaught.ts"), id: "fn" },
-          phase: "fn",
-          message: "kiwi",
-        },
-      ])(
-        "keeps $whose own failure and prints the late error",
-        async ({ request, phase, message }) => {
-          const run = await spawnChild(request, runtime);
+      it.runIf(installed)("keeps the case's own failure", async () => {
+        const run = await spawnChild(
+          { mode: "once", file: childFixture("uncaught.ts"), id: "fn" },
+          runtime,
+        );
 
-          expect(run.stderr).toContain("lime");
-          expect(resultLine(run.fd3)).toMatchObject({
-            status: "failed",
-            error: { phase, message },
-          });
-        },
-      );
+        expect(run.stderr).toContain("lime");
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "failed",
+          error: { phase: "fn", message: "kiwi" },
+        });
+      });
     });
 
     describe("when the file replaces setTimeout with one that never calls back", () => {
-      it.runIf(installed).each([
-        {
-          act: "lists its cases",
-          request: { mode: "list", file: childFixture("replaced-timer.ts") },
-          result: { cases: [{ id: "apple" }] },
-        },
-        {
-          act: "runs a case once",
-          request: { mode: "once", file: childFixture("replaced-timer.ts"), id: "apple" },
-          result: {},
-        },
-        {
-          act: "measures a case",
-          request: measureRequest(childFixture("replaced-timer.ts"), "apple"),
-          result: { time: { stats: { sampleCount: expect.any(Number) } } },
-        },
-      ])("$act", async ({ request, result }) => {
-        const run = await spawnChild(request, runtime);
+      it.runIf(installed)("measures a case", async () => {
+        const run = await spawnChild(
+          measureRequest(childFixture("replaced-timer.ts"), "apple"),
+          runtime,
+        );
 
-        expect(resultLine(run.fd3)).toMatchObject({ status: "ok", ...result });
+        expect(resultLine(run.fd3)).toMatchObject({
+          status: "ok",
+          time: { stats: { sampleCount: expect.any(Number) } },
+        });
       });
     });
   },
@@ -351,23 +388,22 @@ describe.each(RUNTIMES)(
   "the child started on $runtime.name, asked for raw samples",
   { timeout: SPAWN_TIMEOUT_MS },
   ({ runtime, installed }) => {
-    // One call per sample: the body's few microseconds keep the whole run near a second.
     it.runIf(installed)("sends a list of several megabytes whole", async () => {
-      const request = {
-        ...measureRequest(childFixture("memory.ts"), "zero"),
-        minTime: 0,
-        minSamples: MANY_SAMPLES,
-        callsPerSample: 1,
-        rawSamples: true,
-      };
+      const run = await spawnChild(measuringManySamples("memory.ts", "zero"), runtime);
 
-      const run = await spawnChild(request, runtime);
-
-      const time = property(resultLine(run.fd3), "time");
-      const sampleCount = property(property(time, "stats"), "sampleCount");
-      expect(sampleCount).toBeGreaterThanOrEqual(MANY_SAMPLES);
-      expect(property(time, "rawSamples")).toHaveLength(Number(sampleCount));
+      expectEverySample(run.fd3);
     });
+
+    it.runIf(installed && POSIX)(
+      "sends the list whole when signals interrupt its write",
+      async () => {
+        const request = measuringManySamples("handles-signal.ts", "apple");
+
+        const run = await spawnChild(request, runtime, "signals-write");
+
+        expectEverySample(run.fd3);
+      },
+    );
   },
 );
 

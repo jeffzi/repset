@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { triesOf } from "../../scripts/design/contests/count-tables.js";
 import { runRounds } from "../../scripts/design/contests/round-series.js";
 import type { RoundScript } from "../../scripts/design/contests/round-series.js";
-import { builtProject, idleWorkers } from "../design-series.js";
-import { capturedRun, errorNames, fakeMachine, headerLines } from "../round-series.js";
+import { builtProject, git, idleWorkers } from "../design-runs/design-series.js";
+import { capturedRun, errorNames, fakeMachine, headerLines } from "../design-runs/round-series.js";
 import { temporaryDir, temporaryProject } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -96,7 +96,7 @@ describe("runRounds", () => {
       expect({
         status: run.status,
         measured,
-        named: run.errors.some((text) => text.includes(named)),
+        named: errorNames(run.errors, "banana.ts: ", named),
       }).toStrictEqual({ status: 2, measured: [], named: true });
     });
   });
@@ -144,7 +144,7 @@ describe("runRounds", () => {
   });
 
   describe("without --table", () => {
-    it("prints the header kept in --out first", async () => {
+    it("prints the header kept in --out, then each table with lines after a blank line", async () => {
       const out = temporaryDir(DIR_PREFIX);
 
       const run = await capturedRun({}, (input) =>
@@ -248,6 +248,45 @@ describe("runRounds", () => {
       await capturedRun({ root }, (input) => runRounds(script, [...args, "--resume"], input));
 
       expect(measured).toStrictEqual([2]);
+    });
+
+    describe.each([
+      {
+        difference: "commit",
+        change: (root: string) => {
+          git(root, "commit", "-q", "--allow-empty", "-m", "kiwi");
+        },
+        rounds: "2",
+        named: [],
+      },
+      {
+        difference: "count of rounds",
+        change: () => undefined,
+        rounds: "3",
+        named: ["--rounds"],
+      },
+    ])("when the $difference differs from the first start", ({ change, rounds, named }) => {
+      it("returns 2 before any round, naming the option that changed, if one did", async () => {
+        const root = builtProject();
+        const out = temporaryDir(DIR_PREFIX);
+        const measured: number[] = [];
+        const script = bananaScript(measured);
+        await capturedRun({ root }, (input) =>
+          runRounds(script, ["--rounds", "2", "--out", out], input),
+        );
+        measured.length = 0;
+        change(root);
+
+        const run = await capturedRun({ root }, (input) =>
+          runRounds(script, ["--rounds", rounds, "--out", out, "--resume"], input),
+        );
+
+        expect({
+          status: run.status,
+          measured,
+          named: errorNames(run.errors, ...named),
+        }).toStrictEqual({ status: 2, measured: [], named: true });
+      });
     });
   });
 

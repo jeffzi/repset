@@ -31,8 +31,8 @@ import { valueAt } from "../../../src/utils.js";
 import { intervalAt, medianText, NOT_AVAILABLE, percent, pText } from "../contests/report.js";
 import { binomialMasses } from "../contests/share-bound.js";
 import { aligned } from "../layout.js";
-import { MOST_ROUNDS } from "./process-rounds.js";
-import type { BodyRun } from "./timing-loop-variants-child.js";
+import { MOST_ROUNDS, readingsOf } from "./process-rounds.js";
+import { type BodyRun, REPSET } from "./timing-loop-variants-child.js";
 
 /** One process's reading of one variant: nanoseconds per call, or `null` on failure. */
 export interface VariantReading {
@@ -206,22 +206,18 @@ export interface Cell {
   readonly fastest: number;
 }
 
-function readValues(readings: readonly VariantReading[]): number[] {
-  return readings.flatMap(({ reading }) => (reading === null ? [] : [reading]));
-}
-
 /** Groups readings by body and runtime, in the order each pair first appears. */
 export function cellsOf(readings: readonly VariantReading[]): Cell[] {
   const groups = Map.groupBy(readings, ({ body, runtime }) => JSON.stringify([body, runtime]));
   return [...groups.values()].map((group) => {
     const { body, runtime } = valueAt(group, 0);
     const variants = Map.groupBy(group, ({ variant }) => variant);
-    return { body, runtime, variants, fastest: Math.min(...readValues(group)) };
+    return { body, runtime, variants, fastest: Math.min(...readingsOf(group)) };
   });
 }
 
 function slowCount(cell: Cell, variant: string): SlowCount {
-  const values = readValues(cell.variants.get(variant) ?? []);
+  const values = readingsOf(cell.variants.get(variant) ?? []);
   const slow = values.filter((value) => value > cell.fastest * SLOW_FACTOR).length;
   return { slow, processes: values.length };
 }
@@ -250,7 +246,7 @@ export function processesTable(cells: readonly Cell[]): string[] {
   const withMeans = hasBodyRuns(cells);
   const rows = cells.flatMap((cell) =>
     [...cell.variants].map(([variant, readings]) => {
-      const values = readValues(readings);
+      const values = readingsOf(readings);
       const means = bodyRunsOf(readings).map(({ mean }) => mean);
       const { slow } = slowCount(cell, variant);
       return [cell.body, cell.runtime, variant, String(values.length)].concat(
@@ -308,13 +304,12 @@ export function pairedLogRatios(
 interface Comparison {
   readonly cell: Cell;
   readonly variant: string;
-  readonly repset: string;
   readonly comparisons: number;
 }
 
 /** The estimates row: the variant's ratio over repset's and its interval at the joint level. */
-function estimateRow({ cell, variant, repset, comparisons }: Comparison): string[] {
-  const logs = pairedLogRatios(cell.variants.get(variant) ?? [], cell.variants.get(repset) ?? []);
+function estimateRow({ cell, variant, comparisons }: Comparison): string[] {
+  const logs = pairedLogRatios(cell.variants.get(variant) ?? [], cell.variants.get(REPSET) ?? []);
   const interval = intervalAt(logs, comparisons)?.map(percent) ?? [NOT_AVAILABLE, NOT_AVAILABLE];
   const ratio = logs.length === 0 ? NOT_AVAILABLE : percent(hodgesLehmann(logs));
   return [cell.body, cell.runtime, variant, ratio, ...interval];
@@ -324,11 +319,11 @@ function estimateRow({ cell, variant, repset, comparisons }: Comparison): string
  * The slow counts row: both counts, Fisher's p on them, its power and the rounds 80 % needs, over
  * `ROUNDS_CAP` when the cap falls short.
  */
-function slowCountRow({ cell, variant, repset, comparisons }: Comparison): string[] {
+function slowCountRow({ cell, variant, comparisons }: Comparison): string[] {
   const level = ALPHA / comparisons;
   const a = slowCount(cell, variant);
-  const b = slowCount(cell, repset);
-  const ran = [...(cell.variants.get(variant) ?? []), ...(cell.variants.get(repset) ?? [])];
+  const b = slowCount(cell, REPSET);
+  const ran = [...(cell.variants.get(variant) ?? []), ...(cell.variants.get(REPSET) ?? [])];
   const rounds = new Set(ran.map(({ round }) => round)).size;
   const counted = a.processes > 0 && b.processes > 0;
   const [shareA, shareB] = [a.slow / a.processes, b.slow / b.processes];
@@ -344,28 +339,27 @@ function slowCountRow({ cell, variant, repset, comparisons }: Comparison): strin
   ];
 }
 
-/** The estimates and slow counts tables of every variant other than `repset` in `cells`. */
+/** The estimates and slow counts tables of every variant other than {@link REPSET} in `cells`. */
 function comparisonTables(
   cells: readonly Cell[],
-  repset: string,
-): Pick<AnalysisTables, "estimates" | "slowCounts"> {
+): Pick<AnalysisTables, "estimates" | "slow-counts"> {
   const others = (cell: Cell): string[] =>
-    [...cell.variants.keys()].filter((variant) => variant !== repset);
+    [...cell.variants.keys()].filter((variant) => variant !== REPSET);
   const count = cells.reduce((sum, cell) => sum + others(cell).length, 0);
   const comparisons: Comparison[] = cells.flatMap((cell) =>
-    others(cell).map((variant) => ({ cell, variant, repset, comparisons: count })),
+    others(cell).map((variant) => ({ cell, variant, comparisons: count })),
   );
   const joint = `${ALPHA}/${comparisons.length}`;
   return {
-    estimates: [
-      `# estimates over ${repset}: ratio over the paired rounds, interval at joint level 1 − ${joint}`,
+    estimates: () => [
+      `# estimates over ${REPSET}: ratio over the paired rounds, interval at joint level 1 − ${joint}`,
       ...aligned(
         ["body", "runtime", "variant", "ratio", "low", "high"],
         comparisons.map(estimateRow),
       ),
     ],
-    slowCounts: [
-      `# slow counts against ${repset}: Fisher's p, power at ${joint}, rounds for 80 % power`,
+    "slow-counts": () => [
+      `# slow counts against ${REPSET}: Fisher's p, power at ${joint}, rounds for 80 % power`,
       ...aligned(
         ["body", "runtime", "variant", "slow", "repset", "p", "power", "rounds"],
         comparisons.map(slowCountRow),
@@ -374,32 +368,27 @@ function comparisonTables(
   };
 }
 
-/** The analysis of a measure's readings, one table's lines per field. */
-interface AnalysisTables {
-  readonly processes: string[];
-  readonly estimates: string[];
-  readonly slowCounts: string[];
-  /** No line when the processes keep no body run. */
-  readonly discards: string[];
-}
+/**
+ * The analysis of a measure's readings: what returns each table's lines. `discards` returns none when
+ * the processes keep no body run.
+ */
+type AnalysisTables = Record<
+  "processes" | "estimates" | "slow-counts" | "discards",
+  () => string[]
+>;
 
 /**
  * Lays out the analysis of a measure's readings: the processes table, then the estimates and the
  * slow counts of every other variant against repset's own, and the discards table.
  *
  * @param readings - Every process's reading, failed ones included.
- * @param repset - The variant that is repset's own loop, which every other variant is compared
- *   with.
- * @returns The lines of each table.
+ * @returns What returns each table's lines, by the table's name.
  */
-export function analysisTables(
-  readings: readonly VariantReading[],
-  repset: string,
-): AnalysisTables {
+export function analysisTables(readings: readonly VariantReading[]): AnalysisTables {
   const cells = cellsOf(readings);
   return {
-    processes: processesTable(cells),
-    ...comparisonTables(cells, repset),
-    discards: discardsTable(cells),
+    processes: () => processesTable(cells),
+    ...comparisonTables(cells),
+    discards: () => discardsTable(cells),
   };
 }

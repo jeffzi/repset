@@ -85,7 +85,7 @@ import { type LoadInput, runUnderLoad, startWorkers } from "./busy-workers.js";
 import { checkQuietOptions, CONSOLE_OUTPUT, countOption } from "./command.js";
 
 /** What the arguments ask for, as far as the arguments say it. */
-interface SeriesArgs extends Omit<SeriesPlan, "layout"> {
+interface Series extends SeriesPlan {
   readonly name: string;
   /** How many busy workers run beside the series, which each header names. */
   readonly load: number;
@@ -185,7 +185,7 @@ function repsetPrefix(series: Series): string[] {
  *   `.bench.ts`, a count is not a whole number in range, repset's own output option is given, or
  *   `--wait-quiet` comes with a `--load` above 0.
  */
-function parseSeries(args: readonly string[]): SeriesArgs {
+function parseSeries(args: readonly string[]): Series {
   const [bench, ...rest] = args;
   if (bench === undefined || bench.startsWith("-")) throw new Error("no bench file given");
   if (!bench.endsWith(BENCH_SUFFIX)) {
@@ -194,13 +194,15 @@ function parseSeries(args: readonly string[]): SeriesArgs {
   const { values, flags, repsetArgs } = splitOptions(rest);
   const out = values.get("--out");
   if (out === undefined) throw new Error("no --out directory given");
+  const name = basename(bench, BENCH_SUFFIX);
   const waitQuiet = flags.has("--wait-quiet");
   const load = countOf("--load", values, 0, 0);
   checkQuietOptions(waitQuiet, load);
   return {
     bench,
-    name: basename(bench, BENCH_SUFFIX),
+    name,
     out,
+    layout: runLayout(name, out),
     runs: countOf("--runs", values, 1, 1),
     load,
     waitQuiet,
@@ -230,9 +232,6 @@ interface SeriesInput extends LoadInput {
   /** The repository whose commit, working tree and build each header names; `.` by default. */
   readonly root?: string;
 }
-
-/** What the arguments ask for, with where its runs keep their files. */
-interface Series extends SeriesArgs, SeriesPlan {}
 
 /** Room for a long series' progress lines; a run that prints more is stopped. */
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -475,8 +474,7 @@ function startedSeries(
 ): { series: Series; start: SeriesStart } | undefined {
   let series: Series;
   try {
-    const parsed = parseSeries(args);
-    series = { ...parsed, layout: runLayout(parsed.name, parsed.out) };
+    series = parseSeries(args);
   } catch (error) {
     input.printError(`${PROGRAM}: ${thrownMessage(error)}\n${USAGE}`);
     return undefined;

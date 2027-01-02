@@ -19,7 +19,7 @@ import type {
   MeasuredRetained,
   MeasureRequest,
 } from "../child-protocol.js";
-import { valueAt } from "../utils.js";
+import { finishSteps, valueAt } from "../utils.js";
 import {
   type Case,
   collectGarbage,
@@ -29,11 +29,12 @@ import {
   keep,
   MeasureError,
   type Phase,
+  inChild,
   requireSynchronous,
-  statisticsOfSorted,
+  runCaseOnce,
   tearDownCatching,
-  withCaseState,
 } from "./measure.js";
+import { statisticsOfSorted } from "./statistics.js";
 
 /** The calls per sample the pass starts at, before any halving. */
 export const PASS_CALLS = 64;
@@ -106,15 +107,15 @@ export type HeapBlocks = Pick<Measured, "memory" | "retained">;
  */
 interface TakenBlock<Block extends MeasuredBytes> {
   readonly block: Omit<Block, "rawSamples">;
-  /** The readings behind the block's statistics, in the order taken, or `null` when not asked. */
-  readonly readings: Float64Array | null;
+  /** The readings behind the block's statistics, in the order taken. */
+  readonly readings: Float64Array;
 }
 
 /**
  * Runs the heap pass on a case: checks that its callbacks are synchronous, takes the doubling
  * samples, then the blocks asked, and tears down every state it built.
  *
- * It keeps the rules of `withCaseState`, which cannot hold a state alive across a host's awaits. A
+ * It keeps the rules of `withCaseState`, whose steps yield collections, not samples. A
  * shared-state case's one state lives through every sample; a per-call case's states are built and
  * torn down around each.
  *
@@ -141,10 +142,10 @@ export function* heapPass<State, Sampler>(
   const run: PassRun<State> = { slots: [], phase: "setup" };
   try {
     if (benchmark.kind === "perCall") {
-      withCaseState(benchmark, keep);
-      return yield* passSteps(samplersOn(run), limits, asked);
+      runCaseOnce(benchmark);
+    } else {
+      buildSharedState(benchmark, run);
     }
-    buildSharedState(benchmark, run);
     const result = yield* passSteps(samplersOn(run), limits, asked);
     tearDownStates(teardown, run);
     return result;
@@ -190,18 +191,18 @@ function* passSteps<Sampler>(
 ): SampleSteps<Sampler, HeapBlocks> {
   const listed = asked.rawSamples ?? false;
   const pairCalls = yield* doubledCalls(allocated, limits);
-  const pairs = asked.memory ? yield* takePairs(allocated, pairCalls, listed) : null;
-  const kept =
-    retained === null ? null : yield* takeRetained(retained, halvedCalls(pairCalls), listed);
+  const pairs = asked.memory ? yield* takePairs(allocated, pairCalls) : null;
+  const kept = retained === null ? null : yield* takeRetained(retained, halvedCalls(pairCalls));
   return {
-    memory: pairs === null ? null : { ...pairs.block, rawSamples: listOf(pairs.readings) },
-    retained: kept === null ? null : { ...kept.block, rawSamples: listOf(kept.readings) },
+    memory:
+      pairs === null
+        ? null
+        : { ...pairs.block, rawSamples: listed ? Array.from(pairs.readings) : null },
+    retained:
+      kept === null
+        ? null
+        : { ...kept.block, rawSamples: listed ? Array.from(kept.readings) : null },
   };
-}
-
-/** The readings as the report lists them, `null` when not asked. */
-function listOf(readings: Float64Array | null): number[] | null {
-  return readings === null ? null : Array.from(readings);
 }
 
 /**
@@ -247,15 +248,13 @@ function halvedCalls(calls: number): number {
  *
  * @param sampler - Takes the case's samples with the retained reading.
  * @param calls - The calls per sample of the smaller count: a whole number of 1 or more.
- * @param listed - Whether to keep the readings beside the block.
  * @yields Each retained sample's request.
- * @returns The `retained` block of the readings, in bytes per call, and the readings when `listed`.
+ * @returns The `retained` block of the readings, in bytes per call, and the readings.
  * @throws What a sample throws.
  */
 function* takeRetained<Sampler>(
   sampler: Sampler,
   calls: number,
-  listed: boolean,
 ): SampleSteps<Sampler, TakenBlock<MeasuredRetained>> {
   const readings = new Float64Array(PASS_PAIRS);
   for (let index = 0; index < PASS_PAIRS; index++) {
@@ -268,7 +267,7 @@ function* takeRetained<Sampler>(
       stats: statisticsOfSorted(readings.toSorted()),
       sampling: { callsPerSample: calls },
     },
-    readings: listed ? readings : null,
+    readings,
   };
 }
 
@@ -297,16 +296,13 @@ function* pairedDifference<Sampler>(
  *
  * @param sampler - Takes the case's samples.
  * @param startCalls - The calls per sample the first pair takes.
- * @param listed - Whether to keep the pairs' readings beside the block.
  * @yields Each pair's body sample request, then its empty sample request.
- * @returns The `memory` block of the pairs kept at the final calls per sample, and their readings
- *   when `listed`.
+ * @returns The `memory` block of the pairs kept at the final calls per sample, and their readings.
  * @throws What a sample throws.
  */
 function* takePairs<Sampler>(
   sampler: Sampler,
   startCalls: number,
-  listed: boolean,
 ): SampleSteps<Sampler, TakenBlock<MeasuredBytes>> {
   const differences = new Float64Array(PASS_PAIRS);
   let calls = startCalls;
@@ -332,7 +328,7 @@ function* takePairs<Sampler>(
       stats: kept === 0 ? null : statisticsOfSorted(readings.toSorted()),
       sampling: { callsPerSample: calls },
     },
-    readings: listed ? readings : null,
+    readings,
   };
 }
 
@@ -665,19 +661,10 @@ export async function readHeapAcross<State>(
     { startCalls: PASS_CALLS, budget: SAMPLE_BYTES },
     asked,
   );
-  let step = steps.next();
-  while (step.done !== true) {
-    const { sampler, sample, calls } = step.value;
-    let bytes: number;
-    try {
-      bytes = await sampler[sample](calls);
-    } catch (error) {
-      step = steps.throw(error);
-      continue;
-    }
-    step = steps.next({ bytes, flagged: false });
-  }
-  return step.value;
+  return finishSteps(steps, async ({ sampler, sample, calls }) => ({
+    bytes: await sampler[sample](calls),
+    flagged: false,
+  }));
 }
 
 /**
@@ -738,19 +725,4 @@ async function sampledAcross(
   await inChild(async () => window.profiler.start(window.retained));
   const last = repsetSampleLoop(call, calls);
   return [await inChild(window.profiler.stop), last];
-}
-
-/**
- * Runs one profiler step, reporting its failure as the child's own.
- *
- * @param step - The profiler call to await.
- * @returns What `step` resolves to.
- * @throws MeasureError in phase `child` when `step` rejects or throws, with its value as cause.
- */
-async function inChild<T>(step: () => Promise<T>): Promise<T> {
-  try {
-    return await step();
-  } catch (error) {
-    throw new MeasureError("child", error);
-  }
 }

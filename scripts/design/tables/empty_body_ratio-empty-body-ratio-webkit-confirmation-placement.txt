@@ -1,0 +1,33 @@
+Placement per kind: the pure body's cells, N and L per statistic, the outcome, each body at it
+shared-state webkit  pure body  m2-light  webkit  removed
+shared-state webkit  pure body  m2-load16  webkit  removed
+shared-state webkit  pure body  runner  webkit  removed
+shared-state webkit  ratio  N  2.451
+shared-state webkit  ratio  L  object-2  17.510  qualifies
+shared-state webkit  difference  N  42.583
+shared-state webkit  difference  L  object-2  2.946  does not qualify
+shared-state webkit  outcome  threshold 6.55
+shared-state webkit  m2-light  webkit  counter  fails
+shared-state webkit  m2-light  webkit  object-1  passes
+shared-state webkit  m2-light  webkit  object-4  passes
+shared-state webkit  m2-light  webkit  object-8  passes
+shared-state webkit  m2-light  webkit  roots-1  passes
+shared-state webkit  m2-light  webkit  roots-2  passes
+shared-state webkit  m2-light  webkit  roots-4  passes
+shared-state webkit  m2-load16  webkit  counter  fails
+shared-state webkit  m2-load16  webkit  object-1  passes
+shared-state webkit  m2-load16  webkit  object-4  passes
+shared-state webkit  m2-load16  webkit  object-8  passes
+shared-state webkit  m2-load16  webkit  roots-1  passes
+shared-state webkit  m2-load16  webkit  roots-2  passes
+shared-state webkit  m2-load16  webkit  roots-4  passes
+shared-state webkit  runner  webkit  counter  fails
+shared-state webkit  runner  webkit  object-1  passes
+shared-state webkit  runner  webkit  object-4  passes
+shared-state webkit  runner  webkit  object-8  passes
+shared-state webkit  runner  webkit  roots-1  passes
+shared-state webkit  runner  webkit  roots-2  passes
+shared-state webkit  runner  webkit  roots-4  passes
+per-call  ratio  N  1.161
+per-call  ratio  L  per-call-sort  27.259  qualifies
+per-call  outcome  keeps 1.42

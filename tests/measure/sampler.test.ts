@@ -2,23 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   CalibrationError,
-  type InFlight,
-  samplePerCall,
   sampleSharedState,
   type SamplerResult,
 } from "../../src/measure/sampler.js";
 import { errorOf } from "../error-of.js";
 import {
-  type RecordedLifecycle,
-  type RecordedWorld,
-  recordedLifecycle,
-} from "./recorded-lifecycle.js";
-
-/** A timer resolution fine enough that 100 ms samples span far more than 200 times the resolution. */
-const FINE_RESOLUTION = 2 ** -10;
-
-/** A timer resolution coarse enough that short samples span few multiples of the resolution or none. */
-const COARSE_RESOLUTION = 2 ** -4;
+  COARSE_RESOLUTION,
+  FINE_RESOLUTION,
+  finished,
+  type RunOptions,
+  samplingOptions,
+} from "./sampler-run.js";
 
 interface World {
   readonly name: string;
@@ -76,27 +70,8 @@ function harness(costMs: CostMs): Harness {
   };
 }
 
-interface RunOptions {
-  readonly callsPerSample?: number;
-  readonly minTime?: number;
-  readonly minSamples?: number;
-}
-
 interface SharedStateRunOptions extends RunOptions {
   readonly loopWarmupMs?: number;
-}
-
-/** A run's sampler minimums, 1000 ms and 64 samples unless given, and its fixed count when given. */
-function samplingOptions(options: RunOptions): {
-  readonly minTime: number;
-  readonly minSamples: number;
-  readonly callsPerSample?: number;
-} {
-  return {
-    minTime: options.minTime ?? 1000,
-    minSamples: options.minSamples ?? 64,
-    ...(options.callsPerSample === undefined ? {} : { callsPerSample: options.callsPerSample }),
-  };
 }
 
 /** Runs the sampler on a harness with a fresh state, for 1000 ms and 64 samples and with no loop warmup unless given. */
@@ -106,15 +81,17 @@ function run(
   options: SharedStateRunOptions = {},
 ): SamplerResult {
   const state: World = { name: "world" };
-  return sampleSharedState({
-    now: fake.now,
-    resolutionMs,
-    fn: fake.fn,
-    state,
-    collect: fake.collect,
-    ...samplingOptions(options),
-    loopWarmupMs: options.loopWarmupMs,
-  });
+  return finished(
+    sampleSharedState({
+      now: fake.now,
+      resolutionMs,
+      fn: fake.fn,
+      state,
+      collect: fake.collect,
+      ...samplingOptions(options),
+      loopWarmupMs: options.loopWarmupMs,
+    }),
+  );
 }
 
 /** Milliseconds spanning `count` multiples of the coarse resolution. */
@@ -133,7 +110,7 @@ function slowerAfterFirstRun(firstRun: (sample: number) => number): CostMs {
   return (sample, _timed, timingRun) => (timingRun === 1 ? firstRun(sample) : coarse(40));
 }
 
-/** A timer resolution whose cap, `ceil(200 × resolution / 0.1 ns)`, is 30518 calls. */
+/** A timer resolution whose cap, `ceil(200 × resolution / 0.01 ns)`, is 305176 calls. */
 const CAPPED_STEP = 2 ** -16;
 
 /**
@@ -217,14 +194,6 @@ describe("sampleSharedState", () => {
 
         expect(fake.collectsAt).toStrictEqual([16]);
       });
-
-      it("runs 64 timed samples", () => {
-        const fake = harness(() => 100);
-
-        const result = run(fake, FINE_RESOLUTION);
-
-        expect(result.spans).toHaveLength(64);
-      });
     });
 
     describe("when samples are short", () => {
@@ -247,23 +216,12 @@ describe("sampleSharedState", () => {
   });
 
   describe("when choosing the calls per sample", () => {
-    it.each([
-      {
-        rule: "a sample under 200 times the resolution scales the count by 200 / multiples, rounded up",
-        costMs: () => 3 * COARSE_RESOLUTION,
-        expected: [1, 67, 67],
-      },
-      {
-        rule: "a sample spanning no clock change multiplies the count by 100",
-        costMs: (sample: number) => (sample === 0 ? 0 : COARSE_RESOLUTION / 2),
-        expected: [1, 100, 400, 400],
-      },
-    ])("$rule", ({ costMs, expected }) => {
-      const fake = harness(costMs);
+    it("scales the count by 200 / multiples, rounded up, after a sample under 200 times the resolution", () => {
+      const fake = harness(() => 3 * COARSE_RESOLUTION);
 
       run(fake, COARSE_RESOLUTION);
 
-      expect(fake.sampleCalls.slice(0, expected.length)).toStrictEqual(expected);
+      expect(fake.sampleCalls.slice(0, 3)).toStrictEqual([1, 67, 67]);
     });
 
     it("runs every timed sample at the count warmup ended on", () => {
@@ -278,18 +236,18 @@ describe("sampleSharedState", () => {
     });
 
     it("runs a count warmup asks for that equals the cap", () => {
-      // The cap at 2^-22 ms is ceil(200 × 2^-22 / 1e-7) = 477 calls. One call spans no clock change,
-      // so warmup asks for 100; 100 calls span 42 resolutions, so it asks for ceil(20000 / 42) = 477.
-      const resolution = 2 ** -22;
+      // The cap at 2^-26 ms is ceil(200 × 2^-26 / 1e-8) = 299 calls. One call spans no clock change,
+      // so warmup asks for 100; 100 calls span 67 resolutions, so it asks for ceil(20000 / 67) = 299.
+      const resolution = 2 ** -26;
       const fake = harness((sample) => {
         if (sample === 0) return 0;
-        if (sample === 1) return (42 * resolution) / 100;
+        if (sample === 1) return (67 * resolution) / 100;
         return 0.01;
       });
 
       const result = run(fake, resolution, { minTime: 1 });
 
-      expect(result.callsPerSample).toBe(477);
+      expect(result.callsPerSample).toBe(299);
     });
 
     describe("when warmup's count would pass the cap", () => {
@@ -299,7 +257,7 @@ describe("sampleSharedState", () => {
         const error = errorOf(() => run(fake, CAPPED_STEP));
 
         expect(error.message).toMatch(/\b1000000\b/);
-        expect(error.message).toMatch(/\b30518\b/);
+        expect(error.message).toMatch(/\b305176\b/);
       });
 
       it("fails before any sample runs that count", () => {
@@ -473,14 +431,14 @@ describe("sampleSharedState", () => {
           shortRuns([
             { calls: 200, shortSteps: 40 },
             { calls: 1000, shortSteps: 40 },
-            { calls: 5000, shortSteps: 20 },
+            { calls: 5000, shortSteps: 2 },
           ]),
         );
 
         const error = errorOf(() => run(fake, CAPPED_STEP));
 
-        expect(error.message).toMatch(/\b50000\b/);
-        expect(error.message).toMatch(/\b30518\b/);
+        expect(error.message).toMatch(/\b500000\b/);
+        expect(error.message).toMatch(/\b305176\b/);
       });
     });
 
@@ -601,248 +559,5 @@ describe("sampleSharedState", () => {
 
       expect(result.warmupSampleCount).toBe(fake.collectsAt[0]);
     });
-  });
-});
-
-interface PerCallCosts {
-  readonly bodyMs: (sample: number, timed: boolean) => number;
-  readonly buildMs?: number;
-  readonly teardownMs?: number;
-  readonly throwAt?: number;
-  readonly teardownThrowAt?: number;
-  readonly setupThrowAt?: number;
-}
-
-interface PerCallHarness extends RecordedLifecycle {
-  readonly now: () => number;
-  readonly collect: () => void;
-  readonly failure: Error;
-  readonly sampleCalls: number[];
-  readonly collectsAt: number[];
-}
-
-/**
- * Builds a virtual clock that only setup, fn and teardown advance, recording body calls between
- * clock reads taken with no state alive.
- *
- * @param costs - What each callback charges the clock and the calls at which each one throws.
- * @returns The clock, the lifecycle, and the logs the tests read.
- */
-function perCallHarness(costs: PerCallCosts): PerCallHarness {
-  let time = 1000;
-  let pending = 0;
-  const failure = new Error("banana");
-  const sampleCalls: number[] = [];
-  const collectsAt: number[] = [];
-  const lifecycle = recordedLifecycle({
-    failAt: { setup: costs.setupThrowAt, fn: costs.throwAt, teardown: costs.teardownThrowAt },
-    thrown: { setup: failure, fn: failure, teardown: failure },
-    afterSetup: () => {
-      time += costs.buildMs ?? 0;
-    },
-    afterFn: () => {
-      time += costs.bodyMs(sampleCalls.length, collectsAt.length > 0);
-      pending += 1;
-    },
-    afterTeardown: () => {
-      time += costs.teardownMs ?? 0;
-    },
-  });
-  return {
-    ...lifecycle,
-    now: () => {
-      if (lifecycle.live.size === 0 && pending > 0) {
-        sampleCalls.push(pending);
-        pending = 0;
-      }
-      return time;
-    },
-    collect: () => {
-      collectsAt.push(sampleCalls.length);
-      pending = 0;
-    },
-    failure,
-    sampleCalls,
-    collectsAt,
-  };
-}
-
-interface PerCallRunOptions extends RunOptions {
-  readonly resolutionMs: number;
-  readonly inFlight?: InFlight<RecordedWorld>;
-  readonly warmupFloorMs?: number;
-}
-
-/**
- * Runs the sampler on a harness.
- *
- * @param fake - The harness whose clock and lifecycle the sampler runs.
- * @param options - The timer resolution; `minTime` and `minSamples`, 1000 ms and 64 unless given;
- *   `callsPerSample`, forwarded only when set; `warmupFloorMs`, the sampler's default unless given;
- *   and `inFlight`, a fresh holder unless given.
- * @returns What the sampler returned.
- * @throws Whatever the sampler throws.
- */
-function runPerCall(fake: PerCallHarness, options: PerCallRunOptions): SamplerResult {
-  return samplePerCall({
-    now: fake.now,
-    resolutionMs: options.resolutionMs,
-    setup: fake.setup,
-    fn: fake.fn,
-    teardown: fake.teardown,
-    collect: fake.collect,
-    ...samplingOptions(options),
-    warmupFloorMs: options.warmupFloorMs,
-    inFlight: options.inFlight ?? { held: false, state: undefined },
-  });
-}
-
-describe("samplePerCall", () => {
-  describe("when timing each call", () => {
-    it("spans each sample as the sum of its body calls, excluding every setup and teardown", () => {
-      const fake = perCallHarness({ bodyMs: () => 100, buildMs: 50, teardownMs: 50 });
-
-      const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION, callsPerSample: 3 });
-
-      expect(Array.from(result.spans)).toStrictEqual(Array.from({ length: 64 }, () => 300));
-    });
-
-    it("runs each body call on a fresh state, built before it and torn down after it", () => {
-      const fake = perCallHarness({ bodyMs: () => 100, buildMs: 50, teardownMs: 50 });
-
-      runPerCall(fake, { resolutionMs: FINE_RESOLUTION, callsPerSample: 3 });
-
-      expect(fake.built.length).toBeGreaterThan(1);
-      expect(fake.log).toStrictEqual(
-        fake.built.flatMap(({ id }) => [`setup ${id}`, `fn ${id}`, `teardown ${id}`]),
-      );
-    });
-
-    it("reports the run's length, every setup and teardown in it included", () => {
-      const fake = perCallHarness({ bodyMs: () => 100, buildMs: 50, teardownMs: 50 });
-
-      const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION, callsPerSample: 3 });
-
-      expect(result.timingMs).toBe(38_400);
-    });
-  });
-
-  describe("when deciding when to stop sampling", () => {
-    describe("when samples are long", () => {
-      it("runs 16 warmup samples", () => {
-        const fake = perCallHarness({ bodyMs: () => 200 });
-
-        runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(fake.collectsAt).toStrictEqual([16]);
-      });
-
-      it("reports warmup's samples, leaving out the forced GC's call", () => {
-        const fake = perCallHarness({ bodyMs: () => 200 });
-
-        const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(result.warmupSampleCount).toBe(16);
-      });
-    });
-
-    describe("when setup and teardown time dominates each sample's wall time", () => {
-      it("runs warmup samples until 3000 ms of wall time have passed", () => {
-        const fake = perCallHarness({ bodyMs: () => 1, buildMs: 6, teardownMs: 4 });
-
-        runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(fake.collectsAt).toStrictEqual([273]);
-      });
-
-      it("runs timed samples until 1000 ms of wall time have passed", () => {
-        const fake = perCallHarness({ bodyMs: () => 1, buildMs: 6, teardownMs: 4 });
-
-        const result = runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(result.spans).toHaveLength(91);
-      });
-    });
-
-    describe("when samples are short", () => {
-      it("runs warmup samples past 1000 until 500 ms of wall time have passed", () => {
-        const fake = perCallHarness({ bodyMs: () => 0.25, buildMs: 0.0625, teardownMs: 0.0625 });
-
-        runPerCall(fake, { resolutionMs: FINE_RESOLUTION });
-
-        expect(fake.collectsAt).toStrictEqual([1334]);
-      });
-
-      it("stops warmup at 1000 samples before 500 ms when given a floor of 0", () => {
-        const fake = perCallHarness({ bodyMs: () => 0.25 });
-
-        runPerCall(fake, { resolutionMs: FINE_RESOLUTION, warmupFloorMs: 0 });
-
-        expect(fake.collectsAt).toStrictEqual([1000]);
-      });
-
-      it("stops timing a calibrated count at the store's size, `minTime` in samples of 200 times the resolution, rounded up, plus `minSamples`", () => {
-        const fake = perCallHarness({ bodyMs: (_sample, timed) => (timed ? 0.125 : 1) });
-
-        const result = runPerCall(fake, {
-          resolutionMs: FINE_RESOLUTION,
-          minTime: 100.1,
-          minSamples: 10,
-        });
-
-        expect(result.spans).toHaveLength(523);
-      });
-    });
-  });
-
-  describe("when choosing the calls per sample", () => {
-    it("runs every timed sample at the count warmup ended on", () => {
-      const fake = perCallHarness({
-        bodyMs: (_sample, timed) => (timed ? 0 : 3 * COARSE_RESOLUTION),
-        buildMs: 0.25,
-      });
-
-      const result = runPerCall(fake, { resolutionMs: COARSE_RESOLUTION });
-
-      const timedCalls = fake.sampleCalls.slice(fake.collectsAt[0]);
-      expect(timedCalls).toHaveLength(result.spans.length);
-      expect(new Set(timedCalls)).toStrictEqual(new Set([67]));
-      expect(result.callsPerSample).toBe(67);
-    });
-  });
-
-  describe("when a callback throws mid-run", () => {
-    it.each([
-      { when: "the body throws mid-sample", throwAt: 4, samplesBefore: 1, liveCount: 1 },
-      {
-        when: "the body throws during the forced GC's run",
-        throwAt: 48,
-        samplesBefore: 16,
-        liveCount: 1,
-      },
-      { when: "a teardown throws mid-sample", teardownThrowAt: 4, samplesBefore: 1, liveCount: 1 },
-      {
-        when: "the forced GC's teardown throws",
-        teardownThrowAt: 48,
-        samplesBefore: 16,
-        liveCount: 1,
-      },
-      { when: "a setup throws mid-sample", setupThrowAt: 4, samplesBefore: 1, liveCount: 0 },
-    ])(
-      "leaves the caller exactly the states built and not torn down when $when",
-      ({ samplesBefore, liveCount, ...throws }) => {
-        const fake = perCallHarness({ bodyMs: () => 200, ...throws });
-        const inFlight: InFlight<RecordedWorld> = { held: false, state: undefined };
-
-        const error = errorOf(() =>
-          runPerCall(fake, { resolutionMs: FINE_RESOLUTION, callsPerSample: 3, inFlight }),
-        );
-
-        expect(error).toBe(fake.failure);
-        expect(fake.sampleCalls).toHaveLength(samplesBefore);
-        expect(inFlight.held).toBe(liveCount === 1);
-        expect(fake.live).toStrictEqual(new Set(inFlight.held ? [inFlight.state] : []));
-      },
-    );
   });
 });

@@ -7,7 +7,7 @@
  * beside the types of `child-protocol`: under Bun, module code a child loads moves the timed calls,
  * in either direction, even when it never runs.
  */
-import { writeSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -19,7 +19,7 @@ import {
   type Collector,
   collectGarbage,
   exposedGc,
-  MeasureError,
+  inChild,
 } from "./measure/measure.js";
 import {
   type CollectionDetector,
@@ -240,12 +240,12 @@ export async function readHeap<State>(
   probe: MemoryProbe = {},
 ): Promise<HeapBlocks> {
   const gc = exposedGc();
-  const detector = await builtInChild(probe.detector ?? gcProfilerDetector);
-  const reading = await builtInChild(probe.reading ?? sampledHeapReading);
+  const detector = await inChild(probe.detector ?? gcProfilerDetector);
+  const reading = await inChild(probe.reading ?? sampledHeapReading);
   let retainedReading: SampleReading | null = null;
   try {
     if (asked.retained) {
-      retainedReading = await builtInChild(
+      retainedReading = await inChild(
         probe.retainedReading ?? (async () => sampledHeapReading(RETAINED_SAMPLING)),
       );
     }
@@ -308,21 +308,6 @@ function answered<T>(
     return steps.throw(error);
   }
   return steps.next({ bytes: valueAt(window.lastBytes, 0), flagged });
-}
-
-/**
- * Builds what the pass reads with.
- *
- * @param build - The builder.
- * @returns What it built.
- * @throws MeasureError in phase `child` when the builder throws or rejects.
- */
-async function builtInChild<T>(build: () => Promise<T>): Promise<T> {
-  try {
-    return await build();
-  } catch (error) {
-    throw new MeasureError("child", error);
-  }
 }
 
 /**
@@ -399,6 +384,10 @@ async function ended(stream: NodeJS.WriteStream, hasClosed: () => boolean): Prom
  * child during that wait does not lose the failure's own phase and message. Any other result is
  * written after the wait: a late error ends the child with no result, as it fails a case in a page.
  *
+ * The line goes out through `writeFileSync`, which writes until every byte is out. One `writeSync`
+ * can send part of it: on Bun, a signal the benchmark file handles cuts a write the pipe has no room
+ * for.
+ *
  * The explicit exit ends the child even when the file left a handle open; it waits for the output
  * streams first, since exiting loses what a piped stream still holds.
  *
@@ -412,9 +401,9 @@ async function main(): Promise<void> {
   const result = await answerRequest(parseRequest(process.argv[2] ?? ""), processHost());
   const line = `${JSON.stringify(result)}\n`;
   const hasFailed = result.status === "failed";
-  if (hasFailed) writeSync(RESULT_FD, line);
+  if (hasFailed) writeFileSync(RESULT_FD, line);
   await settleAfterAnswer();
-  if (!hasFailed) writeSync(RESULT_FD, line);
+  if (!hasFailed) writeFileSync(RESULT_FD, line);
   await ended(process.stdout, stdoutClosed);
   await ended(process.stderr, stderrClosed);
   process.exit(0);

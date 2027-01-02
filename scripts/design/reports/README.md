@@ -1,10 +1,10 @@
 # Design report sets
 
-Each directory here is one report set: the starts of one command line at one commit, with the files
-it kept. The design records under `docs/design/` read these sets through the tables
-`task design-tables` writes to `scripts/design/tables/`, as `<script>-<set>-<table>.txt`. Each
-script prints its other tables from a kept set on request. A table changes only through its script
-or its set.
+Each directory here is one report set: the starts of one command line at one commit, or, for a set
+split into cells, of one command line and one commit per cell, with the files it kept. The design
+records under `docs/design/` read these sets through the tables `task design-tables` writes to
+`scripts/design/tables/`, as `<script>-<set>-<table>.txt`. Each script prints its other tables from
+a kept set on request. A table changes only through its script or its set.
 
 Every set's header names its commit, with a clean tree and a current `dist/`, the machine, the
 arguments, and each run's or round's quiet wait and its start and end one-minute load. A set
@@ -24,8 +24,8 @@ commit.
 ## Machines and load
 
 - **The M2 Max:** Apple M2 Max, Darwin 25.6.0, Node v26.13.1 and Bun 1.4.4, or Node v26.15.0 and Bun
-  1.4.5 for the sets at `62f71c0`, `1b44363` and `1ef90dd`. Every set but the runner's was measured
-  there from a git checkout built at its commit.
+  1.4.5 for the sets at `62f71c0`, `1b44363`, `1ef90dd` and `5dc0d9d`. Every set but the runner's
+  was measured there from a git checkout built at its commit.
 - **The runner:** a GitHub Actions `ubuntu-latest` runner whose CPU read AMD EPYC 9V45 96-Core
   Processor, Linux 7.0.0-1020-azure, Node v26.13.1 and Bun 1.4.4. The evidence workflow
   (`.github/workflows/design-evidence.yml`) checks the CPU before it measures; a job that drew
@@ -33,6 +33,11 @@ commit.
 - **The Chromium sets:** `empty-body-ratio-chromium` and its confirmation ran Chromium
   143.0.7499.192 and 160.0.8195.19, driven from Node v26.15.0, on the same M2 Max and on runners
   whose CPU read the same EPYC 9V45, under Linux 7.0.0-1024-azure.
+- **The WebKit sets:** `empty-body-ratio-webkit` and its confirmation ran WebKit 27.2, driven from
+  Node v26.15.0, on the same M2 Max and on runners whose CPU read the same EPYC 9V45, under Linux
+  7.0.0-1024-azure.
+- **The fixed-count set:** `empty-body-ratio-fixed-count` ran Node v26.15.0 and Bun 1.4.5 on the
+  same M2 Max and on a runner whose CPU read the same EPYC 9V45, under Linux 7.0.0-1024-azure.
 - **Lightly loaded** (`--wait-quiet`): before each run or round the series waits for a one-minute
   load under 2.00, and rejects a run or round that ends at 3.00 or above, the quiet load plus the
   measuring process's own busy thread. A rejected run or round is measured again; a start allows
@@ -56,7 +61,8 @@ under 3.0.
 
 ## The sets
 
-Each set was measured at one commit, on the branch of one pull request:
+Each set was measured on the branch of one pull request, at one commit, except the two WebKit sets,
+whose runner cell ran at a different commit from their M2 Max cells:
 
 | Commit    | Pull request | Sets                                                                                                                                                                                                                 |
 | --------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -67,40 +73,47 @@ Each set was measured at one commit, on the branch of one pull request:
 | `62f71c0` | #59          | `timing-loop-variants-collection`, `timing-loop-variants-order`, `timing-loop-variants-empty`, `timing-loop-variants-loop-warmup`, `timing-loop-variants-per-call-warmup` and `empty-body-ratio-warmup-confirmation` |
 | `1b44363` | #62          | `memory-pass-variants-collection` and `memory-pass-variants-start`                                                                                                                                                   |
 | `1ef90dd` | #63          | `memory-spread-time-and-memory` and `memory-spread-memory-only`                                                                                                                                                      |
+| `a1127ac` | #66          | the two M2 Max cells of `empty-body-ratio-webkit`                                                                                                                                                                    |
+| `3da4fd6` | #66          | the runner's cells of `empty-body-ratio-webkit` and `empty-body-ratio-webkit-confirmation`                                                                                                                           |
+| `f21cda4` | #66          | the two M2 Max cells of `empty-body-ratio-webkit-confirmation`                                                                                                                                                       |
+| `5dc0d9d` | #66          | `empty-body-ratio-fixed-count`                                                                                                                                                                                       |
 
 "Records" names the records of `docs/design/` that read each set.
 
-| Set                                      | Script and bench file                                                                                               | Arguments                                                                          | Measured            | Machine and load        | Records                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------- | ----------------------- | -------------------------------------------- |
-| `aa-m2-light-1`                          | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--wait-quiet --runtime node,bun --contest-repetition-count 100`                   | 1 run               | M2 Max, lightly loaded  | Contests 1, 2, 4, 5, 6, 7, 8, 9; Timing 4, 6 |
-| `aa-m2-light-2`                          | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--wait-quiet --runtime node,bun --contest-repetition-count 100`                   | 1 run               | M2 Max, lightly loaded  | Contests 1, 2, 4, 6, 8                       |
-| `aa-m2-load8`                            | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--load 8 --runtime node,bun --contest-repetition-count 100`                       | 1 run               | M2 Max, 8 busy workers  | Contests 1, 2, 4, 6, 8                       |
-| `aa-m2-load16`                           | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--load 16 --runtime node,bun --contest-repetition-count 100`                      | 1 run               | M2 Max, 16 busy workers | Contests 1, 2, 4, 6, 8                       |
-| `aa-runner`                              | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--runtime node,bun --contest-repetition-count 100`                                | 1 run               | runner                  | Contests 1, 2, 4, 5, 6, 8; Timing 4, 6       |
-| `gaps-m2`                                | `contests/run.ts` on `contests/gaps.bench.ts`                                                                       | `--runs 20 --wait-quiet`                                                           | 20 runs             | M2 Max, lightly loaded  | Contests 8                                   |
-| `floor-m2`                               | `contests/run.ts` on `contests/floor.bench.ts`                                                                      | `--runs 5 --wait-quiet --contest-repetition-count 100`                             | 5 runs              | M2 Max, lightly loaded  | Contests 7                                   |
-| `count-pair-<runtime>-<case>`            | `contests/count.ts` on `contests/count.bench.ts`                                                                    | `--runtime <runtime> --case <case> --rounds 12 --wait-quiet`                       | 12 rounds each      | M2 Max, lightly loaded  | Contests 9                                   |
-| `count-sweep-<runtime>-<case>`           | `contests/count.ts` on `contests/count.bench.ts`                                                                    | `--runtime <runtime> --case <case> --counts <six counts> --rounds 12 --wait-quiet` | 12 rounds each      | M2 Max, lightly loaded  | Contests 9; Timing 4                         |
-| `judge-cost-m2`                          | `contests/judge-cost.ts`                                                                                            | `--wait-quiet`                                                                     | 5 rounds            | M2 Max, lightly loaded  | Contests 4                                   |
-| `empty-body-ratio-decision`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [its README](empty-body-ratio-decision/README.md)                    | 310 rounds per cell | three cells             | Timing 11                                    |
-| `empty-body-ratio-confirmation`          | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`; `runner`: none               | 310 rounds per cell | three cells             | Timing 11                                    |
-| `empty-body-ratio-warmup-confirmation`   | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`                               | 310 rounds per cell | two M2 Max cells        | Timing 11                                    |
-| `empty-body-ratio-chromium`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [its README](empty-body-ratio-chromium/README.md)                    | 310 rounds per cell | six cells               | Timing 11                                    |
-| `empty-body-ratio-chromium-confirmation` | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-chromium`                                                     | 310 rounds per cell | six cells               | Timing 11                                    |
-| `empty-body-ratio-bench-m2`              | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --wait-quiet --runtime node,bun`                           | 59 runs             | M2 Max, lightly loaded  | Timing 11                                    |
-| `empty-body-ratio-bench-runner`          | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --runtime node,bun`                                        | 59 runs             | runner                  | Timing 11                                    |
-| `timing-loop-variants-collection`        | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure collection --rounds 100 --wait-quiet`                                   | 100 rounds          | M2 Max, lightly loaded  | Timing 10                                    |
-| `timing-loop-variants-order`             | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure order --rounds 100 --wait-quiet`                                        | 100 rounds          | M2 Max, lightly loaded  | Timing 12                                    |
-| `timing-loop-variants-empty`             | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure empty --rounds 12 --wait-quiet`                                         | 12 rounds           | M2 Max, lightly loaded  | Timing 12                                    |
-| `timing-loop-variants-growth`            | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure growth --rounds 12 --wait-quiet`                                        | 12 rounds           | M2 Max, lightly loaded  | Timing 4                                     |
-| `timing-loop-variants-loop-warmup`       | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure loop-warmup --rounds 100 --wait-quiet`                                  | 100 rounds          | M2 Max, lightly loaded  | Timing 5, 6, 9                               |
-| `timing-loop-variants-per-call-warmup`   | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure per-call-warmup --rounds 100 --wait-quiet`                              | 100 rounds          | M2 Max, lightly loaded  | Timing 14                                    |
-| `top-level-await`                        | `timing/top-level-await.ts` on `timing/with-top-level-await.bench.ts` and `timing/without-top-level-await.bench.ts` | `--rounds 100 --wait-quiet`                                                        | 100 rounds          | M2 Max, lightly loaded  | Timing 22                                    |
-| `memory-pass-variants-collection`        | `memory/memory-pass-variants.ts`                                                                                    | `--measure collection --rounds 59 --wait-quiet`                                    | 59 rounds           | M2 Max, lightly loaded  | Memory 4                                     |
-| `memory-pass-variants-start`             | `memory/memory-pass-variants.ts`                                                                                    | `--measure start --rounds 59 --wait-quiet`                                         | 59 rounds           | M2 Max, lightly loaded  | Memory 5                                     |
-| `memory-spread-time-and-memory`          | `contests/run.ts` on `memory/memory-spread.bench.ts`                                                                | `--runs 20 --runtime node --contest-repetition-count 1 --measure time,memory`      | 20 runs             | M2 Max, no quiet wait   | Memory 14, 16                                |
-| `memory-spread-memory-only`              | `contests/run.ts` on `memory/memory-spread.bench.ts`                                                                | `--runs 20 --runtime node --contest-repetition-count 1 --measure memory`           | 20 runs             | M2 Max, no quiet wait   | Memory 14, 16                                |
-| `pilot-<set>`                            | as `<set>`                                                                                                          | as `<set>`, at `--rounds 12`                                                       | 12 rounds each      | M2 Max, lightly loaded  | none                                         |
+| Set                                      | Script and bench file                                                                                               | Arguments                                                                                                            | Measured            | Machine and load        | Records                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------- | -------------------------------------------- |
+| `aa-m2-light-1`                          | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--wait-quiet --runtime node,bun --contest-repetition-count 100`                                                     | 1 run               | M2 Max, lightly loaded  | Contests 1, 2, 4, 5, 6, 7, 8, 9; Timing 4, 6 |
+| `aa-m2-light-2`                          | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--wait-quiet --runtime node,bun --contest-repetition-count 100`                                                     | 1 run               | M2 Max, lightly loaded  | Contests 1, 2, 4, 6, 8                       |
+| `aa-m2-load8`                            | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--load 8 --runtime node,bun --contest-repetition-count 100`                                                         | 1 run               | M2 Max, 8 busy workers  | Contests 1, 2, 4, 6, 8                       |
+| `aa-m2-load16`                           | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--load 16 --runtime node,bun --contest-repetition-count 100`                                                        | 1 run               | M2 Max, 16 busy workers | Contests 1, 2, 4, 6, 8                       |
+| `aa-runner`                              | `contests/run.ts` on `contests/aa.bench.ts`                                                                         | `--runtime node,bun --contest-repetition-count 100`                                                                  | 1 run               | runner                  | Contests 1, 2, 4, 5, 6, 8; Timing 4, 6       |
+| `gaps-m2`                                | `contests/run.ts` on `contests/gaps.bench.ts`                                                                       | `--runs 20 --wait-quiet`                                                                                             | 20 runs             | M2 Max, lightly loaded  | Contests 8                                   |
+| `floor-m2`                               | `contests/run.ts` on `contests/floor.bench.ts`                                                                      | `--runs 5 --wait-quiet --contest-repetition-count 100`                                                               | 5 runs              | M2 Max, lightly loaded  | Contests 7                                   |
+| `count-pair-<runtime>-<case>`            | `contests/count.ts` on `contests/count.bench.ts`                                                                    | `--runtime <runtime> --case <case> --rounds 12 --wait-quiet`                                                         | 12 rounds each      | M2 Max, lightly loaded  | Contests 9                                   |
+| `count-sweep-<runtime>-<case>`           | `contests/count.ts` on `contests/count.bench.ts`                                                                    | `--runtime <runtime> --case <case> --counts <six counts> --rounds 12 --wait-quiet`                                   | 12 rounds each      | M2 Max, lightly loaded  | Contests 9; Timing 4                         |
+| `judge-cost-m2`                          | `contests/judge-cost.ts`                                                                                            | `--wait-quiet`                                                                                                       | 5 rounds            | M2 Max, lightly loaded  | Contests 4                                   |
+| `empty-body-ratio-decision`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [the decision set's README](empty-body-ratio-decision/README.md)                                       | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-confirmation`          | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`; `runner`: none                                                 | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-warmup-confirmation`   | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | `m2-light`: `--wait-quiet`; `m2-load16`: `--load 16`                                                                 | 310 rounds per cell | two M2 Max cells        | Timing 11                                    |
+| `empty-body-ratio-chromium`              | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [the Chromium set's README](empty-body-ratio-chromium/README.md)                                       | 310 rounds per cell | six cells               | Timing 11                                    |
+| `empty-body-ratio-chromium-confirmation` | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-chromium`                                                                                       | 310 rounds per cell | six cells               | Timing 11                                    |
+| `empty-body-ratio-webkit`                | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [the WebKit set's README](empty-body-ratio-webkit/README.md)                                           | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-webkit-confirmation`   | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | as `empty-body-ratio-webkit`; see [the WebKit confirmation's README](empty-body-ratio-webkit-confirmation/README.md) | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-fixed-count`           | `timing/measure-empty-body-ratio.ts` on `timing/empty-body-ratio.bench.ts`                                          | per cell; see [the fixed-count set's README](empty-body-ratio-fixed-count/README.md)                                 | 310 rounds per cell | three cells             | Timing 11                                    |
+| `empty-body-ratio-bench-m2`              | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --wait-quiet --runtime node,bun`                                                             | 59 runs             | M2 Max, lightly loaded  | Timing 11                                    |
+| `empty-body-ratio-bench-runner`          | `contests/run.ts` on `timing/empty-body-ratio.bench.ts`                                                             | `--runs 59 --keep-going --runtime node,bun`                                                                          | 59 runs             | runner                  | Timing 11                                    |
+| `timing-loop-variants-collection`        | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure collection --rounds 100 --wait-quiet`                                                                     | 100 rounds          | M2 Max, lightly loaded  | Timing 10                                    |
+| `timing-loop-variants-order`             | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure order --rounds 100 --wait-quiet`                                                                          | 100 rounds          | M2 Max, lightly loaded  | Timing 12                                    |
+| `timing-loop-variants-empty`             | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure empty --rounds 12 --wait-quiet`                                                                           | 12 rounds           | M2 Max, lightly loaded  | Timing 12                                    |
+| `timing-loop-variants-growth`            | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure growth --rounds 12 --wait-quiet`                                                                          | 12 rounds           | M2 Max, lightly loaded  | Timing 4                                     |
+| `timing-loop-variants-loop-warmup`       | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure loop-warmup --rounds 100 --wait-quiet`                                                                    | 100 rounds          | M2 Max, lightly loaded  | Timing 5, 6, 9                               |
+| `timing-loop-variants-per-call-warmup`   | `timing/timing-loop-variants.ts` on `timing/timing-loop-variants.bench.ts`                                          | `--measure per-call-warmup --rounds 100 --wait-quiet`                                                                | 100 rounds          | M2 Max, lightly loaded  | Timing 14                                    |
+| `top-level-await`                        | `timing/top-level-await.ts` on `timing/with-top-level-await.bench.ts` and `timing/without-top-level-await.bench.ts` | `--rounds 100 --wait-quiet`                                                                                          | 100 rounds          | M2 Max, lightly loaded  | Timing 22                                    |
+| `memory-pass-variants-collection`        | `memory/memory-pass-variants.ts`                                                                                    | `--measure collection --rounds 59 --wait-quiet`                                                                      | 59 rounds           | M2 Max, lightly loaded  | Memory 4                                     |
+| `memory-pass-variants-start`             | `memory/memory-pass-variants.ts`                                                                                    | `--measure start --rounds 59 --wait-quiet`                                                                           | 59 rounds           | M2 Max, lightly loaded  | Memory 5                                     |
+| `memory-spread-time-and-memory`          | `contests/run.ts` on `memory/memory-spread.bench.ts`                                                                | `--runs 20 --runtime node --contest-repetition-count 1 --measure time,memory`                                        | 20 runs             | M2 Max, no quiet wait   | Memory 14, 16                                |
+| `memory-spread-memory-only`              | `contests/run.ts` on `memory/memory-spread.bench.ts`                                                                | `--runs 20 --runtime node --contest-repetition-count 1 --measure memory`                                             | 20 runs             | M2 Max, no quiet wait   | Memory 14, 16                                |
+| `pilot-<set>`                            | as `<set>`                                                                                                          | as `<set>`, at `--rounds 12`                                                                                         | 12 rounds each      | M2 Max, lightly loaded  | none                                         |
 
 Script paths are under `scripts/design/`. The four count pairs cover `setup-per-call` and
 `shared-state-1us`, and the four count sweeps `shared-state-50ns` and `shared-state-1us`, each on
@@ -152,8 +165,10 @@ sampling heap profiler, and doubles up to its starting calls. `memory-pass-varia
 The A/A sets' discard and warmup counts, and `timing-loop-variants-growth`, describe the code before
 both warmups. Timing records 4 and 6 say so. The other empty-body sets, the runner's cells included,
 were not measured again: their ratios describe the code before both warmups. A page gets no loop
-warmup, so in the two Chromium sets only the per-call floor is missing. Every other remaining set
-that compares contenders or variants gave them all the same warmup.
+warmup, so in the two Chromium sets only the per-call floor is missing. The two WebKit sets were
+measured with it. The fixed-count set was measured with both in the code, but a shared-state case at
+a fixed count gets no loop warmup. Every other remaining set that compares contenders or variants
+gave them all the same warmup.
 
 ## Rejected and interrupted rounds
 
@@ -165,9 +180,18 @@ Their headers are kept under the set's `rejected/` directory.
 | `empty-body-ratio-bench-m2` | 34  | 1   | 1.58       | 3.55     |
 | `empty-body-ratio-bench-m2` | 57  | 1   | 1.96       | 7.26     |
 
-These rounds were rejected, each listed with its start and end one-minute load; each was accepted on
-its next try. The set's header lists each one. The sets at `62f71c0` and `3801c25` keep the readings
-under their `rejected/` directories; the others' are kept outside the repository.
+The rejected rounds of the decision set, of the two WebKit sets and of the fixed-count set are
+listed in their READMEs: [the decision set's](empty-body-ratio-decision/README.md),
+[the WebKit set's](empty-body-ratio-webkit/README.md),
+[its confirmation's](empty-body-ratio-webkit-confirmation/README.md) and
+[the fixed-count set's](empty-body-ratio-fixed-count/README.md). The two WebKit sets and the
+fixed-count set keep the readings under `m2-light/rejected/`; the decision set's are kept outside
+the repository.
+
+The table below lists the rejected rounds of every other set, each with its start and end one-minute
+load; each was accepted on its next try. The set's header lists each one. The sets at `62f71c0` and
+`3801c25` keep the readings under their `rejected/` directories; the others' are kept outside the
+repository.
 
 | Set                                                   | Round | Try | Start load | End load |
 | ----------------------------------------------------- | ----- | --- | ---------- | -------- |
@@ -191,9 +215,10 @@ under their `rejected/` directories; the others' are kept outside the repository
 | `timing-loop-variants-loop-warmup`                    | 99    | 1   | 1.82       | 3.87     |
 | `pilot-top-level-await`                               | 12    | 1   | 1.97       | 3.90     |
 
-The decision set's rejected rounds are listed in [its README](empty-body-ratio-decision/README.md).
-
-Two starts ended early without a rejection, and the series continued each with `--resume`:
+The decision set's `m2-light` cell holds ten starts, four of which measured no round; its
+`header.txt` lists each one. The READMEs of the two WebKit sets and of the fixed-count set describe
+their own starts. Outside those four sets, two starts ended early without a rejection, and the
+series continued each with `--resume`:
 
 - `timing-loop-variants-per-call-warmup`: round 19 did not start, because the one-minute load had
   not fallen under 2.00 when the quiet wait ran out. Nothing of that round was measured.

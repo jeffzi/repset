@@ -38,6 +38,7 @@
 import { writeFileSync } from "node:fs";
 
 import { registeredCases } from "../../../dist/bench.js";
+import { performanceNow, timerResolutionMs } from "../../../dist/measure/clock.js";
 import type { TimingWindow } from "../../../dist/measure/collections.js";
 import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
@@ -48,12 +49,10 @@ import {
   DEFAULT_MIN_TIME,
   failedIn,
   observedBodyRun,
-  performanceNow,
   readiedCollector,
-  summarize,
-  timerResolutionMs,
 } from "../../../dist/measure/measure.js";
-import type { SamplerResult } from "../../../dist/measure/sampler.js";
+import { finishSampling, type SamplerResult } from "../../../dist/measure/sampler.js";
+import { NS_PER_MS, summarize } from "../../../dist/measure/statistics.js";
 
 /**
  * The sampling every run of a process shares: the clock, its resolution and the timing minimums, then
@@ -115,10 +114,11 @@ type Written =
 /** The clock reads up to the end of the shared-state warmup's first sample (see {@link GrowthWarmup}). */
 const FIRST_SAMPLE_READS = 3;
 
-const NS_PER_MS = 1e6;
-
-/** Repset's own variant of every measure whose variants are not growth factors. */
-const REPSET = "repset";
+/**
+ * Repset's own variant of every measure whose variants are not growth factors, which every other
+ * variant is compared with.
+ */
+export const REPSET = "repset";
 
 /** The variants of `order`, each a body run after what its name says comes first. */
 const ORDERS: ReadonlySet<string> = new Set([REPSET, "empty-first", "collection-first"]);
@@ -197,7 +197,7 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
   const emptyCase: Case<unknown> = { kind: "sharedState", setup: () => undefined, fn: empty };
   const emptyRun =
     variant === REPSET
-      ? sampleEmpty({ kind: benchmark.kind, ...sampling, collect })
+      ? await finishSampling(sampleEmpty({ kind: benchmark.kind, ...sampling, collect }))
       : await bodyRun(emptyCase, sampling, collect);
   return { reading: medianOf(emptyRun) };
 }
@@ -214,7 +214,9 @@ export async function emptyReading(runs: Runs, variant: string): Promise<Written
  */
 export async function orderReading(runs: Runs, variant: string): Promise<Written> {
   const { benchmark, sampling, collect } = runs;
-  if (variant === "empty-first") sampleEmpty({ kind: benchmark.kind, ...sampling, collect });
+  if (variant === "empty-first") {
+    await finishSampling(sampleEmpty({ kind: benchmark.kind, ...sampling, collect }));
+  }
   if (variant === "collection-first") collect();
   return { reading: medianOf(await bodyRun(benchmark, sampling, collect)) };
 }

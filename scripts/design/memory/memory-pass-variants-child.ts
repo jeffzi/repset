@@ -59,14 +59,14 @@ import { BODIES, type PassBody, READING_BODIES } from "./memory-pass-bodies.js";
 import { SAMPLE_BUDGETS } from "./sample-budgets.js";
 
 /** What a process writes once its pass ran. */
-interface Written {
+export interface Written {
   readonly reading: number | null;
   readonly callsPerSample: number;
   readonly flaggedPairs: number;
 }
 
 /** What a `reading` process writes once its pass ran. */
-interface ReadingWritten extends Written {
+export interface ReadingWritten extends Written {
   readonly startCalls: number;
   readonly wallMs: number;
   readonly peakResidentBytes: number;

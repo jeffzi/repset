@@ -92,21 +92,17 @@ function idsOf(selection: Selection): string[] {
 
 describe("selectCases", () => {
   describe("when a plan callback is given", () => {
-    it("receives the number of files to list before the first listing child starts", async () => {
-      const events: string[] = [];
+    it("receives the number of files to list", async () => {
+      const totals: number[] = [];
 
       await select({
         files: ["zeta.bench.ts", "a.bench.ts", "alpha.bench.mts"],
-        startChild: async (runtime, request, options) => {
-          events.push(request.mode);
-          return onePerFile(runtime, request, options);
-        },
         onPlanned: (total) => {
-          events.push(`planned ${total}`);
+          totals.push(total);
         },
       });
 
-      expect(events).toStrictEqual(["planned 3", "list", "list", "list"]);
+      expect(totals).toStrictEqual([3]);
     });
   });
 

@@ -7,6 +7,42 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Run benchmarks in headless WebKit with `--runtime webkit`, which measures time but not `memory` or
+  `retained`.
+
+### Changed
+
+- **Breaking:** Compare medians instead of means on Node and Bun when `REPSET_CALLS_PER_SAMPLE` is
+  1, in the `optimized-away` check and `time.checks.ratioToEmptyBody`, and raise the check's limit
+  with `setupPerCall` there to 1.51, so that a few samples the system paused no longer fail a
+  benchmark that does real work. An empty function's median under the timer's resolution counts as
+  one resolution there.
+
+### Fixed
+
+- Write a `--raw-samples` report whole when its JSON is longer than one string can hold, instead of
+  ending the run with an error.
+- Load a dynamic import whose absolute path, `file:` URL, package name or `#` subpath a browser
+  benchmark computes when it runs, as on Node and Bun.
+- Name the file, its importer and the reason when a browser benchmark imports a missing absolute
+  path or `file:` URL, or when an import it computes fails, and give the written position of an
+  error in a module imported through a symbolic link.
+- Load a browser benchmark that quotes a dynamic import of a URL that is malformed or that no file
+  path can have, as on Node and Bun, and fail only that import when it runs.
+- Refuse every import of a file outside the directories a browser benchmark's page may read, where a
+  file created during the run could load.
+- Pass a browser benchmark whose handlers prevent the event of an uncaught error or rejection, as on
+  Node and Bun, instead of failing it.
+- Keep a result whole on Bun when a signal interrupts its write, instead of failing the case.
+- Give equal and opposite gaps the same rank when judging a contest, which moves some p values and
+  can leave a contest near the limit without a winner.
+- Keep measuring `memory` or `retained` from slowing a benchmark's timing in Chromium, as it did on
+  one Intel Xeon CPU.
+- Count the bytes allocated deep in a recursion in Chromium, where an allocation 128 or more calls
+  deep read 0 bytes.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added

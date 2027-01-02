@@ -82,17 +82,22 @@ repset reads memory on Node and in Chromium. In Chromium, the parent drives the 
 profiler from outside the page, over a DevTools session, with `HeapProfiler.startSampling` and
 `stopSampling` around each sample at a 1-byte interval. The page awaits each start and stop, so
 every call of a sample falls inside the profile. repset counts only the bytes allocated under the
-sample loop's function, so the awaits around a sample and the page's own messaging add nothing. A
-Bun child returns `memory: null` and `retained: null`. When a run measures `memory` or `retained`
-without `time`, a Bun child would have nothing to read, so repset starts none to measure. The run
-measures on Node and in Chromium alone, and its report holds no Bun result. When no runtime of such
-a run can read memory, the run exits with an error.
+sample loop's function, so the awaits around a sample and the page's own messaging add nothing. As
+on Node, the session connects when the pass starts: the page asks the parent for the profiler once
+timing is over, and only then does the parent open the session and add the profiler's function to
+the page. V8 keeps the innermost 128 frames of an allocation's stack, so one made deep in a
+recursion can lose the sample loop's frame. An allocation whose stack V8 cut there counts for the
+body. A Bun child and a WebKit page return `memory: null` and `retained: null`. When a run measures
+`memory` or `retained` without `time`, either would have nothing to read, so repset starts none to
+measure. The run measures on Node and in Chromium alone, and its report holds no result for the
+other two. When no runtime of such a run can read memory, the run exits with an error.
 
 **Why.** None of Bun's five heap readings moved between collections: they read 0 bytes for every
 body. Chromium's profiler is V8's, as on Node. Its bytes are about half of Node's, because Chromium
-compresses each pointer to 4 bytes, so bytes do not compare between the two. Over 21 pairs at 64 and
-at 640 calls, medians in bytes per call read as below. Each cell read the same median at both counts
-unless it names them.
+compresses each pointer to 4 bytes, so bytes do not compare between the two. WebKit gives repset
+nothing to read: Playwright opens a DevTools session on Chromium alone, and a WebKit page has no
+`performance.memory`. Over 21 pairs at 64 and at 640 calls, medians in bytes per call read as below.
+Each cell read the same median at both counts unless it names them.
 
 | Body                                 |   Node |                        Chromium |
 | ------------------------------------ | -----: | ------------------------------: |
@@ -106,7 +111,26 @@ unless it names them.
 profile, rather than the sample loop alone, added up to 0.06 bytes per call from `page.evaluate`
 itself.
 
-**Revisit when** Bun reports allocation between collections, or Chromium stops compressing pointers.
+A body that recurses 500 levels and allocates an object and an array at each level reads 36.0 kB in
+Chromium 143 and 160, against 60.1 kB on Node. Without the cut stacks it read 9.1 kB, and a body
+that allocates one array 500 levels deep read 0 B instead of 4.02 kB. Bodies of 50 and 100 levels
+read the same with and without them. The limit of the rule is that the page's own allocations would
+count too if they ran 128 or more frames deep outside the sample loop. None did in these runs: one
+array allocated 300 levels deep and 3 levels deep both read 424 B.
+
+**Tried instead.**
+
+- **A deeper stack.** From 1000 frames, `HeapProfiler.stopSampling` fails every body of 200 or more
+  levels in both builds, with the error "stack limit exceeded".
+- **Opening the session before the page loads.** It moved the timings on one CPU, an Intel Xeon
+  6975P-C. Over five CI runs of the memory-timing check there, `each` read more than 1.1 times its
+  run's fastest reading in 32 of 72 readings with memory measured, and in 4 of 72 with time alone.
+  In the last of the five, the gap was 11 to 12 % and failed the check. On three other Intel Xeon
+  models the same counts were 10 and 12 of 72, and on AMD EPYC 14 of 420 on both sides. Apart from
+  the request's own flags, nothing else before timing depends on whether the run measures memory.
+
+**Revisit when** Bun reports allocation between collections, Chromium stops compressing pointers, or
+Playwright can drive a heap profiler in WebKit.
 
 ### 4. A forced collection before every sample
 

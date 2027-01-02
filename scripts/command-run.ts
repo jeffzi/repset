@@ -40,16 +40,20 @@ export function howRunEnded(subject: string, end: RunEnd): string {
   return howItEnded(subject, { kind: "exit", code: end.status, signal: end.signal ?? null });
 }
 
-function cannotStart(subject: string, error: Error): Error {
-  return new Error(`${subject} cannot start: ${error.message}`, { cause: error });
-}
-
-function overflowed(error: Error): boolean {
-  return property(error, "code") === "ENOBUFS";
-}
-
-function overflow(subject: string): string {
-  return `${subject} printed more than spawnSync's buffer holds and was stopped`;
+/**
+ * Says why a spawn failed: the command could not start, or `spawnSync` stopped it because it printed
+ * more than its buffer holds.
+ *
+ * @param subject - What the spawn runs, as a sentence's subject.
+ * @param error - The error the spawn reported.
+ * @returns The sentence, which ends with `error`'s message.
+ */
+function spawnFailure(subject: string, error: Error): string {
+  const reason =
+    property(error, "code") === "ENOBUFS"
+      ? "printed more than spawnSync's buffer holds and was stopped"
+      : "cannot start";
+  return `${subject} ${reason}: ${error.message}`;
 }
 
 /**
@@ -58,13 +62,12 @@ function overflow(subject: string): string {
  *
  * @param subject - What the spawn runs, as a sentence's subject.
  * @param error - The error `spawnSync` reported, if any.
- * @throws Error naming `subject` when `error` is set, saying the command printed past the buffer
- *   when `error`'s code is `ENOBUFS`, and that it cannot start otherwise.
+ * @throws Error naming `subject` and holding `error`'s message when `error` is set, saying the
+ *   command printed past the buffer when `error`'s code is `ENOBUFS`, and that it cannot start
+ *   otherwise.
  */
 export function throwSpawnError(subject: string, error: Error | undefined): void {
-  if (error === undefined) return;
-  if (overflowed(error)) throw new Error(overflow(subject), { cause: error });
-  throw cannotStart(subject, error);
+  if (error !== undefined) throw new Error(spawnFailure(subject, error), { cause: error });
 }
 
 /**
@@ -79,10 +82,7 @@ export function throwSpawnError(subject: string, error: Error | undefined): void
  *   overflowed the buffer, and how it ended, as {@link howRunEnded} says, when no error was reported.
  */
 export function runFailure(subject: string, end: SpawnEnd): string {
-  const { error } = end;
-  if (error === undefined) return howRunEnded(subject, end);
-  if (overflowed(error)) return `${overflow(subject)}: ${error.message}`;
-  return cannotStart(subject, error).message;
+  return end.error === undefined ? howRunEnded(subject, end) : spawnFailure(subject, end.error);
 }
 
 /**
@@ -123,7 +123,7 @@ export function spawnChild(
 export function runEndOf(subject: string, child: ChildProcess): Promise<RunEnd> {
   return new Promise((resolveEnd, reject) => {
     child.once("error", (error) => {
-      reject(cannotStart(subject, error));
+      reject(new Error(spawnFailure(subject, error), { cause: error }));
     });
     child.once("close", (status, signal) => {
       resolveEnd({ status, signal });

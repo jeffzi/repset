@@ -8,7 +8,7 @@
  */
 import { answerRequest, settleAfterAnswer } from "./answer.js";
 import { type ChildRequest, type ChildResult, failedResult } from "./child-protocol.js";
-import { PAGE_PROFILER, type PageProfilerAction } from "./heap-profile.js";
+import { PAGE_PROFILER, type PageProfilerAction, PROFILER_WANTED } from "./heap-profile.js";
 import { MeasureError } from "./measure/measure.js";
 import { type AsyncProfiler, readHeapAcross } from "./measure/memory-pairs.js";
 import { property, thrownMessage } from "./utils.js";
@@ -19,40 +19,106 @@ const UNCAUGHT_EVENTS = [
   ["unhandledrejection", "reason"],
 ] as const;
 
+/** The answer {@link answerPage} left waiting for the profiler. */
+interface WaitingAnswer {
+  readonly result: Promise<ChildResult>;
+  /** Lets the memory pass start. */
+  readonly resume: () => void;
+}
+
+let waiting: WaitingAnswer | undefined;
+
 /**
- * Answers a request in the page.
+ * Answers a request in the page, up to the memory pass when the request asks for one.
  *
  * @param request - What to do, and on which benchmark file.
  * @param url - The URL the page imports the benchmark file from.
+ * @returns The request's result, or {@link PROFILER_WANTED} once timing is over and the memory pass
+ *   waits for the parent to expose the profiler and call {@link finishAnswer}.
+ * @throws TypeError when the page's global object is not an event target.
+ */
+export async function answerPage(
+  request: ChildRequest,
+  url: string,
+): Promise<ChildResult | typeof PROFILER_WANTED> {
+  const wanted = Promise.withResolvers<typeof PROFILER_WANTED>();
+  const exposed = Promise.withResolvers<undefined>();
+  const result = resultOf(request, url, async () => {
+    wanted.resolve(PROFILER_WANTED);
+    await exposed.promise;
+  });
+  waiting = {
+    result,
+    resume: () => {
+      exposed.resolve(undefined);
+    },
+  };
+  return Promise.race([result, wanted.promise]);
+}
+
+/**
+ * Runs the memory pass {@link answerPage} left waiting, once the parent has exposed the profiler.
+ *
+ * @returns The request's result, or a failure.
+ * @throws Error when no answer waits.
+ */
+export async function finishAnswer(): Promise<ChildResult> {
+  if (waiting === undefined) throw new Error("the page has no answer to finish");
+  waiting.resume();
+  return waiting.result;
+}
+
+/**
+ * Runs a request in the page.
+ *
+ * @param request - What to do, and on which benchmark file.
+ * @param url - The URL the page imports the benchmark file from.
+ * @param untilProfiler - Called before the memory pass; resolves once the parent has exposed the
+ *   profiler.
  * @returns The result of the request's mode, or a failure. A measurement fails in phase `child`,
  *   before the case runs, on a page that is not cross-origin isolated, whose timer is too coarse. A
  *   value nothing caught that reaches the page before the answer fails the request in phase
- *   `child` too, unless it already failed on its own.
+ *   `child` too, unless it already failed on its own or a handler prevented the event reporting the
+ *   value.
  * @throws TypeError when the page's global object is not an event target.
  */
-export async function answerPage(request: ChildRequest, url: string): Promise<ChildResult> {
+async function resultOf(
+  request: ChildRequest,
+  url: string,
+  untilProfiler: () => Promise<void>,
+): Promise<ChildResult> {
   if (request.mode === "measure" && property(globalThis, "crossOriginIsolated") !== true) {
     return failedResult(
       "child",
       "the page is not cross-origin isolated, so its timer is too coarse to time a case",
     );
   }
-  const uncaught: string[] = [];
+  const add = property(globalThis, "addEventListener");
+  if (typeof add !== "function") {
+    throw new TypeError("the page's global object is not an event target");
+  }
+  const uncaught: { readonly event: unknown; readonly message: string }[] = [];
   for (const [type, field] of UNCAUGHT_EVENTS) {
-    listen(type, (event) => {
-      uncaught.push(uncaughtMessage(event, field));
-    });
+    const listener = (event: unknown): void => {
+      uncaught.push({ event, message: uncaughtMessage(event, field) });
+    };
+    Reflect.apply(add, globalThis, [type, listener]);
   }
   const result = await answerRequest(request, {
     importFile: async () => {
       await import(url);
     },
-    readHeap: async (selected, asked) => readHeapAcross(selected, asked, pageProfiler()),
+    readHeap: async (selected, asked) => {
+      await untilProfiler();
+      return readHeapAcross(selected, asked, pageProfiler());
+    },
   });
   await settleAfterAnswer();
-  const [first] = uncaught;
+  // The listeners above run before any the benchmark file adds, so an event reads as prevented only
+  // once its dispatch is over.
+  const first = uncaught.find(({ event }) => property(event, "defaultPrevented") !== true);
   if (result.status === "failed" || first === undefined) return result;
-  return failedResult("child", `the page reported an error nothing caught: ${first}`);
+  return failedResult("child", `the page reported an error nothing caught: ${first.message}`);
 }
 
 /**
@@ -95,19 +161,4 @@ function pageProfiler(): AsyncProfiler {
       return bytes;
     },
   };
-}
-
-/**
- * Listens to an event of the page's global object until the page closes.
- *
- * @param type - The event's type.
- * @param listener - Called with each event.
- * @throws TypeError when the global object is not an event target.
- */
-function listen(type: string, listener: (event: unknown) => void): void {
-  const add = property(globalThis, "addEventListener");
-  if (typeof add !== "function") {
-    throw new TypeError("the page's global object is not an event target");
-  }
-  Reflect.apply(add, globalThis, [type, listener]);
 }

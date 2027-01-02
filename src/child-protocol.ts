@@ -7,7 +7,8 @@
  * the types of `bench`; parent modules import its types alone.
  */
 import type { RegisteredCase } from "./bench.js";
-import { type Measurement, MeasureError, type Phase, type Statistics } from "./measure/measure.js";
+import { type Measurement, MeasureError, type Phase } from "./measure/measure.js";
+import type { Statistics } from "./measure/statistics.js";
 import { errorStack, isInstance, thrownMessage } from "./utils.js";
 
 /** Lists the cases a benchmark file registers. */

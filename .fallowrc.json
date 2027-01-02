@@ -3,9 +3,7 @@
   "entry": ["src/child.ts", "src/page.ts"],
   "supportEntry": [
     "scripts/*.ts",
-    "scripts/design/contests/*.ts",
-    "scripts/design/timing/*.ts",
-    "scripts/design/memory/*.ts",
+    "scripts/design/*/*.ts",
     "examples/*.ts",
     "docs/snippets/*.ts",
     "tests/**/*.test-d.ts"
@@ -51,8 +49,8 @@
         "patterns": ["src/cli.ts"]
       },
       {
-        "name": "chromium",
-        "patterns": ["src/chromium/**"]
+        "name": "browser",
+        "patterns": ["src/browser/**"]
       },
       {
         "name": "children",
@@ -61,44 +59,48 @@
       {
         "name": "lib",
         "patterns": ["src/**"]
+      },
+      {
+        "name": "design-runs",
+        "patterns": ["tests/design-runs/**"]
+      },
+      {
+        "name": "script-tests",
+        "patterns": ["tests/scripts/**"]
+      },
+      {
+        "name": "tests",
+        "patterns": ["tests/**"]
       }
     ],
     "rules": [
       {
         "from": "supported-versions",
-        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "prepare-design-reports",
-        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "timing-gate",
-        "allow": ["scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "design-memory",
-        "allow": [
-          "design-timing",
-          "design",
-          "scripts",
-          "lib",
-          "cli-modules",
-          "children",
-          "chromium"
-        ]
+        "allow": ["design-timing", "design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "design-timing",
-        "allow": ["design", "scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["design", "scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "design",
-        "allow": ["scripts", "lib", "cli-modules", "children", "chromium"]
+        "allow": ["scripts", "lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "scripts",
-        "allow": ["lib", "cli-modules", "children", "chromium"]
+        "allow": ["lib", "cli-modules", "children", "browser"]
       },
       {
         "from": "cli",
@@ -110,15 +112,32 @@
       },
       {
         "from": "children",
-        "allow": ["chromium", "lib"]
+        "allow": ["browser", "lib"]
       },
       {
-        "from": "chromium",
+        "from": "browser",
         "allow": ["children", "lib"]
       },
       {
         "from": "lib",
         "allow": ["children"]
+      },
+      {
+        "from": "tests",
+        "allow": [
+          "timing-gate",
+          "supported-versions",
+          "design-timing",
+          "design-memory",
+          "design",
+          "prepare-design-reports",
+          "scripts",
+          "cli-modules",
+          "cli",
+          "browser",
+          "children",
+          "lib"
+        ]
       }
     ]
   },

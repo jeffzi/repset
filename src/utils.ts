@@ -166,3 +166,31 @@ export function quantile(sorted: ArrayLike<number>, q: number): number {
   const highValue = valueAt(sorted, Math.ceil(position));
   return lowValue + (highValue - lowValue) * (position - lowerRank);
 }
+
+/**
+ * Runs a generator to its end, waiting for the answer to each value it yields before resuming it with
+ * that answer. A generator that yields nothing runs to its end without a turn of the event loop.
+ *
+ * @param steps - The generator, not yet started.
+ * @param answer - Answers one yielded value.
+ * @returns What the generator returned.
+ * @throws What the generator throws. An error `answer` throws or rejects with is thrown into the
+ *   generator at its `yield`, so it surfaces only when the generator does not catch it.
+ */
+export async function finishSteps<Yielded, Result, Answer>(
+  steps: Generator<Yielded, Result, Answer>,
+  answer: (yielded: Yielded) => Promise<Answer>,
+): Promise<Result> {
+  let step = steps.next();
+  while (step.done !== true) {
+    let answered: Answer;
+    try {
+      answered = await answer(step.value);
+    } catch (error) {
+      step = steps.throw(error);
+      continue;
+    }
+    step = steps.next(answered);
+  }
+  return step.value;
+}

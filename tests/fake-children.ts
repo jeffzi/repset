@@ -10,8 +10,8 @@ import type {
   OnceRequest,
 } from "../src/child-protocol.js";
 import type { FoundRuntime, Outcome, StartOptions, startChild } from "../src/children.js";
-import type { Statistics } from "../src/measure/measure.js";
 import { entryRuntime, type RuntimeEntry } from "../src/measure/runtime.js";
+import type { Statistics } from "../src/measure/statistics.js";
 import type { Result } from "../src/report.js";
 import type { ChildFunctions } from "../src/select.js";
 

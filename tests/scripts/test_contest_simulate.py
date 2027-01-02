@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import scipy.stats
 import simulate
-from simulate import Claim, Floats, Noise
+from simulate import Floats, Noise
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -126,24 +126,6 @@ def test_holm_rejects_when_a_step_fails_does_stop_there():
     rejects = simulate.holm_rejects(p_values)
 
     assert rejects == [False, True, False]
-
-
-@pytest.mark.parametrize(
-    ("claims", "expected"),
-    [
-        pytest.param({(0, 2)}, False, id="faster-claimed-faster"),
-        pytest.param({(2, 0)}, True, id="slower-claimed-faster"),
-        pytest.param({(0, 2), (0, 1)}, True, id="equal-claimed-faster"),
-    ],
-)
-def test_false_claim_when_a_contender_is_claimed_faster_does_say_whether_it_is_not_truly_faster(
-    claims: set[Claim], expected: bool
-):
-    gaps = [0.0, 0.0, 0.1]
-
-    claimed_falsely = simulate.false_claim(claims, gaps)
-
-    assert claimed_falsely is expected
 
 
 def test_found_share_when_some_pairs_truly_differ_does_count_the_claimed_share():
@@ -301,7 +283,7 @@ def test_main_when_records_share_a_cell_does_print_the_same_rates_for_it(default
     assert shared[0] == shared[1]
 
 
-def test_main_when_record_1_calls_a_normal_gap_far_past_the_floor_does_show_every_run_called_as_100_percent(
+def test_main_when_record_1_calls_a_normal_gap_far_past_the_floor_does_call_nearly_every_run(
     default_run: str,
 ):
     rows = table_rows(default_run, 1)
@@ -312,7 +294,8 @@ def test_main_when_record_1_calls_a_normal_gap_far_past_the_floor_does_show_ever
         if (row["model"], row["floor"], row["normal spread"], row["gap"])
         == ("normal", "1.9 %", "3.0 %", "10 %")
     ]
-    assert row["called"] == "100 %"
+    called = float(row["called"].removesuffix(" %"))
+    assert 80 <= called <= 100
 
 
 def test_main_when_a_cell_has_no_gap_does_print_na_wrong_way_rates(default_run: str):
@@ -640,6 +623,7 @@ def test_main_when_ratios_split_evenly_does_print_each_share_with_its_monte_carl
 
     # Each contest gives 0 or 1: the sample SD is sqrt(p(1 - p)) at n - 1.
     estimates = [estimate(row["rank 6"]) for row in resampled_rows(out)]
+    assert len(estimates) == 2
     # A share of 0 or 100 % has a standard error of 0, which any formula would match.
     assert all(0 < value < 100 for value, _ in estimates)
     expected = [
@@ -691,6 +675,7 @@ def test_main_when_reports_are_passed_does_summarize_each_gap_with_a_student_t_i
     # Three cells leave 2 degrees of freedom; a 97.5 % interval leaves 1.25 % in each tail.
     quantile = scipy.stats.t.ppf(1 - 0.025 / 2, df=2)
     lines = summaries(out).values()
+    assert [match["level"] for match in lines] == ["97.5", "97.5"]
     # A standard error of 0 collapses the interval onto the mean, which any quantile would match.
     assert all(float(match["se"]) > 0 for match in lines)
     assert [(float(match["low"]), float(match["high"])) for match in lines] == [

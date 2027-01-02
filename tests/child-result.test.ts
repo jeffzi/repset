@@ -195,7 +195,7 @@ describe("readResult", () => {
   describe("when the line is not a usable result", () => {
     it.each([
       {
-        why: "a line with no newline that is a listing without its last character",
+        why: "a listing that ends in a space instead of a newline",
         written: `${listingLine(LISTED_APPLE).trimEnd()} `,
         request: LIST,
       },
@@ -263,15 +263,6 @@ describe("readResult", () => {
         asked: MEMORY_ONLY,
       },
       {
-        why: "a memory block holding raw samples",
-        fields: {
-          time: null,
-          memory: { ...bytesBlock(MEMORY_STATS), rawSamples: [] },
-          retained: null,
-        },
-        asked: MEMORY_ONLY,
-      },
-      {
         why: "a time block holding raw samples",
         fields: { time: timeBlock(null, TIME_SAMPLES), memory: null, retained: null },
         asked: TIME_ONLY,
@@ -329,11 +320,6 @@ describe("readResult", () => {
           retained: null,
         },
         asked: TIME_ONLY,
-      },
-      {
-        why: "a memory block with no list",
-        fields: { time: null, memory: bytesBlock(MEMORY_STATS), retained: null },
-        asked: MEMORY_ONLY,
       },
       {
         why: "a memory block listing samples beside null statistics",

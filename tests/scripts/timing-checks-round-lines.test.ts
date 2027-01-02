@@ -46,20 +46,26 @@ describe("roundLines", () => {
     });
   });
 
-  it("prints the round's mean paired difference relative to its baseline median as a signed percent", async () => {
-    // Seven pairs 50 ns apart and five 400 ns apart: a mean difference of about -196 ns.
-    const round: Pairs = {
-      baseline: Array.from({ length: 12 }, () => 1000),
-      repset: Array.from({ length: 12 }, (_, index) => (index < 7 ? 950 : 600)),
-      perCallResolutions: Array.from({ length: 12 }, () => 4),
-    };
-    const verdict = await judgeScenario(round, async () => round);
+  // Seven pairs 50 ns apart and five 400 ns apart: a mean difference of about 196 ns either way.
+  it.each([
+    { side: "above", near: 1050, far: 1400, printed: "(+19.58 %)" },
+    { side: "below", near: 950, far: 600, printed: "(-19.58 %)" },
+  ])(
+    "prints a mean paired difference $side the baseline relative to its median as $printed",
+    async ({ near, far, printed }) => {
+      const round: Pairs = {
+        baseline: Array.from({ length: 12 }, () => 1000),
+        repset: Array.from({ length: 12 }, (_, index) => (index < 7 ? near : far)),
+        perCallResolutions: Array.from({ length: 12 }, () => 4),
+      };
+      const verdict = await judgeScenario(round, async () => round);
 
-    const [summary] = roundLines("kiwi", verdict.rounds, {
-      baseline: "baseline",
-      repset: "repset",
-    });
+      const [summary] = roundLines("kiwi", verdict.rounds, {
+        baseline: "baseline",
+        repset: "repset",
+      });
 
-    expect(summary).toContain("(-19.58 %)");
-  });
+      expect(summary).toContain(printed);
+    },
+  );
 });

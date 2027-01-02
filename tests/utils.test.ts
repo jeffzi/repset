@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   describe as describeValue,
   errorStack,
+  finishSteps,
   isRecord,
   property,
   quotedList,
@@ -25,20 +26,11 @@ describe("the describe function", () => {
     { value: [1], text: "an array" },
     { value: { apple: 1 }, text: "an object" },
     { value: 5n, text: "5n" },
+    { value: () => 1, text: "a function" },
   ])("names the value as $text", ({ value, text }) => {
     const described = describeValue(value);
 
     expect(described).toBe(text);
-  });
-
-  describe("when given a function", () => {
-    it("does not print its source", () => {
-      const value = (): number => 1;
-
-      const described = describeValue(value);
-
-      expect(described).not.toContain(String(value));
-    });
   });
 });
 
@@ -165,5 +157,35 @@ describe("quotedList", () => {
     const list = quotedList(["node", "bun", "deno"], "or");
 
     expect(list).toBe('"node" or "bun" or "deno"');
+  });
+});
+
+describe("finishSteps", () => {
+  it("resumes the generator with each answer and returns its result", async () => {
+    function* sum(): Generator<number, number, number> {
+      return (yield 1) + (yield 2);
+    }
+
+    const total = await finishSteps(sum(), async (value) => value * 10);
+
+    expect(total).toBe(30);
+  });
+
+  it("throws a failed answer into the generator, which can catch it and go on", async () => {
+    function* recovering(): Generator<string, string, string> {
+      try {
+        yield "first";
+      } catch (error) {
+        return `${thrownMessage(error)}, then ${yield "second"}`;
+      }
+      return "not reached";
+    }
+
+    const result = await finishSteps(recovering(), async (value) => {
+      if (value === "first") throw new Error("no answer");
+      return value;
+    });
+
+    expect(result).toBe("no answer, then second");
   });
 });

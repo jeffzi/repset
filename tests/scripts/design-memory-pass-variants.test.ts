@@ -14,7 +14,7 @@ import {
 import { budgetsAround } from "../../scripts/design/memory/sample-budgets.js";
 import { property } from "../../src/utils.js";
 import { cellAt, tableOf } from "../contest-scripts.js";
-import { builtProject } from "../design-series.js";
+import { builtProject } from "../design-runs/design-series.js";
 import {
   type Behavior as BehaviorOf,
   errorNames,
@@ -31,7 +31,7 @@ import {
   writingEnd,
   builtReading,
   rewriteFirstKeptLine,
-} from "../round-series.js";
+} from "../design-runs/round-series.js";
 import { SPAWN_TIMEOUT_MS } from "../spawn-limits.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
@@ -192,6 +192,23 @@ describe("runMemoryPassVariants", () => {
       const { body, timing, variant } = processAt(run.processes, 3);
       const table = tableOf(run.lines, "# collection");
       expect(cellAt(table, "processes", body, timing, variant)).toBe("1");
+    });
+  });
+
+  describe("when a process writes a reading and then exits 3", () => {
+    it("counts it as failed, with that status in its error", async () => {
+      const out = temporaryDir(DIR_PREFIX);
+
+      const run = await variantsRun([...COLLECTION_ROUNDS, "--out", out], (process, call) =>
+        call === 3 ? { status: 3, written: STEADY } : MEASURED(process, call),
+      );
+
+      const failed = keptLineOf(out, processAt(run.processes, 3), PROCESS_KEYS);
+      expect({
+        status: run.status,
+        reading: property(failed, "reading"),
+        error: property(failed, "error"),
+      }).toStrictEqual({ status: 2, reading: null, error: expect.stringMatching(/\b3\b/u) });
     });
   });
 
@@ -559,17 +576,14 @@ describe("runBuiltProcess", () => {
 
       const reading = property(written, "reading");
       const calls = property(written, "callsPerSample");
-      const flagged = property(written, "flaggedPairs");
       expect({
         end,
         reading: typeof reading === "number" && Number.isFinite(reading),
         calls: Number.isInteger(calls) && Number(calls) >= 1 && Number(calls) <= 4,
-        flagged: Number.isInteger(flagged) && Number(flagged) >= 0,
       }).toStrictEqual({
         end: { status: 0, signal: null },
         reading: true,
         calls: true,
-        flagged: true,
       });
     },
   );

@@ -523,22 +523,22 @@ table, per run:
 
 # position
 report  cell                    second/first  low      high     level    p       slower
-1       node aa-50ns            +0.00 %       -0.01 %  +0.01 %  99.64 %  0.624   30/100
-1       node aa-1us             +0.00 %       -0.00 %  +0.00 %  99.64 %  0.311   28/100
-1       node aa-100us           -0.00 %       -0.02 %  +0.02 %  99.64 %  0.659   41/100
-1       node aa-each            +0.00 %       -0.01 %  +0.35 %  99.64 %  0.434   44/100
-1       node aa-inlined         -0.23 %       -0.94 %  +0.24 %  99.64 %  0.316   43/100
+1       node aa-50ns            +0.00 %       -0.01 %  +0.01 %  99.64 %  0.728   30/100
+1       node aa-1us             +0.00 %       -0.00 %  +0.00 %  99.64 %  0.698   28/100
+1       node aa-100us           -0.00 %       -0.02 %  +0.02 %  99.64 %  0.716   41/100
+1       node aa-each            +0.00 %       -0.01 %  +0.35 %  99.64 %  0.299   44/100
+1       node aa-inlined         -0.23 %       -0.94 %  +0.24 %  99.64 %  0.315   43/100
 1       node aa-allocating      +0.07 %       -0.17 %  +0.32 %  99.64 %  0.471   52/100
 1       node aa-setup-per-call  -0.00 %       -0.23 %  +0.21 %  99.64 %  0.761   47/100
-1       bun aa-50ns             +0.00 %       -0.00 %  +0.14 %  99.64 %  0.228   39/100
-1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %  99.64 %  0.723   19/100
-1       bun aa-100us            -0.00 %       -0.92 %  +0.08 %  99.64 %  0.616   47/100
-1       bun aa-each             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.485   18/100
-1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %  99.64 %  0.296   13/100
+1       bun aa-50ns             +0.00 %       -0.00 %  +0.14 %  99.64 %  0.140   39/100
+1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %  99.64 %  0.978   19/100
+1       bun aa-100us            -0.00 %       -0.92 %  +0.08 %  99.64 %  0.624   47/100
+1       bun aa-each             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.750   18/100
+1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %  99.64 %  0.430   13/100
 1       bun aa-allocating       +0.20 %       -0.07 %  +0.46 %  99.64 %  0.0339  60/100
-1       bun aa-setup-per-call   +0.00 %       -0.00 %  +0.01 %  99.64 %  0.196   49/100
-1       node                    +0.00 %       -0.01 %  +0.00 %  97.50 %  0.714   285/700
-1       bun                     +0.00 %       +0.00 %  +0.00 %  97.50 %  0.0948  245/700
+1       bun aa-setup-per-call   +0.00 %       -0.00 %  +0.01 %  99.64 %  0.174   49/100
+1       node                    +0.00 %       -0.01 %  +0.00 %  97.50 %  0.747   285/700
+1       bun                     +0.00 %       +0.00 %  +0.00 %  97.50 %  0.0858  245/700
 ```
 
 <!-- /docs -->
@@ -554,22 +554,22 @@ report  cell                    second/first  low      high     level    p      
 
 # position
 report  cell                    second/first  low      high     level    p       slower
-1       node aa-50ns            -0.00 %       -0.10 %  +0.06 %  99.64 %  0.649   48/100
-1       node aa-1us             +0.00 %       -0.00 %  +0.00 %  99.64 %  0.448   32/100
-1       node aa-100us           +0.00 %       -0.02 %  +0.02 %  99.64 %  0.260   46/100
-1       node aa-each            +0.01 %       -0.22 %  +0.68 %  99.64 %  0.416   48/100
-1       node aa-inlined         +0.00 %       -0.47 %  +1.14 %  99.64 %  0.773   43/100
+1       node aa-50ns            -0.00 %       -0.10 %  +0.06 %  99.64 %  0.646   48/100
+1       node aa-1us             +0.00 %       -0.00 %  +0.00 %  99.64 %  0.862   32/100
+1       node aa-100us           +0.00 %       -0.02 %  +0.02 %  99.64 %  0.223   46/100
+1       node aa-each            +0.01 %       -0.22 %  +0.68 %  99.64 %  0.346   48/100
+1       node aa-inlined         +0.00 %       -0.47 %  +1.14 %  99.64 %  0.751   43/100
 1       node aa-allocating      +0.02 %       -0.16 %  +0.20 %  99.64 %  0.718   52/100
 1       node aa-setup-per-call  -0.00 %       -0.22 %  +0.22 %  99.64 %  0.894   47/100
-1       bun aa-50ns             +0.00 %       -0.05 %  +0.10 %  99.64 %  0.511   49/100
-1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %  99.64 %  0.183   16/100
-1       bun aa-100us            -0.00 %       -0.93 %  +0.01 %  99.64 %  0.378   42/100
-1       bun aa-each             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.879   14/100
-1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %  99.64 %  0.0625  1/100
+1       bun aa-50ns             +0.00 %       -0.05 %  +0.10 %  99.64 %  0.479   49/100
+1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %  99.64 %  0.138   16/100
+1       bun aa-100us            -0.00 %       -0.93 %  +0.01 %  99.64 %  0.384   42/100
+1       bun aa-each             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.834   14/100
+1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %  99.64 %  0.0391  1/100
 1       bun aa-allocating       +0.00 %       -0.24 %  +0.27 %  99.64 %  0.977   49/100
-1       bun aa-setup-per-call   +0.00 %       -0.01 %  +0.01 %  99.64 %  0.944   43/100
-1       node                    +0.00 %       -0.00 %  +0.01 %  97.50 %  0.494   316/700
-1       bun                     +0.00 %       +0.00 %  +0.00 %  97.50 %  0.813   214/700
+1       bun aa-setup-per-call   +0.00 %       -0.01 %  +0.01 %  99.64 %  0.961   43/100
+1       node                    +0.00 %       -0.00 %  +0.01 %  97.50 %  0.459   316/700
+1       bun                     +0.00 %       +0.00 %  +0.00 %  97.50 %  0.820   214/700
 ```
 
 <!-- /docs -->
@@ -585,22 +585,22 @@ report  cell                    second/first  low      high     level    p      
 
 # position
 report  cell                    second/first  low      high      level    p       slower
-1       node aa-50ns            +0.01 %       -0.02 %  +0.03 %   99.64 %  0.165   57/100
-1       node aa-1us             -0.00 %       -0.04 %  +0.04 %   99.64 %  0.850   37/100
-1       node aa-100us           -0.00 %       -0.02 %  +0.02 %   99.64 %  0.363   36/100
+1       node aa-50ns            +0.01 %       -0.02 %  +0.03 %   99.64 %  0.146   57/100
+1       node aa-1us             -0.00 %       -0.04 %  +0.04 %   99.64 %  0.904   37/100
+1       node aa-100us           -0.00 %       -0.02 %  +0.02 %   99.64 %  0.282   36/100
 1       node aa-each            +1.05 %       -0.35 %  +2.60 %   99.64 %  0.0651  54/100
-1       node aa-inlined         +0.35 %       -1.08 %  +2.22 %   99.64 %  0.402   50/100
+1       node aa-inlined         +0.35 %       -1.08 %  +2.22 %   99.64 %  0.403   50/100
 1       node aa-allocating      -0.04 %       -0.32 %  +0.24 %   99.64 %  0.602   45/100
-1       node aa-setup-per-call  -0.03 %       -0.29 %  +0.23 %   99.64 %  0.745   49/100
-1       bun aa-50ns             +0.00 %       +0.00 %  +0.00 %   99.64 %  0.688   4/100
-1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %   99.64 %  0.362   12/100
-1       bun aa-100us            -0.93 %       -8.46 %  +0.01 %   99.64 %  0.0600  39/100
-1       bun aa-each             +0.00 %       +0.00 %  +0.00 %   99.64 %  1.00    3/100
-1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %   99.64 %  0.162   4/100
+1       node aa-setup-per-call  -0.03 %       -0.29 %  +0.23 %   99.64 %  0.746   49/100
+1       bun aa-50ns             +0.00 %       +0.00 %  +0.00 %   99.64 %  0.609   4/100
+1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %   99.64 %  0.557   12/100
+1       bun aa-100us            -0.93 %       -8.46 %  +0.01 %   99.64 %  0.0552  39/100
+1       bun aa-each             +0.00 %       +0.00 %  +0.00 %   99.64 %  0.625   3/100
+1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %   99.64 %  0.233   4/100
 1       bun aa-allocating       +0.18 %       -2.41 %  +14.49 %  99.64 %  0.710   50/100
-1       bun aa-setup-per-call   +0.00 %       -0.01 %  +0.01 %   99.64 %  0.358   50/100
-1       node                    +0.00 %       -0.02 %  +0.04 %   97.50 %  0.512   328/700
-1       bun                     +0.00 %       +0.00 %  +0.00 %   97.50 %  0.531   162/700
+1       bun aa-setup-per-call   +0.00 %       -0.01 %  +0.01 %   99.64 %  0.351   50/100
+1       node                    +0.00 %       -0.02 %  +0.04 %   97.50 %  0.513   328/700
+1       bun                     +0.00 %       +0.00 %  +0.00 %   97.50 %  0.549   162/700
 ```
 
 <!-- /docs -->
@@ -616,22 +616,22 @@ report  cell                    second/first  low      high      level    p     
 
 # position
 report  cell                    second/first  low      high     level    p       slower
-1       node aa-50ns            +0.03 %       -0.02 %  +0.09 %  99.64 %  0.0644  53/100
-1       node aa-1us             -0.00 %       -0.08 %  +0.03 %  99.64 %  0.337   37/100
-1       node aa-100us           +0.00 %       -0.27 %  +0.35 %  99.64 %  0.905   50/100
-1       node aa-each            +0.12 %       -0.12 %  +0.60 %  99.64 %  0.222   43/100
-1       node aa-inlined         +0.11 %       -0.36 %  +0.49 %  99.64 %  0.560   51/100
+1       node aa-50ns            +0.03 %       -0.02 %  +0.09 %  99.64 %  0.0732  53/100
+1       node aa-1us             -0.00 %       -0.08 %  +0.03 %  99.64 %  0.274   37/100
+1       node aa-100us           +0.00 %       -0.27 %  +0.35 %  99.64 %  0.904   50/100
+1       node aa-each            +0.12 %       -0.12 %  +0.60 %  99.64 %  0.217   43/100
+1       node aa-inlined         +0.11 %       -0.36 %  +0.49 %  99.64 %  0.562   51/100
 1       node aa-allocating      +0.09 %       -0.28 %  +0.44 %  99.64 %  0.486   56/100
 1       node aa-setup-per-call  +0.00 %       -0.14 %  +0.23 %  99.64 %  0.812   49/100
 1       bun aa-50ns             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.663   4/100
-1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %  99.64 %  0.0932  12/100
-1       bun aa-100us            +0.00 %       -0.94 %  +0.95 %  99.64 %  0.833   47/100
-1       bun aa-each             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.902   6/100
-1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %  99.64 %  0.671   5/100
+1       bun aa-1us              +0.00 %       +0.00 %  +0.00 %  99.64 %  0.0345  12/100
+1       bun aa-100us            +0.00 %       -0.94 %  +0.95 %  99.64 %  0.853   47/100
+1       bun aa-each             +0.00 %       +0.00 %  +0.00 %  99.64 %  0.828   6/100
+1       bun aa-inlined          +0.00 %       +0.00 %  +0.00 %  99.64 %  0.879   5/100
 1       bun aa-allocating       +0.23 %       -0.61 %  +5.83 %  99.64 %  0.452   49/100
-1       bun aa-setup-per-call   +0.00 %       -0.03 %  +0.08 %  99.64 %  0.818   50/100
-1       node                    +0.03 %       -0.00 %  +0.09 %  97.50 %  0.0806  339/700
-1       bun                     +0.00 %       +0.00 %  +0.00 %  97.50 %  0.486   173/700
+1       bun aa-setup-per-call   +0.00 %       -0.03 %  +0.08 %  99.64 %  0.851   50/100
+1       node                    +0.03 %       -0.00 %  +0.09 %  97.50 %  0.0822  339/700
+1       bun                     +0.00 %       +0.00 %  +0.00 %  97.50 %  0.484   173/700
 ```
 
 <!-- /docs -->
@@ -658,11 +658,11 @@ report  cell                    second/first  low      high     level    p      
 1       bun aa-50ns             +0.18 %       -0.49 %  +0.87 %  99.62 %  0.488   53/100
 1       bun aa-1us              -0.49 %       -1.23 %  +0.26 %  99.62 %  0.0577  47/100
 1       bun aa-100us            -0.12 %       -0.72 %  +0.54 %  99.62 %  0.536   43/100
-1       bun aa-each             -0.12 %       -0.99 %  +0.57 %  99.62 %  0.585   49/100
-1       bun aa-inlined          -0.15 %       -0.42 %  +0.12 %  99.62 %  0.159   48/100
+1       bun aa-each             -0.12 %       -0.99 %  +0.57 %  99.62 %  0.587   49/100
+1       bun aa-inlined          -0.15 %       -0.42 %  +0.12 %  99.62 %  0.158   48/100
 1       bun aa-setup-per-call   -0.08 %       -0.80 %  +0.72 %  99.62 %  0.744   46/100
 1       node                    -0.01 %       -0.17 %  +0.15 %  97.50 %  0.915   345/700
-1       bun                     -0.12 %       -0.31 %  +0.06 %  97.50 %  0.139   286/600
+1       bun                     -0.12 %       -0.31 %  +0.06 %  97.50 %  0.140   286/600
 ```
 
 <!-- /docs -->
@@ -679,6 +679,14 @@ the log ratio of the two processes' medians per call.
 **Why.** The process is the unit: its samples are not independent repeats of the contender. The
 noise is multiplicative, since a slow repetition slows both contenders by a factor. The log ratio
 does not move with that factor.
+
+Two repetitions whose medians trade places, such as 80 against 100 ns and 100 against 80, hold equal
+gaps of opposite signs. repset takes the logarithm of the larger median over the smaller, then
+applies the sign, so the two log ratios have exactly the same size and
+[record 4](#4-an-exact-signed-rank-test)'s test gives them one rank. Computed as written,
+`ln(4 / 5)` and `ln(5 / 4)` round to slightly different sizes, and the test would rank one gap above
+the other. That would change the p of 45 of the 69 contests the A/A sets judged, and the winner of
+none.
 
 A median of 0 has no logarithm, so a contest in which any process of a contender that never failed
 has a median of 0 is not judged, and the table names the contender.
@@ -1406,7 +1414,7 @@ verdict: `timer` for this floor, `repetitions` when the test did not pass.
 
 An A/A contest pits two copies of one function against each other. In `aa-m2-light-1`, Node's 100 µs
 body read a gap of 0.022 % against a floor of 0.055 %. Record 8's cells tables show that contest,
-and six others across the five A/A sets, passed the test and were tied on the timer.
+and five others across the five A/A sets, passed the test and were tied on the timer.
 
 `floor.bench.ts` builds pairs whose gaps should sit at their own places among the floors at factors
 1, 1.25, 1.5 and 2: under the floor at 1, between each two neighboring factors, and over the floor
@@ -1514,7 +1522,7 @@ node floor-over-2       2×      70       70        0 of 70  4.19 %
 
 # calls
 node floor-under-1: base called faster 4/5 (80 %), slow 0, tie 1, failed 0
-  slow/base: +0.66 %, interval +0.66 % to +0.66 % (95.00 %), p 4.22e-113, n 500
+  slow/base: +0.66 %, interval +0.66 % to +0.66 % (95.00 %), p 4.18e-113, n 500
   per-repetition sd 0.82 %, scaled MAD 0.00 %
   6 repetitions more than a factor of 1.05 from the estimate: +7.54 %, +7.39 %, +7.89 %, +7.00 %,
     -6.08 %, -6.55 %
@@ -1579,7 +1587,7 @@ Three measurements back it:
 - **Identical contenders, 100 repetitions.** The five A/A sets ran `aa.bench.ts` lightly loaded
   twice, under 8 and under 16 busy workers, and on the runner. On the runner, repset rejected Bun's
   allocating body as too little work to time, which left 13 contests; the other runs held 14. No
-  contest got a verdict. The timer floor, not the test, kept the pair tied in 3, 0, 1, 1 and 2 of
+  contest got a verdict. The timer floor, not the test, kept the pair tied in 3, 0, 0, 1 and 2 of
   them (see [record 7](#7-a-pair-within-125-clock-steps-per-call-is-tied)).
 - **The same runs, in windows of 7 repetitions.** A window can pass only when it holds enough
   nonzero log ratios; quantized readings leave many at zero. Of the windows that can pass, 108, 128,
@@ -1625,20 +1633,20 @@ The cells, per run:
 
 # cells
 report  cell                    reps  b/a      low      high     p       1×  verdict
-1       node aa-50ns            100   +0.00 %  -0.01 %  +0.01 %  0.507   in  tie repetitions
-1       node aa-1us             100   +0.00 %  -0.00 %  +0.00 %  0.912   in  tie repetitions
-1       node aa-100us           100   -0.02 %  -0.02 %  +0.00 %  0.0277  in  tie timer
-1       node aa-each            100   +0.00 %  -0.01 %  +0.31 %  0.734   in  tie repetitions
-1       node aa-inlined         100   +0.00 %  -0.47 %  +0.47 %  0.863   in  tie repetitions
+1       node aa-50ns            100   +0.00 %  -0.01 %  +0.01 %  0.591   in  tie repetitions
+1       node aa-1us             100   +0.00 %  -0.00 %  +0.00 %  0.559   in  tie repetitions
+1       node aa-100us           100   -0.02 %  -0.02 %  +0.00 %  0.0314  in  tie timer
+1       node aa-each            100   +0.00 %  -0.01 %  +0.31 %  0.573   in  tie repetitions
+1       node aa-inlined         100   +0.00 %  -0.47 %  +0.47 %  0.873   in  tie repetitions
 1       node aa-allocating      100   -0.07 %  -0.30 %  +0.17 %  0.456   in  tie repetitions
-1       node aa-setup-per-call  100   -0.19 %  -0.40 %  +0.19 %  0.197   in  tie repetitions
-1       bun aa-50ns             100   +0.00 %  +0.00 %  +0.14 %  0.0320  in  tie timer
-1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.0468  in  tie timer
-1       bun aa-100us            100   -0.00 %  -0.92 %  +0.08 %  0.765   in  tie repetitions
-1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.855   in  tie repetitions
-1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.672   in  tie repetitions
+1       node aa-setup-per-call  100   -0.19 %  -0.40 %  +0.19 %  0.198   in  tie repetitions
+1       bun aa-50ns             100   +0.00 %  +0.00 %  +0.14 %  0.0170  in  tie timer
+1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.0176  in  tie timer
+1       bun aa-100us            100   -0.00 %  -0.92 %  +0.08 %  0.772   in  tie repetitions
+1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.897   in  tie repetitions
+1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.917   in  tie repetitions
 1       bun aa-allocating       100   -0.02 %  -0.30 %  +0.25 %  0.780   in  tie repetitions
-1       bun aa-setup-per-call   100   -0.00 %  -0.01 %  +0.00 %  0.0853  in  tie repetitions
+1       bun aa-setup-per-call   100   -0.00 %  -0.01 %  +0.00 %  0.0901  in  tie repetitions
 ```
 
 <!-- /docs -->
@@ -1655,19 +1663,19 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 # cells
 report  cell                    reps  b/a      low      high     p       1×  verdict
 1       node aa-50ns            100   -0.03 %  -0.13 %  +0.05 %  0.168   in  tie repetitions
-1       node aa-1us             100   +0.00 %  -0.00 %  +0.00 %  0.0778  in  tie repetitions
-1       node aa-100us           100   +0.00 %  -0.02 %  +0.02 %  0.908   in  tie repetitions
-1       node aa-each            100   +0.00 %  -0.23 %  +0.59 %  0.730   in  tie repetitions
-1       node aa-inlined         100   -0.01 %  -0.93 %  +0.47 %  0.482   in  tie repetitions
+1       node aa-1us             100   +0.00 %  -0.00 %  +0.00 %  0.406   in  tie repetitions
+1       node aa-100us           100   +0.00 %  -0.02 %  +0.02 %  0.985   in  tie repetitions
+1       node aa-each            100   +0.00 %  -0.23 %  +0.59 %  0.624   in  tie repetitions
+1       node aa-inlined         100   -0.01 %  -0.93 %  +0.47 %  0.499   in  tie repetitions
 1       node aa-allocating      100   +0.02 %  -0.16 %  +0.20 %  0.680   in  tie repetitions
-1       node aa-setup-per-call  100   -0.20 %  -0.42 %  +0.20 %  0.0784  in  tie repetitions
-1       bun aa-50ns             100   -0.00 %  -0.09 %  +0.05 %  0.522   in  tie repetitions
-1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.199   in  tie repetitions
-1       bun aa-100us            100   +0.00 %  -0.08 %  +0.04 %  0.973   in  tie repetitions
-1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.968   in  tie repetitions
-1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  1.00    in  tie repetitions
+1       node aa-setup-per-call  100   -0.20 %  -0.42 %  +0.20 %  0.0780  in  tie repetitions
+1       bun aa-50ns             100   -0.00 %  -0.09 %  +0.05 %  0.549   in  tie repetitions
+1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.264   in  tie repetitions
+1       bun aa-100us            100   +0.00 %  -0.08 %  +0.04 %  0.966   in  tie repetitions
+1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.996   in  tie repetitions
+1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.992   in  tie repetitions
 1       bun aa-allocating       100   -0.04 %  -0.32 %  +0.20 %  0.705   in  tie repetitions
-1       bun aa-setup-per-call   100   +0.00 %  -0.01 %  +0.01 %  0.954   in  tie repetitions
+1       bun aa-setup-per-call   100   +0.00 %  -0.01 %  +0.01 %  0.932   in  tie repetitions
 ```
 
 <!-- /docs -->
@@ -1682,21 +1690,21 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 # report 1: failed results 0
 
 # cells
-report  cell                    reps  b/a      low      high     p       1×  verdict
-1       node aa-50ns            100   -0.01 %  -0.04 %  +0.01 %  0.155   in  tie repetitions
-1       node aa-1us             100   -0.00 %  -0.06 %  +0.04 %  0.368   in  tie repetitions
-1       node aa-100us           100   -0.00 %  -0.02 %  +0.02 %  0.618   in  tie repetitions
-1       node aa-each            100   -0.22 %  -1.74 %  +1.30 %  0.562   in  tie repetitions
-1       node aa-inlined         100   -0.04 %  -1.75 %  +1.66 %  0.882   in  tie repetitions
-1       node aa-allocating      100   -0.03 %  -0.31 %  +0.25 %  0.700   in  tie repetitions
-1       node aa-setup-per-call  100   +0.12 %  -0.14 %  +0.35 %  0.179   in  tie repetitions
-1       bun aa-50ns             100   +0.00 %  +0.00 %  +0.00 %  0.656   in  tie repetitions
-1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.0192  in  tie timer
-1       bun aa-100us            100   +0.01 %  -0.93 %  +2.86 %  0.417   in  tie repetitions
-1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.125   in  tie repetitions
-1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.269   in  tie repetitions
-1       bun aa-allocating       100   +0.31 %  -6.01 %  +9.10 %  0.416   in  tie repetitions
-1       bun aa-setup-per-call   100   -0.00 %  -0.01 %  +0.01 %  0.885   in  tie repetitions
+report  cell                    reps  b/a      low      high     p      1×  verdict
+1       node aa-50ns            100   -0.01 %  -0.04 %  +0.01 %  0.182  in  tie repetitions
+1       node aa-1us             100   -0.00 %  -0.06 %  +0.04 %  0.396  in  tie repetitions
+1       node aa-100us           100   -0.00 %  -0.02 %  +0.02 %  0.509  in  tie repetitions
+1       node aa-each            100   -0.22 %  -1.74 %  +1.30 %  0.563  in  tie repetitions
+1       node aa-inlined         100   -0.04 %  -1.75 %  +1.66 %  0.879  in  tie repetitions
+1       node aa-allocating      100   -0.03 %  -0.31 %  +0.25 %  0.700  in  tie repetitions
+1       node aa-setup-per-call  100   +0.12 %  -0.14 %  +0.35 %  0.179  in  tie repetitions
+1       bun aa-50ns             100   +0.00 %  +0.00 %  +0.00 %  0.656  in  tie repetitions
+1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.364  in  tie repetitions
+1       bun aa-100us            100   +0.01 %  -0.93 %  +2.86 %  0.431  in  tie repetitions
+1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.125  in  tie repetitions
+1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.218  in  tie repetitions
+1       bun aa-allocating       100   +0.31 %  -6.01 %  +9.10 %  0.416  in  tie repetitions
+1       bun aa-setup-per-call   100   -0.00 %  -0.01 %  +0.01 %  0.899  in  tie repetitions
 ```
 
 <!-- /docs -->
@@ -1712,20 +1720,20 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 
 # cells
 report  cell                    reps  b/a      low      high     p       1×  verdict
-1       node aa-50ns            100   +0.00 %  -0.03 %  +0.06 %  0.381   in  tie repetitions
-1       node aa-1us             100   +0.00 %  -0.04 %  +0.06 %  0.431   in  tie repetitions
-1       node aa-100us           100   -0.02 %  -0.37 %  +0.23 %  0.717   in  tie repetitions
-1       node aa-each            100   +0.12 %  -0.12 %  +0.60 %  0.242   in  tie repetitions
-1       node aa-inlined         100   -0.00 %  -0.45 %  +0.52 %  0.854   in  tie repetitions
+1       node aa-50ns            100   +0.00 %  -0.03 %  +0.06 %  0.419   in  tie repetitions
+1       node aa-1us             100   +0.00 %  -0.04 %  +0.06 %  0.515   in  tie repetitions
+1       node aa-100us           100   -0.02 %  -0.37 %  +0.23 %  0.718   in  tie repetitions
+1       node aa-each            100   +0.12 %  -0.12 %  +0.60 %  0.241   in  tie repetitions
+1       node aa-inlined         100   -0.00 %  -0.45 %  +0.52 %  0.861   in  tie repetitions
 1       node aa-allocating      100   -0.14 %  -0.50 %  +0.21 %  0.264   in  tie repetitions
 1       node aa-setup-per-call  100   -0.00 %  -0.22 %  +0.18 %  0.643   in  tie repetitions
 1       bun aa-50ns             100   +0.00 %  +0.00 %  +0.00 %  0.556   in  tie repetitions
-1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.507   in  tie repetitions
-1       bun aa-100us            100   +0.03 %  -0.90 %  +1.90 %  0.106   in  tie repetitions
-1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.902   in  tie repetitions
-1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.0315  in  tie timer
+1       bun aa-1us              100   +0.00 %  +0.00 %  +0.00 %  0.764   in  tie repetitions
+1       bun aa-100us            100   +0.03 %  -0.90 %  +1.90 %  0.111   in  tie repetitions
+1       bun aa-each             100   +0.00 %  +0.00 %  +0.00 %  0.828   in  tie repetitions
+1       bun aa-inlined          100   +0.00 %  +0.00 %  +0.00 %  0.0479  in  tie timer
 1       bun aa-allocating       100   +0.07 %  -1.00 %  +3.98 %  0.770   in  tie repetitions
-1       bun aa-setup-per-call   100   -0.00 %  -0.06 %  +0.11 %  0.999   in  tie repetitions
+1       bun aa-setup-per-call   100   -0.00 %  -0.06 %  +0.11 %  0.973   in  tie repetitions
 ```
 
 <!-- /docs -->
@@ -1743,7 +1751,7 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 # cells
 report  cell                    reps  b/a      low      high     p       1×  verdict
 1       node aa-50ns            100   -0.04 %  -0.40 %  +0.30 %  0.736   in  tie repetitions
-1       node aa-1us             100   -0.01 %  -0.26 %  +0.27 %  0.895   in  tie repetitions
+1       node aa-1us             100   -0.01 %  -0.26 %  +0.27 %  0.893   in  tie repetitions
 1       node aa-100us           100   -0.13 %  -0.42 %  +0.13 %  0.145   in  tie repetitions
 1       node aa-each            100   +1.15 %  -1.39 %  +3.94 %  0.192   in  tie repetitions
 1       node aa-inlined         100   -0.57 %  -2.84 %  +1.42 %  0.379   in  tie repetitions
@@ -1752,8 +1760,8 @@ report  cell                    reps  b/a      low      high     p       1×  ve
 1       bun aa-50ns             100   +0.30 %  -0.38 %  +0.97 %  0.194   in  tie repetitions
 1       bun aa-1us              100   -0.53 %  -1.29 %  +0.24 %  0.0475  in  tie timer
 1       bun aa-100us            100   +0.16 %  -0.45 %  +0.84 %  0.484   in  tie repetitions
-1       bun aa-each             100   -0.13 %  -0.88 %  +0.60 %  0.498   in  tie repetitions
-1       bun aa-inlined          100   +0.23 %  -0.05 %  +0.52 %  0.0159  in  tie timer
+1       bun aa-each             100   -0.13 %  -0.88 %  +0.60 %  0.499   in  tie repetitions
+1       bun aa-inlined          100   +0.23 %  -0.05 %  +0.52 %  0.0161  in  tie timer
 1       bun aa-setup-per-call   100   -0.11 %  -0.92 %  +0.62 %  0.667   in  tie repetitions
 ```
 

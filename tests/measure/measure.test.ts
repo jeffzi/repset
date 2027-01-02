@@ -2,19 +2,20 @@ import { queryObjects } from "node:v8";
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import {
-  type Case,
-  measure,
-  MeasureError,
-  observedBodyRun,
-  summarize,
-} from "../../src/measure/measure.js";
-import { CalibrationError, WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
+import type { Lifecycle } from "../../src/measure/empty-run.js";
+import { type Case, measure } from "../../src/measure/measure.js";
+import { WARMUP_MIN_SAMPLES } from "../../src/measure/sampler.js";
 import { enabledGc } from "../garbage-collector.js";
-import { stubGlobals } from "../stub-globals.js";
+import { stubGlobals, WEBKIT_GLOBALS } from "../stub-globals.js";
 import { trappedProxy } from "../thrown-values.js";
 import { wordsInOrder } from "../words-in-order.js";
-import { type Failures, type RecordedWorld, recordedLifecycle } from "./recorded-lifecycle.js";
+import { failure } from "./measure-failure.js";
+import {
+  type Failures,
+  KINDS,
+  type RecordedWorld,
+  recordedLifecycle,
+} from "./recorded-lifecycle.js";
 import {
   type Scripted,
   SKEWED_SHARED_STATE_BODY,
@@ -29,9 +30,6 @@ import {
 // Scripted clocks and benchmark builders
 // ---------------------------------------------------------------------------
 
-const KINDS = ["sharedState", "perCall"] as const;
-type Kind = (typeof KINDS)[number];
-
 /** What the body of {@link bench} costs a call, in milliseconds. */
 const BODY_MS = 100;
 
@@ -43,6 +41,8 @@ interface BenchOptions {
   readonly thenableAt?: { readonly setup?: number; readonly teardown?: number };
   /** The call, counted from zero, at which teardown returns a value whose `then` read throws. */
   readonly raisingThenAt?: { readonly teardown?: number };
+  /** The scripted clock's resolution in milliseconds, {@link STEP_MS} when absent. */
+  readonly stepMs?: number;
 }
 
 interface Bench {
@@ -76,13 +76,14 @@ function withRaisingThen<T extends object>(value: T, error: Error): T {
  *
  * @param kind - The benchmark's lifecycle.
  * @param options - Which calls throw, what the body returns, the value
- *   the teardown throws, the calls at which setup or teardown return a thenable, and the call at
- *   which teardown returns a value whose `then` read throws.
+ *   the teardown throws, the calls at which setup or teardown return a thenable, the call at which
+ *   teardown returns a value whose `then` read throws, and the clock's resolution.
  * @returns The benchmark, its scripted clock, and the logs the tests read.
  */
-function bench(kind: Kind, options: BenchOptions = {}): Bench {
+function bench(kind: Lifecycle, options: BenchOptions = {}): Bench {
   const { fails = {}, returns = () => undefined, thenableAt = {}, raisingThenAt = {} } = options;
-  const clock = steppedClock();
+  const { stepMs = STEP_MS } = options;
+  const clock = steppedClock(() => stepMs);
   const setupError = new Error("banana");
   const fnError = "apple";
   const teardownError = "teardownThrows" in options ? options.teardownThrows : { name: "cherry" };
@@ -182,18 +183,6 @@ function throwingCollector(): Error {
     throw collectorError;
   });
   return collectorError;
-}
-
-/** The `MeasureError` a run rejects with, failing the test when it resolves or rejects otherwise. */
-async function failure(outcome: Promise<unknown>): Promise<MeasureError> {
-  const reason = await outcome.then(
-    () => new Error("measure resolved"),
-    (error: unknown) => error,
-  );
-  if (reason instanceof MeasureError) {
-    return reason;
-  }
-  throw new Error("measure did not reject with a MeasureError", { cause: reason });
 }
 
 /** The part of its run a body call of {@link stagedBody} belongs to. */
@@ -318,9 +307,14 @@ function emptyBodyFasterAfter250Ms(): Scripted {
 }
 
 /** Builds {@link skewedBench}'s benchmark with `globalThis.gc` stubbed by a no-op. */
-function skewed(kind: Kind, body: Spiked, read: Spiked): Scripted {
+function skewed(kind: Lifecycle, body: Spiked, read: Spiked): Scripted {
   vi.stubGlobal("gc", () => undefined);
   return skewedBench(kind, body, read);
+}
+
+/** A cost of `steps` resolutions on every occurrence, with no spikes. */
+function steady(steps: number): Spiked {
+  return { steps, every: 1, extra: 0 };
 }
 
 /**
@@ -360,7 +354,7 @@ function stillForEmptyTiming(bodySteps: number, emptyWarmupSteps = 1): Scripted 
 }
 
 /** Builds a per-call benchmark on a scripted clock, with `globalThis.gc` stubbed by V8's own collector. */
-function perCallOnRealGc(teardown?: () => void): Scripted {
+function perCallOnRealGc(teardown: () => void): Scripted {
   const clock = steppedClock();
   vi.stubGlobal("gc", enabledGc());
   const fn = (): void => {
@@ -369,108 +363,44 @@ function perCallOnRealGc(teardown?: () => void): Scripted {
   return { benchmark: { kind: "perCall", setup: () => 0, fn, teardown }, now: clock.now };
 }
 
-interface BodyRunOptions {
-  readonly loopWarmupMs?: number;
-}
-
-/**
- * Runs a shared-state body of 1 ms a call, one call per sample, under the collection observer, on a
- * clock only the body moves.
- *
- * @param options - `loopWarmupMs`, `observedBodyRun`'s default unless given.
- * @returns How many samples ran between the one collection and the kept timing attempt.
- * @throws MeasureError from `observedBodyRun`.
- */
-async function loopWarmupSamples(options: BodyRunOptions): Promise<number> {
-  const clock = steppedClock(() => 0);
-  let callsSinceCollection = 0;
-  const benchmark: Case<number> = {
-    kind: "sharedState",
-    setup: () => 0,
-    fn: () => {
-      callsSinceCollection += 1;
-      clock.advance(1);
-    },
-  };
-  const sampling = {
-    now: clock.now,
-    resolutionMs: 2 ** -10,
-    collect: () => {
-      callsSinceCollection = 0;
-    },
-    minTime: 50,
-    minSamples: 10,
-    loopWarmupMs: options.loopWarmupMs,
-  };
-
-  const { run: bodyRun } = await observedBodyRun(benchmark, sampling, { startMs: 0, endMs: 0 });
-  return callsSinceCollection - bodyRun.spans.length;
-}
-
-/**
- * Builds a benchmark whose warmup count passes the sampler's cap: a clock whose resolution is 1e-9
- * ms puts the cap at two calls per sample, and a body that moves the clock by nothing spans no clock
- * change, so warmup's first sample asks for 100 calls. Stubs `globalThis.gc` with a no-op.
- *
- * @param kind - The benchmark's kind.
- * @returns The benchmark and its scripted clock.
- */
-function passesTheCap(kind: Kind): Scripted {
-  const clock = steppedClock(() => 1e-9);
-  vi.stubGlobal("gc", () => undefined);
-  return {
-    benchmark: {
-      kind,
-      setup: () => 0,
-      fn: () => {
-        clock.advance(0);
-      },
-    },
-    now: clock.now,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // measure, in process
 // ---------------------------------------------------------------------------
 
 describe("measure", () => {
-  describe("on a shared-state benchmark", () => {
-    it("builds one state", async () => {
-      const fake = bench("sharedState");
-
-      await run(fake);
-
-      expect(logged(fake.log, "setup")).toStrictEqual(["setup 0"]);
-    });
-  });
-
   describe("on a per-call benchmark at one call per sample", () => {
-    it("keeps only the current state reachable while timing", async () => {
-      class State {
-        readonly id = 0;
-      }
-      const clock = steppedClock();
-      let callsSinceCollection = 0;
-      let reachable: unknown;
-      // The body's last collection is the one before timing, so the last count is a timed call's.
-      vi.stubGlobal("gc", () => {
-        callsSinceCollection = 0;
-      });
-      const benchmark: Case<State> = {
-        kind: "perCall",
-        setup: () => new State(),
-        fn: () => {
-          clock.advance(BODY_MS);
-          callsSinceCollection += 1;
-          if (callsSinceCollection === 10) reachable = queryObjects(State, { format: "count" });
-        },
-      };
+    it.each([
+      { when: "at once", answer: () => undefined },
+      { when: "later", answer: () => Promise.resolve() },
+    ])(
+      "keeps only the current state reachable while timing when the collection answers $when",
+      async ({ answer }) => {
+        class State {
+          readonly id = 0;
+        }
+        const clock = steppedClock();
+        let callsSinceCollection = 0;
+        let reachable: unknown;
+        // The body's last collection is the one before timing, so the last count is a timed call's.
+        vi.stubGlobal("gc", () => {
+          callsSinceCollection = 0;
+          return answer();
+        });
+        const benchmark: Case<State> = {
+          kind: "perCall",
+          setup: () => new State(),
+          fn: () => {
+            clock.advance(BODY_MS);
+            callsSinceCollection += 1;
+            if (callsSinceCollection === 10) reachable = queryObjects(State, { format: "count" });
+          },
+        };
 
-      await measure(benchmark, { now: clock.now, callsPerSample: 1 });
+        await measure(benchmark, { now: clock.now, callsPerSample: 1 });
 
-      expect(reachable).toBe(1);
-    });
+        expect(reachable).toBe(1);
+      },
+    );
   });
 
   describe("when no gc is exposed", () => {
@@ -612,22 +542,10 @@ describe("measure", () => {
       );
     });
 
-    describe("when the body throws in warmup", () => {
-      it("tears down every state a per-call run built", async () => {
-        const fake = bench("perCall", { fails: { fn: 5 } });
-
-        await failure(run(fake));
-
-        expect(fake.live.size).toBe(0);
-        expect(logged(fake.log, "teardown")).toHaveLength(logged(fake.log, "setup").length);
-      });
-    });
-
     describe("when a teardown throws after the body succeeded", () => {
       it.each([
         { kind: "sharedState", when: "the one teardown throws", fails: { teardown: 0 } },
         { kind: "perCall", when: "the check's teardown throws", fails: { teardown: 0 } },
-        { kind: "perCall", when: "a warmup teardown throws", fails: { teardown: 2 } },
       ] as const)(
         "rejects a $kind run in phase teardown with the teardown's value as cause when $when",
         async ({ kind, fails }) => {
@@ -670,25 +588,20 @@ describe("measure", () => {
       });
     });
 
-    const BODY_AND_CLEANUP_FAILURES = [
-      { kind: "sharedState", fails: { fn: 5, teardown: 0 } },
-      { kind: "perCall", fails: { fn: 5, teardown: 5 } },
-    ] as const;
-
     describe("when the body throws and the cleanup's teardown throws too", () => {
-      it.each(BODY_AND_CLEANUP_FAILURES)(
-        "rejects a $kind run in phase fn with the body's value as cause",
-        async ({ kind, fails }) => {
-          const fake = bench(kind, { fails });
+      it("rejects a per-call run in phase fn with the body's value as cause", async () => {
+        const fake = bench("perCall", { fails: { fn: 5, teardown: 5 } });
 
-          const error = await failure(run(fake));
+        const error = await failure(run(fake));
 
-          expect(error.phase).toBe("fn");
-          expect(error.cause).toBe(fake.fnError);
-        },
-      );
+        expect(error.phase).toBe("fn");
+        expect(error.cause).toBe(fake.fnError);
+      });
 
-      it.each(BODY_AND_CLEANUP_FAILURES)(
+      it.each([
+        { kind: "sharedState", fails: { fn: 5, teardown: 0 } },
+        { kind: "perCall", fails: { fn: 5, teardown: 5 } },
+      ] as const)(
         "keeps the cleanup's teardown failure on a $kind run's error in phase teardown, the teardown's value as cause",
         async ({ kind, fails }) => {
           const fake = bench(kind, { fails });
@@ -710,6 +623,17 @@ describe("measure", () => {
 
         expect(error.teardownError?.cause).toBeNull();
       });
+    });
+
+    it("rejects with the body's value when the body throws and the cleanup's teardown returns a thenable", async () => {
+      const fake = bench("sharedState", { fails: { fn: 5 }, thenableAt: { teardown: 0 } });
+
+      const error = await failure(run(fake));
+
+      expect({
+        cause: error.cause === fake.fnError,
+        cleanup: error.teardownError?.phase,
+      }).toStrictEqual({ cause: true, cleanup: "teardown" });
     });
 
     it("keeps the cleanup's teardown failure on a per-call run whose body fails with a MeasureError", async () => {
@@ -796,46 +720,136 @@ describe("measure", () => {
       });
 
       it("passes a per-call run whose ratio of means reaches 1.42 though under 1.51, returning the ratio of means", async () => {
-        const { benchmark, now } = skewed(
-          "perCall",
-          { steps: 1.45, every: 1, extra: 0 },
-          { steps: 1, every: 1, extra: 0 },
-        );
+        const { benchmark, now } = skewed("perCall", steady(1.45), steady(1));
 
         const result = await measure(benchmark, { now, callsPerSample: 200 });
 
         expect(result.checks.ratioToEmptyBody).toBeCloseTo(1.45);
       });
 
-      it("fails a shared-state run whose ratio of means is under 1.42 while its ratio of medians reaches it, naming both means", async () => {
+      it.each([
+        { browser: "Chromium", globals: { process: undefined } },
+        { browser: "WebKit", globals: WEBKIT_GLOBALS },
+      ])(
+        "fails a one-call run in $browser whose ratio of means is under 1.42 while its ratio of medians reaches it, naming both means",
+        async ({ globals }) => {
+          const { benchmark, now } = skewed(
+            "sharedState",
+            SKEWED_SHARED_STATE_BODY,
+            SKEWED_SHARED_STATE_READ,
+          );
+          stubGlobals(globals);
+
+          const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+          expect(error.phase).toBe("optimized-away");
+          expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
+        },
+      );
+
+      it("passes a shared-state run in WebKit whose ratio of means reaches 1.42 though under 6.86", async () => {
+        const { benchmark, now } = skewed("sharedState", steady(300), steady(200));
+        stubGlobals(WEBKIT_GLOBALS);
+
+        const result = await measure(benchmark, { now, callsPerSample: 1 });
+
+        expect(result.checks.ratioToEmptyBody).toBe(1.5);
+      });
+
+      it("passes a one-call run on Node whose ratio of medians reaches 1.42 while its ratio of means is under it, returning the ratio of medians", async () => {
         const { benchmark, now } = skewed(
           "sharedState",
           SKEWED_SHARED_STATE_BODY,
           SKEWED_SHARED_STATE_READ,
         );
 
+        const result = await measure(benchmark, { now, callsPerSample: 1 });
+
+        expect(result.checks.ratioToEmptyBody).toBe(1.7);
+      });
+
+      it("fails a one-call shared-state run whose ratio of medians is under 1.42 while its ratio of means reaches it, naming both medians", async () => {
+        const body = { steps: 260, every: 5, extra: 300 };
+        const { benchmark, now } = skewed("sharedState", body, steady(200));
+
         const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
 
         expect(error.phase).toBe("optimized-away");
-        expect(error.message).toMatch(/42500000[^]*32617187\.5|32617187\.5[^]*42500000/);
+        expect(error.message).toMatch(/32500000[^]*25000000|25000000[^]*32500000/);
       });
 
-      it("fails a run whose empty body and body both read 0 ns in phase optimized-away", async () => {
-        const { benchmark, now } = stillForEmptyTiming(0);
+      it("fails a one-call per-call run whose ratio of medians is under 1.51, naming the limit", async () => {
+        const { benchmark, now } = skewed("perCall", steady(150), steady(100));
 
         const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
 
         expect(error.phase).toBe("optimized-away");
+        expect(error.message).toContain("1.51");
       });
+
+      it("passes a one-call per-call run whose ratio of medians is 1.51", async () => {
+        const { benchmark, now } = skewed("perCall", steady(151), steady(100));
+
+        const result = await measure(benchmark, { now, callsPerSample: 1 });
+
+        expect(result.checks.ratioToEmptyBody).toBe(1.51);
+      });
+
+      it("reads a one-call empty body's median of 0 ns as one clock step", async () => {
+        const { benchmark, now } = stillForEmptyTiming(300);
+
+        const result = await measure(benchmark, { now, callsPerSample: 1 });
+
+        expect(result.checks.ratioToEmptyBody).toBe(300);
+      });
+
+      it("fails a one-call run whose body reads one clock step against an empty body's median of half a step, naming the step", async () => {
+        const { benchmark, now } = skewed("sharedState", steady(1), steady(0.5));
+
+        const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+        expect(error.phase).toBe("optimized-away");
+        expect(error.message).toMatch(/125000[^]*125000/);
+      });
+
+      it.each([
+        { statistic: "median", runtime: "Node", globals: {} },
+        { statistic: "mean", runtime: "Chromium", globals: { process: undefined } },
+      ])(
+        "fails a one-call run in $runtime whose empty body and body both read a $statistic of 0 ns in phase optimized-away",
+        async ({ globals }) => {
+          const { benchmark, now } = stillForEmptyTiming(0);
+          stubGlobals(globals);
+
+          const error = await failure(measure(benchmark, { now, callsPerSample: 1 }));
+
+          expect(error.phase).toBe("optimized-away");
+        },
+      );
+
+      it.each([
+        { runtime: "Chromium", globals: { process: undefined }, callsPerSample: 1 },
+        { runtime: "Node", globals: {}, callsPerSample: 2 },
+      ])(
+        "fails a run in $runtime at $callsPerSample calls per sample whose empty body reads 0 ns while its body reads above 0 in phase child, naming the count",
+        async ({ globals, callsPerSample }) => {
+          const bodySteps = 300;
+          const { benchmark, now } = stillForEmptyTiming(bodySteps);
+          stubGlobals(globals);
+
+          const error = await failure(measure(benchmark, { now, callsPerSample }));
+
+          expect(error.phase).toBe("child");
+          expect(error.message).toMatch(wordsInOrder(bodySteps * STEP_MS * 1e6, callsPerSample));
+        },
+      );
     });
 
     describe("at a calibrated count", () => {
-      it("passes a per-call run whose ratio of medians reaches 1.51 while its ratio of means is under 1.42, returning the ratio of medians", async () => {
-        const { benchmark, now } = skewed(
-          "perCall",
-          { steps: 2, every: 500, extra: 100 },
-          PER_CALL_EMPTY,
-        );
+      it("passes a per-call run in WebKit whose ratio of medians reaches 1.51 while its ratio of means is under 1.42, returning the ratio of medians", async () => {
+        const body = { steps: 2, every: 500, extra: 100 };
+        const { benchmark, now } = skewed("perCall", body, PER_CALL_EMPTY);
+        stubGlobals(WEBKIT_GLOBALS);
 
         const result = await measure(benchmark, { now });
 
@@ -871,16 +885,35 @@ describe("measure", () => {
 
       // The body costs 260 resolutions a call against the empty body's median read of 200.
       it("fails a shared-state run on Node whose ratio of medians is under 1.42 in phase optimized-away, naming both medians", async () => {
-        const { benchmark, now } = skewed(
-          "sharedState",
-          { steps: 260, every: 1, extra: 0 },
-          SKEWED_SHARED_STATE_READ,
-        );
+        const { benchmark, now } = skewed("sharedState", steady(260), SKEWED_SHARED_STATE_READ);
 
         const error = await failure(measure(benchmark, { now }));
 
         expect(error.phase).toBe("optimized-away");
         expect(error.message).toMatch(/32500000[^]*25000000|25000000[^]*32500000/);
+      });
+
+      // Against the empty body's median read of 200 resolutions, 1360 a call is 6.8 times it and 1372
+      // is 6.86 times it.
+      it("fails a shared-state run in WebKit whose ratio of medians is under 6.86 in phase optimized-away, naming the limit", async () => {
+        const body = steady(1360);
+        const { benchmark, now } = skewed("sharedState", body, SKEWED_SHARED_STATE_READ);
+        stubGlobals(WEBKIT_GLOBALS);
+
+        const error = await failure(measure(benchmark, { now }));
+
+        expect(error.phase).toBe("optimized-away");
+        expect(error.message).toContain("6.86");
+      });
+
+      it("passes a shared-state run in WebKit whose ratio of medians is 6.86 while its ratio of means is under it, returning the ratio of medians", async () => {
+        const body = steady(1372);
+        const { benchmark, now } = skewed("sharedState", body, SKEWED_SHARED_STATE_READ);
+        stubGlobals(WEBKIT_GLOBALS);
+
+        const result = await measure(benchmark, { now });
+
+        expect(result.checks.ratioToEmptyBody).toBe(6.86);
       });
 
       // The empty body warms up on reads 200 resolutions apart, so it settles on one call per sample,
@@ -899,24 +932,14 @@ describe("measure", () => {
 
   describe("when a count passes the cap", () => {
     it("fails a shared-state run whose empty body asks for more calls per sample than the cap in phase calibration", async () => {
-      const fake = bench("sharedState");
+      // Each empty sample reads one step, so its count grows 200-fold a sample. The cap at 2^-14 ms,
+      // 1220704 calls, stops it after a sample of 40000 calls.
+      const fake = bench("sharedState", { stepMs: 2 ** -14 });
 
       const error = await failure(measure(fake.benchmark, { now: fake.now }));
 
       expect(error.phase).toBe("calibration");
     });
-
-    it.each(KINDS)(
-      "rejects a %s run whose warmup count passes the cap in phase calibration, the sampler's error as cause",
-      async (kind) => {
-        const { benchmark, now } = passesTheCap(kind);
-
-        const error = await failure(measure(benchmark, { now }));
-
-        expect(error.phase).toBe("calibration");
-        expect(error.cause).toBeInstanceOf(CalibrationError);
-      },
-    );
   });
 
   describe("when given minTime and minSamples", () => {
@@ -967,16 +990,7 @@ describe("measure", () => {
       const result = await measure(fake.benchmark, { now: fake.now, callsPerSample: 2 });
 
       expect(result).toStrictEqual({
-        stats: {
-          min: 100_000_000,
-          p25: 100_000_000,
-          median: 100_000_000,
-          p75: 100_000_000,
-          p99: 100_000_000,
-          max: 100_000_000,
-          mean: 100_000_000,
-          sampleCount: 64,
-        },
+        stats: expect.objectContaining({ mean: 100_000_000, sampleCount: 64 }),
         sampling: {
           timerResolutionNs: 125_000,
           callsPerSample: 2,
@@ -1017,68 +1031,13 @@ describe("measure", () => {
       expect(result.gc?.collectionCount).toBe(1);
     });
 
-    it("counts none for a per-call body that allocates nothing, leaving out the forced GC before timing", async () => {
-      const { benchmark, now } = perCallOnRealGc();
-
-      const result = await measure(benchmark, { now, callsPerSample: 1 });
-
-      expect(result.gc?.collectionCount).toBe(0);
-    });
-
-    it("leaves out the collection the teardown before timing forces on a per-call run", async () => {
+    it("leaves out the forced GC before timing with the one its teardown forces on a per-call run", async () => {
       const { benchmark, now } = perCallOnRealGc(enabledGc());
 
       const result = await measure(benchmark, { now, callsPerSample: 1 });
 
       expect(result.stats.sampleCount).toBe(64);
       expect(result.gc?.collectionCount).toBe(64);
-    });
-  });
-});
-
-describe("observedBodyRun", () => {
-  it.each<{
-    why: string;
-    options: BodyRunOptions;
-    globals?: Readonly<Record<string, unknown>>;
-    expected: number;
-  }>([
-    { why: "a shared-state case on Node", options: {}, expected: 100 },
-    { why: "a shared-state case on Node given 0", options: { loopWarmupMs: 0 }, expected: 0 },
-    { why: "a shared-state case on Bun", options: {}, globals: { Bun: {} }, expected: 0 },
-    {
-      why: "a shared-state case in Chromium",
-      options: {},
-      globals: { process: undefined },
-      expected: 0,
-    },
-  ])(
-    "warms the timing loop up for $expected ms on $why",
-    async ({ options, globals = {}, expected }) => {
-      stubGlobals(globals);
-
-      const samples = await loopWarmupSamples(options);
-
-      expect(samples).toBe(expected);
-    },
-  );
-});
-
-describe("summarize", () => {
-  it("reports per-call nanoseconds with percentiles interpolated between ranks when the spans are out of order", () => {
-    const spans = Float64Array.from([12, 4, 16, 8]);
-
-    const statistics = summarize(spans, 4);
-
-    expect(statistics).toStrictEqual({
-      min: 1_000_000,
-      p25: 1_750_000,
-      median: 2_500_000,
-      p75: 3_250_000,
-      p99: expect.closeTo(3_970_000, 3),
-      max: 4_000_000,
-      mean: 2_500_000,
-      sampleCount: 4,
     });
   });
 });

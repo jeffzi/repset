@@ -10,6 +10,6 @@ export default defineConfig({
   // Every case runs on Node, then on Bun. Bun must be on your PATH.
   runtimes: ["node", "bun"],
   // Time, and the heap bytes one call allocates. repset reads memory on Node and in Chromium; Bun
-  // tables show times alone.
+  // and WebKit tables show times alone.
   measure: ["time", "memory"],
 });

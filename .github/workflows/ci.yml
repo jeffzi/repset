@@ -39,6 +39,13 @@ jobs:
 
       - uses: ./.github/actions/setup-mise # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects the $/ form
 
+      # WebKit does not start on Linux without them. Installing them needs root, so no task does it.
+      - name: WebKit's system packages
+        if: runner.os == 'Linux'
+        run: |
+          npm ci
+          mise exec -- npx --no-install playwright-core install-deps webkit
+
       - name: Test
         run: task test
 
@@ -64,7 +71,7 @@ jobs:
         run: |
           oldest=$(mise exec -- node -p "Math.min(...require('./src/chromium-versions.json').map(({ milestone }) => milestone))")
           task browser -- "$oldest"
-          REPSET_TEST_CHROMIUM="$oldest" mise exec -- npx vitest run tests/chromium/browser.test.ts
+          REPSET_TEST_CHROMIUM="$oldest" mise exec -- npx vitest run tests/browser/browser.test.ts
 
   # The three timing checks share one job, one after the other, so no two measuring processes ever
   # run at once. The timing gate fails a pull request whose repset reads slower than its base
@@ -97,6 +104,12 @@ jobs:
         run: |
           grep -m 1 'model name' /proc/cpuinfo
           printf 'vCPUs: %s\n' "$(nproc)"
+
+      # The gate and the accuracy check run WebKit, which does not start on Linux without them.
+      - name: WebKit's system packages
+        run: |
+          npm ci
+          mise exec -- npx --no-install playwright-core install-deps webkit
 
       # Only the gate needs gymrat, so the checks after it still run when this step fails. gymrat is
       # not on PyPI: a commit on its main branch, which squash merges do not remove.

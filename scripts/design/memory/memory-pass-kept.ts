@@ -5,6 +5,7 @@
  */
 import { isCount, isFiniteNumber, property } from "../../../src/utils.js";
 import { failureIn, keptLinesIn, parsedKeptLine } from "../timing/process-rounds.js";
+import type { ReadingWritten, Written } from "./memory-pass-variants-child.js";
 
 export const MEASURE_NAMES = ["collection", "start", "reading"] as const;
 
@@ -18,22 +19,8 @@ export type Timing = (typeof TIMINGS)[number];
 /** A kept file's name as `keptFile` writes it: a change to `keptFile` changes this pattern. */
 const KEPT_FILE = new RegExp(`^(?:${MEASURE_NAMES.join("|")})-.+\\.jsonl$`, "u");
 
-/** What a process's pass read: its median, `null` with no clean pair, its end count, its flags. */
-interface PassOutcome {
-  readonly reading: number | null;
-  readonly callsPerSample: number;
-  readonly flaggedPairs: number;
-}
-
-/**
- * What a `reading` process also kept: the calls per sample its pass started at, the pass's wall
- * time in milliseconds, and the process's peak resident memory in bytes.
- */
-export interface PassCost {
-  readonly startCalls: number;
-  readonly wallMs: number;
-  readonly peakResidentBytes: number;
-}
+/** What a `reading` process also kept: what its pass cost. */
+export type PassCost = Omit<ReadingWritten, keyof Written>;
 
 /** One kept line's process. */
 export interface KeptIdentity {
@@ -45,7 +32,7 @@ export interface KeptIdentity {
 }
 
 /** A kept line of a process whose pass ran; a `reading` line also holds the pass's cost. */
-export interface ReadLine extends KeptIdentity, PassOutcome, Partial<PassCost> {
+export interface ReadLine extends KeptIdentity, Written, Partial<PassCost> {
   readonly error: null;
 }
 
@@ -63,7 +50,7 @@ export type KeptLine = ReadLine | FailedLine;
 type KeptOutcome = Omit<ReadLine, keyof KeptIdentity> | Omit<FailedLine, keyof KeptIdentity>;
 
 /** The outcome fields a failed line holds as `null`. */
-const FAILED_FIELDS = ["reading", "callsPerSample", "flaggedPairs"];
+const FAILED_FIELDS: readonly (keyof Written)[] = ["reading", "callsPerSample", "flaggedPairs"];
 
 /** Whether `name` is one of {@link MEASURE_NAMES}. */
 function isMeasure(name: unknown): name is MeasureName {
@@ -114,7 +101,7 @@ function passCostOf(value: unknown): PassCost | undefined {
 export function passOutcomeOf(
   value: unknown,
   measure: MeasureName,
-): (PassOutcome & Partial<PassCost>) | undefined {
+): (Written & Partial<PassCost>) | undefined {
   const reading = property(value, "reading");
   const callsPerSample = property(value, "callsPerSample");
   const flaggedPairs = property(value, "flaggedPairs");

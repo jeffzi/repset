@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,9 +8,10 @@ import {
   childRunner,
   errorOf as processErrorOf,
   inRoundOrder,
+  keepRound,
   keptLinesIn,
-  markRound,
   parsedKeptLine,
+  roundMarkerFile,
   runtimesOf,
   setAsideUnaccepted,
 } from "../../scripts/design/timing/process-rounds.js";
@@ -97,7 +98,7 @@ describe("keptLinesIn", () => {
     it("reads only the lines of marked rounds", () => {
       const dir = temporaryDir(DIR_PREFIX);
       writeFileSync(join(dir, "banana.jsonl"), '{"round":1}\n{"round":2}\n');
-      markRound(dir, 1, 1);
+      writeFileSync(join(dir, roundMarkerFile(1)), "");
 
       const lines = keptLinesIn(dir, /\.jsonl$/u, roundOf, "kept");
 
@@ -162,6 +163,34 @@ describe("setAsideUnaccepted", () => {
     setAsideUnaccepted(dir);
 
     expect(existsSync(dir)).toBe(false);
+  });
+});
+
+describe("keepRound", () => {
+  describe("when the directory holds lines of a round that was never accepted", () => {
+    it("moves them to rejected/ and keeps only the new line", async () => {
+      const dir = temporaryDir(DIR_PREFIX);
+      const name = "banana.jsonl";
+      writeFileSync(join(dir, name), '{"round":1,"try":"old"}\n');
+
+      await keepRound(
+        { dir, round: 1, processes: [{}] },
+        {
+          root: dir,
+          runProcess: () => ({ status: 0, signal: null }),
+          lineOf: () => ({ round: 1, try: "new" }),
+          fileOf: () => name,
+        },
+      );
+
+      expect({
+        rejected: readFileSync(join(dir, "rejected", name), "utf8"),
+        kept: readFileSync(join(dir, name), "utf8"),
+      }).toStrictEqual({
+        rejected: '{"round":1,"try":"old"}\n',
+        kept: '{"round":1,"try":"new"}\n',
+      });
+    });
   });
 });
 

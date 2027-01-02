@@ -20,6 +20,7 @@ import {
 } from "./child-result.js";
 import {
   entryRuntime,
+  isProcessRuntime,
   type ProcessRuntime,
   type Runtime,
   type RuntimeEntry,
@@ -46,8 +47,8 @@ export interface FoundRuntime {
   readonly entry: RuntimeEntry;
   readonly runtime: Runtime;
   /**
-   * The executable to spawn; for Chromium, `chromium-headless-shell` for the build Playwright
-   * launches, or the path of a listed milestone's build.
+   * The executable to spawn; for a browser, `chromium-headless-shell` or `webkit` for the build
+   * Playwright launches, or the path of a listed Chromium milestone's build.
    */
   readonly executable: string;
   readonly version: string;
@@ -61,7 +62,7 @@ export interface StartOptions {
   readonly nodeImport: string | undefined;
   /** Kills the child when it fires; the call then ends as stopped. */
   readonly signal?: AbortSignal | undefined;
-  /** The file to start in place of the child entry, or for Chromium the page entry, beside this module. */
+  /** The file to start in place of the child entry, or for a browser the page entry, beside this module. */
   readonly entry?: string | undefined;
 }
 
@@ -100,23 +101,23 @@ export type LookupOptions = Pick<StartOptions, "timeout" | "signal">;
  * Finds the executable a runtime's children start on, and its version.
  *
  * The runtime the parent runs on is its own executable, with the version from `process.versions`.
- * Bun is looked up by name on `PATH` and probed with `--version`. Plain `chromium` is the build
- * Playwright launches, and `chromium@<milestone>` the build repset lists for that milestone, each
- * launched once to read its version.
+ * The other of Node and Bun is looked up by name on `PATH` and probed with `--version`. Plain
+ * `chromium` and `webkit` are the builds Playwright launches, and `chromium@<milestone>` the build
+ * repset lists for that milestone, each launched once to read its version.
  *
  * @param entry - The runtime entry to find.
  * @param options - How long the version probe or the launch may run, and the stop signal that ends
  *   it.
  * @returns The executable and the version it reports, without a leading `v`, or `undefined` when
  *   the stop signal ended the probe or the launch; a lookup with no stop signal always finds one.
- * @throws {@link ConfigError} When no executable for `runtime` is on `PATH`, or its probe exits
+ * @throws {@link ConfigError} When no executable for `entry` is on `PATH`, or its probe exits
  *   non-zero, dies on a signal, runs past `timeout`, cannot be started or prints nothing, or when
  *   the version is older than the oldest supported one, is a newer major while
- *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For Chromium, when
+ *   {@link ALLOW_NEWER_MAJOR} is unset, or does not start with three numbers. For a browser, when
  *   this process runs on Bun, when its build is not installed, does not start, or runs past `timeout`
- *   while it launches, and for a milestone, when it has no build for this system.
+ *   while it launches, and for a Chromium milestone, when it has no build for this system.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on, or,
- *   for Chromium, when repset lists no build for the milestone, when the installed
+ *   for a browser, when repset lists no build for the milestone, when the installed
  *   `@puppeteer/browsers` or `playwright-core` has no readable version, or when the browser cannot
  *   be closed.
  */
@@ -134,13 +135,13 @@ export async function findRuntime(
 ): Promise<FoundRuntime | undefined> {
   const runtime = entryRuntime(entry);
   // Checked before PATH: a `chromium` executable found there is never the build repset launches.
-  if (runtime === "chromium") {
+  if (!isProcessRuntime(runtime)) {
     if (runningRuntime() === "bun") {
       throw new ConfigError(
         `cannot run ${entry} cases while repset itself runs on Bun: run repset on Node`,
       );
     }
-    return (await import("./chromium/browser.js")).findChromium(entry, options);
+    return (await import("./browser/browser.js")).findBrowser(runtime, entry, options);
   }
   if (runtime === runningRuntime()) {
     const version = process.versions[runtime];
@@ -265,7 +266,7 @@ async function probeVersion(
 
 /**
  * Starts the child entry on one runtime with one request, in this process's working directory, and
- * reads back its result. On Chromium, a fresh browser page answers it instead.
+ * reads back its result. On a browser runtime, a fresh page answers it instead.
  *
  * Nothing the child prints reaches this process's stdout or stderr.
  *
@@ -278,23 +279,26 @@ async function probeVersion(
  *   fired while it ran. Each carries the end of what the child printed, as an {@link OutputTail} keeps it. A
  *   result line the child wrote stands however the child then ended, unless the caller's signal
  *   stopped it.
- * @throws Error What starting the process throws, such as an argument `spawn` rejects, or, on
- *   Chromium, when the page server cannot start.
+ * @throws Error What starting the process throws, such as an argument `spawn` rejects, or, on a
+ *   browser runtime, when the page server cannot start or the browser cannot be closed.
  */
 export async function startChild<R extends ChildRequest>(
   runtime: FoundRuntime,
   request: R,
   options: StartOptions,
 ): Promise<Outcome<R["mode"]>> {
-  if (runtime.runtime === "chromium")
-    return (await import("./chromium/browser.js")).startPage(runtime.executable, request, options);
+  const { runtime: name, executable } = runtime;
+  if (!isProcessRuntime(name)) {
+    const { startPage } = await import("./browser/browser.js");
+    return startPage({ browser: name, executable }, request, options);
+  }
   const { nodeImport, entry = CHILD_ENTRY } = options;
   const tail = new OutputTail();
   const resultChunks: Buffer[] = [];
   const ended = await runProcess(
     {
-      executable: runtime.executable,
-      args: [...childRuntimeFlags(runtime.runtime, nodeImport), entry, JSON.stringify(request)],
+      executable,
+      args: [...childRuntimeFlags(name, nodeImport), entry, JSON.stringify(request)],
       // `stdio` is positional: descriptor RESULT_FD exists in the child only when every slot
       // below it is filled, so the slots between stderr and the result's are pipes too.
       stdio: ["ignore", ...Array.from({ length: RESULT_FD }, () => "pipe" as const)],

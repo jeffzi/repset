@@ -3,8 +3,8 @@
  * run of the built repset command with one run of the baseline loop, back to back, and judges the
  * pairs with `verdict.ts`. The baseline is the body's bare loop, registered
  * as its own case in `accuracy.bench.ts` and run inside repset's own
- * child entry, `dist/child.js`, started with repset's runtime flags. On Chromium it runs in a page
- * from repset's page entry, `dist/page.js`, as repset's own cases do.
+ * child entry, `dist/child.js`, started with repset's runtime flags. On Chromium and WebKit it runs
+ * in a page from repset's page entry, `dist/page.js`, as repset's own cases do.
  *
  * Both sides load the same file, but their processes differ in more than the code around the timed
  * body call:
@@ -24,12 +24,16 @@
  * - Timed function: repset calls `sharedStateSample` once per sample and keeps `fn`'s return value.
  *   The baseline calls `timeBare` once. Under Node and Bun both its loops stay inline there. In a
  *   Chromium page it calls its own sample function once per sample, as repset does: with both
- *   loops in one call, V8's Maglev OSR code inlined the body into the timed loop and read slow.
+ *   loops in one call, V8's Maglev OSR code inlined the body into the timed loop and read slow. A
+ *   WebKit page keeps that shape, since WebKit reads some bodies apart by where the loop sits.
  * - Who starts the process: repset's parent starts repset's child, after a separate listing child.
- *   This check starts the baseline with `spawnSync`, or on Chromium with repset's `startChild`.
- * - On Chromium the baseline's page loads a generated module first, which defines the `process`
- *   the bench file reads its counts from and prints its median through, then imports the bench
- *   file.
+ *   This check starts the baseline with `spawnSync`, or in a page with repset's `startChild`.
+ * - In a page, the baseline loads a generated module first, which defines the `process` the bench
+ *   file reads its counts from and prints its median through, then imports the bench file.
+ * - On WebKit the collection answers later, and a case's body cannot wait for it. The generated
+ *   module takes the baseline's reading while it loads, and the `once` request then runs a case that
+ *   does nothing. repset times inside its `measure` request. Its forced collection also asks for a
+ *   minor collection, which collects nothing there; the baseline asks for the full one alone.
  *
  * The code both sides share cancels out of the comparison: the helpers the baseline imports from
  * `dist/`, repset's calls per sample and sample count, the runtime flags, and the child entry's
@@ -63,7 +67,14 @@ import {
   startChild,
 } from "../../src/children.js";
 import type { SamplingReport } from "../../src/measure/measure.js";
-import { PROCESS_RUNTIMES, type Runtime } from "../../src/measure/runtime.js";
+import {
+  type BrowserRuntime,
+  isProcessRuntime,
+  PROCESS_RUNTIMES,
+  type ProcessRuntime,
+  type Runtime,
+  RUNTIMES,
+} from "../../src/measure/runtime.js";
 import { DEFAULT_TIMEOUT } from "../../src/options.js";
 import { RESULT_FD } from "../../src/result-fd.js";
 import { cpuModel } from "../../src/run.js";
@@ -88,8 +99,8 @@ import { type JudgedRound, judgeScenario, type Pairs, type ScenarioVerdict } fro
 // ---------------------------------------------------------------------------
 
 /** One scenario: a runtime, how its count is chosen, and the body both sides time. */
-export interface Scenario {
-  readonly runtime: Runtime;
+export interface Scenario<R extends Runtime = Runtime> {
+  readonly runtime: R;
   readonly countMode: CountMode;
   readonly body: BodyName;
 }
@@ -135,13 +146,22 @@ const PAGE_ENTRY = join("dist", "page.js");
 /** The pairs one round of a timing check takes. */
 export const PAIRS = 12;
 
+/** The case a WebKit baseline page's request runs once the page has printed its reading. */
+const WEBKIT_CASE = "timing-accuracy-baseline-read";
+
+const BROWSER_RUNTIMES: readonly BrowserRuntime[] = RUNTIMES.filter(
+  (runtime): runtime is BrowserRuntime => !isProcessRuntime(runtime),
+);
+
 const SCENARIOS: readonly Scenario[] = [
   ...PROCESS_RUNTIMES.flatMap((runtime) =>
     COUNT_MODES.flatMap((countMode) => BODY_NAMES.map((body) => ({ runtime, countMode, body }))),
   ),
-  // A page's clock steps 5 µs, so at one call per sample the bodies read a median of 0 ns and a
-  // one-call scenario could never fail.
-  ...BODY_NAMES.map((body): Scenario => ({ runtime: "chromium", countMode: "calibrated", body })),
+  // A page's clock steps 5 µs in Chromium and 20 µs in WebKit, so at one call per sample the bodies
+  // read a median of 0 ns and a one-call scenario could never fail.
+  ...BROWSER_RUNTIMES.flatMap((runtime) =>
+    BODY_NAMES.map((body): Scenario => ({ runtime, countMode: "calibrated", body })),
+  ),
 ];
 
 function scenarioName(scenario: Scenario): string {
@@ -271,27 +291,27 @@ function readRepset(scenario: Scenario): RepsetReading {
   );
 }
 
-/** Each runtime as repset's own lookup finds it. */
 type FoundRuntimes = Readonly<Record<Runtime, FoundRuntime>>;
 
 /**
- * Finds each runtime with repset's own lookup, so the baseline of a scenario runs on the
- * executable or build repset's children run on.
+ * Finds each runtime the check times with repset's own lookup, so the baseline of a scenario runs on
+ * the executable or build repset's children run on.
  *
  * @returns Each runtime as the lookup finds it.
  * @throws The `ConfigError` `findRuntime` throws when a runtime's executable is not on `PATH`, the
- *   Chromium build is not installed, or a version probe fails or runs past the default timeout a
- *   repset run gets.
+ *   Chromium or WebKit build is not installed, or a version probe fails or runs past the default
+ *   timeout a repset run gets.
  * @throws Error When `process.versions` holds no version for the runtime this process runs on.
  */
 async function findRuntimes(): Promise<FoundRuntimes> {
   const lookup = { timeout: DEFAULT_TIMEOUT };
-  const [node, bun, chromium] = await Promise.all([
+  const [node, bun, chromium, webkit] = await Promise.all([
     findRuntime("node", lookup),
     findRuntime("bun", lookup),
     findRuntime("chromium", lookup),
+    findRuntime("webkit", lookup),
   ]);
-  return { node, bun, chromium };
+  return { node, bun, chromium, webkit };
 }
 
 /**
@@ -307,7 +327,11 @@ async function findRuntimes(): Promise<FoundRuntimes> {
  * @throws Error naming the scenario when the child cannot start, ends badly, writes a result line
  *   other than an ok one, or prints no finite median.
  */
-function readBaseline(executable: string, scenario: Scenario, counts: BaselineCounts): number {
+function readBaseline(
+  executable: string,
+  scenario: Scenario<ProcessRuntime>,
+  counts: BaselineCounts,
+): number {
   const { request, env } = baselineSpawn(scenario.body, counts);
   const args = [
     ...childRuntimeFlags(scenario.runtime, TS_LOADER),
@@ -342,41 +366,59 @@ function readBaseline(executable: string, scenario: Scenario, counts: BaselineCo
  * `stdout.write` that logs, which the page's outcome carries as its output. The bench file loads
  * through a dynamic import, which runs only once `process` is defined.
  *
+ * In Chromium the request then runs the body's baseline case. In WebKit the module takes the reading
+ * itself, as it loads, since a case cannot wait for WebKit's collection.
+ *
+ * @param scenario - The scenario to read.
  * @param counts - The calls per sample and sample count to run at.
- * @returns The module's source.
+ * @returns The module's source, and the name of the case the page's request runs.
  */
-function pageBaselineModule(counts: BaselineCounts): string {
+function pageBaseline(
+  { runtime, body }: Scenario<BrowserRuntime>,
+  counts: BaselineCounts,
+): { readonly source: string; readonly id: string } {
   const env = {
     [BASELINE_CALLS_VAR]: String(counts.callsPerSample),
     [BASELINE_SAMPLES_VAR]: String(counts.sampleCount),
   };
-  return [
+  const benchFile = JSON.stringify(pathToFileURL(resolve(BENCH_FILE)).href);
+  const baselines: Readonly<
+    Record<BrowserRuntime, { readonly load: string; readonly id: string }>
+  > = {
+    chromium: { load: `await import(${benchFile});`, id: baselineName(body) },
+    webkit: {
+      load: `await (await import(${benchFile})).readWhileLoading(${JSON.stringify(body)}, ${JSON.stringify(WEBKIT_CASE)});`,
+      id: WEBKIT_CASE,
+    },
+  };
+  const { load, id } = baselines[runtime];
+  const lines = [
     "export {};",
     `globalThis.process = { env: ${JSON.stringify(env)}, stdout: { write: (text) => { console.log(text.trimEnd()); return true; } } };`,
-    `await import(${JSON.stringify(pathToFileURL(resolve(BENCH_FILE)).href)});`,
+    load,
     "",
-  ].join("\n");
+  ];
+  return { source: lines.join("\n"), id };
 }
 
 /**
- * Runs `scenario`'s baseline case once in a Chromium page, as repset runs a case there: a `once`
- * request from repset's page entry, `dist/page.js`, within the default timeout a repset run gets.
- * The page loads a generated module that hands it the counts, then the bench file. It reads the
- * median the case printed, from the page's output.
+ * Runs `scenario`'s baseline once in a browser page, as repset runs a case there: a `once` request
+ * from repset's page entry, `dist/page.js`, within the default timeout a repset run gets. The page
+ * loads a generated module that hands it the counts, then the bench file.
  *
- * @param chromium - The Chromium build to run on.
- * @param scenario - The scenario to read.
+ * @param browser - The browser build to run on, of the scenario's runtime.
+ * @param scenario - The scenario to read, on Chromium or WebKit.
  * @param counts - The calls per sample and sample count to run at.
  * @param start - Starts the page and reads its outcome.
- * @returns The median the case printed, in nanoseconds per call.
- * @throws Error naming the scenario when the case fails, the page gives no result or runs past its
- *   timeout, or it prints output that is not JSON or holds no finite median.
+ * @returns The median the baseline printed, read from the page's output, in nanoseconds per call.
+ * @throws Error naming the scenario when the baseline fails, the page is stopped, gives no result
+ *   or runs past its timeout, or it prints output that is not JSON or holds no finite median.
  * @throws The filesystem error from creating, writing or removing the temporary module.
  * @throws Whatever `start` throws, such as the page server failing to start.
  */
-export async function readChromiumBaseline(
-  chromium: FoundRuntime,
-  scenario: Scenario,
+export async function readPageBaseline(
+  browser: FoundRuntime,
+  scenario: Scenario<BrowserRuntime>,
   counts: BaselineCounts,
   start: StartOnce = startChild,
 ): Promise<number> {
@@ -384,9 +426,10 @@ export async function readChromiumBaseline(
   const dir = mkdtempSync(join(tmpdir(), "check-timing-accuracy-"));
   try {
     const file = join(dir, "baseline.js");
-    writeFileSync(file, pageBaselineModule(counts));
-    const request: OnceRequest = { mode: "once", file, id: baselineName(scenario.body) };
-    const outcome = await start(chromium, request, {
+    const { source, id } = pageBaseline(scenario, counts);
+    writeFileSync(file, source);
+    const request: OnceRequest = { mode: "once", file, id };
+    const outcome = await start(browser, request, {
       timeout: DEFAULT_TIMEOUT,
       nodeImport: undefined,
       entry: resolve(PAGE_ENTRY),
@@ -528,8 +571,8 @@ export function cpuName(cpus: CpuLister): string {
  * Runs the timing accuracy check over every scenario, one reading at a time, printing each once
  * judged.
  *
- * @param readers - The two sides' readers; the real ones run `dist/cli.js` and the baseline case in
- *   `dist/child.js`, or in a page from `dist/page.js` on Chromium.
+ * @param readers - The two sides' readers; the real ones run `dist/cli.js` and the baseline, in
+ *   `dist/child.js` or, on Chromium and WebKit, in a page from `dist/page.js`.
  * @param print - Where each scenario's lines go.
  * @param cpus - Lists the host's logical CPUs; each outcome line names the first one's model.
  * @returns 1 when any scenario failed or any calibrated reading's timing lasted under `minTime`, 0
@@ -567,10 +610,12 @@ if (import.meta.main) {
     {
       repset: (scenario) => Promise.resolve(readRepset(scenario)),
       // `readBaseline` throws synchronously: `async` turns that into the rejection a reader gives.
-      baseline: async (scenario, counts) =>
-        scenario.runtime === "chromium"
-          ? await readChromiumBaseline(runtimes.chromium, scenario, counts)
-          : readBaseline(runtimes[scenario.runtime].executable, scenario, counts),
+      baseline: async (scenario, counts) => {
+        const { runtime } = scenario;
+        return isProcessRuntime(runtime)
+          ? readBaseline(runtimes[runtime].executable, { ...scenario, runtime }, counts)
+          : await readPageBaseline(runtimes[runtime], { ...scenario, runtime }, counts);
+      },
     },
     console.log,
   );

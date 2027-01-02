@@ -7,6 +7,11 @@ function frame(functionName: string, selfSize: number, children: object[] = []):
   return { callFrame: { functionName }, selfSize, children };
 }
 
+/** `node` under a chain of `count` 1-byte nodes named `outer`, or `node` itself when `count` is 0. */
+function under(count: number, node: object): object {
+  return count === 0 ? node : frame("outer", 1, [under(count - 1, node)]);
+}
+
 describe("profileBytes", () => {
   describe("when every node is well formed", () => {
     it("sums the bytes of every node of the tree", () => {
@@ -62,6 +67,35 @@ describe("functionBytes", () => {
       const bytes = functionBytes({ head }, "sampleLoop");
 
       expect(bytes).toBe(3);
+    });
+  });
+
+  describe("when no node above a deep node is the named function", () => {
+    it("counts a node 128 levels below the root with everything under it, no node above it", () => {
+      const deep = frame("fn", 1024, [frame("inner", 2048)]);
+      const head = frame("(root)", 1, [under(127, deep)]);
+
+      const bytes = functionBytes({ head }, "sampleLoop");
+
+      expect(bytes).toBe(3072);
+    });
+
+    it("leaves out a node 127 levels below the root", () => {
+      const head = frame("(root)", 1, [under(126, frame("fn", 1024))]);
+
+      const bytes = functionBytes({ head }, "sampleLoop");
+
+      expect(bytes).toBe(0);
+    });
+  });
+
+  describe("when a node 128 levels below the root sits under the named function", () => {
+    it("counts the deep node once", () => {
+      const head = frame("(root)", 1, [frame("sampleLoop", 2048, [under(126, frame("fn", 1024))])]);
+
+      const bytes = functionBytes({ head }, "sampleLoop");
+
+      expect(bytes).toBe(3198);
     });
   });
 

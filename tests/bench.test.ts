@@ -238,13 +238,25 @@ describe("bench", () => {
   });
 
   describe("when given an async function", () => {
-    it.each([
-      { benchmark: asyncFunction, why: "a bare async function" },
-      { benchmark: { fn: sync, setup: asyncGenerator }, why: "an async generator setup" },
-    ])("throws a TypeError holding the name for $why", ({ benchmark }) => {
-      const error = rejectionOf("sort", benchmark);
+    it("throws a TypeError holding the name", () => {
+      const error = rejectionOf("sort", asyncFunction);
 
       expectTypeErrorHolding(error, ["sort"]);
+    });
+  });
+
+  describe("when given an async generator function", () => {
+    it.each([
+      { slot: "setup", benchmarkOf: (given: unknown) => ({ fn: sync, setup: given }) },
+      { slot: "fn", benchmarkOf: (given: unknown) => ({ fn: given }) },
+      { slot: "teardown", benchmarkOf: (given: unknown) => ({ fn: sync, teardown: given }) },
+    ])("throws an async function's TypeError, naming its own kind, as $slot", ({ benchmarkOf }) => {
+      const error = rejectionOf("sort", benchmarkOf(asyncGenerator));
+
+      const { message } = rejectionOf("sort", benchmarkOf(asyncFunction));
+      expectTypeErrorHolding(error, [
+        message.replace("async function", "async generator function"),
+      ]);
     });
   });
 
@@ -253,7 +265,7 @@ describe("bench", () => {
       {
         benchmark: generator,
         why: "a bare generator",
-        fragments: ["sort", "never run"],
+        fragments: ["sort"],
       },
       { benchmark: { fn: generator }, why: "a generator fn", fragments: ["sort", "fn"] },
       {

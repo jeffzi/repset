@@ -7,6 +7,7 @@ import { answerPage } from "../src/page.js";
 import { errorMatching, measureRequest } from "./fake-children.js";
 import { calls, useCallList } from "./fake-memory-probe.js";
 import { childFixture, pageFixture } from "./fixture-path.js";
+import { useFreshRegistry } from "./registry.js";
 
 /** Answers `request` as the page does, importing its file by its `file:` URL. */
 async function answered(request: ChildRequest): ReturnType<typeof answerPage> {
@@ -27,6 +28,8 @@ function stubEventTarget(): void {
 
 useCallList();
 
+useFreshRegistry();
+
 describe("answerPage", () => {
   describe("when the page is not cross-origin isolated", () => {
     it("fails a measure request in phase child before the case runs", async () => {
@@ -41,6 +44,21 @@ describe("answerPage", () => {
         },
         calls: [],
       });
+    });
+  });
+
+  describe("when the page's global object is not an event target", () => {
+    it("throws before the case runs", async () => {
+      vi.stubGlobal("addEventListener", undefined);
+      const request: ChildRequest = {
+        mode: "once",
+        file: childFixture("lifecycle.ts"),
+        id: "quiet",
+      };
+
+      await expect(answered(request)).rejects.toThrow(/event target/u);
+
+      expect(calls()).toStrictEqual([]);
     });
   });
 
@@ -60,6 +78,29 @@ describe("answerPage", () => {
       expect(result).toStrictEqual({
         status: "failed",
         error: errorMatching("child", expect.stringContaining(named)),
+      });
+    });
+
+    it("runs a case whose handler, added after repset's own, prevented the event", async () => {
+      const result = await answered({
+        mode: "once",
+        file: pageFixture("events.ts"),
+        id: "prevented",
+      });
+
+      expect(result).toStrictEqual({ status: "ok" });
+    });
+
+    it("fails naming the first event no handler prevented, past a prevented one", async () => {
+      const result = await answered({
+        mode: "once",
+        file: pageFixture("events.ts"),
+        id: "prevented-first",
+      });
+
+      expect(result).toStrictEqual({
+        status: "failed",
+        error: errorMatching("child", expect.stringContaining("lime")),
       });
     });
 

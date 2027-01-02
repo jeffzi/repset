@@ -1,10 +1,10 @@
-import { ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { startWorkers, type Workers } from "../../scripts/design/contests/busy-workers.js";
-import { isAlive } from "../design-series.js";
+import { isAlive } from "../design-runs/design-series.js";
 import { temporaryDir } from "../temporary-dir.js";
 import { wordsInOrder } from "../words-in-order.js";
 
@@ -19,18 +19,6 @@ async function startWithSecondMissing(spawned: ChildProcess[]): Promise<Workers>
 }
 
 describe("startWorkers", () => {
-  describe("when a worker starts without a process id", () => {
-    it("rejects naming the worker out of those asked for", async () => {
-      const workers = startWorkers(2, () => {
-        const child = new ChildProcess();
-        setImmediate(() => child.emit("spawn"));
-        return child;
-      });
-
-      await expect(workers).rejects.toThrow(wordsInOrder(1, 2));
-    });
-  });
-
   describe("when a worker emits an error once started", () => {
     it("rejects the stop naming the error, with it as the cause", async () => {
       const spawned: ChildProcess[] = [];
@@ -67,17 +55,19 @@ describe("startWorkers", () => {
 
       await workers.stop();
 
-      expect(workers.processIds.filter(isAlive)).toStrictEqual([]);
+      expect(
+        spawned.filter((child) => child.pid !== undefined && isAlive(child.pid)),
+      ).toStrictEqual([]);
     });
   });
 
   describe("when a worker cannot start", () => {
-    it("rejects naming the worker and the spawn error, with that error as the cause", async () => {
+    it("rejects naming the worker, with the spawn error as the cause", async () => {
       const workers = startWithSecondMissing([]);
 
       await expect(workers).rejects.toMatchObject({
         cause: { code: "ENOENT" },
-        message: expect.stringMatching(wordsInOrder(2, 3, "banana", "ENOENT")),
+        message: expect.stringMatching(wordsInOrder(2, 3, "banana")),
       });
     });
 

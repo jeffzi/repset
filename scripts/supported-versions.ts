@@ -25,6 +25,7 @@ import { LOCKFILE } from "./check-mise-lock.js";
 import {
   CHROMIUM_LIST,
   type FetchJson,
+  fetched,
   fetchUrl,
   parsedChromiumList,
 } from "./chromium-versions.js";
@@ -181,12 +182,7 @@ function isIndexEntry(value: unknown): value is { version: string; files: unknow
  *   a list of versions with their builds.
  */
 async function releaseCandidates(fetchJson: FetchJson): Promise<string[]> {
-  let index: unknown;
-  try {
-    index = await fetchJson(RC_INDEX);
-  } catch (error) {
-    throw new Error(`cannot fetch ${RC_INDEX}: ${thrownMessage(error)}`, { cause: error });
-  }
+  const index = await fetched(RC_INDEX, fetchJson);
   if (!Array.isArray(index) || !index.every(isIndexEntry)) {
     throw new Error(`${RC_INDEX} is not a list of versions with their files`);
   }

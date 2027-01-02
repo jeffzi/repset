@@ -23,9 +23,8 @@ import {
   parseCommand,
   REPOSITORY,
 } from "./command-line.js";
-import { type GuardedOutput, guardOutput, type WatchedOutput } from "./guarded-output.js";
 import { progressOn, type Progress } from "./progress.js";
-import { reportTarget, reportText, reportWrites, writeReportOrFail } from "./report-file.js";
+import { reportPieces, reportTarget, reportWrites, writeReportOrFail } from "./report-file.js";
 import { failureLines, formatTable, sharesVersion } from "./table.js";
 import { paint } from "./terminal-text.js";
 
@@ -52,30 +51,39 @@ export interface Output {
   readonly columns?: number | undefined;
 }
 
+/**
+ * A stream the command prints to and watches for failed writes: `process.stdout` and
+ * `process.stderr` fit.
+ */
+interface WatchedOutput extends Output {
+  /**
+   * Writes `text`; a write that fails reports its error to `done`, and a stream may report it
+   * again afterwards as an `error` event.
+   *
+   * @param text - The text to write.
+   * @param done - Called once the write is done, with the error when it failed.
+   * @returns Whatever the stream returns, such as Node's `false` when it wants a pause; the
+   *   command ignores it.
+   */
+  write(text: string, done?: (error?: Error | null) => void): unknown;
+  /**
+   * Listens for the error a failed write reports after it returns, such as `EPIPE` once the
+   * reader went away.
+   *
+   * @param event - The `error` event.
+   * @param listener - Called with the error.
+   * @returns Whatever the stream returns; the command ignores it.
+   */
+  on(event: "error", listener: (error: Error) => void): unknown;
+}
+
 /** The signals that interrupt a run. */
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 type Signal = (typeof SIGNALS)[number];
 
 /** What delivers the interrupting signals: `process` fits. */
-interface SignalSource {
-  /**
-   * Listens for an interrupting signal.
-   *
-   * @param signal - The signal to listen for.
-   * @param listener - Called when the signal arrives.
-   * @returns Whatever the source returns; the command ignores it.
-   */
-  on(signal: Signal, listener: () => void): unknown;
-  /**
-   * Stops listening for an interrupting signal.
-   *
-   * @param signal - The signal to stop listening for.
-   * @param listener - The listener {@link SignalSource.on} added.
-   * @returns Whatever the source returns; the command ignores it.
-   */
-  off(signal: Signal, listener: () => void): unknown;
-}
+type SignalSource = Pick<NodeJS.EventEmitter, "on" | "off">;
 
 /**
  * What the command reads from and prints to, and the functions it starts children with; each child
@@ -97,9 +105,6 @@ const NEW_ISSUE = `${REPOSITORY}/issues/new?body=`;
 /** The longest crash issue link, short enough for browsers and GitHub to open. */
 const MAX_ISSUE_LINK = 6000;
 
-/** The bits per color of a terminal that does not say how many it shows. */
-const TRUE_COLOR = 24;
-
 /** Whether each stream the command prints to shows color. */
 export interface Colors {
   readonly stdout: boolean;
@@ -110,6 +115,8 @@ export interface Colors {
 interface Context extends ChildFunctions {
   readonly cwd: string;
   readonly stdout: Output;
+  /** Waits for every write made to `stdout` so far, whether it failed or not. */
+  readonly stdoutDrained: GuardedOutput["drained"];
   readonly stderr: Output;
   readonly colors: Colors;
   readonly signal: AbortSignal;
@@ -131,7 +138,7 @@ interface Context extends ChildFunctions {
 function showsColor(output: Output): boolean {
   // The depth Node reads from the environment alone, whatever the stream is.
   if (process.env["FORCE_COLOR"] !== undefined) return WriteStream.prototype.getColorDepth() > 1;
-  return output.isTTY === true && (output.getColorDepth?.() ?? TRUE_COLOR) > 1;
+  return output.isTTY === true && output.getColorDepth?.() !== 1;
 }
 
 /**
@@ -284,7 +291,14 @@ async function measure(command: Command, context: Context): Promise<number> {
   progress.stop();
   const tableTo = toStdout ? "stderr" : "stdout";
   context[tableTo].write(formatTable(report, context.colors[tableTo]));
-  if (toStdout) stdout.write(reportText(report));
+  if (toStdout) {
+    for (const piece of reportPieces(report)) {
+      stdout.write(piece);
+      // One piece at a time: on macOS, a pipe can refuse a large report written without a pause,
+      // failing with ENOBUFS.
+      await context.stdoutDrained();
+    }
+  }
   let written = true;
   if (file !== undefined) {
     try {
@@ -357,6 +371,70 @@ async function once(command: Command, context: Context): Promise<number> {
     );
   }
   return outcome.results.some((result) => result.status === "failed") ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Output streams
+// ---------------------------------------------------------------------------
+
+/** A stream as the command writes to it, and what it learned of the stream's failure. */
+interface GuardedOutput {
+  /**
+   * Writes to the stream until a write fails, then drops every write; reads the stream's terminal
+   * traits as they are now.
+   */
+  readonly output: Output;
+  /** The first error a write to the stream failed with, or `undefined` when none failed. */
+  failure(): Error | undefined;
+  /**
+   * Waits for every write made so far.
+   *
+   * @returns Once every write made so far is done.
+   */
+  drained(): Promise<void>;
+}
+
+/**
+ * Watches `stream` for a failed write, which Node reports after the write returns: to the
+ * write's callback, then as an `error` event. It never stops listening: that event can come after
+ * the last write's callback, and an error event with no listener crashes the process.
+ *
+ * @param stream - A stream the command prints to.
+ * @param onFailure - Called once, with the first error a write failed with.
+ * @returns The output to write to in place of `stream`, and what it learned of its failure.
+ */
+function guardOutput(stream: WatchedOutput, onFailure: (error: Error) => void): GuardedOutput {
+  let failure: Error | undefined;
+  let pending = Promise.resolve();
+  const fail = (error: Error): void => {
+    if (failure !== undefined) return;
+    failure = error;
+    onFailure(error);
+  };
+  stream.on("error", fail);
+  return {
+    output: {
+      write: (text) => {
+        if (failure !== undefined) return;
+        pending = new Promise((done) => {
+          stream.write(text, (error) => {
+            if (error !== undefined && error !== null) fail(error);
+            done();
+          });
+        });
+      },
+      // Getters, not copies: a terminal's width changes as it is resized, and the live progress
+      // line is cut to the width at each redraw.
+      get isTTY() {
+        return stream.isTTY;
+      },
+      get columns() {
+        return stream.columns;
+      },
+    },
+    failure: () => failure,
+    drained: async () => pending,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -536,14 +614,11 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
     stop ??= cause;
     controller.abort();
   };
-  const listeners = SIGNALS.map((signal) => {
-    const listener = (): void => {
-      stopWith({ signal });
-    };
-    return [signal, listener] as const;
-  });
+  const onSignal = (signal: Signal): void => {
+    stopWith({ signal });
+  };
   const signals = io.signals ?? process;
-  for (const [signal, listener] of listeners) signals.on(signal, listener);
+  for (const signal of SIGNALS) signals.on(signal, onSignal);
   const guard = (stream: WatchedOutput): GuardedOutput =>
     guardOutput(stream, (error) => {
       stopWith({ error });
@@ -557,6 +632,7 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
       code = await perform(args, {
         cwd: io.cwd ?? process.cwd(),
         stdout: stdout.output,
+        stdoutDrained: async () => stdout.drained(),
         stderr: stderr.output,
         colors,
         signal: controller.signal,
@@ -565,7 +641,7 @@ export async function main(args: readonly string[], io: CommandIo = {}): Promise
         startChild: io.startChild ?? realStartChild,
       });
     } finally {
-      for (const [signal, listener] of listeners) signals.off(signal, listener);
+      for (const signal of SIGNALS) signals.off(signal, onSignal);
       // Even on a crash: a write still in flight may yet fail.
       await stdout.drained();
     }

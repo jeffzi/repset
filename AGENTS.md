@@ -13,8 +13,10 @@ this file. It is gitignored for personal, machine-specific preferences and never
 - `task lock-tools` — write the exact version and checksum of every tool in `mise.toml` to
   `mise.lock`, for each platform `Taskfile.yml` lists, taking no release younger than 3 days.
   Arguments after `--` go to `mise lock`; `--bump` raises the versions within their ranges.
-- `task browser` — install the Chromium build the installed playwright-core pins. Milestones after
-  `--` also install the build `src/chromium-versions.json` lists for each, under
+- `task browser` — install the Chromium and WebKit builds the installed playwright-core pins. On
+  Linux, WebKit also needs system packages, which no task installs: run
+  `mise exec -- npx --no-install playwright-core install-deps webkit`, which needs root. Milestones
+  after `--` also install the build `src/chromium-versions.json` lists for each, under
   `~/.cache/puppeteer`. `REPSET_TEST_CHROMIUM=<milestone>` runs the browser tests on that build.
 - `task test` — build `dist/`, then run the tests with coverage; coverage thresholds fail the run.
   Arguments after `--` go to Vitest, which then runs without coverage.
@@ -26,9 +28,12 @@ this file. It is gitignored for personal, machine-specific preferences and never
   `repset.config.ts` example has no snippet file: edit it in the README. The types step builds
   `dist/` before it type-checks. The Python under `scripts/` and `tests/scripts/` goes through ruff,
   pymaxlines and pyrefly, configured in `pyproject.toml`. The quality step refuses a coverage report
-  older than `src/`, `tests/`, `scripts/` or `vitest.config.ts`: run `task test` first.
-  `ONLY=<names>` runs some steps; files after `--` narrow them. Security candidates never fail the
-  run: verify each before reporting it.
+  older than a `.ts` source under `src/` or `scripts/`, any file under `tests/`, or
+  `vitest.config.ts`: run `task test` first. Adding, deleting or renaming an entry of a directory
+  under `src/`, `tests/` or `scripts/` makes the report stale too. Editing a `.d.ts` file under
+  `src/` or `scripts/` does not, nor does any change inside a `__pycache__` directory,
+  `scripts/design/tables/` or `scripts/design/reports/`. `ONLY=<names>` runs some steps; files after
+  `--` narrow them. Security candidates never fail the run: verify each before reporting it.
 - `task fix` — auto-fix, then delete unused exports, dependencies and enum members. Review the diff.
 - `task build` — compile `src/` to `dist/`
 - `task design-tables` — build, then write each table the design records embed to
@@ -50,23 +55,25 @@ this file. It is gitignored for personal, machine-specific preferences and never
   runs on this machine. Both sides time the head checkout's copy of the gate's bodies on Node and
   Bun: `each` and `inlined`, calibrated and at one call per sample, plus calibrated `inlined8` on
   Node alone. In Chromium they time the three calibrated ones, on the newest milestone whose exact
-  build both revisions' `src/chromium-versions.json` list, which `prepare` in `gymrat.toml`
-  installs; when the two lists share none, Chromium is left out. All 12 time metrics gate, at 12
-  samples (`gymrat.toml`). Without `-x`, Task replaces every failing status with its own 201. The
-  gate exits 0 when no regression is confirmed, 1 only when the same metric regresses in two
-  compares in a row, and 2 when it gives no verdict: gymrat failed, a revision is unknown or has no
-  `src/chromium-versions.json`, a document could not be saved, an earlier run's could not be
-  removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a directory to keep each
-  compare's JSON document in, and the verdict, `pass` or `regressed`, in `verdict.txt`; a run first
-  removes those files of an earlier run. gymrat is not in `mise.toml` or on PyPI: install it with
-  `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
+  build both revisions' `src/chromium-versions.json` list; when the two lists share none, Chromium
+  is left out. In WebKit they time the same three when both revisions run WebKit and pin the same
+  playwright-core, and leave WebKit out otherwise. `prepare` in `gymrat.toml` installs the builds.
+  All 15 time metrics gate, at 12 samples (`gymrat.toml`). Without `-x`, Task replaces every failing
+  status with its own 201. The gate exits 0 when no regression is confirmed, 1 only when the same
+  metric regresses in two compares in a row, and 2 when it gives no verdict: gymrat failed, a
+  revision is unknown, has no `src/chromium-versions.json`, pins no playwright-core or has a
+  `src/measure/runtime.ts` with no `RUNTIMES` array, a document could not be saved, an earlier run's
+  could not be removed, or the arguments were wrong. `TIMING_GATE_OUTPUT_DIR` names a directory to
+  keep each compare's JSON document in, and the verdict, `pass` or `regressed`, in `verdict.txt`; a
+  run first removes those files of an earlier run. gymrat is not in `mise.toml` or on PyPI: install
+  it with `uv tool install git+<repo URL from ci.yml>@<commit>`, where `<commit>` is the one the
   `Install gymrat` step of `.github/workflows/ci.yml` pins.
 - `task check-timing-accuracy` — build, then compare repset's timings with a baseline loop that
   times the same bodies with nothing around the body call, run inside repset's own child entry
-  (`dist/child.js`) as a case of the same bench file, and in Chromium on Playwright's build, through
-  the page entry (`dist/page.js`). Chromium runs the calibrated scenarios only. It exits 1 when a
-  calibrated reading's timing lasted under its `minTime`, or when repset and the baseline differ
-  significantly in the same direction in both rounds. It takes no arguments.
+  (`dist/child.js`) as a case of the same bench file, and in Chromium and WebKit on Playwright's
+  builds, through the page entry (`dist/page.js`). The browsers run the calibrated scenarios only.
+  It exits 1 when a calibrated reading's timing lasted under its `minTime`, or when repset and the
+  baseline differ significantly in the same direction in both rounds. It takes no arguments.
 - `task check-memory-timing` — build, then compare repset's timings on Node and in Chromium with
   `--measure time` and with `--measure time,memory,retained`, one run of each in alternating pairs.
   A Chromium milestone after `--` runs on that milestone's build instead of Playwright's. The memory
@@ -89,20 +96,23 @@ fails. Any other change to the report's keys passes the check. A pull request th
 `REPSET_CALLS_PER_SAMPLE` fails nothing, but the base build ignores the new name, so its one-call
 metrics time calibrated counts. No setting overrides the base or the runner.
 
-Three calibrations, of 12 CI runs each, ran the gate on unchanged code; the last two also timed
-Chromium. They drew six CPU models: AMD EPYC 7763, 9V45 and 9V74, and Intel Xeon Platinum 8573C,
-6975P-C and Platinum 8370C. Three first compares read a false regression, on 4 metrics in all, and
-the second compare cleared each one, so no run read `regressed`.
+Five calibrations, of 12 CI runs each, ran the gate on unchanged code; the last four also timed
+Chromium, and the last two WebKit. They drew seven CPU models: AMD EPYC 7763, 9V45 and 9V74, and
+Intel Xeon Platinum 8573C, 6973P-C, 6975P-C and Platinum 8370C. Four first compares read a false
+regression, on 6 metrics in all, and the second compare cleared each one, so no run read
+`regressed`.
 
-At 12 samples, a metric's median detectable change per CPU is about 1 to 6% calibrated, on every
-runtime, and about 5 to 10% at one call per sample. A single compare can be far less sensitive. The
-worst could detect only 13.7% calibrated on Node and Bun, 9.0% in Chromium, and 45.0% at one call
-per sample, on Bun's `each`. So a one-call slowdown well above 10% can still pass.
+At 12 samples, a metric's median detectable change per CPU is about 1 to 8% calibrated, on every
+runtime, and about 5 to 11% at one call per sample. A single compare can be far less sensitive. The
+worst could detect only 9.0% in Chromium and 8.3% in WebKit. Calibrated on Node and Bun, one compare
+of Node's `inlined8` could detect only 136%, and the next worst 13.7%. At one call per sample, the
+worst could detect only 45.0%, on Bun's `each`, so a one-call slowdown well above 10% can still
+pass.
 
 Bun does not time `inlined8`: its body is too short for repset's optimized-away check to tell from
-an empty one. Neither the gate nor the accuracy check times Chromium at one call per sample: a
-page's clock steps 5 µs, so a 1 µs body reads a median of 0 ns there and such a metric could never
-move.
+an empty one. Neither the gate nor the accuracy check times a browser at one call per sample: a
+page's clock steps 5 µs in Chromium and 20 µs in WebKit, so a 1 µs body reads a median of 0 ns there
+and such a metric could never move.
 
 The `Timing gate calibration` workflow repeats those runs; start it from the Actions tab. Run it
 after a Node, Bun or playwright-core bump, after a change to the gated bodies, scenarios or sample
@@ -150,6 +160,19 @@ build and the platforms it has a headless shell for. Never edit that list by han
 tests every listed milestone with the browser tests, and runs `task check-memory-timing` on
 Playwright's build and on the oldest listed milestone.
 
+repset runs WebKit on one build alone, the one the installed playwright-core pins, so a
+playwright-core bump changes it. The same weekly run tests that build in each Node and Bun version's
+job, with no line of its own. After a bump that changes WebKit's version, measure its empty-body
+limit again (record 11 of `docs/design/timing.md`). For the runner's readings, start the
+`Design evidence` workflow from the Actions tab with `webkit-probe` checked. For the local ones, run
+`task build` and `task browser`, then run this command once with `--wait-quiet` and once with
+`--load 16`, each with its own `<directory>`:
+
+```sh
+mise exec -- node --import tsx scripts/design/timing/measure-empty-body-ratio.ts \
+  --runtime webkit --out <directory>
+```
+
 It comments the results on the pull request. It never merges: approve the pull request's CI run,
 review it, then merge. A manual run on another branch only tests that branch.
 
@@ -163,7 +186,7 @@ nothing needs a change. Read its text by line:
 - `Released, but not supported by repset yet` names a stable major to add.
 - A `Chromium <milestone>` line marked `failed` names a milestone whose browser tests broke.
   Reproduce it with `task browser -- <milestone>`, then
-  `REPSET_TEST_CHROMIUM=<milestone> npx vitest run tests/chromium/browser.test.ts`.
+  `REPSET_TEST_CHROMIUM=<milestone> npx vitest run tests/browser/browser.test.ts`.
 - A `Memory timing on Chromium <milestone>` line marked `failed` names a milestone whose
   memory-timing check broke: reproduce it with `task browser -- <milestone>`, then
   `task check-memory-timing -- <milestone>`. `Memory timing on Playwright's Chromium` runs the same
@@ -211,10 +234,9 @@ and never install it yourself; once it is there, run `mise exec -- task install`
 
 - Never run `git commit --no-verify`, `git commit -n`, or anything else that skips the lefthook
   hooks — the hooks are the gate, not an obstacle.
-- Fix a failing check at its source. Never weaken a test to make it pass; never widen a lint ignore
-  to silence a real finding. A test whose assertion is right but whose input is wrong (a sample
-  value that collides with a fixture, a typo, a bad import) is a test bug: fix the input and say so
-  in one line.
+- Fix a failing check at its source. Never weaken a test to make it pass. A test whose assertion is
+  right but whose input is wrong (a sample value that collides with a fixture, a typo, a bad import)
+  is a test bug: fix the input and say so in one line.
 
 ## Linter and type-checker configuration
 
@@ -240,10 +262,10 @@ never here.
 
 ## Project layout
 
-- The page entry, `src/page.ts`, runs a request in a Chromium page, as the child entry,
-  `src/child.ts`, runs one in a child process. `src/chromium/page-server.ts` serves it and the
-  benchmark file to the page, and `src/chromium/browser.ts` drives the browser from the parent. Only
-  `src/children.ts` imports `src/chromium/`; fallow's `boundaries` enforce it.
+- The page entry, `src/page.ts`, runs a request in a Chromium or WebKit page, as the child entry,
+  `src/child.ts`, runs one in a child process. `src/browser/page-server.ts` serves it and the
+  benchmark file to the page, and `src/browser/browser.ts` drives the browser from the parent. Only
+  `src/children.ts` imports `src/browser/`; fallow's `boundaries` enforce it.
 - The generic-helpers module is `src/utils.ts`. The measure modules import it and load in a browser
   page, so code that needs a Node built-in goes to its home under the shared-code rule instead.
 - Tests, files under `scripts/`, and the package entries (the modules `package.json` `exports` and

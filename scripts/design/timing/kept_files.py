@@ -14,11 +14,14 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
 
-KEPT_FILE = re.compile(r"^(node|bun|chromium)-(.+)\.jsonl$")
+# Each browser, whose lines name the exact version they ran on, and how its name reads in a message.
+BROWSER_NAMES = {"chromium": "Chromium", "webkit": "WebKit"}
+# Every runtime the probe's kept files are read for, in the order their thresholds are placed.
+RUNTIMES = ("node", "bun", *BROWSER_NAMES)
+KEPT_FILE = re.compile(rf"^({'|'.join(RUNTIMES)})-(.+)\.jsonl$")
 ROUND_FILE = re.compile(r"^round-(\d+)\.json$")
 SIDE_FIELDS = ("min", "p25", "median", "p75", "mean", "sd")
 LINE_FIELDS = ("round", "runtime", "body", "measured", "empty", "clockStepNs", "error")
-CHROMIUM = "chromium"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,10 +35,15 @@ class Side:
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """A process's reading of its body and of the empty body of its kind."""
+    """A process's reading of its body and of the empty body of its kind.
+
+    `clock_step` is the clock's step spread over the calls of one sample of the empty body, in
+    nanoseconds per call: the least the empty body can read above 0.
+    """
 
     measured: Side
     empty: Side
+    clock_step: float
 
 
 @dataclass(slots=True)
@@ -62,7 +70,10 @@ def _side(value: object, name: str) -> Side:
         msg = f"{name} {value!r} is not a side"
         raise ValueError(msg)  # noqa: TRY004 - a report value of the wrong type is bad data, which callers catch as ValueError
     numbers = {key: reports.finite(value[key], f"{name}.{key}") for key in SIDE_FIELDS}
-    reports.whole(value["callsPerSample"], f"{name}.callsPerSample")
+    calls = reports.whole(value["callsPerSample"], f"{name}.callsPerSample")
+    if calls < 1:
+        msg = f"{name}.callsPerSample {calls} is under 1"
+        raise ValueError(msg)
     return Side(numbers["median"], numbers["mean"], numbers["sd"])
 
 
@@ -72,9 +83,9 @@ def _reading(line: Mapping[str, Any]) -> Reading | None:
     if missing:
         msg = f"a line lacks {', '.join(missing)}"
         raise ValueError(msg)
-    # A Chromium line also names the exact Chromium build it ran on.
-    if line["runtime"] == CHROMIUM and not isinstance(line.get("version"), str):
-        msg = f"a Chromium line's version {line.get('version')!r} is not a string"
+    browser = BROWSER_NAMES.get(line["runtime"])
+    if browser is not None and not isinstance(line.get("version"), str):
+        msg = f"a {browser} line's version {line.get('version')!r} is not a string"
         raise ValueError(msg)
     sides = (line["measured"], line["empty"], line["clockStepNs"])
     if line["error"] is not None:
@@ -82,8 +93,12 @@ def _reading(line: Mapping[str, Any]) -> Reading | None:
             msg = "a failed line holds a reading"
             raise ValueError(msg)
         return None
-    reports.finite(line["clockStepNs"], "clockStepNs")
-    return Reading(_side(line["measured"], "measured"), _side(line["empty"], "empty"))
+    clock_step = reports.finite(line["clockStepNs"], "clockStepNs")
+    return Reading(
+        _side(line["measured"], "measured"),
+        _side(line["empty"], "empty"),
+        clock_step / line["empty"]["callsPerSample"],
+    )
 
 
 def _json_object(text: str) -> dict[str, Any]:

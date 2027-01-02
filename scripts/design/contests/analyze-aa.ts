@@ -4,7 +4,8 @@
  * otherwise:
  *
  * - `cells`: the exact interval of the per-repetition log ratio at the joint level over the judged
- *   cells, whether it includes 1×, and the contest's verdict.
+ *   cells, whether it includes 1×, and the verdict the judge gives the report's medians, whatever
+ *   verdict the report stored.
  * - `timer`: the median of `a`, the repetitions of equal medians, how many process medians are
  *   distinct, the timer's resolution per call and floor, the gap the command's ratio stands for, and
  *   the processes that discarded their first timing attempt.
@@ -27,6 +28,7 @@ import { basename } from "node:path";
 
 import {
   ALPHA,
+  contestOf,
   gapOf,
   hodgesLehmann,
   logRatios,
@@ -51,7 +53,6 @@ import {
   readWindows,
   runAnalysis,
   runtimeEntryOf,
-  tableNames,
   tableSections,
   timedContender,
   timedContenders,
@@ -72,8 +73,8 @@ interface Cell {
   readonly runtime: string;
   /** The runtime entry and the contest's name. */
   readonly name: string;
-  readonly ids: { readonly a: string; readonly b: string };
   readonly a: TimedResult;
+  readonly b: TimedResult;
   /** The per-repetition `ln(b / a)`. */
   readonly ratios: readonly number[];
   /** The per-repetition `ln(second / first)`. */
@@ -136,8 +137,8 @@ function cellOf(report: Report, contest: Contest, place: number): Omit<Cell, "le
     report: place,
     runtime: runtimeEntryOf(contest.runtime),
     name: cellName(contest),
-    ids,
     a,
+    b,
     ratios,
     position: positionRatios(report, contest),
     resolution: resolutionPerCall(a, b),
@@ -188,12 +189,12 @@ function listed(items: readonly string[]): string {
   return items.length === 0 ? "-" : items.join(", ");
 }
 
-/** The command's verdict on a cell's pair, naming the faster contender by its role. */
-function verdictOf(cell: Cell): string {
+/** The judge's verdict on a cell's medians, naming the faster contender by its role. */
+function verdictOf({ a, b }: Cell): string {
   return listed(
-    cell.pairs.map((pair) => {
+    contestOf([a, b]).pairs.map((pair) => {
       if (pair.faster === null) return `tie ${pair.tie ?? ""}`.trimEnd();
-      return pair.faster === cell.ids.a ? "a faster" : "b faster";
+      return pair.faster === a.id ? "a faster" : "b faster";
     }),
   );
 }
@@ -323,12 +324,14 @@ function positionTable(reports: readonly ReportCells[]): string[] {
  * @param reports - The reports, each with the path it was read from.
  * @param options - The one table to print.
  * @returns Every report's header lines, then each table, or the one asked for, under its name.
- * @throws Error listing the tables' names when the table asked for is none of them.
  * @throws RangeError When a contest does not have exactly two contenders, its repetitions are too
  *   few for an interval at its level, or its two contenders ran different repetitions.
  */
-export function analyzeAa(reports: readonly ReadReport[], options: AnalysisOptions): string[] {
-  const names = tableNames(TABLES, options.table);
+export function analyzeAa(
+  reports: readonly ReadReport[],
+  options: AnalysisOptions<TableName>,
+): string[] {
+  const names = options.table === undefined ? TABLES : [options.table];
   const read = reports.map((report, index) => reportCells(report, index + 1));
   const cells = read.flatMap((report) => report.cells);
   const tables: Record<TableName, () => string[]> = {

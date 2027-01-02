@@ -375,15 +375,5 @@ describe("resolveOptions", () => {
 
       expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
     });
-
-    it("turns the config file's path into its file URL, keeping it as written", async () => {
-      const cwd = temporaryProject("repset-config-", {
-        "repset.config.mjs": `export default { nodeImport: ${JSON.stringify(written)} };\n`,
-      });
-
-      const resolved = await resolveOptions({ cwd });
-
-      expect(resolved.nodeImport).toStrictEqual({ written, resolved: pathToFileURL(written).href });
-    });
   });
 });

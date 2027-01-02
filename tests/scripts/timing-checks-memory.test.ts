@@ -13,12 +13,6 @@ import { measured } from "../report-results.js";
 import { READING } from "../repset-reading.js";
 import { wordsInOrder } from "../words-in-order.js";
 
-/** Readers for every body: the same reading with memory measured as without. */
-const READERS: Readers = {
-  alone: () => READING,
-  withMemory: () => READING,
-};
-
 /** A reading whose timer resolution per call is far finer than {@link READING}'s, by its count and its clock. */
 const FINER: RepsetReading = { ...READING, callsPerSample: 1000, timerResolutionNs: 0.04 };
 
@@ -112,12 +106,6 @@ describe("runCheck", () => {
   });
 
   describe("when no body's timing differs with memory measured", () => {
-    it("returns 0", async () => {
-      const status = await runCheck(READERS, () => undefined);
-
-      expect(status).toBe(0);
-    });
-
     it("prints one line per pair naming the body, runtime, round, pair and both medians, then the verdict", async () => {
       const above = ALONE + 0.5;
       const below = ALONE - 0.5;

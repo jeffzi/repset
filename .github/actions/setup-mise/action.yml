@@ -4,7 +4,6 @@ description: Install the mise release mise.toml's min_version names, then the to
 inputs:
   install_args:
     description: Arguments for `mise install`, such as `--locked node` to install one tool alone.
-    required: false
     default: --locked
 
 runs:

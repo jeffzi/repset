@@ -226,6 +226,24 @@ describe("readingPassOf", () => {
   });
 
   it(
+    "for after-timing, runs repset's timing of the body before the pass's first collection",
+    { timeout: SPAWN_TIMEOUT_MS },
+    async () => {
+      const body = countingBody();
+      let callsBeforePass = 0;
+
+      await readingPassOf(body.benchmark, "after-timing", {
+        ...readingSettingsOf(REPSET, NO_FILL),
+        collect: () => {
+          callsBeforePass ||= body.calls();
+        },
+      });
+
+      expect(callsBeforePass).toBeGreaterThanOrEqual(DEFAULT_MIN_SAMPLES);
+    },
+  );
+
+  it(
     "starts the pairs at half the calls of a doubling sample a collection lands in",
     { timeout: SPAWN_TIMEOUT_MS },
     async () => {

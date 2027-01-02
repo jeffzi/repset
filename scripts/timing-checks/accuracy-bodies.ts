@@ -40,10 +40,10 @@ export function benchName(body: BodyName): string {
   return `timing-accuracy/${body}`;
 }
 
-/** The environment variable a baseline case reads its calls per sample from. */
+/** The environment variable the baseline reads its calls per sample from. */
 export const BASELINE_CALLS_VAR = "TIMING_BASELINE_CALLS";
 
-/** The environment variable a baseline case reads its sample count from. */
+/** The environment variable the baseline reads its sample count from. */
 export const BASELINE_SAMPLES_VAR = "TIMING_BASELINE_SAMPLES";
 
 /**

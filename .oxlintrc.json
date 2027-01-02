@@ -22,7 +22,7 @@
       }
     },
     {
-      "files": ["tests/**", "**/*.test.ts", "**/*.test-d.ts", "**/*.spec.ts"],
+      "files": ["tests/**"],
       "rules": {
         "max-lines": ["error", { "max": 800, "skipBlankLines": true, "skipComments": true }],
         "max-lines-per-function": "off",

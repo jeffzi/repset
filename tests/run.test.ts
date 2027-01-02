@@ -7,17 +7,15 @@ import { DEFAULT_MIN_SAMPLES, DEFAULT_MIN_TIME } from "../src/measure/measure.js
 import { ConfigError, DEFAULT_TIMEOUT } from "../src/options.js";
 import type { Report, Result } from "../src/report.js";
 import { runOnce } from "../src/run.js";
-import { CHROMIUM_ENTRIES, chromiumAt, NEWEST_MILESTONE } from "./chromium-versions.js";
+import { chromiumAt, NEWEST_MILESTONE } from "./chromium-versions.js";
 import { expectConfigError } from "./config-error.js";
 import {
   answered,
   APPLE,
   BANANA,
-  chromiumVersionOf,
   contender,
   failedOutcome,
   findAny,
-  findChromiumBuilds,
   type FindRuntime,
   found,
   listed,
@@ -113,6 +111,7 @@ describe("run", () => {
         filter: "bench",
         runtimes: ["node"],
         debug: true,
+        rawSamples: true,
         nodeImport: "tsx",
         cpus: () => [cpu("Apple M2 Max"), cpu("Apple M2 Max"), cpu("Apple M2 Max")],
       });
@@ -134,7 +133,7 @@ describe("run", () => {
           seed: null,
           timeout: DEFAULT_TIMEOUT,
           nodeImport: "tsx",
-          rawSamples: false,
+          rawSamples: true,
         },
         host: { os: process.platform, arch: process.arch, cpu: "Apple M2 Max", coreCount: 3 },
         results: [
@@ -270,41 +269,22 @@ describe("run", () => {
   });
 
   describe("when rawSamples is true", () => {
-    it("asks each measuring child for its samples, keeping the lists and recording the option", async () => {
+    it("asks each measuring child for its samples, keeping the lists", async () => {
       const report = await runHere({
         rawSamples: true,
         measure: ["time", "memory", "retained"],
         startChild: answersAsked,
       });
 
-      expect({
-        option: report.options.rawSamples,
-        lists: report.results
-          .flatMap(({ measurements }) => measurements)
-          .map(({ time, memory, retained }) => [time, memory, retained])
-          .map((blocks) => blocks.map((block) => block?.rawSamples)),
-      }).toStrictEqual({ option: true, lists: [[RAW_SAMPLES, RAW_SAMPLES, RAW_SAMPLES]] });
+      const lists = report.results
+        .flatMap(({ measurements }) => measurements)
+        .map(({ time, memory, retained }) => [time, memory, retained])
+        .map((blocks) => blocks.map((block) => block?.rawSamples));
+      expect(lists).toStrictEqual([[RAW_SAMPLES, RAW_SAMPLES, RAW_SAMPLES]]);
     });
   });
 
   describe("when Chromium milestones are given", () => {
-    it("runs every case on each runtime entry's build, entry by entry in the order given", async () => {
-      const report = await runHere({
-        files: ["zeta.bench.ts", "a.bench.ts"],
-        runtimes: CHROMIUM_ENTRIES,
-        findRuntime: findChromiumBuilds,
-      });
-
-      expect(
-        report.results.map(({ id, runtime }) => `${runtime.name} ${runtime.version} ${id}`),
-      ).toStrictEqual(
-        CHROMIUM_ENTRIES.flatMap((entry) => [
-          `chromium ${chromiumVersionOf(entry)} zeta.bench.ts`,
-          `chromium ${chromiumVersionOf(entry)} a.bench.ts`,
-        ]),
-      );
-    });
-
     describe("when two entries report the same version", () => {
       it("keeps each entry's results and contests apart, naming the entry on each", async () => {
         const entries = ["chromium", chromiumAt(NEWEST_MILESTONE)] as const;
@@ -467,7 +447,7 @@ describe("run", () => {
     });
 
     describe("when measure also holds time", () => {
-      it("times a case on runtimes with no heap reading", async () => {
+      it("times a case on a runtime with no heap reading", async () => {
         const report = await runHere({
           runtimes: ["bun"],
           measure: ["time", "memory"],
@@ -481,7 +461,7 @@ describe("run", () => {
     });
 
     describe("when no runtime has a heap reading and measure holds no time", () => {
-      it("throws a ConfigError naming the runtimes given and the measure memory before any measuring child starts", async () => {
+      it("throws a ConfigError naming bun and memory before any measuring child starts", async () => {
         const result = runHere({
           runtimes: ["bun"],
           measure: ["memory"],

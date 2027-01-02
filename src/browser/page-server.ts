@@ -575,11 +575,11 @@ class Site {
    */
   private namedFile(specifier: string, importer: string): Resolved | undefined {
     if (!NOT_BARE.test(specifier)) return undefined;
-    const url = URL.parse(specifier, pathToFileURL(importer));
-    if (url === null) return undefined;
-    // The drive of a Windows path, such as `C:`, parses as a scheme.
-    if (url.protocol !== "file:")
-      return isAbsolute(specifier) ? { target: specifier, suffix: "" } : undefined;
+    // The drive of a Windows path, such as `C:`, would parse as a scheme.
+    const isDrivePath = isAbsolute(specifier) && !specifier.startsWith("/");
+    const written = isDrivePath ? `file:///${specifier}` : specifier;
+    const url = URL.parse(written, pathToFileURL(importer));
+    if (url?.protocol !== "file:") return undefined;
     try {
       return { target: fileURLToPath(url), suffix: `${url.search}${url.hash}` };
     } catch {

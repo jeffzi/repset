@@ -176,7 +176,7 @@ describe.each(["chromium", "webkit"] as const)(
       writeFileSync(
         entry,
         moduleOf(
-          `import { bench } from ${JSON.stringify(join(ROOT, "dist", "index.js"))};`,
+          `import { bench } from ${JSON.stringify(pathToFileURL(join(ROOT, "dist", "index.js")).href)};`,
           `const missing = ${JSON.stringify(join(dir, "missing.js"))};`,
           'const { name } = await import(missing).catch(() => ({ name: "plum" }));',
           "bench(name, () => 1);",

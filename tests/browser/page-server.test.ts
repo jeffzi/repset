@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import fs, { readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { stripTypeScriptTypes, syncBuiltinESMExports } from "node:module";
 import { connect } from "node:net";
@@ -594,22 +594,30 @@ describe("startPageServer", () => {
     });
   });
 
-  describe("when a literal dynamic import names a package the page cannot load", () => {
-    it("records a failure naming the package and its importer once the page asks for it", async () => {
-      const { entry, server } = await serveEntry({
-        "entry.js": 'if (globalThis.banana) await import("banana");\n',
-      });
-      const { specifier, url } = await firstImport(server, entry);
+  describe("when a literal dynamic import names no file the server can find", () => {
+    it.each([
+      { named: "a package", written: "banana" },
+      { named: "a malformed URL", written: "banana://[" },
+      { named: "a malformed URL with no scheme", written: "//[banana" },
+      { named: "a URL no file path can have", written: "./banana%2F.js" },
+    ])(
+      "records a failure naming $named and its importer once the page asks for it",
+      async (row) => {
+        const { entry, server } = await serveEntry({
+          "entry.js": `if (globalThis.banana) await import("${row.written}");\n`,
+        });
+        const { specifier, url } = await firstImport(server, entry);
 
-      const response = await get(url, "script");
+        const response = await get(url, "script");
 
-      // The browser's own message quotes the URL, and is all an import nobody awaits leaves.
-      expect(specifier).toContain("banana");
-      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
-        status: 500,
-        failures: [loadOf("banana", entry)],
-      });
-    });
+        // The browser's own message quotes the URL, and is all an import nobody awaits leaves.
+        expect(specifier).toContain("banana");
+        expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
+          status: 500,
+          failures: [loadOf(row.written, entry)],
+        });
+      },
+    );
   });
 
   describe("when a page asks for a file through a computed import", () => {
@@ -620,6 +628,19 @@ describe("startPageServer", () => {
       await get(server.urlOf(missing), "script", server.urlOf(entry));
 
       expect(failedLoads(server)).toStrictEqual([loadOf(missing, entry)]);
+    });
+
+    it("names the module that asked as the importer of a URL no file path can have", async () => {
+      const { entry, server } = await serveEntry({ "entry.js": EMPTY_MODULE });
+      const entryUrl = server.urlOf(entry);
+      const url = new URL("./a%2Fb.js", entryUrl).href;
+
+      const response = await get(url, "script", entryUrl);
+
+      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
+        status: 404,
+        failures: [loadOf(url, entry)],
+      });
     });
 
     it("names no importer when the page entry asked", async () => {
@@ -656,26 +677,11 @@ describe("startPageServer", () => {
 
       const response = await get(url, "script");
 
-      expect({ status: response.status, text: await response.text() }).toStrictEqual({
-        status: 404,
-        text: "",
-      });
-    });
-  });
-
-  describe("when a literal dynamic import's URL names no file path", () => {
-    it("fails its importer, recording a failure naming the import and its importer", async () => {
-      const specifier = "./a%2Fb.js";
-      const { entry, server } = await serveEntry({
-        "entry.js": `if (globalThis.banana) await import("${specifier}");\n`,
-      });
-
-      const response = await get(server.urlOf(entry), "script");
-
-      expect({ status: response.status, failures: failedLoads(server) }).toStrictEqual({
-        status: 500,
-        failures: [loadOf(specifier, entry)],
-      });
+      expect({
+        appeared: existsSync(late),
+        status: response.status,
+        text: await response.text(),
+      }).toStrictEqual({ appeared: true, status: 404, text: "" });
     });
   });
 

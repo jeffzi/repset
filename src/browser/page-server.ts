@@ -39,11 +39,17 @@ const BROWSER_CONDITIONS = new Set(["browser", "import", "default"]);
 
 const TYPESCRIPT: ReadonlySet<string> = new Set([".ts", ".mts"]);
 
-/** The `Sec-Fetch-Dest` values of a load that runs JavaScript. */
-const SCRIPT_DESTINATIONS: ReadonlySet<string> = new Set(["script", "worker", "sharedworker"]);
+/** `script` for a load that runs JavaScript, `typed` for an import with a `type` attribute. */
+type ModuleKind = "script" | "typed";
 
-/** The `Sec-Fetch-Dest` values of an import with a `type` attribute, which gets the file's text unchanged. */
-const TYPED_DESTINATIONS: ReadonlySet<string> = new Set(["json", "style"]);
+/** The `Sec-Fetch-Dest` values of a module load, and the kind each one asks for. */
+const MODULE_DESTINATIONS: ReadonlyMap<string, ModuleKind> = new Map([
+  ["script", "script"],
+  ["worker", "script"],
+  ["sharedworker", "script"],
+  ["json", "typed"],
+  ["style", "typed"],
+]);
 
 /** Specifiers the browser loads itself, which the server leaves as written. */
 const BROWSER_SCHEMES = /^(?:https?|data|blob):/u;
@@ -84,8 +90,8 @@ export interface PageServer {
   readonly origin: string;
   /**
    * Why the server could not send each module the page asked for, in the order it asked: a sentence
-   * naming the file (or the specifier as written when it names no file), its importer when it has
-   * one, and the cause.
+   * naming the file, its importer when it has one, and the cause. When the import names no file, the
+   * sentence names the specifier as written, or the URL when the page asked for that.
    */
   readonly failures: readonly string[];
   /**
@@ -270,14 +276,12 @@ class Site {
   /** Answers a request for a file: as a module when the page imports it, and as it is otherwise. */
   private async load(url: string, headers: IncomingHttpHeaders): Promise<Answer> {
     const path = pathOf(url);
-    if (path === undefined) return empty(404);
-    const destination = headers["sec-fetch-dest"];
-    if (typeof destination === "string") {
-      const { referer } = headers;
-      if (SCRIPT_DESTINATIONS.has(destination)) return this.module(path, "script", referer);
-      if (TYPED_DESTINATIONS.has(destination)) return this.module(path, "typed", referer);
-    }
-    return this.file(path);
+    const { referer, "sec-fetch-dest": destination } = headers;
+    const kind = typeof destination === "string" ? MODULE_DESTINATIONS.get(destination) : undefined;
+    if (kind === undefined) return path === undefined ? empty(404) : this.file(path);
+    if (path !== undefined) return this.module(path, kind, referer);
+    const importer = this.computedImporter(referer);
+    return this.fail(404, new LoadError(`${this.origin}${url}`, importer, "it names no file"));
   }
 
   private access(path: string): Access {
@@ -312,7 +316,7 @@ class Site {
    */
   private async module(
     path: string,
-    kind: "script" | "typed",
+    kind: ModuleKind,
     referer: string | undefined,
   ): Promise<Answer> {
     // Only for a failure to name: neither source of it gives the page access to a file.
@@ -450,11 +454,10 @@ class Site {
    *
    * @param file - The importing module's real path.
    * @param entry - The import.
-   * @returns The rewrite, or `undefined` when the import stays as written: `import.meta`, a computed
-   *   or glob specifier, a URL the browser loads itself, or a dynamic import that does not resolve
-   *   but names a relative path.
-   * @throws LoadError when a static import does not resolve or the browser cannot load its file, or
-   *   when a file URL that does not resolve names no path.
+   * @returns The rewrite, or `undefined` when there is none: `import.meta`, a URL the browser loads
+   *   itself, a dynamic import that does not resolve but names a relative path, or a computed or
+   *   glob specifier, which only {@link computedImportEdits} changes.
+   * @throws LoadError when a static import does not resolve or the browser cannot load its file.
    */
   private rewritten(file: string, entry: Import): Rewritten | undefined {
     if (entry.type === "import-meta" || entry.specifier === undefined) return undefined;
@@ -464,15 +467,7 @@ class Site {
     try {
       resolved = this.resolve(entry.specifier, file);
     } catch (error) {
-      const { target: named, suffix } = this.namedFile(entry.specifier, file);
-      const failure = new LoadError(named, file, thrownMessage(error));
-      if (entry.type !== "dynamic") throw failure;
-      // A guarded import may never run, so only the page's own request for it fails, naming `file`.
-      if (!isAbsolute(named)) return { url: this.unresolvedUrl(failure) };
-      this.noteImporter(named, file);
-      // The browser resolves a relative path to this server itself, but no absolute path or `file:` URL.
-      if (entry.specifier.startsWith(".")) return undefined;
-      return { url: `${this.origin}${servedPath(named)}${quotable(suffix)}` };
+      return this.rewrittenUnresolved(file, entry, entry.specifier, thrownMessage(error));
     }
     const { target, suffix } = resolved;
     if (entry.type !== "dynamic") {
@@ -483,7 +478,38 @@ class Site {
   }
 
   /**
-   * The URL the page loads a computed import from: the one a quoted import of the specifier gets.
+   * What an import that does not resolve is rewritten to, so that a dynamic one fails only when it
+   * runs.
+   *
+   * Records who imports a missing file, or the failure an `UNRESOLVED` URL stands for.
+   *
+   * @param file - The importing module's real path.
+   * @param entry - The import.
+   * @param specifier - The import's specifier, as written.
+   * @param cause - Why it does not resolve.
+   * @returns The rewrite, or `undefined` when a dynamic import names a relative path.
+   * @throws LoadError when the import is static.
+   */
+  private rewrittenUnresolved(
+    file: string,
+    entry: Import,
+    specifier: string,
+    cause: string,
+  ): Rewritten | undefined {
+    const named = this.namedFile(specifier, file);
+    const failure = new LoadError(named?.target ?? specifier, file, cause);
+    if (entry.type !== "dynamic") throw failure;
+    // A guarded import may never run, so only the page's own request for it fails, naming `file`.
+    if (named === undefined) return { url: this.unresolvedUrl(failure) };
+    this.noteImporter(named.target, file);
+    // The browser resolves a relative path to this server itself, but no absolute path or `file:` URL.
+    if (specifier.startsWith(".")) return undefined;
+    return { url: this.urlOfNamed(named) };
+  }
+
+  /**
+   * The URL the page loads a computed import from: when the specifier resolves, the one a quoted
+   * import of it gets.
    *
    * Records no importer and lets the page read no directory, so a specifier the page computed gives
    * it no file it could not read.
@@ -494,24 +520,23 @@ class Site {
    *   file that does not exist or that the page cannot read still gets its URL, whose answer fails.
    */
   private computedUrl(specifier: string, importer: string): string {
-    let cause: unknown;
     try {
       const { target, suffix } = this.resolve(specifier, importer);
       return `${this.urlOf(target)}${quotable(suffix)}`;
     } catch (error) {
-      cause = error;
+      const named = this.namedFile(specifier, importer);
+      if (named !== undefined) return this.urlOfNamed(named);
+      return this.unresolvedUrl(new LoadError(specifier, importer, thrownMessage(error)));
     }
-    try {
-      const { target, suffix } = this.namedFile(specifier, importer);
-      if (isAbsolute(target)) return `${this.origin}${servedPath(target)}${quotable(suffix)}`;
-    } catch (error) {
-      cause = error;
-    }
-    return this.unresolvedUrl(new LoadError(specifier, importer, thrownMessage(cause)));
+  }
+
+  /** The URL of a file that an import names but that may not exist. */
+  private urlOfNamed({ target, suffix }: Resolved): string {
+    return `${this.origin}${servedPath(target)}${quotable(suffix)}`;
   }
 
   /**
-   * A URL to ask for in place of a name the page would ask for under no URL.
+   * A URL to ask for in place of an import that names no file the server can find.
    *
    * @param failure - Why the import fails.
    * @returns The URL, whose answer records `failure`. Its query holds the name, for the browser's own
@@ -544,19 +569,21 @@ class Site {
    *
    * @param specifier - The import's specifier, as written.
    * @param importer - The real path of the module holding the import.
-   * @returns The path `specifier` names from `importer`, with its query and hash, or `specifier`
-   *   itself as the target when it names a package or a URL that is not a file.
-   * @throws LoadError naming `specifier` and `importer` when its file URL names no path, such as
-   *   one holding an encoded slash.
+   * @returns The path `specifier` names from `importer`, with its query and hash, or `undefined`
+   *   when it names a package, a URL that is not a file, a malformed URL or one no path can have,
+   *   such as one holding an encoded slash.
    */
-  private namedFile(specifier: string, importer: string): Resolved {
-    if (!NOT_BARE.test(specifier)) return { target: specifier, suffix: "" };
-    const url = new URL(specifier, pathToFileURL(importer));
-    if (url.protocol !== "file:") return { target: specifier, suffix: "" };
+  private namedFile(specifier: string, importer: string): Resolved | undefined {
+    if (!NOT_BARE.test(specifier)) return undefined;
+    const url = URL.parse(specifier, pathToFileURL(importer));
+    if (url === null) return undefined;
+    // The drive of a Windows path, such as `C:`, parses as a scheme.
+    if (url.protocol !== "file:")
+      return isAbsolute(specifier) ? { target: specifier, suffix: "" } : undefined;
     try {
       return { target: fileURLToPath(url), suffix: `${url.search}${url.hash}` };
-    } catch (error) {
-      throw new LoadError(specifier, importer, thrownMessage(error));
+    } catch {
+      return undefined;
     }
   }
 }

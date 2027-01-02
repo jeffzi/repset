@@ -38,6 +38,7 @@
 import { writeFileSync } from "node:fs";
 
 import { registeredCases } from "../../../dist/bench.js";
+import { performanceNow, timerResolutionMs } from "../../../dist/measure/clock.js";
 import type { TimingWindow } from "../../../dist/measure/collections.js";
 import { empty, sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
@@ -48,9 +49,7 @@ import {
   DEFAULT_MIN_TIME,
   failedIn,
   observedBodyRun,
-  performanceNow,
   readiedCollector,
-  timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 import { finishSampling, type SamplerResult } from "../../../dist/measure/sampler.js";
 import { NS_PER_MS, summarize } from "../../../dist/measure/statistics.js";

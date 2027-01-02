@@ -24,6 +24,7 @@
  * refuses a static import of it, and a dynamic one only once it runs.
  */
 import { registeredCases } from "../../../dist/bench.js";
+import { performanceNow, timerResolutionMs } from "../../../dist/measure/clock.js";
 import type { TimingWindow } from "../../../dist/measure/collections.js";
 import { sampleEmpty } from "../../../dist/measure/empty-run.js";
 import {
@@ -33,9 +34,7 @@ import {
   failedIn,
   forceCollection,
   observedBodyRun,
-  performanceNow,
   readiedCollector,
-  timerResolutionMs,
 } from "../../../dist/measure/measure.js";
 import { finishSampling } from "../../../dist/measure/sampler.js";
 import { NS_PER_MS, summarize } from "../../../dist/measure/statistics.js";

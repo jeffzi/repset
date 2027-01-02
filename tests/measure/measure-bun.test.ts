@@ -130,4 +130,24 @@ console.log(JSON.stringify({ phase: error?.phase }));
     },
     BUN_TIMEOUT_MS,
   );
+
+  it(
+    "passes a one-call shared-state run whose ratio of medians reaches 1.42 while its ratio of means is under it",
+    () => {
+      const script = `
+const { measure } = await import(${JSON.stringify(MEASURE_PATH)});
+const { skewedBench, SKEWED_SHARED_STATE_BODY, SKEWED_SHARED_STATE_READ } = await import(${JSON.stringify(STEPPED_CLOCK_PATH)});
+const { benchmark, now } = skewedBench("sharedState", SKEWED_SHARED_STATE_BODY, SKEWED_SHARED_STATE_READ);
+const result = await measure(benchmark, { now, callsPerSample: 1 });
+console.log(JSON.stringify(result.checks));
+`;
+
+      const child = runBun(["--expose-gc", "-e", script]);
+
+      // oxlint-disable-next-line vitest/valid-expect -- Vitest takes a failure message as expect's second argument
+      expect(child.status, child.stderr).toBe(0);
+      expect(JSON.parse(child.stdout)).toStrictEqual({ ratioToEmptyBody: 1.7 });
+    },
+    BUN_TIMEOUT_MS,
+  );
 });

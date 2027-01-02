@@ -21,6 +21,7 @@
  */
 
 import { isInstance, isRecord, thrownMessage } from "../utils.js";
+import { performanceNow, timerResolutionMs } from "./clock.js";
 import { type GcDuringTiming, observeCollections, type TimingWindow } from "./collections.js";
 import { empty, type EmptyResult, type Lifecycle, sampleEmpty } from "./empty-run.js";
 import {
@@ -31,7 +32,7 @@ import {
   releaseInFlight,
   samplePerCall,
 } from "./per-call-sampler.js";
-import { keepFromInlining, runningRuntime } from "./runtime.js";
+import { isProcessRuntime, keepFromInlining, runningRuntime } from "./runtime.js";
 import {
   CalibrationError,
   type CollectionAnswer,
@@ -45,55 +46,17 @@ import {
 } from "./sampler.js";
 import { NS_PER_MS, type Statistics, summarize } from "./statistics.js";
 
-const TRANSITIONS_PER_PASS = 2000;
-
 /**
- * Reads `now` until it has seen {@link TRANSITIONS_PER_PASS} transitions, reads that differ from
- * the previous one, and measures the smallest change between them.
- *
- * @param now - The clock to read, in milliseconds.
- * @returns The smallest change across the measured transitions, in milliseconds.
- */
-function smallestChange(now: () => number): number {
-  let smallest = Number.POSITIVE_INFINITY;
-  let previous = now();
-  let seen = 0;
-  while (seen < TRANSITIONS_PER_PASS) {
-    const current = now();
-    if (current !== previous) {
-      smallest = Math.min(smallest, current - previous);
-      previous = current;
-      seen += 1;
-    }
-  }
-  return smallest;
-}
-
-/**
- * Probes the resolution of a clock: the smallest change between two successive distinct reads.
- *
- * A first pass of transitions warms the loop and is discarded, since its early transitions span
- * more than one resolution; the resolution is the smallest change across the second pass. Blocks
- * until the clock has advanced through both passes, so a clock that never changes never returns.
- *
- * @param now - The clock to probe, in milliseconds.
- * @returns The clock's resolution in milliseconds.
- */
-export function timerResolutionMs(now: () => number): number {
-  smallestChange(now);
-  return smallestChange(now);
-}
-
-/**
- * A shared-state run at a calibrated count on Node or in Chromium fails when the body's median per
- * call is below this multiple of the empty body's. A shared-state run at a calibrated count on Bun,
- * and any run at a fixed count, fails when the body's mean per call is.
+ * A shared-state run fails when the body's median per call is below this multiple of the empty
+ * body's, at a calibrated count on Node or in Chromium and at a fixed count of one on Node or Bun.
+ * A shared-state run at a calibrated count on Bun, and any other run at a fixed count, fails when
+ * the body's mean per call is.
  */
 const MIN_RATIO_TO_EMPTY_BODY = 1.42;
 
 /**
- * A per-call run at a calibrated count fails when the body's median per call is below this multiple
- * of the empty body's.
+ * A per-call run at a calibrated count, or at a fixed count of one on Node or Bun, fails when the
+ * body's median per call is below this multiple of the empty body's.
  */
 const MIN_MEDIAN_RATIO_TO_EMPTY_BODY = 1.51;
 
@@ -168,9 +131,10 @@ export interface Measurement {
   readonly stats: Statistics;
   readonly sampling: SamplingReport;
   /**
-   * The body's median per call divided by the empty body's for a per-call run at a calibrated count,
-   * and for a shared-state run at a calibrated count on Node or in a page; the body's mean per call
-   * divided by the empty body's otherwise.
+   * The body's median per call divided by the empty body's for a per-call run at a calibrated
+   * count, for a shared-state run at a calibrated count on Node or in a page, and for any run at a
+   * fixed count of one on Node or Bun, where an empty body's median under one clock step counts as
+   * one step; the body's mean per call divided by the empty body's otherwise.
    */
   readonly checks: { readonly ratioToEmptyBody: number };
   /** The collections seen during timing, or `null` where the runtime delivers no `gc` entries. */
@@ -188,8 +152,8 @@ export interface MeasurementWithSpans extends Measurement {
  * a value whose `then` property throws when read; `optimized-away`, the body is too close to the
  * empty body to tell apart; `calibration`, a count passed the cap or a third timing attempt was
  * discarded; `child`, the runtime lacks what measuring needs, the clock is too coarse to time the
- * empty body at its count, or `minTime` or `minSamples` asks for more samples than the runtime can
- * store.
+ * empty body at any count but a fixed one of 1 on Node or Bun, or `minTime` or `minSamples` asks for
+ * more samples than the runtime can store.
  */
 export type Phase = "setup" | "fn" | "teardown" | "optimized-away" | "calibration" | "child";
 
@@ -233,17 +197,6 @@ interface BodySampling extends SharedStateSampling, PerCallSampling {}
 // ---------------------------------------------------------------------------
 // Measurement
 // ---------------------------------------------------------------------------
-
-/**
- * The default clock.
- *
- * Called on `performance`, since an unbound `now` throws on Node.
- *
- * @returns The current high-resolution time, in milliseconds.
- */
-export function performanceNow(): number {
-  return performance.now();
-}
 
 /**
  * Readies the runtime for a body before anything runs: reads the collector, and under Bun keeps the
@@ -335,8 +288,9 @@ export async function observedBodyRun<State>(
  * @throws MeasureError in phase `child` when `minTime` or `minSamples` asks for more samples than the
  *   runtime can store, after every state left alive is torn down.
  * @throws MeasureError in phase `child` when the empty body reads 0 ns per call while the body reads
- *   above 0, at a fixed or a calibrated count, since the clock is too coarse to time that many calls
- *   per sample, naming the zero reading, the body's reading and the empty body's count.
+ *   above 0, except at a fixed count of one on Node or Bun, since the clock is too coarse to time
+ *   that many calls per sample, naming the zero reading, the body's reading and the empty body's
+ *   count.
  * @throws MeasureError in phase `setup`, `fn` or `teardown` when that callback's first call returns
  *   a thenable, or a value whose `then` read throws, with the read's error as cause, after every
  *   state left alive is torn down; a per-call case's later calls are not checked.
@@ -348,14 +302,16 @@ export async function observedBodyRun<State>(
  *   body's or the empty run's warmup count, or a count grown in the body's loop warmup or after a
  *   discarded body run), or when a sharedState body's third timing attempt is discarded too, naming
  *   the count a fourth would need.
- * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count, the
- *   body's median per call is below {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's,
- *   naming both medians; on a shared-state run at a calibrated count on Node or in a page, when
- *   the body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, or
- *   {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} times in WebKit, naming both medians; on any
+ * @throws MeasureError in phase `optimized-away` when, on a per-call run at a calibrated count or
+ *   at a fixed count of one on Node or Bun, the body's median per call is below
+ *   {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY} times the empty body's; on a shared-state run at a
+ *   calibrated count on Node or in a page, or at a fixed count of one on Node or Bun, when the
+ *   body's median per call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, or
+ *   {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} times at a calibrated count in WebKit; on any
  *   other run, a shared-state run at a calibrated count on Bun included, when the body's mean per
- *   call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's, naming both means; and on
- *   any run when the body and the empty body both read 0 ns per call.
+ *   call is below {@link MIN_RATIO_TO_EMPTY_BODY} times the empty body's; and on any run when the
+ *   body and the empty body both read 0 ns per call. It names both medians or both means, or the
+ *   clock step an empty body's median at a fixed count of one reads under.
  */
 export async function measure<State>(
   benchmark: Case<State>,
@@ -399,9 +355,16 @@ export async function measure<State>(
   return options.rawSamples === true ? { ...measurement, spans: run.spans } : measurement;
 }
 
+/** Whether the optimized-away check compares medians on the running runtime, not means. */
+function comparesMedians(kind: Lifecycle, fixedCount: number | undefined): boolean {
+  const runtime = runningRuntime();
+  if (fixedCount === undefined) return kind === "perCall" || runtime !== "bun";
+  return fixedCount === 1 && isProcessRuntime(runtime);
+}
+
 /** The lowest ratio to the empty body that passes the optimized-away check on the running runtime. */
-function minRatioToEmptyBody(kind: Lifecycle, calibrated: boolean): number {
-  if (!calibrated) return MIN_RATIO_TO_EMPTY_BODY;
+function minRatioToEmptyBody(kind: Lifecycle, byMedian: boolean): number {
+  if (!byMedian) return MIN_RATIO_TO_EMPTY_BODY;
   if (kind === "perCall") return MIN_MEDIAN_RATIO_TO_EMPTY_BODY;
   return runningRuntime() === "webkit"
     ? MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY
@@ -415,9 +378,11 @@ function minRatioToEmptyBody(kind: Lifecycle, calibrated: boolean): number {
  * A per-call run at a calibrated count compares medians, at {@link MIN_MEDIAN_RATIO_TO_EMPTY_BODY}.
  * A shared-state run at a calibrated count on Node or in a page compares medians, at
  * {@link MIN_RATIO_TO_EMPTY_BODY}, or at {@link MIN_WEBKIT_MEDIAN_RATIO_TO_EMPTY_BODY} in WebKit: a
- * few samples the system paused raise the empty body's mean far more than its median. Every other
- * run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no statistic tells a shared-state
- * body the engine removed from one it kept (timing record 11).
+ * few samples the system paused raise the empty body's mean far more than its median. A run at a
+ * fixed count of one on Node or Bun compares medians at the same limits for the same reason; the
+ * clock can read such an empty body as 0 ns, so a median under one clock step counts as one step.
+ * Every other run compares means, at {@link MIN_RATIO_TO_EMPTY_BODY}; on Bun no statistic tells a
+ * shared-state body the engine removed from one it kept (timing record 11).
  *
  * @param body - The body's per-call statistics, in nanoseconds.
  * @param kind - The benchmark's lifecycle.
@@ -425,10 +390,11 @@ function minRatioToEmptyBody(kind: Lifecycle, calibrated: boolean): number {
  * @returns The body's median or mean per call divided by the empty body's.
  * @throws MeasureError in phase `calibration` when the empty run's warmup count would pass its cap.
  * @throws MeasureError in phase `child` when the forced GC throws or answers with a failure, or when
- *   the empty body reads 0 ns while the body reads above 0, at a fixed or a calibrated count, naming
- *   the zero reading, the body's reading and the empty body's count.
+ *   the empty body reads 0 ns while the body reads above 0, except at a fixed count of one on Node
+ *   or Bun, naming the zero reading, the body's reading and the empty body's count.
  * @throws MeasureError in phase `optimized-away` when the ratio is below its threshold, or when the
- *   body and the empty body both read 0 ns, naming both medians or both means.
+ *   body and the empty body both read 0 ns, naming both medians, both means, or the body's median
+ *   and the clock step the empty body's reads under.
  */
 async function checkedRatioToEmptyBody(
   body: Statistics,
@@ -444,12 +410,13 @@ async function checkedRatioToEmptyBody(
     throw failedIn("child", error);
   }
   const emptyStats = summarize(emptyRun.spans, emptyRun.callsPerSample);
-  const calibrated = sampling.callsPerSample === undefined;
-  const byMedian = calibrated && (kind === "perCall" || runningRuntime() !== "bun");
-  const minRatio = minRatioToEmptyBody(kind, calibrated);
+  const byMedian = comparesMedians(kind, sampling.callsPerSample);
+  const minRatio = minRatioToEmptyBody(kind, byMedian);
   const statistic = byMedian ? "median" : "mean";
   const bodyNs = body[statistic];
-  const emptyNs = emptyStats[statistic];
+  const leastEmptyNs =
+    byMedian && sampling.callsPerSample === 1 ? sampling.resolutionMs * NS_PER_MS : 0;
+  const emptyNs = Math.max(emptyStats[statistic], leastEmptyNs);
   if (emptyNs === 0 && bodyNs > 0) {
     throw new MeasureError(
       "child",
@@ -460,9 +427,12 @@ async function checkedRatioToEmptyBody(
   }
   const ratio = bodyNs / emptyNs;
   if (!(ratio >= minRatio)) {
-    const [bodyReading, emptyReading] = byMedian
-      ? ["the body's median", "the empty body's median"]
-      : ["the body", "the empty body's"];
+    const bodyReading = byMedian ? "the body's median" : "the body";
+    const emptyMedian =
+      emptyStats.median < leastEmptyNs
+        ? "the clock's step, which the empty body's median reads under,"
+        : "the empty body's median";
+    const emptyReading = byMedian ? emptyMedian : "the empty body's";
     throw new MeasureError(
       "optimized-away",
       new Error(

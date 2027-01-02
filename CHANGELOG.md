@@ -12,6 +12,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Run benchmarks in headless WebKit with `--runtime webkit`, which measures time but not `memory` or
   `retained`.
 
+### Changed
+
+- **Breaking:** Compare medians instead of means on Node and Bun when `REPSET_CALLS_PER_SAMPLE` is
+  1, in the `optimized-away` check and `time.checks.ratioToEmptyBody`, and raise the check's limit
+  with `setupPerCall` there to 1.51, so that a few samples the system paused no longer fail a
+  benchmark that does real work. An empty function's median under the timer's resolution counts as
+  one resolution there.
+
 ### Fixed
 
 - Write a `--raw-samples` report whole when its JSON is longer than one string can hold, instead of

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { timerResolutionMs } from "../../src/measure/measure.js";
+import { timerResolutionMs } from "../../src/measure/clock.js";
 
 const RESOLUTION = 0.125;
 
 /**
  * The first transition that spans a single resolution; every one before it spans several.
  *
- * Tied to `TRANSITIONS_PER_PASS` (P) in `src/measure/measure.ts`, together with
+ * Tied to `TRANSITIONS_PER_PASS` (P) in `src/measure/clock.ts`, together with
  * {@link FINE_TRANSITIONS_END}: both must stay strictly between P and 2P, this one first. The
  * discarded first pass is then entirely coarse, and the measured second pass runs coarse, fine,
  * then coarse again, so a probe that keeps its largest, first or last change instead of the

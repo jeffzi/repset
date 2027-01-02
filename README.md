@@ -374,7 +374,14 @@ fails in `optimized-away` when that ratio is under a limit:
 | With `setupPerCall`, calibrated                             | Medians     | 1.51  |
 | Without `setupPerCall`, calibrated, on Node or Chromium     | Medians     | 1.42  |
 | Without `setupPerCall`, calibrated, on WebKit               | Medians     | 6.86  |
+| With `setupPerCall`, one call per sample, on Node or Bun    | Medians     | 1.51  |
+| Without `setupPerCall`, one call per sample, on Node or Bun | Medians     | 1.42  |
 | Any other: without `setupPerCall` on Bun, or not calibrated | Means       | 1.42  |
+
+The one-call rows apply when `REPSET_CALLS_PER_SAMPLE` is 1. One call of an empty function can take
+less time than the timer can show, so repset counts an empty function's median under the timer's
+resolution as one resolution. At one call per sample on an Apple M2 Max, a body must therefore take
+more than about 60 ns.
 
 ### Compare readings
 
